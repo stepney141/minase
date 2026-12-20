@@ -16,7 +16,6 @@ VISITS = 20_000_000
 SCREEN = 2_000
 HASH_MIB = 1_024
 VERTICES = 6_000_000
-CHILD_BUDGET_MIB = 5_632
 HARD = (
     (551, "75,74,144,0"),
     (753, "14,15,144,0"),
@@ -65,8 +64,9 @@ def audit_move(encoded):
     return "".join(square(n // 12 + 1, n % 12 + 1) for n in indices) + ("+" if promote else "")
 
 
-def limits(core, mib):
-    return ["taskset", "-c", str(core), "prlimit", f"--as={mib << 20}", "--"]
+def limits(core):
+    return ["systemd-run", "--user", "--scope", "--slice=compute.slice",
+            "-p", "MemoryMax=16G", "-p", "MemorySwapMax=0", "--", "taskset", "-c", str(core)]
 
 
 class Engine:
@@ -114,7 +114,7 @@ class Engine:
 
 
 @contextmanager
-def engine(path, core, mib, rules, eval_file, stderr_path, *, hash_mib=HASH_MIB, force=False, dump=None):
+def engine(path, core, rules, eval_file, stderr_path, *, hash_mib=HASH_MIB, force=False, dump=None):
     env = os.environ.copy()
     env.pop("MSS_FORCE_RESOLVE", None)
     env.pop("MSS_REPLY_DUMP", None)
@@ -123,7 +123,7 @@ def engine(path, core, mib, rules, eval_file, stderr_path, *, hash_mib=HASH_MIB,
     if dump is not None:
         env["MSS_REPLY_DUMP"] = str(dump)
     with stderr_path.open("w") as stderr, subprocess.Popen(
-        [*limits(core, mib), str(path), "--protocol", "usi"],
+        [*limits(core), str(path), "--protocol", "usi"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=stderr,
@@ -193,7 +193,7 @@ def sample(args, generator):
     return targets
 
 
-def branch_row(args, inputs, core, mib, target):
+def branch_row(args, inputs, core, target):
     group, ply, encoded = target
     start = time.monotonic()
     directory = args.out / f"{ply}-{encoded.replace(',', '_')}"
@@ -203,7 +203,7 @@ def branch_row(args, inputs, core, mib, target):
     screen = []
     survivors = []
     screen_disproof = None
-    with engine(inputs["diagnostic"], core, mib, "JCSA", args.eval_file, directory / "screen.stderr", force=True) as usi:
+    with engine(inputs["diagnostic"], core, "JCSA", args.eval_file, directory / "screen.stderr", force=True) as usi:
         replies = usi.replies(inputs["sfen"], prefix)
         for reply in replies:
             if budget == 0:
@@ -225,7 +225,7 @@ def branch_row(args, inputs, core, mib, target):
     check = None
     dump = directory / "replies.tsv"
     if survivors and budget:
-        with engine(inputs["diagnostic"], core, mib, "JCSA", args.eval_file, directory / "search.stderr", force=True, dump=dump) as usi:
+        with engine(inputs["diagnostic"], core, "JCSA", args.eval_file, directory / "search.stderr", force=True, dump=dump) as usi:
             for i, reply in enumerate(survivors):
                 limit = budget // (len(survivors) - i)
                 if limit == 0:
@@ -240,7 +240,7 @@ def branch_row(args, inputs, core, mib, target):
         raise RuntimeError(f"screen disproof did not recur at ply {ply}, move {encoded}")
     if chosen is not None:
         command = [
-            *limits(core, mib), str(inputs["prototype"]), "dfpn-check", "--complete", str(inputs["puzzle"]),
+            *limits(core), str(inputs["prototype"]), "dfpn-check", "--complete", str(inputs["puzzle"]),
             str(budget), str(VERTICES), str(ply), encoded, chosen["reply"], str(dump),
         ]
         check = json.loads(subprocess.run(command, text=True, stdout=subprocess.PIPE, check=True).stdout)
@@ -300,11 +300,10 @@ def campaign(args, targets, inputs):
     with (args.out / "targets.tsv").open("x") as target_file:
         csv.writer(target_file, delimiter="\t", lineterminator="\n").writerows([("group", "ply", "move"), *targets])
     rows = []
-    mib = CHILD_BUDGET_MIB // len(args.cores)
     # Run one sequential stream on each permitted core; never retain a solver while checking its dump.
     def stream(core, tasks):
         for target in tasks:
-            row = branch_row(args, inputs, core, mib, target)
+            row = branch_row(args, inputs, core, target)
             with (args.out / f"core-{core}.jsonl").open("a") as output:
                 print(json.dumps(row), file=output)
             print(f"{row['group']} {row['ply']} {row['move']} core={row['core_disproof']} visits={row['visits']} seconds={row['seconds']:.3f}", flush=True)
@@ -351,7 +350,7 @@ def baseline(args):
             row = corpus[name]
             observed = {}
             for version, binary in (("base", "minase-base"), ("diagnostic", "minase-phase1-dfpn")):
-                with engine(args.data / "bin" / binary, args.cores[0], CHILD_BUDGET_MIB, row["rules"], args.eval_file, args.out / f"{name}.{version}.stderr", hash_mib=16) as usi:
+                with engine(args.data / "bin" / binary, args.cores[0], row["rules"], args.eval_file, args.out / f"{name}.{version}.stderr", hash_mib=16) as usi:
                     observed[version] = usi.go(row["sfen"], row["moves"], 20_000)
             mismatches = [key for key in checks if observed["base"][key] != observed["diagnostic"][key]]
             print(json.dumps({"id": name, "mismatches": mismatches, **observed}), file=output, flush=True)
@@ -369,8 +368,8 @@ def main():
     parser.add_argument("--cores", type=lambda text: tuple(map(int, text.split(","))), required=True)
     parser.add_argument("--branch", metavar=("PLY", "MOVE"), nargs=2, action="append")
     args = parser.parse_args()
-    if not 1 <= len(args.cores) <= 2 or len(set(args.cores)) != len(args.cores) or not set(args.cores) <= {16, 17, 18, 19}:
-        parser.error("use one or two distinct logical CPUs from 16..19")
+    if min(args.cores) < 0 or len(set(args.cores)) != len(args.cores):
+        parser.error("cores must be distinct logical CPU numbers")
     if (args.suite == "trial") != bool(args.branch):
         parser.error("--branch is required for trial and not allowed in the fixed suites")
     args.out.mkdir(parents=True, exist_ok=False)

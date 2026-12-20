@@ -10,6 +10,7 @@ use crate::graph::{
 use crate::hints::HintMode;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
+use crate::resources::{GraphResources, Memory, hash_bytes};
 
 type Id = usize;
 
@@ -96,6 +97,7 @@ pub(crate) struct SearchStats {
     pub(crate) pending_wins: usize,
     pub(crate) deepest_ply: Ply,
     pub(crate) peak_bytes: usize,
+    pub(crate) resources: GraphResources,
     #[cfg(feature = "arrival-diagnostics")]
     pub(crate) arrival_diagnostics: Option<serde_json::Value>,
 }
@@ -161,6 +163,8 @@ struct Search<'a, B: Board, Exit> {
     timed: Option<Timed>,
     probe: Probe<B::Key>,
     nested_bytes: usize,
+    stacked_edges: usize,
+    memory: Memory,
     capacity: usize,
     stats: SearchStats,
 }
@@ -169,6 +173,15 @@ enum Target {
     Win,
     Safe,
     Node(Id),
+}
+
+pub(crate) fn sizes<B: Board>() -> serde_json::Value {
+    serde_json::json!({
+        "vertex": size_of::<Node<B>>(),
+        "timed_vertex": size_of::<TimedVertex>(),
+        "edge": size_of::<Id>(),
+        "index_entry": size_of::<(Rc<B::Key>, Id)>(),
+    })
 }
 
 pub(crate) fn generate<B: Board>(
@@ -193,6 +206,8 @@ pub(crate) fn generate<B: Board>(
         timed: (options.exit == ExitMode::Timed).then(Timed::default),
         probe: Probe::new(options.short_depth),
         nested_bytes: 0,
+        stacked_edges: 0,
+        memory: visits.generator_memory(),
         capacity,
         stats: SearchStats::default(),
     };
@@ -203,6 +218,7 @@ pub(crate) fn generate<B: Board>(
     search.stats.pending = search.frontier.len();
     search.stats.pending_wins = search.wins.len();
     search.stats.evasion_candidates += search.probe.evasion_candidates;
+    search.stats.resources = search.resources();
 
     let mut replies = HashMap::new();
     if !matches!(end, SearchEnd::Stopped(_)) {
@@ -295,24 +311,28 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         if id == self.capacity {
             return Err(Stop::VertexLimit);
         }
-        self.nodes.try_reserve(1).map_err(|_| Stop::Allocation)?;
+        self.memory.reserve_vec(&mut self.nodes, 1)?;
         if let Some(timed) = &mut self.timed {
-            timed
-                .vertices
-                .try_reserve(1)
-                .map_err(|_| Stop::Allocation)?;
+            self.memory.reserve_vec(&mut timed.vertices, 1)?;
+        }
+        if merge {
+            self.memory.reserve_map(&mut self.index, 1)?;
+        }
+        let bytes = key_bytes::<B::Key>();
+        self.memory.check(bytes)?;
+        if held_until.is_none() {
+            self.enqueue(id)?;
+        }
+        let key = Rc::new(state.key);
+        self.memory.add(bytes);
+        if let Some(timed) = &mut self.timed {
             timed.vertices.push(TimedVertex {
                 children: Vec::new(),
                 held_until,
             });
             timed.held += usize::from(held_until.is_some());
         }
-        if held_until.is_none() {
-            self.enqueue(id)?;
-        }
-        let key = Rc::new(state.key);
         if merge {
-            self.index.try_reserve(1).map_err(|_| Stop::Allocation)?;
             self.index.insert(Rc::clone(&key), id);
         } else {
             self.nested_bytes += size_of::<B::Cursor>();
@@ -402,6 +422,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         match self.board.role(&self.nodes[id].key) {
             Role::Attack => {
                 let checks = self.board.attacks(&cursor);
+                self.stacked_edges += checks.len();
                 self.observe(checks.capacity() * size_of::<B::Move>());
                 let ply = self.nodes[id].arrival + 1;
                 for &mv in &checks {
@@ -417,6 +438,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
             }
             Role::Defend => {
                 let mut moves = self.board.replies(&cursor);
+                self.stacked_edges += moves.len();
                 if moves.is_empty() {
                     return Err(Stop::RefereeState);
                 }
@@ -439,26 +461,30 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
     ) -> Result<(), Stop> {
         let parents = take(&mut self.nodes[winner].parents);
         let bytes = parents.capacity() * size_of::<Id>();
-        for id in parents {
-            visits.charge(Stage::Propagation)?;
-            if self.nodes[id].won {
-                continue;
+        let result = (|| {
+            for id in parents {
+                visits.charge(Stage::Propagation)?;
+                if self.nodes[id].won {
+                    continue;
+                }
+                let Some(reply) = &mut self.nodes[id].reply else {
+                    self.mark_win(id)?;
+                    continue;
+                };
+                if reply.remaining.is_empty() {
+                    self.mark_win(id)?;
+                    continue;
+                }
+                let remaining = take(&mut reply.remaining);
+                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>();
+                let mut cursor = self.cursor(id);
+                self.select(id, &mut cursor, remaining, true, observe_reply, visits)?;
             }
-            let Some(reply) = &mut self.nodes[id].reply else {
-                self.mark_win(id)?;
-                continue;
-            };
-            if reply.remaining.is_empty() {
-                self.mark_win(id)?;
-                continue;
-            }
-            let remaining = take(&mut reply.remaining);
-            self.nested_bytes -= remaining.capacity() * size_of::<B::Move>();
-            let mut cursor = self.cursor(id);
-            self.select(id, &mut cursor, remaining, true, observe_reply, visits)?;
-        }
+            Ok(())
+        })();
+        self.memory.release(bytes);
         self.nested_bytes -= bytes;
-        Ok(())
+        result
     }
 
     fn select(
@@ -638,18 +664,46 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
     fn add_parent(&mut self, child: Id, parent: Id) -> Result<(), Stop> {
         let parents = &mut self.nodes[child].parents;
         let old = parents.capacity();
-        parents.try_reserve(1).map_err(|_| Stop::Allocation)?;
+        self.memory.reserve_vec(parents, 1)?;
         parents.push(parent);
         self.nested_bytes += (parents.capacity() - old) * size_of::<Id>();
         if let Some(timed) = &mut self.timed {
             let forward = &mut timed.vertices[parent].children;
             let old = forward.capacity();
-            forward.try_reserve(1).map_err(|_| Stop::Allocation)?;
+            self.memory.reserve_vec(forward, 1)?;
             forward.push(child);
             self.nested_bytes += (forward.capacity() - old) * size_of::<Id>();
         }
         self.observe(0);
         Ok(())
+    }
+
+    fn resources(&self) -> GraphResources {
+        // Retro stores reverse edges per vertex and adds forward edges in timed
+        // mode. Sum the lengths and capacities of those arrays, not scratch moves.
+        let reverse = self.nodes.iter().map(|node| &node.parents);
+        let forward = self
+            .timed
+            .iter()
+            .flat_map(|timed| &timed.vertices)
+            .map(|node| &node.children);
+        let (edges_len, edges_capacity) =
+            reverse.chain(forward).fold((0, 0), |(len, capacity), edges| {
+                (len + edges.len(), capacity + edges.capacity())
+            });
+        GraphResources {
+            vertices_len: self.nodes.len(),
+            vertices_capacity: self.nodes.capacity(),
+            timed_vertices_capacity: self.timed.as_ref().map_or(0, |timed| timed.vertices.capacity()),
+            edges_len,
+            edges_capacity,
+            stacked_edges: self.stacked_edges,
+            index_len: self.index.len(),
+            index_capacity: self.index.capacity(),
+            index_bytes: hash_bytes::<Rc<B::Key>, Id>(self.index.capacity()),
+            vertex_key_bytes: self.nodes.len() * key_bytes::<B::Key>(),
+            peak_bytes: self.memory.peak,
+        }
     }
 
     fn observe(&mut self, scratch: usize) {

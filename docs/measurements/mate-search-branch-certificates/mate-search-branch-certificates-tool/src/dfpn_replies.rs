@@ -118,17 +118,20 @@ pub(crate) fn run(args: &[OsString]) -> InputResult<()> {
         &mut visits,
     );
     let map_size = replies.len();
-    let completion = if complete && matches!(rejection, Some(Rejection::MissingReply { .. })) {
-        Some(complete_replies(
-            &puzzle,
-            &branch,
-            replies,
-            vertices,
-            &mut visits,
-        ))
-    } else {
-        None
-    };
+    let (completion, mut resources) =
+        if complete && matches!(rejection, Some(Rejection::MissingReply { .. })) {
+            let (completion, resources) =
+                complete_replies(&puzzle, &branch, replies, vertices, &mut visits)?;
+            (Some(completion), resources)
+        } else {
+            let mut resources = crate::resources::GraphResources::default().report();
+            resources["hints_entries"] = json!(0);
+            resources["hints_bytes"] = json!(0);
+            (None, resources)
+        };
+    resources["verifier_entries"] = json!(0);
+    resources["verifier_bytes"] = json!(0);
+    crate::resources::sample_process(&mut resources)?;
     println!(
         "{}",
         json!({
@@ -141,6 +144,7 @@ pub(crate) fn run(args: &[OsString]) -> InputResult<()> {
             "independent": independent,
             "completion": completion,
             "prototype_visits": spent(&visits),
+            "resources": resources,
         })
     );
     Ok(())
@@ -186,11 +190,12 @@ fn complete_replies(
     replies: Replies,
     vertices: usize,
     visits: &mut Visits,
-) -> Value {
+) -> InputResult<(Value, Value)> {
     let mut hints = Hints::new();
     for (check, reply) in puzzle.line_replies() {
-        hints.add(check, reply);
+        hints.add(check, reply).map_err(|stop| stop.code())?;
     }
+    visits.set_shared_bytes(hints.resource_bytes());
     let before = spent(visits);
     let board = &puzzle.board;
     let (generated, seconds) = measure(|| {
@@ -243,14 +248,20 @@ fn complete_replies(
         )
         .0
     });
-    json!({
-        "verified": checked.as_ref().is_some_and(|result| result["verified"] == true),
-        "generation_end": reason,
-        "generation_visits": generation_visits,
-        "generation_vertices": generated.stats.vertices,
-        "generation_seconds": seconds,
-        "check": checked,
-    })
+    let mut resources = generated.stats.resources.report();
+    resources["hints_entries"] = json!(hints.len());
+    resources["hints_bytes"] = json!(hints.resource_bytes());
+    Ok((
+        json!({
+            "verified": checked.as_ref().is_some_and(|result| result["verified"] == true),
+            "generation_end": reason,
+            "generation_visits": generation_visits,
+            "generation_vertices": generated.stats.vertices,
+            "generation_seconds": seconds,
+            "check": checked,
+        }),
+        resources,
+    ))
 }
 
 fn spent(visits: &Visits) -> u64 {

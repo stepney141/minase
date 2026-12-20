@@ -152,7 +152,8 @@ def run(args, cpu, item):
     with tempfile.NamedTemporaryFile(mode="w", dir=scratch, encoding="utf-8", delete=False) as f:
         f.write(sfen + "\n" + " ".join(moves) + "\n")
     Path(f.name).replace(line)
-    prefix = ["compute", "taskset", "-c", str(cpu)]
+    prefix = ["systemd-run", "--user", "--scope", "--slice=compute.slice",
+              "-p", "MemoryMax=16G", "-p", "MemorySwapMax=0", "--", "taskset", "-c", str(cpu)]
     command = [str(args.binary), "all", "--input", "usi", *SETTINGS, *VARIANTS[args.variant],
                "--retry-visits", str(args.retry_visits), "--retry-seconds", str(args.retry_seconds),
                str(line), str(args.first_visits), str(args.vertices)]
@@ -161,9 +162,8 @@ def run(args, cpu, item):
     output = stem.with_suffix(".jsonl")
     errors = stem.with_suffix(".stderr")
     listing = stem.with_suffix(".departures.jsonl")
-    list_cmd = ["taskset", "-c", str(cpu), str(args.binary), "list", "--input", "usi", str(line)]
-    run_cmd = [*prefix, "/usr/bin/time", "-f", "%M %e", "-o", str(timing),
-               "prlimit", f"--as={args.max_mib * 1024**2}", "--", *command]
+    list_cmd = [*prefix, str(args.binary), "list", "--input", "usi", str(line)]
+    run_cmd = ["/usr/bin/time", "-f", "%M %e", "-o", str(timing), *prefix, *command]
     with stem.with_suffix(".command.sh").open("x", encoding="utf-8") as f:
         f.write("#!/usr/bin/env bash\nset -euo pipefail\n")
         f.write(f"{shlex.join(list_cmd)} > {shlex.quote(str(listing))}\n")
@@ -179,7 +179,7 @@ def run(args, cpu, item):
     summary = summarize(read_jsonl(output, partial=failed), read_jsonl(listing),
                         rss, wall, partial=failed)
     summary.update(id=problem, name=name, group=group, upper=len(moves), cpu=cpu, variant=args.variant,
-                   vertex_limit=args.vertices, address_limit_mib=args.max_mib,
+                   vertex_limit=args.vertices, cgroup_memory_max_mib=16 * 1024,
                    run_status="failed" if failed else "complete")
     summary["baseline_lower"] = baseline if not (failed or summary["unresolved"]) else None
     write_json(stem.with_suffix(".summary.json"), summary)
@@ -290,18 +290,20 @@ def main():
     p.add_argument("--retry-visits", type=int, default=20_000_000)
     p.add_argument("--retry-seconds", type=int, default=1800)
     p.add_argument("--vertices", type=int, default=6_000_000)
-    p.add_argument("--max-mib", type=int, default=1856)
     p.add_argument("--summarize", action="store_true")
     args = p.parse_args()
     if args.summarize:
         table(args)
         return
-    cpus = [int(cpu) for cpu in args.cores.split(",")]
-    if len(set(cpus)) != len(cpus) or not set(cpus) <= {12, 13, 14, 15}:
-        p.error("cores must be distinct members of 12,13,14,15")
+    try:
+        cpus = [int(cpu) for cpu in args.cores.split(",")]
+    except ValueError:
+        p.error("cores must be a comma-separated list of logical CPU numbers")
+    if min(cpus) < 0 or len(set(cpus)) != len(cpus):
+        p.error("cores must be distinct logical CPU numbers")
     if (not 0 < args.first_visits < args.retry_visits or not 0 < args.retry_seconds <= 1800
-            or args.vertices <= 0 or not 0 < args.max_mib <= 1856):
-        p.error("invalid visit, time, vertex, or address-space limit")
+            or args.vertices <= 0):
+        p.error("invalid visit, time, or vertex limit")
     selected = [item for group in (args.group or list(GROUPS)) for item in load_group(args.data, group)
                 if not args.problem or item[1] in args.problem]
     if not selected or args.problem and not set(args.problem) <= {item[1] for item in selected}:

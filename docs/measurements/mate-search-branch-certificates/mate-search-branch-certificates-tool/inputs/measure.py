@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""前回と同じ13条件で詰み探索を実行し、別プロセスの審判で返答を再生する。
+
+python3 measure.py C --input corpus.json --engine minase-base \
+    --referee-engine minase-base --eval-file net.bin --cores 0 --out out/base --hash 256
+python3 measure.py diag --input matenro.json --engine minase-diag \
+    --referee-engine minase-base --eval-file net.bin --cores 0 --out out/diag
+
+`--input` に指定するファイルは S/V/MS/diag が matenro.json、N/NS が
+long_problems.csv、C/C2 が corpus.json、A が positions.csv、残りが problems.csv。
+`--hash` と `--problem` は条件内の部分集合だけを実行する。
+`diag` は摩天楼を256 MiB、3,000万訪問、目標 shortest で調べる。
+診断用の実行ファイルは基準コミットを別のworktreeに取り出し、diag.patch を適用して作る。
+MSDG_DIAG=1 を設定すると、標準エラーの計測行も取り込む。
+診断の表の占有数は工程の終点と工程内の最大値で、置換表は現世代のスロットだけを数える。
+下界表の駒データはレコード数と別にバイトで数える。下界表の世代交代は登録拒否とは別に数える。
+分岐の番号は、検証済みの上界の手順と初めて異なる着手の手数（1始まり）。
+検証から呼ばれた再探索の既存経路は反復キーで照合し、その後の探索経路は着手を照合する。
+
+結果は <タグ>-cond-<条件>.json/.csv と同名の -stages.csv に書く。
+条件CのCSVは容量別に分かれる。工程行には製品が報告した累計時刻と訪問数を残す。
+時刻の起点はUSIの探索時計で、表の確保を含む。stats.total_us は確保後からの時間。
+any は工程行を出さないため、検証済みの詰みは終了統計でのみ観測できる。
+余詰ありの cooks は余詰の存在を確定した時点で、余詰手順の仕上げは含まない。
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from time import perf_counter_ns
+
+
+@dataclass(frozen=True)
+class Condition:
+    source: str
+    count: int
+    goal: str
+    hashes: tuple[int, ...]
+    budget: str
+    persistent: bool = False
+
+
+CONDS = {
+    "S": Condition("matenro", 3, "any", (256,), "60000"),
+    "V": Condition("matenro", 1, "any", (256, 64, 16), "infinite nodes 10000000"),
+    "N": Condition("long", 7, "any", (256,), "infinite nodes 20000000", True),
+    "A": Condition("csv", 150, "any", (256,), "infinite nodes 2000000", True),
+    "B": Condition("csv", 144, "any", (1024,), "300000"),
+    "C": Condition("corpus", 338, "any", (256, 16), "infinite nodes 200000", True),
+    "D": Condition("csv", 144, "any", (16,), "300000"),
+    "C2": Condition("corpus", 338, "shortest", (256,), "infinite nodes 200000", True),
+    "L": Condition("classic_five", 5, "shortest_and_cooks", (1024,), "infinite nodes 300000000"),
+    "M": Condition("classic_known", 121, "shortest_and_cooks", (1024,), "infinite nodes 60000000"),
+    "T": Condition("classic_known", 121, "shortest_and_cooks", (1024,), "300000"),
+    "NS": Condition("long", 7, "shortest", (1024,), "infinite nodes 200000000"),
+    "MS": Condition("matenro", 1, "shortest", (4096,), "1800000"),
+    "diag": Condition("matenro", 1, "shortest", (256,), "infinite nodes 30000000"),
+    "UB": Condition("matenro", 1, "shortest", (4096,), "infinite nodes 30000000"),
+    # フェーズ3の比較: 残り2,401手と残り1,601手の縮小版2問。TAILHは置換表を半分にした場合。
+    "TAIL": Condition("long", 2, "shortest", (1024,), "infinite nodes 100000000"),
+    "TAILH": Condition("long", 2, "shortest", (512,), "infinite nodes 100000000"),
+}
+LONG_FIVE = ("kh31", "sm48", "sns09", "sns21", "sm44")
+STAT_KEYS = (
+    "verified", "core", "verification", "reason", "visits", "nodes", "research_nodes",
+    "verifier_positions", "store_failures", "researches", "contradictions", "reuses",
+    "core_us", "verify_us", "research_us", "total_us",
+)
+STAGES = ("exists", "upper", "shortest", "main_line", "cooks")
+ROOT_ERRORS = {"invalid_defender_royals", "no_legal_moves"}
+RSS_RE = re.compile(r"Maximum resident set size \(kbytes\): (\d+)")
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path, value):
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(value, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+
+def write_csv(path, fields, rows):
+    with path.open("x", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def sha256(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+@dataclass(frozen=True)
+class Position:
+    id: str
+    rules: str
+    sfen: str | None
+    moves: tuple[str, ...] = ()
+
+    def command(self, suffix=()):
+        base = "position startpos" if self.sfen is None else f"position sfen {self.sfen}"
+        moves = (*self.moves, *suffix)
+        return base + (" moves " + " ".join(moves) if moves else "")
+
+
+def load_positions(path, cond_name, condition, hash_mib):
+    source = condition.source
+    if source == "matenro":
+        sfen = read_json(path)["sfen"]
+        ids = [f"trial_{i}" for i in range(1, 4)] if cond_name == "S" else [
+            f"matenro_{hash_mib}mib" if cond_name == "V" else "matenro"
+        ]
+        items = [Position(pid, "JCSA", sfen) for pid in ids]
+    elif source == "corpus":
+        rows = read_json(path)["positions"]
+        items = [Position(row["id"], row["rules"],
+                          row["base_sfen"] if "base_sfen" in row else row["sfen"],
+                          tuple(row.get("moves", ()))) for row in rows]
+    else:
+        with path.open(encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        if source == "classic_five":
+            by_id = {row["id"]: row for row in rows}
+            rows = [by_id[pid] for pid in LONG_FIVE]
+        elif source == "classic_known":
+            rows = [row for row in rows if row["noted_unsolvable"] == "False" and row["id"] != "kh01"]
+        items = [Position(row["id"], "JCSA", row["sfen"]) for row in rows]
+    if len(items) != condition.count or len({item.id for item in items}) != len(items):
+        raise ValueError(f"{path}: expected {condition.count} distinct positions for {cond_name}")
+    return items
+
+
+class Usi:
+    def __init__(self, proc, stderr):
+        self.proc, self.stderr = proc, stderr
+        self.err_pos = 0
+
+    def send(self, command):
+        self.proc.stdin.write(command + "\n")
+        self.proc.stdin.flush()
+
+    def until(self, prefix):
+        out = []
+        while line := self.proc.stdout.readline():
+            line = line.rstrip("\r\n")
+            if line.startswith(("info string error:", "error")):
+                raise RuntimeError(f"engine error waiting for {prefix}: {line}")
+            out.append(line)
+            if line == prefix or line.startswith(prefix + " "):
+                return out
+        raise RuntimeError(f"engine EOF waiting for {prefix}: {self.new_stderr()}")
+
+    def new_stderr(self):
+        self.stderr.seek(self.err_pos)
+        text = self.stderr.read()
+        self.err_pos = self.stderr.tell()
+        return text
+
+    def finish(self):
+        self.send("quit")
+        if self.proc.wait(timeout=60) != 0:
+            raise RuntimeError(f"engine exited with {self.proc.returncode}: {self.new_stderr()}")
+
+    def option(self, name, value):
+        self.send(f"setoption name {name} value {value}")
+
+    def position(self, item, suffix=()):
+        self.send("usinewgame")
+        self.send(item.command(suffix))
+
+    def state(self, item, suffix=()):
+        self.position(item, suffix)
+        self.send("state")
+        return self.until("state")[-1]
+
+    def legal(self):
+        self.send("moves")
+        return self.until("moves")[-1].split()[1:]
+
+
+@contextmanager
+def usi(binary, core, scratch, rss=False, env=None):
+    # Separate files keep a full diagnostic pipe from blocking the engine.
+    with tempfile.TemporaryDirectory(dir=scratch) as temp:
+        rss_path = Path(temp) / "time.txt"
+        with (Path(temp) / "stderr.log").open("w+", encoding="utf-8") as stderr:
+            cmd = ["taskset", "-c", str(core)]
+            if rss:
+                cmd += ["/usr/bin/time", "-v", "-o", str(rss_path)]
+            cmd += [str(binary.resolve(strict=True)), "--protocol", "usi"]
+            env = dict(os.environ if env is None else env, LC_ALL="C")
+            with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=stderr, text=True, env=env, start_new_session=True) as proc:
+                engine = Usi(proc, stderr)
+                try:
+                    engine.send("usi")
+                    engine.until("usiok")
+                    yield engine, rss_path
+                    if proc.poll() is None:
+                        engine.finish()
+                    elif proc.returncode != 0:
+                        raise RuntimeError(f"engine exited with {proc.returncode}: {engine.new_stderr()}")
+                finally:
+                    if proc.poll() is None:
+                        os.killpg(proc.pid, 9)
+                        proc.wait()
+
+
+def replay(ref, item, line):
+    ref.option("RuleSet", item.rules)
+    root = ref.state(item)
+    if not root.endswith(" status ongoing") or not line:
+        raise ValueError(f"{item.id}: invalid replay root or empty mate line")
+    turn = root.split(" status ", 1)[0].split()[-1]
+    winner = {"b": "black", "w": "white"}[turn]
+    if len(line) > 1 and not ref.state(item, line[:-1]).endswith(" status ongoing"):
+        raise ValueError(f"{item.id}: mate line ends early")
+    win = f" status win {winner} "
+    end = ref.state(item, line)
+    if win not in end:
+        raise ValueError(f"{item.id}: expected {winner} to win, got {end}")
+    reason = end.split(win, 1)[1]
+    if len(line) >= 2 and reason == "royal-capture":
+        prefix = line[:-2]
+        ref.position(item, prefix)
+        for reply in ref.legal():
+            suffix = [*prefix, reply]
+            state = ref.state(item, suffix)
+            if not state.endswith(" status ongoing"):
+                if win in state:
+                    continue
+                # The opposing side ended the game without losing.
+                return reason, True
+            if not any(ref.state(item, [*suffix, move]).endswith(win + "royal-capture")
+                       for move in ref.legal()):
+                return reason, True
+    return reason, False
+
+
+def kv(text):
+    out = {}
+    for token in text.split():
+        key, value = token.split("=", 1)
+        if not key or not value or key in out:
+            raise ValueError(f"invalid key/value in {text!r}")
+        out[key] = int(value) if value.isdecimal() else value
+    return out
+
+
+def parse_reply(item, hash_mib, goal, lines, stderr, wall_us, rss):
+    stats = []
+    stages = []
+    shortest = cook = None
+    for line in lines[:-1]:
+        match line.split(" ", 3):
+            case ["info", "string", "mate-stats", text]:
+                stats.append(kv(text))
+            case ["info", "string", "mate-stage", text]:
+                stage = kv(text)
+                if (set(stage) != {"name", "plies", "visits", "time_us"}
+                        or stage["name"] not in STAGES
+                        or any(not isinstance(stage[k], int) for k in ("plies", "visits", "time_us"))):
+                    raise ValueError(line)
+                stages.append(dict(stage, raw=line))
+            case ["info", "string", "mate-shortest", text] if shortest is None:
+                shortest = kv(text)
+            case ["info", "string", "mate-cook", text] if cook is None:
+                fields, sep, moves = text.partition(" moves ")
+                cook = kv(fields)
+                if sep:
+                    cook["moves"] = moves.split()
+            case ["info", "string", ("mate-shortest" | "mate-cook"), _]:
+                raise ValueError(f"{item.id}: duplicate {line}")
+    if len(stats) != 1:
+        raise ValueError(f"{item.id}: expected one mate-stats line")
+    stats, = stats
+    error = stats.get("error")
+    if error is not None:
+        if error not in ROOT_ERRORS or len(stats) != 1:
+            raise ValueError(f"{item.id}: {stats}")
+    elif set(stats) != set(STAT_KEYS):
+        raise ValueError(f"{item.id}: unexpected mate stats {stats}")
+    if stats.get("contradictions") or any(row and row.get("reason") == "contradiction"
+                                            for row in (stats, shortest, cook)):
+        raise ValueError(f"{item.id}: contradiction")
+    if goal == "any" and (stages or shortest or cook):
+        raise ValueError(f"{item.id}: unexpected shortest search output")
+    if any(a["visits"] > b["visits"] or a["time_us"] > b["time_us"] for a, b in zip(stages, stages[1:])):
+        raise ValueError(f"{item.id}: stage clock or visits went backwards")
+    moves = lines[-1].split()[1:]
+    conclusion = stats.get("verified", "unknown")
+    if conclusion == "mate":
+        if not moves or moves[0] in ("nomate", "timeout", "notimplemented"):
+            raise ValueError(f"{item.id}: missing mate line")
+        if shortest and len(moves) != shortest["plies"] and shortest["line"] == "restored":
+            raise ValueError(f"{item.id}: restored line has wrong length")
+    else:
+        expected = ["nomate"] if conclusion == "nomate" else ["timeout"]
+        if moves != expected:
+            raise ValueError(f"{item.id}: expected checkmate {expected}, got {moves}")
+        moves = []
+    diagnostic = [dict(kv(line.removeprefix("msdg-diag ")), raw=line)
+                  for line in stderr.splitlines() if line.startswith("msdg-diag ")]
+    return dict(id=item.id, hash_mib=hash_mib, rules=item.rules, stats=stats, error=error,
+                stages=stages, shortest=shortest, cook=cook, moves=moves, diag=diagnostic,
+                wall_us=wall_us, max_rss_kib=rss)
+
+
+def verify_replies(ref, items, results):
+    for item, result in zip(items, results, strict=True):
+        if result["moves"]:
+            reason, violation = replay(ref, item, result["moves"])
+            result.update(replay_verified=True, final_win_reason=reason,
+                          trailing_escape_violation=violation)
+            if violation:
+                raise ValueError(f"{item.id}: final check could be escaped")
+        cook = result["cook"]
+        if cook and cook["status"] == "found":
+            moves, ply = cook["moves"], cook["ply"]
+            main = result["moves"]
+            if (len(moves) != cook["plies"] or len(moves) > cook["limit"]
+                    or not 0 <= ply < min(len(main), len(moves)) or moves[:ply] != main[:ply]
+                    or moves[ply] != cook["move"] or moves[ply] == main[ply]):
+                raise ValueError(f"{item.id}: invalid cook line")
+            reason, violation = replay(ref, item, moves)
+            result.update(cook_replay_verified=True, cook_final_win_reason=reason,
+                          cook_trailing_escape_violation=violation)
+            if violation:
+                raise ValueError(f"{item.id}: final cook check could be escaped")
+
+
+def setup(engine, rules, cfg, hash_mib, eval_file, legacy_s):
+    engine.option("RuleSet", rules)
+    if not legacy_s:
+        engine.option("USI_Hash", 1)
+        engine.option("MateGoal", cfg.goal)
+    engine.option("EvalFile", eval_file)
+    engine.send("isready")
+    engine.until("readyok")
+    if not legacy_s:
+        engine.option("USI_Hash", hash_mib)
+
+
+def solve(engine, item, budget):
+    engine.position(item)
+    started = perf_counter_ns()
+    engine.send(f"go mate {budget}")
+    lines = engine.until("checkmate")
+    return lines, (perf_counter_ns() - started) // 1000
+
+
+def collect(args, cfg, hash_mib, items, *, fresh=False, env=None):
+    # Fixed lanes are deterministic, and each engine is pinned to just one core.
+    def work(core, lane):
+        rows = []
+        if cfg.persistent and not fresh:
+            with usi(args.engine, core, args.out.parent, env=env) as (engine, _):
+                setup(engine, "JCSA", cfg, hash_mib, args.eval_file, False)
+                rules = "JCSA"
+                for item in lane:
+                    if rules != item.rules:
+                        rules = item.rules
+                        engine.option("RuleSet", rules)
+                    lines, wall = solve(engine, item, cfg.budget)
+                    rows.append(parse_reply(item, hash_mib, cfg.goal, lines, engine.new_stderr(), wall, None))
+        else:
+            for item in lane:
+                with usi(args.engine, core, args.out.parent, rss=True, env=env) as (engine, time_path):
+                    setup(engine, item.rules, cfg, hash_mib, args.eval_file, args.cond == "S")
+                    lines, wall = solve(engine, item, cfg.budget)
+                    engine.finish()
+                    match = RSS_RE.search(time_path.read_text(encoding="utf-8"))
+                    if match is None:
+                        raise ValueError(f"{item.id}: GNU time did not report RSS")
+                    rows.append(parse_reply(item, hash_mib, cfg.goal, lines, engine.new_stderr(), wall, int(match[1])))
+        return rows
+
+    cores = args.cores[:len(items)]
+    with ThreadPoolExecutor(max_workers=len(cores)) as ex:
+        jobs = [ex.submit(work, core, items[i::len(cores)]) for i, core in enumerate(cores)]
+        by_id = {r["id"]: r for job in jobs for r in job.result()}
+    results = [by_id[item.id] for item in items]
+    with usi(args.referee_engine, cores[0], args.out.parent) as (ref, _):
+        verify_replies(ref, items, results)
+    return results
+
+
+def csv_rows(results):
+    for r in results:
+        by_name = {s["name"]: s for s in r["stages"]}
+        yield dict(id=r["id"], hash_mib=r["hash_mib"], rules=r["rules"],
+                   **{k: r["stats"].get(k) for k in STAT_KEYS}, error=r["error"],
+                   answer_len=len(r["moves"]), wall_us=r["wall_us"], max_rss_kib=r["max_rss_kib"],
+                   shortest_status=r["shortest"]["status"] if r["shortest"] else None,
+                   shortest_plies=r["shortest"]["plies"] if r["shortest"] else None,
+                   line_status=r["shortest"]["line"] if r["shortest"] else None,
+                   cook_status=r["cook"]["status"] if r["cook"] else None,
+                   upper_updates=sum(s["name"] == "upper" for s in r["stages"]),
+                   **{f"stage_{stage}_{key}": by_name[stage][key] if stage in by_name else None
+                      for stage in STAGES if stage != "upper" for key in ("plies", "visits", "time_us")},
+                   replay_verified=r.get("replay_verified", False),
+                   cook_replay_verified=r.get("cook_replay_verified", False))
+
+
+def outputs(prefix, results):
+    rows = list(csv_rows(results))
+    write_csv(prefix.with_name(prefix.name + ".csv"), list(rows[0]), rows)
+    write_csv(prefix.with_name(prefix.name + "-stages.csv"),
+              ["id", "hash_mib", "sequence", "name", "plies", "visits", "time_us", "raw"],
+              (dict(id=r["id"], hash_mib=r["hash_mib"], sequence=i, **s)
+               for r in results for i, s in enumerate(r["stages"], 1)))
+
+
+def parse_cores(text):
+    cores = tuple(map(int, text.split(",")))
+    if len(set(cores)) != len(cores) or not set(cores) <= os.sched_getaffinity(0):
+        raise argparse.ArgumentTypeError("cores must be distinct and available")
+    return cores
+
+
+def common_args(parser):
+    for arg in ("input", "referee-engine", "eval-file", "out"):
+        parser.add_argument(f"--{arg}", required=True, type=Path)
+    parser.add_argument("cond", choices=CONDS)
+    parser.add_argument("--hash", type=int, action="append")
+    parser.add_argument("--problem", action="append")
+
+
+def selection(args):
+    cfg = CONDS[args.cond]
+    hashes = args.hash if args.hash is not None else cfg.hashes
+    if len(set(hashes)) != len(hashes) or not set(hashes) <= set(cfg.hashes):
+        raise ValueError(f"{args.cond}: choose distinct hash sizes from {cfg.hashes}")
+    modes = []
+    for hash_mib in hashes:
+        items = load_positions(args.input, args.cond, cfg, hash_mib)
+        if args.problem is not None:
+            wanted = set(args.problem)
+            items = [item for item in items if item.id in wanted]
+            if len(items) != len(args.problem):
+                raise ValueError(f"{args.cond}/{hash_mib}: unknown or repeated problem ID")
+        modes.append((hash_mib, items))
+    return cfg, modes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    common_args(parser)
+    parser.add_argument("--engine", required=True, type=Path)
+    parser.add_argument("--cores", required=True, type=parse_cores)
+    args = parser.parse_args()
+    cfg, modes = selection(args)
+    if cfg.source == "matenro" and len(args.cores) != 1:
+        parser.error("S, V, MS and diag must use one core")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    prefix = args.out.with_name(f"{args.out.name}-cond-{args.cond.lower()}")
+    json_path = prefix.with_name(prefix.name + ".json")
+    csv_prefixes = ([prefix.with_name(f"{prefix.name}-{size}mib") for size, _ in modes]
+                    if args.cond == "C" else [prefix])
+    paths = [json_path, *(p.with_name(p.name + ".csv") for p in csv_prefixes),
+             *(p.with_name(p.name + "-stages.csv") for p in csv_prefixes)]
+    existing = [str(p) for p in paths if p.exists()]
+    if existing:
+        parser.error(f"output already exists: {', '.join(existing)}")
+    hashes = {key: sha256(getattr(args, key)) for key in ("input", "engine", "referee_engine", "eval_file")}
+    started = perf_counter_ns()
+    batches = [collect(args, cfg, size, items) for size, items in modes]
+    records = [r for batch in batches for r in batch]
+    for p, batch in zip(csv_prefixes, batches if args.cond == "C" else [records], strict=True):
+        outputs(p, batch)
+    write_json(json_path, dict(cond=args.cond, goal=cfg.goal, budget=cfg.budget, cores=args.cores,
+                               sha256=hashes, wall_us=(perf_counter_ns() - started) // 1000, records=records))
+    print(f"{json_path}: {len(records)} records")
+
+
+if __name__ == "__main__":
+    main()

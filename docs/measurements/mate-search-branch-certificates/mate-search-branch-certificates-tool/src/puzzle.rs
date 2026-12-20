@@ -50,6 +50,20 @@ impl Puzzle {
         Self::replay(builder.finish()?, line, |_, mv| Ok(mv), true)
     }
 
+    pub(crate) fn line(&self) -> impl Iterator<Item = InputResult<(usize, Move, String)>> + '_ {
+        self.positions
+            .iter()
+            .zip(&self.line)
+            .enumerate()
+            .map(|(index, (state, &mv))| {
+                let position = state.key.position();
+                let lion = position.lion_capture_square();
+                // Compare positions, not the move counter from an external SFEN.
+                let setup = sfen::SetupPosition::new(position, lion, 1)?;
+                Ok((index + 1, mv, sfen::to_extended_sfen(&setup)))
+            })
+    }
+
     pub(crate) fn from_usi(text: &str) -> InputResult<Self> {
         let (sfen, moves) = text.split_once('\n').ok_or("expected SFEN and USI moves")?;
         let initial = if sfen.split_whitespace().count() == 2 {

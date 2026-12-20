@@ -2,6 +2,8 @@ use std::hash::Hash;
 use std::mem::size_of;
 use std::time::Instant;
 
+use crate::resources::Memory;
+
 pub(crate) type Ply = u64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -93,6 +95,8 @@ pub(crate) enum Stop {
     VisitLimit,
     TimeLimit,
     VertexLimit,
+    EdgeLimit,
+    MemoryBudget,
     Allocation,
     IllegalMove,
     RefereeState,
@@ -104,6 +108,8 @@ impl Stop {
             Self::VisitLimit => "visit_limit",
             Self::TimeLimit => "retry_time_limit",
             Self::VertexLimit => "vertex_limit",
+            Self::EdgeLimit => "edge_limit",
+            Self::MemoryBudget => "memory_budget",
             Self::Allocation => "allocation_failed",
             Self::IllegalMove => "illegal_move",
             Self::RefereeState => "inconsistent_referee_state",
@@ -122,6 +128,8 @@ pub(crate) enum Stage {
 pub(crate) struct Visits {
     left: u64,
     retry_until: Option<Instant>,
+    pub(crate) memory_budget: Option<usize>,
+    shared_bytes: usize,
     pub(crate) search: u64,
     pub(crate) probe: u64,
     pub(crate) propagation: u64,
@@ -133,6 +141,8 @@ impl Visits {
         Self {
             left: limit,
             retry_until: None,
+            memory_budget: None,
+            shared_bytes: 0,
             search: 0,
             probe: 0,
             propagation: 0,
@@ -143,6 +153,20 @@ impl Visits {
     pub(crate) fn with_retry_deadline(mut self, deadline: Option<Instant>) -> Self {
         self.retry_until = deadline;
         self
+    }
+
+    pub(crate) fn with_memory_budget(mut self, budget: Option<usize>, shared_bytes: usize) -> Self {
+        self.memory_budget = budget;
+        self.shared_bytes = shared_bytes;
+        self
+    }
+
+    pub(crate) fn set_shared_bytes(&mut self, bytes: usize) {
+        self.shared_bytes = bytes;
+    }
+
+    pub(crate) fn generator_memory(&self) -> Memory {
+        Memory::new(self.memory_budget, self.shared_bytes)
     }
 
     pub(crate) fn charge(&mut self, stage: Stage) -> Result<(), Stop> {

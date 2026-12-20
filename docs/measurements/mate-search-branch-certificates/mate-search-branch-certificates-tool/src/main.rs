@@ -1,5 +1,7 @@
 #![recursion_limit = "256"]
 
+#[cfg(feature = "alloc-diagnostics")]
+mod alloc_diagnostics;
 mod chu;
 mod dfpn_replies;
 mod diagnose;
@@ -9,35 +11,39 @@ mod pn;
 mod probe;
 mod profile;
 mod puzzle;
+mod resources;
 mod retro;
 mod verify;
 
 use std::collections::HashSet;
 use std::error::Error;
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{self, Write};
+use std::mem::size_of;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use minase_core::Move;
 use serde_json::{Value, json};
 
-use graph::{Board, Branch, Ply, Visits};
+use graph::{Board, Branch, Ply, Visits, key_bytes};
 use hints::{HintMode, Hints};
 use puzzle::{Puzzle, csv_move, encode_move, format_move};
 use retro::{ExitMode, Frontier, Options, PnNumbers, PnStall, ReplyOrder, SearchEnd, Strategy};
-use verify::{CheckStats, Claim, Rejection, ReplyTrace, Sharing, Verifier};
+use verify::{CheckStats, Claim, Rejection, Sharing, Verifier};
 
 const USAGE: &str = "\
 Usage:
   mate-search-defence-graphs-phase1 single [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE
   mate-search-defence-graphs-phase1 batch|finite|diagnose [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE [PLY MOVE ...]
   mate-search-defence-graphs-phase1 all [OPTIONS] PUZZLE VISITS VERTICES
-  mate-search-defence-graphs-phase1 list [--input audit|usi] PUZZLE
+  mate-search-defence-graphs-phase1 list|line [--input audit|usi] PUZZLE
+  mate-search-defence-graphs-phase1 sizes
   mate-search-defence-graphs-phase1 dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
          --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
-         --retry-seconds SECONDS --early-arrivals expand|line|line-and-shared
+         --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N
+         --early-arrivals expand|line|line-and-shared
          --short-mates rank|close-one --pn-stall graph|sweep --pn-numbers sum|weak
          --reply-hints off|line|checked|line-and-checked --input audit|usi --finite-after-win off|on
 MOVE uses lower.csv encoding: from,to,mid,promote.
@@ -79,6 +85,8 @@ struct Campaign {
     usi_input: bool,
     retry_visits: Option<u64>,
     retry_seconds: Option<u64>,
+    retry_plies: Option<Vec<Ply>>,
+    memory_budget: Option<usize>,
     early_arrivals: EarlyArrivals,
 }
 
@@ -91,6 +99,7 @@ struct Attempt {
     vertices: usize,
     options: Options,
     early_arrivals: EarlyArrivals,
+    memory_budget: Option<usize>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -98,18 +107,44 @@ fn main() -> Result<(), Box<dyn Error>> {
     let [mode, args @ ..] = args.as_slice() else {
         return Err(USAGE.into());
     };
+    let mode = utf8(mode)?;
     if mode == "dfpn-check" {
         return dfpn_replies::run(args);
     }
+    if mode == "sizes" {
+        if !args.is_empty() {
+            return Err(USAGE.into());
+        }
+        let mut output = io::stdout().lock();
+        serde_json::to_writer(&mut output, &sizes())?;
+        writeln!(output)?;
+        return Ok(());
+    }
     let (campaign, args) = parse_options(args)?;
     let options = campaign.options;
-    let mode = utf8(mode)?;
-    if mode == "list" {
+    if campaign.retry_plies.is_some()
+        && (campaign.retry_visits.is_none() || !matches!(mode, "all" | "batch"))
+    {
+        return Err("--retry-plies requires --retry-visits and all or batch mode".into());
+    }
+    if matches!(mode, "list" | "line") {
         let [path] = args else {
             return Err(USAGE.into());
         };
         let puzzle = read_puzzle(path, campaign.usi_input)?;
-        let mut output = std::io::stdout().lock();
+        let mut output = io::stdout().lock();
+        if mode == "line" {
+            for entry in puzzle.line() {
+                let (ply, mv, position) = entry?;
+                serde_json::to_writer(&mut output, &json!({
+                    "ply": ply,
+                    "move": format_move(mv),
+                    "position": position,
+                }))?;
+                writeln!(output)?;
+            }
+            return Ok(());
+        }
         for (ply, departure) in puzzle.departures(&puzzle.board) {
             serde_json::to_writer(
                 &mut output,
@@ -226,7 +261,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut hints = Hints::new();
     if options.reply_hints.line() {
         for (check, reply) in puzzle.line_replies() {
-            hints.add(check, reply);
+            hints.add(check, reply).map_err(|stop| stop.code())?;
         }
     }
     let mut pending = branches;
@@ -261,6 +296,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 vertices,
                 options,
                 early_arrivals: campaign.early_arrivals,
+                memory_budget: campaign.memory_budget,
             };
             let mut row = if let Some((records, prefix)) = &mut audit {
                 let record = records
@@ -294,7 +330,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                     |_, _, _| {},
                 )
             };
-            if limit == visits && campaign.retry_visits.is_some() && row["result"] != "verified" {
+            if limit == visits
+                && campaign.retry_visits.is_some()
+                && row["result"] != "verified"
+                && campaign
+                    .retry_plies
+                    .as_ref()
+                    .is_none_or(|plies| plies.binary_search(&ply).is_ok())
+            {
                 retry.push((ply, departure));
             }
             row["move"] = json!(format_move(departure));
@@ -305,9 +348,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             } else {
                 json!(verifier.distinct())
             };
+            resources::sample_process(&mut row["resources"])?;
             serde_json::to_writer(&mut output, &row)?;
             writeln!(output)?;
             output.flush()?;
+        }
+        if campaign.retry_plies.is_some() {
+            retry.sort_by_key(|&(ply, _)| ply);
         }
         pending = retry;
     }
@@ -326,7 +373,7 @@ fn read_puzzle(path: &OsString, usi_input: bool) -> Result<Puzzle, Box<dyn Error
 fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {
     let mut campaign = Campaign::default();
     let options = &mut campaign.options;
-    let mut seen = [false; 16];
+    let mut seen = [false; 18];
     while let [flag, rest @ ..] = args {
         if !flag.as_encoded_bytes().starts_with(b"--") {
             break;
@@ -449,6 +496,19 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
                 campaign.finite_after_win = value == "on";
                 15
             }
+            ("--memory-budget-mib", value) => {
+                campaign.memory_budget = Some(
+                    value
+                        .parse::<usize>()?
+                        .checked_mul(1 << 20)
+                        .ok_or("memory budget is too large")?,
+                );
+                16
+            }
+            ("--retry-plies", value) => {
+                campaign.retry_plies = Some(parse_retry_plies(value)?);
+                17
+            }
             (flag, value) => return Err(format!("unknown option or value: {flag} {value}").into()),
         };
         if std::mem::replace(&mut seen[slot], true) {
@@ -457,6 +517,29 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
         args = tail;
     }
     Ok((campaign, args))
+}
+
+fn parse_retry_plies(value: &str) -> Result<Vec<Ply>, Box<dyn Error>> {
+    let mut plies = value
+        .split(',')
+        .map(str::parse::<Ply>)
+        .collect::<Result<Vec<_>, _>>()?;
+    plies.sort_unstable();
+    if plies.first() == Some(&0) || plies.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err("--retry-plies requires distinct positive ply numbers".into());
+    }
+    Ok(plies)
+}
+
+fn sizes() -> Value {
+    json!({
+        "key": size_of::<chu::Key>(),
+        "key_allocation": key_bytes::<chu::Key>(),
+        "move": size_of::<Move>(),
+        "pn": pn::sizes::<chu::Chu>(),
+        "retro": retro::sizes::<chu::Chu>(),
+        "verifier": verify::sizes::<chu::Chu>(),
+    })
 }
 
 fn utf8(arg: &OsString) -> Result<&str, Box<dyn Error>> {
@@ -502,8 +585,14 @@ fn solve<B: Board>(
         vertices,
         options,
         early_arrivals,
+        memory_budget,
     } = attempt;
-    let mut visits = Visits::new(limit).with_retry_deadline(retry_until);
+    let mut visits = Visits::new(limit)
+        .with_retry_deadline(retry_until)
+        .with_memory_budget(
+            memory_budget,
+            verifier.resource_bytes() + hints.resource_bytes(),
+        );
     let strategy_for = |deadline: Option<Ply>| {
         if deadline.is_some() {
             Strategy::Retro
@@ -569,13 +658,16 @@ fn solve<B: Board>(
         measure(|| generate(deadline, early_arrivals, &mut visits));
     let mut prior_vertices = 0;
     let mut prior_peak = 0;
+    let mut prior_resource_peak = 0;
     let mut prior_early_terminals = 0;
     let retry_after_early_arrival = if generated.end == SearchEnd::AttackerWinWithEarlyArrival {
         let spent = visits.search + visits.probe + visits.propagation;
         let first_seconds = generation_seconds;
         prior_vertices = generated.stats.vertices;
         prior_peak = generated.stats.peak_bytes;
+        prior_resource_peak = generated.stats.resources.peak_bytes;
         prior_early_terminals = generated.stats.pn_early_terminals;
+        let resources = generated.stats.resources.report();
         // Do not keep the generated reply map or add to the branch budget.
         drop(generated);
         let (ordinary, seconds) =
@@ -588,6 +680,7 @@ fn solve<B: Board>(
             "vertices": prior_vertices,
             "early_terminals": prior_early_terminals,
             "generation_seconds": first_seconds,
+            "resources": resources,
         }))
     } else {
         None
@@ -601,9 +694,11 @@ fn solve<B: Board>(
             "visits": visits.search + visits.probe + visits.propagation,
             "vertices": prior_vertices + generated.stats.vertices,
             "generation_seconds": generation_seconds,
+            "resources": generated.stats.resources.report(),
         });
         prior_vertices += generated.stats.vertices;
         prior_peak = prior_peak.max(generated.stats.peak_bytes);
+        prior_resource_peak = prior_resource_peak.max(generated.stats.resources.peak_bytes);
         prior_early_terminals += generated.stats.pn_early_terminals;
         drop(generated);
         deadline = Some(bound);
@@ -631,38 +726,19 @@ fn solve<B: Board>(
         SearchEnd::Stopped(stop) => (stop.code(), None),
     };
     let mut verification_seconds = 0.0;
-    let mut temporary_hint_bytes = 0;
     let mut checked_stats = CheckStats::default();
     let mut rejected_at = None;
     let (result, reason) = if let Some(claim) = claim {
         let (checked, seconds) = measure(|| {
-            if !options.reply_hints.checked() {
-                return verifier.check(
-                    board,
-                    branch,
-                    |key| generated.replies.get(key).copied(),
-                    claim,
-                    vertices,
-                    &mut visits,
-                );
-            }
-            let mut from_branch = Hints::new();
-            let checked = verifier.check_with_trace(
+            verifier.check_with_hints(
                 board,
                 branch,
-                ReplyTrace {
-                    select: |key: &B::Key| generated.replies.get(key).copied(),
-                    observe: |check, reply| from_branch.add(check, reply),
-                },
+                |key| generated.replies.get(key).copied(),
                 claim,
                 vertices,
                 &mut visits,
-            );
-            temporary_hint_bytes = from_branch.bytes();
-            if checked.result.is_ok() {
-                hints.extend(from_branch);
-            }
-            checked
+                Some((hints, options.reply_hints.checked())),
+            )
         });
         verification_seconds = seconds;
         checked_stats = checked.stats;
@@ -711,6 +787,18 @@ fn solve<B: Board>(
     };
     let verification_peak = checked_stats.peak_bytes + generated.reply_bytes();
     let stats = generated.stats;
+    let mut resources = stats.resources.report();
+    resources["counted_peak_bytes"] = json!(
+        stats
+            .resources
+            .peak_bytes
+            .max(prior_resource_peak)
+            .max(checked_stats.resource_peak_bytes)
+    );
+    resources["verifier_entries"] = json!(verifier.distinct());
+    resources["verifier_bytes"] = json!(verifier.resource_bytes());
+    resources["hints_entries"] = json!(hints.len());
+    resources["hints_bytes"] = json!(hints.resource_bytes());
     let verification_profile = profile::take();
     #[cfg(feature = "arrival-diagnostics")]
     let arrival_diagnostics = stats.arrival_diagnostics;
@@ -774,7 +862,8 @@ fn solve<B: Board>(
         "reply_hint_table_bytes": hints.bytes(),
         "reusable_verified_vertices": verifier.reusable(),
         "peak_estimated_bytes": (stats.peak_bytes.max(prior_peak) + shared_before)
-            .max(verification_peak + verifier.bytes() + hints.bytes() + temporary_hint_bytes),
+            .max(verification_peak + verifier.bytes() + hints.bytes() + checked_stats.temporary_hint_bytes),
+        "resources": resources,
         "generation_seconds": generation_seconds,
         "verification_seconds": verification_seconds,
         "generation_profile": generation_profile,

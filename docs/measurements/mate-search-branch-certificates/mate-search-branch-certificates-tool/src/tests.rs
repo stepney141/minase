@@ -115,6 +115,53 @@ fn inspect(
 }
 
 #[test]
+fn memory_budget_checks_exact_boundary_and_overflow() {
+    use crate::resources::fits;
+
+    assert!(fits(6, 4, 10), "an exact fit must be permitted");
+    assert!(!fits(6, 5, 10), "one excess byte must be rejected");
+    assert!(!fits(usize::MAX, 1, usize::MAX), "overflow must be rejected");
+}
+
+#[test]
+fn generators_stop_before_allocating_a_vertex_over_budget() {
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
+    let before = entry();
+    let visits = || Visits::new(100).with_memory_budget(Some(1), 0);
+    let retro = retro::generate(
+        &graph,
+        &branch(&before, |_| None),
+        |_, _, _| {},
+        Options::default(),
+        None,
+        20,
+        &mut visits(),
+    );
+    let pn = pn::generate(
+        &graph,
+        &Branch {
+            before: &before,
+            departure: 0,
+            ply: 1,
+            exit: |_: &usize| None,
+        },
+        |_, _, _| {},
+        pn::Guide {
+            only_reply: |_: &usize| Ok(None),
+            hints: None,
+            reply_candidates: None,
+        },
+        Options::default(),
+        20,
+        &mut visits(),
+    );
+    for result in [retro, pn] {
+        assert_eq!(result.end, SearchEnd::Stopped(Stop::MemoryBudget));
+        assert_eq!(result.stats.resources.vertices_capacity, 0);
+    }
+}
+
+#[test]
 fn closed_cycle_needs_no_terminal_leaf() {
     // The departing check reaches D1, whose reply reaches A2. Its only check returns to D1.
     let graph = Tiny(&[
@@ -485,8 +532,8 @@ fn a_reply_seen_in_an_unfinished_verification_is_not_learned() {
 fn a_hinted_reply_does_not_exclude_an_unhinted_escape() {
     let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe), (2, Win)])]);
     let mut hints = Hints::new();
-    hints.add(0, 3); // Not legal here.
-    hints.add(0, 2);
+    hints.add(0, 3).unwrap(); // Not legal here.
+    hints.add(0, 2).unwrap();
     let result = pn::generate(
         &graph,
         &pn_branch(&entry(), |_| None, false),

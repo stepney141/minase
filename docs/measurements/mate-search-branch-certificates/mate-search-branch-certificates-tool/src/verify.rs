@@ -6,7 +6,9 @@ use std::rc::Rc;
 use crate::graph::{
     Board, Branch, Landing, Ply, Role, Stage, Stop, Visits, key_bytes, table_bytes, travel,
 };
+use crate::hints::Hints;
 use crate::profile::{Work, time};
+use crate::resources::{Memory, hash_bytes};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Claim {
@@ -41,16 +43,13 @@ pub(crate) struct CheckStats {
     pub(crate) deadline_leaves: u64,
     pub(crate) deepest_ply: Ply,
     pub(crate) peak_bytes: usize,
+    pub(crate) resource_peak_bytes: usize,
+    pub(crate) temporary_hint_bytes: usize,
 }
 
 pub(crate) struct Checked {
     pub(crate) result: Result<(), Rejection>,
     pub(crate) stats: CheckStats,
-}
-
-pub(crate) struct ReplyTrace<Select, Observe> {
-    pub(crate) select: Select,
-    pub(crate) observe: Observe,
 }
 
 struct Pending<B: Board> {
@@ -120,13 +119,11 @@ impl Witnesses {
 
     // Reserve before publishing any new witness from the branch. An allocation
     // error must not leave a partially registered certificate.
-    fn prepare(&mut self, witness: Witness) -> Result<(), Stop> {
+    fn prepare(&mut self, witness: Witness, memory: &mut Memory) -> Result<(), Stop> {
         match self {
             Self::One(old) if !old.dominates(witness) && !witness.dominates(*old) => {
                 let mut candidates = Vec::new();
-                candidates
-                    .try_reserve_exact(2)
-                    .map_err(|_| Stop::Allocation)?;
+                memory.reserve_vec_exact(&mut candidates, 2)?;
                 candidates.push(*old);
                 *self = Self::Several(candidates);
             }
@@ -135,7 +132,7 @@ impl Witnesses {
                     .iter()
                     .any(|&old| old.dominates(witness) || witness.dominates(old)) =>
             {
-                candidates.try_reserve(1).map_err(|_| Stop::Allocation)?;
+                memory.reserve_vec(candidates, 1)?;
             }
             _ => {}
         }
@@ -179,6 +176,16 @@ impl<K: Eq + Hash> Default for Verifier<K> {
     }
 }
 
+pub(crate) fn sizes<B: Board>() -> serde_json::Value {
+    serde_json::json!({
+        "shared_entry": size_of::<(Rc<B::Key>, Witnesses)>(),
+        "witness": size_of::<Witness>(),
+        "pending": size_of::<Pending<B>>(),
+        "seen_entry": size_of::<(Rc<B::Key>, Ply)>(),
+        "hint_entry": size_of::<((B::Move, B::Move), u64)>(),
+    })
+}
+
 impl<K: Eq + Hash> Verifier<K> {
     pub(crate) fn new(sharing: Sharing) -> Self {
         Self {
@@ -213,6 +220,12 @@ impl<K: Eq + Hash> Verifier<K> {
             + self.extra_bytes
     }
 
+    pub(crate) fn resource_bytes(&self) -> usize {
+        self.distinct() * key_bytes::<K>()
+            + hash_bytes::<Rc<K>, Witnesses>(self.accepted.capacity())
+            + self.extra_bytes
+    }
+
     pub(crate) fn check<B: Board<Key = K>>(
         &mut self,
         board: &B,
@@ -222,27 +235,18 @@ impl<K: Eq + Hash> Verifier<K> {
         capacity: usize,
         visits: &mut Visits,
     ) -> Checked {
-        self.check_with_trace(
-            board,
-            branch,
-            ReplyTrace {
-                select: reply,
-                observe: |_, _| {},
-            },
-            claim,
-            capacity,
-            visits,
-        )
+        self.check_with_hints(board, branch, reply, claim, capacity, visits, None)
     }
 
-    pub(crate) fn check_with_trace<B: Board<Key = K>>(
+    pub(crate) fn check_with_hints<B: Board<Key = K>>(
         &mut self,
         board: &B,
         branch: &Branch<'_, B, impl Fn(&K) -> Option<Ply>>,
-        replies: ReplyTrace<impl Fn(&K) -> Option<B::Move>, impl FnMut(B::Move, B::Move)>,
+        replies: impl Fn(&K) -> Option<B::Move>,
         claim: Claim,
         capacity: usize,
         visits: &mut Visits,
+        mut hints: Option<(&mut Hints<B::Move>, bool)>,
     ) -> Checked {
         let mut queue = Queue {
             pending: VecDeque::new(),
@@ -252,17 +256,43 @@ impl<K: Eq + Hash> Verifier<K> {
             capacity,
             stats: CheckStats::default(),
         };
-        let mut result = queue.run(board, branch, replies, self, visits);
-        if result.is_ok() && self.sharing != Sharing::Off {
-            let timed = queue.stats.timed_shared_exits != 0
-                || queue
-                    .stats
-                    .exit_targets
-                    .range(branch.ply..)
-                    .next()
-                    .is_some();
-            let reusable = matches!(claim, Claim::Closed).then_some((branch.ply, timed));
-            result = self.register(queue.seen, reusable).map_err(Rejection::from);
+        let collect = hints.as_ref().is_some_and(|(_, collect)| *collect);
+        let mut from_branch = Hints::new();
+        let mut memory = Memory::new(
+            visits.memory_budget,
+            self.resource_bytes() + hints.as_ref().map_or(0, |(table, _)| table.resource_bytes()),
+        );
+        let result = (|| {
+            queue.run(
+                board,
+                branch,
+                replies,
+                self,
+                visits,
+                collect.then_some(&mut from_branch),
+            )?;
+            // Either both tables receive information from a checked branch or
+            // neither does. Reserve the hint table before publishing witnesses.
+            if let Some((table, true)) = hints.as_mut() {
+                table.prepare_extend(&from_branch, &mut memory)?;
+            }
+            if self.sharing != Sharing::Off {
+                let timed = queue.stats.timed_shared_exits != 0
+                    || queue
+                        .stats
+                        .exit_targets
+                        .range(branch.ply..)
+                        .next()
+                        .is_some();
+                let reusable = matches!(claim, Claim::Closed).then_some((branch.ply, timed));
+                self.register(std::mem::take(&mut queue.seen), reusable, &mut memory)?;
+            }
+            Ok(())
+        })();
+        queue.stats.temporary_hint_bytes = from_branch.bytes();
+        queue.stats.resource_peak_bytes = memory.peak;
+        if result.is_ok() && let Some((table, true)) = hints {
+            table.extend(from_branch);
         }
         Checked {
             result,
@@ -274,6 +304,7 @@ impl<K: Eq + Hash> Verifier<K> {
         &mut self,
         seen: HashMap<Rc<K>, Ply>,
         reusable: Option<(Ply, bool)>,
+        memory: &mut Memory,
     ) -> Result<(), Stop> {
         let mut added = 0;
         let stamp = |(branch, timed), ply| Witness {
@@ -284,16 +315,17 @@ impl<K: Eq + Hash> Verifier<K> {
             if let Some(witnesses) = self.accepted.get_mut(key) {
                 if let Some(origin) = reusable {
                     let before = witnesses.extra_bytes();
-                    witnesses.prepare(stamp(origin, ply))?;
+                    witnesses.prepare(stamp(origin, ply), memory)?;
                     self.extra_bytes += witnesses.extra_bytes() - before;
                 }
             } else {
                 added += 1;
             }
         }
-        self.accepted
-            .try_reserve(added)
-            .map_err(|_| Stop::Allocation)?;
+        memory.reserve_map(&mut self.accepted, added)?;
+        let new_keys = added * key_bytes::<K>();
+        memory.check(new_keys)?;
+        memory.add(new_keys);
         for (key, ply) in seen {
             let witnesses = self.accepted.entry(key).or_default();
             if let Some(origin) = reusable {
@@ -311,9 +343,10 @@ impl<B: Board> Queue<B> {
         &mut self,
         board: &B,
         branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Ply>>,
-        mut replies: ReplyTrace<impl Fn(&B::Key) -> Option<B::Move>, impl FnMut(B::Move, B::Move)>,
+        replies: impl Fn(&B::Key) -> Option<B::Move>,
         verifier: &Verifier<B::Key>,
         visits: &mut Visits,
+        mut hints: Option<&mut Hints<B::Move>>,
     ) -> Result<(), Rejection> {
         let mut before = board.resume(&branch.before.key, branch.before.grace.as_deref());
         let landing = travel(board, &mut before, branch.departure, visits, Stage::Check)?;
@@ -338,14 +371,16 @@ impl<B: Board> Queue<B> {
                     }
                 }
                 Role::Defend => {
-                    let mv = time(Work::Lookup, || (replies.select)(&key))
+                    let mv = time(Work::Lookup, || replies(&key))
                         .ok_or(Rejection::MissingReply { ply })?;
                     let landing = match travel(board, &mut cursor, mv, visits, Stage::Check) {
                         Err(Stop::IllegalMove) => return Err(Rejection::IllegalReply { ply }),
                         other => other?,
                     };
                     self.stats.edges += 1;
-                    (replies.observe)(last_move, mv);
+                    if let Some(table) = &mut hints {
+                        table.add(last_move, mv)?;
+                    }
                     self.receive(landing, mv, ply + 1, branch, verifier)?;
                 }
             }

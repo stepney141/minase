@@ -13,7 +13,6 @@ HARD_PLIES = {551, 753, 901, 1079}
 DEADLINE = 3256
 EASY_COUNT = 50
 RECOVERY_COUNT = 30
-MAX_MIB = 7 * 1024
 SETTINGS = {
     "retro": ("retro", ()),
     "retro-short": ("retro", ("--short-depth", "3")),
@@ -209,8 +208,9 @@ def run(args, suite, expected, setting, sharing):
     is_diagnosis = args.experiment == "diagnose"
     visits = args.all_visits if is_all else args.easy_visits if suite == "easy" else args.hard_visits
     argv = [
-        "compute", *cpu, "/usr/bin/time", "-f", "%M %e", "-o", str(timing),
-        "prlimit", f"--as={args.max_mib * 1024**2}", "--", str(args.binary),
+        "/usr/bin/time", "-f", "%M %e", "-o", str(timing),
+        "systemd-run", "--user", "--scope", "--slice=compute.slice",
+        "-p", "MemoryMax=16G", "-p", "MemorySwapMax=0", "--", *cpu, str(args.binary),
         "all" if is_all else "diagnose" if is_diagnosis else "batch",
         "--strategy", strategy, "--exit", args.exit_mode, "--frontier", "dfs",
         "--reply-order", "closing", "--sharing", sharing,
@@ -253,7 +253,7 @@ def run(args, suite, expected, setting, sharing):
     summary["cpu"] = args.cpu
     summary["exit_mode"] = args.exit_mode
     summary["early_arrivals"] = args.early_arrivals
-    summary["address_limit_mib"] = args.max_mib
+    summary["cgroup_memory_max_mib"] = 16 * 1024
     if is_diagnosis:
         summary["audit"] = {
             field: sum(row["audit"][field] for row in rows)
@@ -272,7 +272,7 @@ def main():
     parser.add_argument("binary", type=lambda value: Path(value).resolve(strict=True))
     parser.add_argument("audit", type=lambda value: Path(value).resolve(strict=True))
     parser.add_argument("out", type=lambda value: Path(value).resolve(), help="new output directory")
-    parser.add_argument("--cpu", type=int, choices=(6, 7), required=True)
+    parser.add_argument("--cpu", type=int, required=True)
     parser.add_argument("--experiment", choices=("diagnose", "sample", "all"), required=True)
     parser.add_argument("--setting", choices=SETTINGS, action="append")
     parser.add_argument("--suite", choices=("easy", "hard", "recovery", "recoverable"), action="append")
@@ -281,7 +281,6 @@ def main():
     parser.add_argument("--sharing", choices=("off", "count", "exits"), action="append")
     parser.add_argument("--exit-mode", choices=("prefix", "timed"), default="prefix")
     parser.add_argument("--early-arrivals", choices=("expand", "line", "line-and-shared"), default="expand")
-    parser.add_argument("--max-mib", type=int, default=MAX_MIB)
     parser.add_argument("--easy-visits", type=int, default=200_000)
     parser.add_argument("--hard-visits", type=int, default=20_000_000)
     parser.add_argument("--all-visits", type=int, default=2_000_000)
@@ -296,8 +295,8 @@ def main():
         parser.error("visit and vertex limits must be positive")
     if args.retry_visits <= args.all_visits or args.finite_window < 0:
         parser.error("retry-visits must exceed all-visits; finite-window cannot be negative")
-    if not 0 < args.max_mib <= MAX_MIB:
-        parser.error(f"max-mib must be in 1..={MAX_MIB}")
+    if args.cpu < 0:
+        parser.error("cpu must be a logical CPU number")
     if args.retry_seconds is not None and (args.experiment != "all" or args.retry_seconds <= 0):
         parser.error("retry-seconds must be positive and is only used for the all experiment")
     if args.experiment == "all" and (not args.setting or len(args.setting) != 1):

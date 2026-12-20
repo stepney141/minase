@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use crate::graph::table_bytes;
+use crate::graph::{Stop, table_bytes};
+use crate::resources::{Memory, hash_bytes};
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(crate) enum HintMode {
@@ -42,8 +43,23 @@ impl<M: Copy + Eq + Hash> Hints<M> {
         }
     }
 
-    pub(crate) fn add(&mut self, check: M, reply: M) {
-        *self.counts.entry((check, reply)).or_default() += 1;
+    pub(crate) fn add(&mut self, check: M, reply: M) -> Result<(), Stop> {
+        if let Some(count) = self.counts.get_mut(&(check, reply)) {
+            *count += 1;
+        } else {
+            self.counts.try_reserve(1).map_err(|_| Stop::Allocation)?;
+            self.counts.insert((check, reply), 1);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn prepare_extend(&mut self, other: &Self, memory: &mut Memory) -> Result<(), Stop> {
+        let added = other
+            .counts
+            .keys()
+            .filter(|pair| !self.counts.contains_key(*pair))
+            .count();
+        memory.reserve_map(&mut self.counts, added)
     }
 
     pub(crate) fn extend(&mut self, other: Self) {
@@ -65,6 +81,14 @@ impl<M: Copy + Eq + Hash> Hints<M> {
             }
         }
         best
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.counts.len()
+    }
+
+    pub(crate) fn resource_bytes(&self) -> usize {
+        hash_bytes::<(M, M), u64>(self.counts.capacity())
     }
 
     pub(crate) fn bytes(&self) -> usize {

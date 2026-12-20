@@ -9,6 +9,7 @@ use crate::graph::{
 use crate::hints::Hints;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
+use crate::resources::{GraphResources, Memory, hash_bytes};
 use crate::retro::{Generated, Options, PnNumbers, PnStall, SearchEnd, SearchStats};
 
 // A zero count is reserved for a solved outcome. Saturate unresolved work below infinity.
@@ -144,11 +145,20 @@ struct Search<'a, B: Board, Exit, Restrict> {
     early_terminals: usize,
     revision: u64,
     grace_bytes: usize,
+    memory: Memory,
     stats: SearchStats,
     #[cfg(feature = "arrival-diagnostics")]
     root_choices: HashMap<Id, [u64; 2]>,
     #[cfg(feature = "arrival-diagnostics")]
     repeated_descents: u64,
+}
+
+pub(crate) fn sizes<B: Board>() -> serde_json::Value {
+    serde_json::json!({
+        "vertex": size_of::<Node<B>>(),
+        "edge": size_of::<Edge<B::Move>>(),
+        "index_entry": size_of::<(Rc<B::Key>, Id)>(),
+    })
 }
 
 pub(crate) fn generate<B: Board>(
@@ -177,6 +187,7 @@ pub(crate) fn generate<B: Board>(
         early_terminals: 0,
         revision: 1,
         grace_bytes: 0,
+        memory: visits.generator_memory(),
         stats: SearchStats::default(),
         #[cfg(feature = "arrival-diagnostics")]
         root_choices: HashMap::new(),
@@ -230,6 +241,19 @@ pub(crate) fn generate<B: Board>(
         }
         search.stats.arrival_diagnostics = Some(diagnostics);
     }
+    search.stats.resources = GraphResources {
+        vertices_len: search.nodes.len(),
+        vertices_capacity: search.nodes.capacity(),
+        timed_vertices_capacity: 0,
+        edges_len: search.edges.len(),
+        edges_capacity: search.edges.capacity(),
+        stacked_edges: search.edges.len(),
+        index_len: search.index.len(),
+        index_capacity: search.index.capacity(),
+        index_bytes: hash_bytes::<Rc<B::Key>, Id>(search.index.capacity()),
+        vertex_key_bytes: search.nodes.len() * key_bytes::<B::Key>(),
+        peak_bytes: search.memory.peak,
+    };
     Generated {
         end,
         replies,
@@ -359,14 +383,19 @@ impl<
             return Err(Stop::VertexLimit);
         }
         let id = self.nodes.len() as Id;
-        let key = Rc::new(state.key);
+        self.memory.reserve_vec(&mut self.nodes, 1)?;
         if merge {
-            self.index.try_reserve(1).map_err(|_| Stop::Allocation)?;
+            self.memory.reserve_map(&mut self.index, 1)?;
+        }
+        let bytes = key_bytes::<B::Key>();
+        self.memory.check(bytes)?;
+        let key = Rc::new(state.key);
+        self.memory.add(bytes);
+        if merge {
             self.index.insert(Rc::clone(&key), id);
         } else {
             self.grace_bytes += size_of::<B::Cursor>();
         }
-        self.nodes.try_reserve(1).map_err(|_| Stop::Allocation)?;
         let timed = match earliest_exit {
             Some(exit) if exit.early_loses => Timed::Terminal(exit.earliest),
             Some(exit) if exit.earliest <= ply => Timed::Held(exit.earliest),
@@ -693,12 +722,10 @@ impl<
             }
         };
         let first = self.edges.len();
-        if first + list.len() >= LOST as usize {
-            return Err(Stop::VertexLimit);
+        if list.len() >= LOST as usize - first {
+            return Err(Stop::EdgeLimit);
         }
-        self.edges
-            .try_reserve(list.len())
-            .map_err(|_| Stop::Allocation)?;
+        self.memory.reserve_vec(&mut self.edges, list.len())?;
         self.edges.extend(list.iter().map(|&mv| Edge {
             mv,
             target,
