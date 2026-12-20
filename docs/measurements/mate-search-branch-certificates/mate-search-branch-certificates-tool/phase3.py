@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from collections import Counter
 from collections.abc import Iterable
 import csv
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ COMMON_OPTIONS = (
     "--sharing", "exits", "--early-arrivals", "expand", "--pn-stall", "sweep",
     "--reply-hints", "line-and-checked", "--finite-window", "12", "--memory-budget-mib", "14336",
 )
+MEMORY_CANDIDATES = ("segmented", "packed", "regenerate")
+STAGE1_CANDIDATES = tuple(f"{name}-stage1" for name in MEMORY_CANDIDATES)
 CANDIDATE_OPTIONS = {
     "baseline": (),
     "reply-order": ("--pn-reply-order", "closing"),
@@ -25,8 +28,11 @@ CANDIDATE_OPTIONS = {
     "packed": ("--keys", "packed"),
     "regenerate": ("--untried-replies", "regenerate"),
 }
+CANDIDATE_OPTIONS["combined"] = tuple(
+    option for name in MEMORY_CANDIDATES for option in CANDIDATE_OPTIONS[name]
+)
+CANDIDATE_OPTIONS.update((f"{name}-stage1", CANDIDATE_OPTIONS[name]) for name in MEMORY_CANDIDATES)
 LINE_REACH = ("line-reach", "line-reach-baseline")
-MEMORY_CANDIDATES = ("segmented", "packed", "regenerate")
 GRAPH_STOPS = {"vertex_limit", "memory_budget", "edge_limit"}
 CLASSES = ("graph_size", "visits_only", "other")
 KINDS = ("targets", "controls")
@@ -38,6 +44,19 @@ TARGETS_FIELDS = (
     "ply", "move", "class", "reason", "round", "vertices", "visits", "prior_certificate",
     "counted_peak_bytes", "visit_limit", "vertex_limit",
 )
+
+
+@dataclass(frozen=True)
+class CollationConfig:
+    dump_dir: Path
+    collator: Path
+    public: Path
+    public_sha256: str
+    puzzle: Path
+
+    def __post_init__(self):
+        if len(self.public_sha256) != 64 or len(bytes.fromhex(self.public_sha256)) != 32:
+            raise ValueError("--public-sha256 must contain 64 hexadecimal digits")
 
 
 @dataclass(frozen=True)
@@ -53,16 +72,23 @@ class ProbeConfig:
     vertices: int | None = None
     final_certificate: int | None = None
     checkpoint_vertices: int | None = None
+    collation: CollationConfig | None = None
 
     @property
     def records_checkpoint(self):
-        return self.kind == "targets" and self.candidate in ("baseline", *MEMORY_CANDIDATES)
+        return self.kind == "targets" and self.candidate in (
+            "baseline", "combined", *MEMORY_CANDIDATES, *STAGE1_CANDIDATES,
+        )
 
     def __post_init__(self):
         if self.cpu < 0:
             raise ValueError("--cpu must be a logical CPU number")
         if self.checkpoint_vertices is not None and self.checkpoint_vertices <= 0:
             raise ValueError("--checkpoint-vertices must be positive")
+        if self.collation is not None and self.kind != "targets":
+            raise ValueError("collation is only for targets")
+        if self.candidate in STAGE1_CANDIDATES and self.kind != "targets":
+            raise ValueError("stage 1 runs are only for targets")
         if self.kind == "targets" and not (
             self.visits is not None and self.visits > 0
             and self.vertices is not None and self.vertices > 0
@@ -201,7 +227,15 @@ def import_baseline(round_path, targets, out_dir):
             write_line(stream, row)
 
 
-def probe_arguments(cfg, row):
+def branch_filename(key):
+    ply, move = key
+    fields = move.split(",")
+    if len(fields) != 4 or any(not part.isascii() or not part.isdecimal() for part in fields):
+        raise ValueError(f"invalid move for dump filename: {move}")
+    return f"{ply}-{'_'.join(fields)}"
+
+
+def probe_arguments(cfg, row, *, dump=None):
     ply, move = branch_id(row)
     final_snapshot = cfg.candidate in LINE_REACH
     upto = cfg.final_certificate if final_snapshot else row["prior_certificate"]
@@ -215,6 +249,8 @@ def probe_arguments(cfg, row):
     if cfg.records_checkpoint:
         checkpoint = cfg.checkpoint_vertices if cfg.checkpoint_vertices is not None else row["vertices"]
         options.extend(("--checkpoint-vertices", str(checkpoint)))
+    if dump is not None:
+        options.extend(("--dump", str(dump)))
     if upto < 0 or visits <= 0 or vertices <= 0:
         raise ValueError(f"invalid snapshot or budget for {branch_id(row)}")
     return [
@@ -224,7 +260,7 @@ def probe_arguments(cfg, row):
     ]
 
 
-def launch_probe(command):
+def launch_process(command):
     return subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
 
 
@@ -255,46 +291,115 @@ def read_results(path):
     return rows
 
 
-def run_probes(cfg, listing, *, launch=launch_probe):
+def measured_run(out, cpu, arguments, launch, *, isolate):
+    command = [
+        "systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet", "--slice=compute.slice",
+        "-p", "MemoryMax=16G", "-p", "MemorySwapMax=0",
+    ]
+    if isolate:
+        command.extend(("-p", f"InaccessiblePaths={AUDITS}"))
+    with NamedTemporaryFile(dir=out) as timing:
+        command.extend((
+            f"--working-directory={out}", "--setenv=LC_ALL=C", "--",
+            "/usr/bin/time", "-v", "-o", timing.name, "taskset", "-c", str(cpu), *arguments,
+        ))
+        process = launch(command)
+        fields = time_fields(Path(timing.name))
+    return process, {
+        "command": command, "returncode": process.returncode,
+        "elapsed_seconds": fields.get("elapsed_seconds"), "max_rss_kib": fields.get("max_rss_kib"),
+        "stderr": process.stderr,
+    }
+
+
+def check_execution(event, label):
+    if event["returncode"]:
+        raise ValueError(f"{label} exited {event['returncode']}: {event['stderr'].strip()}")
+    if event["elapsed_seconds"] is None or event["max_rss_kib"] is None:
+        raise ValueError(f"{label} did not report GNU time measurements")
+
+
+def collation_paths(out, candidate):
+    return out / f"{candidate}.collation", out / f"{candidate}.collation.commands.jsonl"
+
+
+def collate_branch(cfg, out, key, dump, launch):
+    collation = cfg.collation
+    folder, log = collation_paths(out, cfg.candidate)
+    ply, move = key
+    arguments = [
+        str(collation.collator.resolve()), "--puzzle", str(collation.puzzle.resolve()),
+        "--public", str(collation.public.resolve()), "--public-sha256", collation.public_sha256,
+        "--dump", str(dump), "--ply", str(ply), "--move", move,
+    ]
+    folder.mkdir(exist_ok=True)
+    path = folder / f"{branch_filename(key)}.json"
+    with path.open("x", encoding="utf-8") as output:
+        process, event = measured_run(out, cfg.cpu, arguments, launch, isolate=False)
+        output.write(process.stdout)
+    with log.open("a", encoding="utf-8") as commands:
+        write_line(commands, {**departure(key), **event})
+    dump.unlink()
+    check_execution(event, f"{cfg.candidate} collation {key}")
+
+
+def check_collation_resume(cfg, out, branches, completed):
+    pending = [
+        key for key, row in completed.items()
+        if key in branches and row["result"] == "unresolved"
+        and (cfg.collation is not None or row.get("dump_requested") is True)
+    ]
+    if not pending:
+        return
+    folder, log = collation_paths(out, cfg.candidate)
+    statuses = {branch_id(row): row["returncode"] for row in read_jsonl(log)} if log.exists() else {}
+    for key in pending:
+        path = folder / f"{branch_filename(key)}.json"
+        if not path.is_file():
+            raise ValueError(f"missing collation for completed branch {key}: {path}")
+        if statuses.get(key) != 0:
+            raise ValueError(f"collation did not complete successfully for branch {key}: {path}")
+
+
+def run_probes(cfg, listing, *, launch=launch_process, collate=launch_process):
     branches = indexed(listing)
     out = cfg.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     stem = f"{cfg.candidate}.{cfg.kind}"
     path = out / f"{stem}.jsonl"
     completed = read_results(path)
-    prefix = [
-        "systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet", "--slice=compute.slice",
-        "-p", "MemoryMax=16G", "-p", "MemorySwapMax=0", "-p", f"InaccessiblePaths={AUDITS}",
-        f"--working-directory={out}", "--setenv=LC_ALL=C", "--",
-    ]
+    check_collation_resume(cfg, out, branches, completed)
+    dump_dir = cfg.collation.dump_dir.resolve() if cfg.collation is not None else None
+    if dump_dir is not None:
+        dump_dir.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as results, (out / f"{stem}.commands.jsonl").open(
         "a", encoding="utf-8"
     ) as commands:
         for key, entry in branches.items():
             if key in completed:
                 continue
-            arguments = probe_arguments(cfg, entry)
-            with NamedTemporaryFile(dir=out) as timing:
-                command = [*prefix, "/usr/bin/time", "-v", "-o", timing.name,
-                           "taskset", "-c", str(cfg.cpu), *arguments]
-                process = launch(command)
-                fields = time_fields(Path(timing.name))
-            wall = fields.get("elapsed_seconds")
-            write_line(commands, {
-                **departure(key), "command": command, "returncode": process.returncode,
-                "elapsed_seconds": wall, "max_rss_kib": fields.get("max_rss_kib"),
-                "stderr": process.stderr,
-            })
-            if process.returncode:
-                raise ValueError(f"{stem} probe {key} exited {process.returncode}: {process.stderr.strip()}")
-            if len(fields) != 2:
-                raise ValueError(f"{stem} probe {key} did not report GNU time measurements")
+            dump = dump_dir / f"{branch_filename(key)}.dump" if dump_dir is not None else None
+            arguments = probe_arguments(cfg, entry, dump=dump)
+            process, event = measured_run(out, cfg.cpu, arguments, launch, isolate=True)
+            if dump is not None:
+                event["dump_bytes"] = dump.stat().st_size if dump.is_file() else None
+            write_line(commands, {**departure(key), **event})
+            check_execution(event, f"{stem} probe {key}")
             row = json.loads(process.stdout)
             if branch_id(row) != key:
                 raise ValueError(f"probe reported {branch_id(row)} for requested branch {key}")
             validate_result(row)
-            row["elapsed_seconds"] = wall
+            row["elapsed_seconds"] = event["elapsed_seconds"]
+            if dump is not None:
+                if event["dump_bytes"] is None:
+                    raise ValueError(f"probe did not write the dump for branch {key}: {dump}")
+                row["dump_requested"] = True
             write_line(results, row)
+            if dump is not None:
+                if row["result"] == "verified":
+                    dump.unlink()
+                else:
+                    collate_branch(cfg, out, key, dump, collate)
 
 
 def outcomes(logs, name, kind):
@@ -344,17 +449,32 @@ def search_report(name, targets, controls, logs):
 
 def memory_report(name, targets, logs):
     results = outcomes(logs, name, "targets")
+    stage1 = outcomes(logs, f"{name}-stage1", "targets")
     baseline = outcomes(logs, "baseline", "targets")
-    missing = 0
-    new, not_reached, mismatched, not_reduced = [], [], [], []
+    combined = outcomes(logs, "combined", "targets")
+    missing = set()
+    single = inferred = 0
+    new, needs_single, missing_runs = [], [], []
+    not_reached, mismatched, not_reduced = [], [], []
     for key in targets:
         candidate = results.get(key)
-        if candidate is not None and candidate["result"] == "verified":
-            new.append(departure(key))
-        if candidate is None or key not in baseline:
-            missing += 1
+        if candidate is not None:
+            single += 1
+            if candidate["result"] == "verified":
+                new.append(departure(key))
+        elif key not in combined:
+            missing.add(key)
+            missing_runs.append(departure(key))
+        elif combined[key]["result"] == "verified":
+            needs_single.append(departure(key))
+        else:
+            inferred += 1
+
+        observed = stage1.get(key, candidate)
+        if observed is None or key not in baseline:
+            missing.add(key)
             continue
-        actual, expected = candidate["checkpoint"], baseline[key]["checkpoint"]
+        actual, expected = observed["checkpoint"], baseline[key]["checkpoint"]
         if actual is None or expected is None:
             not_reached.append(departure(key))
             continue
@@ -369,6 +489,8 @@ def memory_report(name, targets, logs):
     }
     if missing:
         decision, reason = "保留", "missing_runs"
+    elif needs_single:
+        decision, reason = "保留", "needs_single"
     elif any(failures.values()):
         decision, reason = "不採用", next(code for code, branches in failures.items() if branches)
     elif not new:
@@ -376,8 +498,12 @@ def memory_report(name, targets, logs):
     else:
         decision, reason = "採用", None
     return {
-        "decision": decision, "decision_reason": reason, "missing_targets": missing,
+        "decision": decision, "decision_reason": reason, "missing_targets": len(missing),
         "new_verified": counted(new), **failures,
+        "stage2": {
+            "single": single, "inferred_from_combined": inferred,
+            "needs_single": counted(needs_single), "missing_runs": counted(missing_runs),
+        },
     }
 
 
@@ -386,6 +512,8 @@ def summarize(targets, controls, logs, *, controls_excluded=0):
     for key, row in indexed(targets).items():
         cohorts[row["class"]].append(key)
     sample = indexed(controls)
+    combined = outcomes(logs, "combined", "targets")
+    joined = [combined[key] for keys in cohorts.values() for key in keys if key in combined]
 
     def compare(cohort):
         return {
@@ -401,6 +529,12 @@ def summarize(targets, controls, logs, *, controls_excluded=0):
         "controls_excluded": controls_excluded,
         "candidates": compare(cohorts["graph_size"]),
         "visits_only_comparison": compare(cohorts["visits_only"]),
+        "combined": {
+            "verified": sum(row["result"] == "verified" for row in joined),
+            "stop_reasons": dict(Counter(row["reason"] for row in joined if row["result"] == "unresolved")),
+            "min_vertices": min((row["vertices"] for row in joined), default=None),
+            "max_vertices": max((row["vertices"] for row in joined), default=None),
+        },
     }
 
 
@@ -425,6 +559,58 @@ def branch_reports(targets, logs) -> Iterable[dict]:
         yield record
 
 
+COLLATION_COLUMNS = {
+    "ply": ("branch", "ply"),
+    "move": ("branch", "move"),
+    "comparison_established": ("comparison_established",),
+    "reason_code": ("reason", "code"),
+    "public_vertices": ("public", "vertices"),
+    "public_replies": ("public", "replies"),
+    "public_horizon": ("public", "horizon_after_departure"),
+    "required_horizon": ("public", "required_horizon_after_departure"),
+    "checksum_matched": ("public", "checksum_matched"),
+    "legal_replies": ("public", "legal_replies"),
+    "all_attacks_covered": ("public", "all_attacks_covered"),
+    "opened_comparable": ("opened_replies", "comparable"),
+    "opened": ("opened_replies", "opened"),
+    "opened_fraction": ("opened_replies", "fraction"),
+    "first_unopened_ply": ("opened_replies", "first_unopened", "public_ply"),
+    "generated": ("vertices", "generated"),
+    "outside_public_set": ("vertices", "outside_public_set"),
+    "behind_losing_replies": ("vertices", "behind_losing_replies"),
+    "exits_both": ("exits", "both"),
+    "exits_generated_only": ("exits", "generated_only"),
+    "exits_public_only": ("exits", "public_only"),
+    "arrival_same": ("earliest_arrival", "same"),
+    "arrival_earlier": ("earliest_arrival", "earlier"),
+    "arrival_later": ("earliest_arrival", "later"),
+    "closed_public_policy": ("closed_set", "public_policy"),
+    "closed_any_policy": ("closed_set", "any_policy"),
+    "observations": ("observations",),
+}
+
+
+def collation_value(value, path):
+    for key in path:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError(f"expected a JSON object for collation field {'.'.join(path)}")
+        value = value.get(key)
+    return value
+
+
+def collation_reports(out):
+    for group in CANDIDATE_OPTIONS:
+        folder, _ = collation_paths(out, group)
+        for path in sorted(folder.glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            record = {name: collation_value(data, fields) for name, fields in COLLATION_COLUMNS.items()}
+            if record["observations"] is not None:
+                record["observations"] = json.dumps(record["observations"], ensure_ascii=False)
+            yield record
+
+
 def write_reports(args):
     targets = list(read_listing(args.targets))
     sample = list(read_listing(args.controls))
@@ -438,6 +624,7 @@ def write_reports(args):
     write_csv(args.out_dir / "branches.csv", branch_reports(targets, logs), (
         "ply", "move", "class", *(f"{name}_{field}" for name in CANDIDATE_OPTIONS for field in fields),
     ))
+    write_csv(args.out_dir / "collation.csv", collation_reports(args.out_dir), COLLATION_COLUMNS)
     with args.out.open("w", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2)
         stream.write("\n")
@@ -463,6 +650,9 @@ def main():
     run.add_argument("--vertices", type=int)
     run.add_argument("--final-certificate", type=int)
     run.add_argument("--checkpoint-vertices", type=int)
+    for option in ("--dump-dir", "--collator", "--public", "--puzzle"):
+        run.add_argument(option, type=Path)
+    run.add_argument("--public-sha256")
     baseline = commands.add_parser("import-baseline")
     for option in ("--round", "--targets", "--out-dir"):
         baseline.add_argument(option, type=Path, required=True)
@@ -481,6 +671,13 @@ def main():
             values = vars(args).copy()
             values.pop("command")
             listing = values.pop("listing")
+            collator = {name: values.pop(name) for name in CollationConfig.__dataclass_fields__}
+            if any(value is not None for value in collator.values()):
+                if any(value is None for value in collator.values()):
+                    raise ValueError(
+                        "--dump-dir, --collator, --public, --public-sha256 and --puzzle must be specified together"
+                    )
+                values["collation"] = CollationConfig(**collator)
             cfg = ProbeConfig(**values)
             integers = ("prior_certificate", "visit_limit", "vertex_limit")
             if cfg.records_checkpoint and cfg.checkpoint_vertices is None:
