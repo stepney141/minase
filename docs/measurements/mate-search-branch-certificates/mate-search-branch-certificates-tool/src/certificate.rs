@@ -6,14 +6,17 @@
 //! 別の王手 (4B), 種類 (u8: 0=閉じたグラフ, 1=期限つきグラフ,
 //! 2=残り手数つきの木), 期限または残り手数 (u64; 種類0は0),
 //! 展開局面数 (u64), 応手数 (u64), 参照数 (u64), 参照番号 (u64) の昇順列、
-//! 検査順の応手。着手は移動元、移動先、経由升 (なし=144)、成り (0/1) の
+//! 検査順の応手。種類2は参照を持たず、応手は `bounded_check` の深さ優先順とする。
+//! 着手は移動元、移動先、経由升 (なし=144)、成り (0/1) の
 //! 各1B。移動元・先と有効な経由升は、監査の升順で0..143。
 //!
 //! `manifest.json`: 版、`problem` (JCSA、事前の履歴を含まないSFEN、U、
 //! 最長手順)、列挙順の分岐、上界のファイル名・SHA-256・U・展開局面数、
 //! 確定順の分岐証明書 (番号、ファイル名、SHA-256、分岐、種類、参照番号、
-//! 展開局面数、応手数)、確定順の試行 (分岐、巡回番号、結果、理由)、
-//! 生成部と検査器の実行ファイルのSHA-256。着手は上の4数のCSV文字列。
+//! 展開局面数、応手数)、確定順の試行 (分岐、巡回番号、結果、理由)。
+//! 早詰みを確定した試行には、別の王手の後に詰むまでの手数も記録する
+//! (別の王手そのもので勝つ場合は0)。生成部と検査器の実行ファイルのSHA-256も
+//! 保存する。着手は上の4数のCSV文字列。
 //! 目録の改名が確定点であり、一覧にないファイルは検査に使わない。
 //! 診断用のディレクトリでは `upper` が null になる。通常の検査はこれを拒む。
 //!
@@ -176,7 +179,7 @@ pub struct BranchRecord {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TrialResult { Verified, Unresolved }
+pub enum TrialResult { Verified, Unresolved, EarlyMateConfirmed, Excluded }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -185,6 +188,8 @@ pub struct TrialRecord {
     pub round: NonZeroU64,
     pub result: TrialResult,
     pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mate_plies: Option<Ply>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

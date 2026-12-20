@@ -63,13 +63,22 @@ fn timed_certificate_cannot_shorten_the_deadline_using_its_header() {
 }
 
 #[test]
-fn known_bounded_kind_reports_unsupported_instead_of_accepting_an_empty_tree() {
+fn a_bounded_reply_is_checked_at_the_remaining_horizon_derived_from_the_line() {
     let dir = Dir::new();
     let (manifest, branch) = fixture();
-    let header = BranchHeader { number: 1, branch, kind: Kind::Bounded, limit: 1, vertices: 0, replies: 0, references: vec![] };
-    header.write(&mut fs::File::create(dir.0.join(temporary_branch_name(1))).unwrap(), &[]).unwrap();
+    let reply = crate::puzzle::decode_move([0, 12, 144, 0]).unwrap();
+    let mut header = BranchHeader { number: 1, branch, kind: Kind::Bounded, limit: 0, vertices: 1, replies: 1, references: vec![] };
+    let path = dir.0.join(temporary_branch_name(1));
+    header.write(&mut fs::File::create(&path).unwrap(), &[reply]).unwrap();
     let mut session = Session::start(&dir.0, &manifest, true).unwrap();
-    assert!(matches!(session.verify_temporary(&dir.0, 1), Err(Error::UnsupportedKind(Kind::Bounded))));
+    assert!(matches!(session.verify_temporary(&dir.0, 1), Err(Error::Format(FormatError::Inconsistent("remaining plies")))));
+
+    // K1a-2a evades Q1c. The departure is ply 1 and the deadline is ply 2,
+    // so this single reply is enough. The rejected header did not advance N.
+    header.limit = 1;
+    header.write(&mut fs::File::create(&path).unwrap(), &[reply]).unwrap();
+    session.verify_temporary(&dir.0, 1).unwrap();
+    assert_eq!(session.summary(0.0).by_kind, [0, 0, 1]);
 }
 
 #[test]

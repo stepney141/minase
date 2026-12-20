@@ -8,12 +8,13 @@ use std::path::Path;
 use minase_core::Move;
 use serde::{Deserialize, Serialize};
 
+use crate::bounded_check::{self, EntryError};
 use crate::certificate::{
     BranchHeader, BranchId, BranchRecord, FormatError, Kind, Manifest, Problem, UPPER, UpperHeader,
     UpperRecord, branch_name, temporary_branch_name,
 };
 use crate::chu::Key;
-use crate::graph::{Ply, Stop, Visits};
+use crate::graph::{Ply, Stage, Stop, Visits};
 use crate::puzzle::{Puzzle, parse_position};
 use crate::resources::Memory;
 use crate::upper;
@@ -32,7 +33,7 @@ pub enum Error {
     UnknownBranch(BranchId),
     Duplicate(BranchId),
     Reference(u64),
-    UnsupportedKind(Kind),
+    ExhaustionGrace,
     Number { expected: u64, got: u64 },
     Count { field: &'static str, expected: u64, got: u64 },
 }
@@ -54,7 +55,7 @@ impl Error {
             Self::BranchList => "branch_list",
             Self::UnknownBranch(_) => "unknown_branch",
             Self::Duplicate(_) => "duplicate_branch",
-            Self::UnsupportedKind(_) => "unsupported_kind",
+            Self::ExhaustionGrace => "excluded_exhaustion_grace",
             Self::Number { .. } => "certificate_number",
             Self::Count { .. } => "certificate_count",
         }
@@ -75,7 +76,7 @@ impl fmt::Display for Error {
             Self::UnknownBranch(branch) => write!(f, "unknown departure {branch:?}"),
             Self::Duplicate(branch) => write!(f, "duplicate proof for departure {branch:?}"),
             Self::Reference(number) => write!(f, "reference {number} does not name an earlier checked kind-0 certificate"),
-            Self::UnsupportedKind(kind) => write!(f, "unsupported certificate kind {}", u8::from(*kind)),
+            Self::ExhaustionGrace => f.write_str("a bounded certificate cannot start during piece-exhaustion grace"),
             Self::Number { expected, got } => write!(f, "expected certificate {expected}, got {got}"),
             Self::Count { field, expected, got } => write!(f, "checked {field} is {got}, certificate says {expected}"),
         }
@@ -158,6 +159,7 @@ pub struct Session {
 pub struct Summary {
     pub ok: bool,
     pub complete: bool,
+    pub coverage_complete: bool,
     pub diagnostic: bool,
     pub upper_bound: Ply,
     pub branch_count: usize,
@@ -212,7 +214,7 @@ impl Session {
         path: &Path,
         number: u64,
         record: Option<&BranchRecord>,
-        observe: impl FnMut(Move, Move, &mut Memory) -> Result<(), Stop>,
+        mut observe: impl FnMut(Move, Move, &mut Memory) -> Result<(), Stop>,
     ) -> Result<(), Error> {
         let expected = self.accepted.len() as u64 + 1;
         if number != expected { return Err(Error::Number { expected, got: number }); }
@@ -220,11 +222,9 @@ impl Session {
         if record.is_some_and(|record| !header.matches(record)) {
             return Err(FormatError::Inconsistent("manifest entry").into());
         }
-        let claim = match header.kind {
-            Kind::Closed => Claim::Closed,
-            Kind::Timed => Claim::Through(self.deadline),
-            kind => return Err(Error::UnsupportedKind(kind)),
-        };
+        if header.kind == Kind::Bounded && let Some(&reference) = header.references.first() {
+            return Err(Error::Reference(reference));
+        }
         if self.branches.binary_search_by_key(&header.branch.order_key(), |item| item.order_key()).is_err() {
             return Err(Error::UnknownBranch(header.branch));
         }
@@ -234,22 +234,52 @@ impl Session {
                 return Err(Error::Reference(reference));
             }
         }
-        let branch = self.puzzle.branch(&self.puzzle.board, header.branch.ply, header.branch.departure.0, true).map_err(Error::Puzzle)?;
-        let checked = self.verifier.walk::<_, Error>(
-            &self.puzzle.board, &branch,
-            WalkOptions { references: Some(&header.references), ..WalkOptions::new(claim, usize::MAX) },
-            &mut Visits::new(u64::MAX),
-            |_| Ok(replies.take()?), observe,
-        );
-        let proof = checked.result?;
+        let board = &self.puzzle.board;
+        let branch = self.puzzle.branch(board, header.branch.ply, header.branch.departure.0, true).map_err(Error::Puzzle)?;
+        let mut visits = Visits::new(u64::MAX);
+        let (vertices, consumed, proof) = match header.kind {
+            Kind::Bounded => {
+                let remaining = self.deadline - branch.ply;
+                if header.limit != remaining {
+                    return Err(FormatError::Inconsistent("remaining plies").into());
+                }
+                let start = bounded_check::departure(board, branch.before, branch.departure, &mut visits, Stage::Check)
+                    .map_err(|error| match error {
+                        EntryError::ExhaustionGrace => Error::ExhaustionGrace,
+                        EntryError::Stopped(stop) => Rejection::from(stop).into(),
+                    })?;
+                let checked = bounded_check::verify::<_, Error>(
+                    board, start, branch.departure, branch.ply, remaining, &mut visits, 0,
+                    |previous, memory| {
+                        let reply = replies.take()?;
+                        if let Some(reply) = reply { observe(previous, reply, memory).map_err(Rejection::from)?; }
+                        Ok(reply)
+                    },
+                )?;
+                (checked.vertices, checked.replies, None)
+            }
+            kind => {
+                let claim = if kind == Kind::Closed { Claim::Closed } else { Claim::Through(self.deadline) };
+                let checked = self.verifier.walk::<_, Error>(
+                    board, &branch,
+                    WalkOptions { references: Some(&header.references), ..WalkOptions::new(claim, usize::MAX) },
+                    &mut visits, |_| Ok(replies.take()?), observe,
+                );
+                (checked.stats.vertices as u64, checked.stats.replies, Some(checked.result?))
+            }
+        };
         replies.finish()?;
-        count("branch vertices", header.vertices, checked.stats.vertices as u64)?;
-        count("branch replies", header.replies, checked.stats.replies)?;
+        count("branch vertices", header.vertices, vertices)?;
+        count("branch replies", header.replies, consumed)?;
         if header.kind == Kind::Timed && header.limit != self.deadline {
             return Err(FormatError::Inconsistent("deadline").into());
         }
-        self.verifier.publish(proof, 0, |_| Ok(())).1.map_err(Rejection::from)?;
-        self.checked_vertices += checked.stats.vertices as u64;
+        if let Some(proof) = proof {
+            self.verifier.publish(proof, 0, |_| Ok(())).1.map_err(Rejection::from)?;
+        } else {
+            self.verifier.advance_without_witness().map_err(Rejection::from)?;
+        }
+        self.checked_vertices += vertices;
         self.accepted.push(header.kind);
         self.covered.insert(header.branch);
         Ok(())
@@ -261,8 +291,9 @@ impl Session {
         let uncovered: Vec<_> = self.branches.iter().filter(|branch| !self.covered.contains(branch)).copied().collect();
         let mut by_kind = [0; 3];
         for &kind in &self.accepted { by_kind[usize::from(u8::from(kind))] += 1; }
-        let complete = !self.diagnostic && uncovered.is_empty();
-        Summary { ok: complete || self.diagnostic, complete, diagnostic: self.diagnostic,
+        let coverage_complete = uncovered.is_empty();
+        let complete = !self.diagnostic && coverage_complete;
+        Summary { ok: complete || self.diagnostic, complete, coverage_complete, diagnostic: self.diagnostic,
             upper_bound: self.deadline + 1, branch_count: self.branches.len(), certificate_count: self.accepted.len(),
             by_kind, uncovered, checked_vertices: self.checked_vertices + self.upper_vertices,
             upper_vertices: self.upper_vertices, elapsed_seconds }

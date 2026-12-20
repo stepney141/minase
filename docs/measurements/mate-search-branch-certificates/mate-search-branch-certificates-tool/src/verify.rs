@@ -325,6 +325,11 @@ impl<K: Eq + Hash> Verifier<K> {
         (walk.memory.peak, result)
     }
 
+    pub(crate) fn advance_without_witness(&mut self) -> Result<(), Stop> {
+        self.number = self.number.checked_add(1).ok_or(Stop::EdgeLimit)?;
+        Ok(())
+    }
+
     fn store(&mut self, key: Rc<K>, witness: Option<Witness>) {
         let witnesses = self.accepted.entry(key).or_default();
         if let Some(witness) = witness {

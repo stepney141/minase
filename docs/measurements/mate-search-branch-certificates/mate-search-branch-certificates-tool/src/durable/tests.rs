@@ -20,7 +20,7 @@ fn reason_filter_uses_the_most_recent_trial_and_never_repeats_a_completed_round(
     let b = BranchId { ply: 3, departure: mv };
     let c = BranchId { ply: 5, departure: mv };
     let round = |number| NonZeroU64::new(number).unwrap();
-    let record = |branch, n, reason: &str| TrialRecord { branch, round: round(n), result: TrialResult::Unresolved, reason: reason.to_owned() };
+    let record = |branch, n, reason: &str| TrialRecord { branch, round: round(n), result: TrialResult::Unresolved, reason: reason.to_owned(), mate_plies: None };
     let manifest = Manifest { version: 1, problem: Problem { rules: "JCSA".to_owned(), sfen: String::new(), upper_bound: 7, line: vec![] },
         branches: vec![a, b, c], upper: None, certificates: vec![], generator_sha256: String::new(), checker_sha256: String::new(),
         attempts: vec![record(a, 1, "vertex_limit"), record(b, 1, "memory_budget"), record(a, 2, "visit_limit"), record(c, 2, "vertex_limit")] };

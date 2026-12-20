@@ -140,6 +140,18 @@ fn unlisted_witness_does_not_hide_a_listed_one_or_make_an_exit() {
 }
 
 #[test]
+fn bounded_slot_does_not_shift_the_next_graph_certificate_witness() {
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
+    let mut verifier = Verifier::new(Sharing::Exits);
+    verifier.advance_without_witness().unwrap();
+    let proof = walk(&verifier, &graph, 1, |_| None, Claim::Closed, &[], |_| Some(1)).result.unwrap();
+    assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    let checked = walk(&verifier, &graph, 3, |_| None, Claim::Closed, &[2], |_| None);
+    assert_eq!(checked.result.map(|_| ()), Ok(()));
+    assert_eq!(checked.stats.references, vec![2]);
+}
+
+#[test]
 fn a_proof_that_uses_a_timed_witness_can_only_be_reused_at_its_arrival_or_later() {
     let mut verifier = Verifier::new(Sharing::Exits);
     evidence(&mut verifier, 1, 1, Some(5));

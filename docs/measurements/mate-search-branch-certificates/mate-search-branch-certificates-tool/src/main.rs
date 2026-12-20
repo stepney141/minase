@@ -2,6 +2,8 @@
 
 #[cfg(feature = "alloc-diagnostics")]
 mod alloc_diagnostics;
+mod bounded_query;
+mod bounded_rebuild;
 mod dfpn_replies;
 mod diagnose;
 mod durable;
@@ -22,7 +24,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use mate_search_branch_certificates_tool::{
-    certificate::{self, Kind}, checker, chu, elapsed, graph, now, profile, puzzle, resources, verify,
+    bounded_check, certificate::{self, Kind}, checker, chu, elapsed, graph, now, profile, puzzle, resources, verify,
 };
 use minase_core::Move;
 use serde_json::{Value, json};
@@ -48,6 +50,7 @@ Usage:
   branch-certificates dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
   branch-certificates init --cert-dir DIR --puzzle USI_PUZZLE --upper-cert UPPER --checker CHECKER
   branch-certificates all --cert-dir DIR --checker CHECKER --round N [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
+  branch-certificates bounded --cert-dir DIR --checker CHECKER --round N --query QUERY --visits V --hash-mib M --rebuild-visits V [--memory-budget-mib M] [--only-last-reason R[,R...]]
 For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert
 and diagnostic-all with the certificate options of all.
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
@@ -153,6 +156,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mode = utf8(mode)?;
     if matches!(mode, "init" | "diagnostic-init") {
         return durable::init(args, mode == "diagnostic-init");
+    }
+    if mode == "bounded" {
+        return durable::bounded(args);
     }
     let diagnostic = mode == "diagnostic-all";
     let mode = if diagnostic { "all" } else { mode };

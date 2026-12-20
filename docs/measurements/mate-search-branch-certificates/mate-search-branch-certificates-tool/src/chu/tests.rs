@@ -172,6 +172,22 @@ fn article_22_grace_retains_the_adjudicated_position_for_the_reply() {
 }
 
 #[test]
+fn article_22_bounded_departure_rejects_grace_at_either_end() {
+    use crate::bounded_check::{EntryError, departure as bounded_departure};
+    use crate::graph::Stage;
+
+    let (board, initial, departure) = grace_setup();
+    let mut root = Chu::initial_game(initial);
+    let mut visits = Visits::new(20);
+    assert!(matches!(bounded_departure(&board, &board.state(&root), departure, &mut visits, Stage::Check),
+        Err(EntryError::ExhaustionGrace)));
+    assert_eq!(root.play(departure), Ok(GameStatus::Ongoing));
+    let capture = mv((5, 5), (4, 5));
+    assert!(matches!(bounded_departure(&board, &board.state(&root), capture, &mut visits, Stage::Check),
+        Err(EntryError::ExhaustionGrace)));
+}
+
+#[test]
 fn article_22_checker_does_not_exit_from_a_grace_position() {
     let (board, initial, departure) = grace_setup();
     let mut parent = Chu::initial_game(initial);

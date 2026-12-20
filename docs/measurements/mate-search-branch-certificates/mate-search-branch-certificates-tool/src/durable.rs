@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use minase_core::Move;
-use serde_json::json;
+use serde_json::{Value, json};
+
+use crate::bounded_query::{self, Settings, Workspace};
 
 use crate::certificate::{
     BranchHeader, BranchId, BranchRecord, Kind, Manifest, Problem, TrialRecord, TrialResult, UPPER,
@@ -159,7 +161,6 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
             visits, vertices, options, early_arrivals: campaign.early_arrivals, memory_budget: campaign.memory_budget,
             ..Attempt::default()
         };
-        let prior = manifest.certificates.len() as u64;
         generation_resources::reset_branch_high_water_marks()?;
         let solved = solve_with_proof(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, Some(campaign.sharing), |_, _, _| {});
         let mut row = solved.row;
@@ -167,31 +168,84 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
         if matches!(reason.as_str(), "allocation_failed" | "inconsistent_referee_state" | "illegal_move") {
             return Err(format!("generation failed for {branch_id:?}: {reason}").into());
         }
-        let trial_result = if let Some(proof) = solved.certificate {
-            let number = prior + 1;
-            let record = save_branch(&dir, &mut external, branch_id, number, proof)?;
-            manifest.certificates.push(record);
-            TrialResult::Verified
-        } else { TrialResult::Unresolved };
+        let result = if solved.certificate.is_some() { TrialResult::Verified } else { TrialResult::Unresolved };
         describe_branch(&mut row, branch_id.departure.0, deadline, campaign.sharing, &verifier);
-        row["round"] = json!(round);
-        row["diagnostic"] = json!(diagnostic);
         row["vertex_limit"] = json!(vertices);
         row["memory_budget_bytes"] = json!(campaign.memory_budget);
-        row["prior_certificate"] = json!(prior);
-        row["checker_vm_hwm_kib"] = json!(external.hwm);
-        generation_resources::sample_process(&mut row["resources"])?;
-        serde_json::to_writer(&mut journal, &row)?;
-        journal.write_all(b"\n")?;
-        journal.flush()?;
-        journal.get_ref().sync_all()?;
-        manifest.attempts.push(TrialRecord { branch: branch_id, round, result: trial_result, reason });
-        manifest.replace(&dir)?;
-        serde_json::to_writer(&mut output, &row)?;
-        writeln!(output)?;
-        output.flush()?;
+        commit_attempt(&dir, &mut external, &mut manifest, &mut journal, &mut output,
+            TrialRecord { branch: branch_id, round, result, reason, mate_plies: None }, solved.certificate, row)?;
     }
     external.finish()
+}
+
+pub(crate) fn bounded(args: &[OsString]) -> Result<()> {
+    let (Flags { dir, checker, round, reasons }, settings) = Settings::parse(args)?;
+    let dir = dir.ok_or("bounded requires --cert-dir")?;
+    let checker = checker.ok_or("bounded requires --checker")?;
+    let round = round.ok_or("bounded requires --round")?;
+    require_space(&dir)?;
+    let _writer = lock(&dir)?;
+    let mut manifest = Manifest::read(&dir)?;
+    let diagnostic = manifest.upper.is_none();
+    let mut external = External::serve(&checker, &dir, diagnostic)?;
+    let (puzzle, _) = Session::start(&dir, &manifest, diagnostic)?.into_generation();
+    let covered = manifest.certificates.iter().map(|record| record.branch).collect();
+    let pending = pending(&manifest, &covered, round, reasons.as_ref())?;
+    if pending.is_empty() {
+        return external.finish();
+    }
+    let workspace = Workspace::new(&dir, &manifest.problem)?;
+    let mut output = io::stdout().lock();
+    let mut journal = open_journal(&dir)?;
+    manifest.generator_sha256 = sha256_file(&std::env::current_exe()?)?;
+    manifest.checker_sha256 = sha256_file(&checker)?;
+    for branch_id in pending {
+        if reached_disk_limit(directory_bytes(&dir)?) {
+            write_row(&mut output, json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic}))?;
+            break;
+        }
+        let branch = puzzle.branch(&puzzle.board, branch_id.ply, branch_id.departure.0, true)?;
+        generation_resources::reset_branch_high_water_marks()?;
+        let attempt = bounded_query::attempt(&settings, &workspace, &puzzle.board, &branch, puzzle.deadline())?;
+        commit_attempt(&dir, &mut external, &mut manifest, &mut journal, &mut output,
+            TrialRecord { branch: branch_id, round, result: attempt.result, reason: attempt.reason, mate_plies: attempt.mate_plies },
+            attempt.proof, attempt.row)?;
+    }
+    external.finish()
+}
+
+fn commit_attempt(
+    dir: &Path,
+    external: &mut External,
+    manifest: &mut Manifest,
+    journal: &mut BufWriter<File>,
+    output: &mut impl Write,
+    trial: TrialRecord,
+    proof: Option<CandidateProof<Move>>,
+    mut row: Value,
+) -> Result<()> {
+    let prior = manifest.certificates.len() as u64;
+    if let Some(proof) = proof {
+        let record = save_branch(dir, external, trial.branch, prior + 1, proof)?;
+        manifest.certificates.push(record);
+    }
+    row["result"] = json!(trial.result);
+    row["reason"] = json!(trial.reason);
+    row["round"] = json!(trial.round);
+    row["diagnostic"] = json!(external.diagnostic);
+    row["prior_certificate"] = json!(prior);
+    row["checker_vm_hwm_kib"] = json!(external.hwm);
+    generation_resources::sample_process(&mut row["resources"])?;
+    serde_json::to_writer(&mut *journal, &row)?;
+    journal.write_all(b"\n")?;
+    journal.flush()?;
+    journal.get_ref().sync_all()?;
+    manifest.attempts.push(trial);
+    manifest.replace(dir)?;
+    serde_json::to_writer(&mut *output, &row)?;
+    writeln!(output)?;
+    output.flush()?;
+    Ok(())
 }
 
 fn pending(manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64, reasons: Option<&HashSet<String>>) -> Result<Vec<BranchId>> {

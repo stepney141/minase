@@ -78,6 +78,47 @@ impl Board for Tiny {
     }
 }
 
+#[test]
+fn bounded_rebuild_rolls_back_successes_that_the_checker_never_visits() {
+    use crate::bounded_check;
+    use crate::bounded_rebuild::rebuild;
+    use crate::resources::Memory;
+
+    // The first reply lets A1 check D3 successfully, then A1 can also win
+    // outright. The second reply reaches D3 by A2 and still needs D3's reply
+    // in the certificate: the checker never sees the failed first defence.
+    let graph = Tiny(&[
+        (Defend, &[(1, To(1)), (2, To(2))]),
+        (Attack, &[(3, To(3)), (4, Win)]),
+        (Attack, &[(3, To(3))]),
+        (Defend, &[(5, Safe)]),
+    ]);
+    let result = rebuild(&graph, Outcome::Ongoing(entry()), 3, |_| Some(1),
+        &mut Visits::new(20), &mut Memory::new(None, 0)).unwrap();
+    assert_eq!(result, Some(vec![2, 5]));
+    let mut replies = result.unwrap().into_iter();
+    let verified = bounded_check::verify::<_, Rejection>(
+        &graph, Outcome::Ongoing(entry()), 0, 1, 3, &mut Visits::new(20), 0,
+        |_, _| Ok(replies.next()),
+    ).unwrap();
+    assert_eq!(verified.replies, 2);
+    assert_eq!(replies.next(), None);
+}
+
+#[test]
+fn bounded_rebuild_does_not_revisit_a_failed_horizon_after_a_join() {
+    use crate::bounded_rebuild::rebuild;
+    use crate::resources::Memory;
+
+    // The first two replies lose to the same immediate check from A1.
+    // Four visits suffice only if the second arrival reuses A1's failure.
+    let graph = Tiny(&[(Defend, &[(1, To(1)), (2, To(1)), (3, Safe)]), (Attack, &[(4, Win)])]);
+    let mut visits = Visits::new(4);
+    let result = rebuild(&graph, Outcome::Ongoing(entry()), 2, |_| None, &mut visits, &mut Memory::new(None, 0));
+    assert_eq!(result, Ok(Some(vec![3])));
+    assert_eq!(visits.search, 4);
+}
+
 fn entry() -> State<Tiny> {
     State {
         key: 0,
