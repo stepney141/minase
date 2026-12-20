@@ -2,6 +2,7 @@ pub mod bounded_check;
 pub mod certificate;
 pub mod checker;
 pub mod chu;
+pub mod dump;
 pub mod graph;
 pub mod profile;
 pub mod puzzle;

@@ -6,7 +6,6 @@ mod bounded_query;
 mod bounded_rebuild;
 mod comparison;
 mod dfpn_replies;
-mod diagnose;
 mod durable;
 mod generation_check;
 mod generation_resources;
@@ -26,7 +25,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use mate_search_branch_certificates_tool::{
-    bounded_check, certificate::{self, Kind}, checker, chu, elapsed, graph, now, profile, puzzle, resources, verify,
+    bounded_check, certificate::{self, Kind}, checker, chu, dump, elapsed, graph, now, profile, puzzle, resources, verify,
 };
 use minase_core::Move;
 use serde_json::{Value, json};
@@ -45,7 +44,7 @@ use verify::{CheckStats, Claim, Rejection, Sharing, Verifier};
 const USAGE: &str = "\
 Usage:
   branch-certificates single [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE
-  branch-certificates batch|finite|diagnose [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE [PLY MOVE ...]
+  branch-certificates batch|finite [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE [PLY MOVE ...]
   branch-certificates all [OPTIONS] PUZZLE VISITS VERTICES
   branch-certificates list|line [--input audit|usi] PUZZLE
   branch-certificates sizes
@@ -53,7 +52,7 @@ Usage:
   branch-certificates init --cert-dir DIR --puzzle USI_PUZZLE --upper-cert UPPER --checker CHECKER
   branch-certificates all --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
   branch-certificates bounded --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits --query QUERY --visits V --hash-mib M --rebuild-visits V [--memory-budget-mib M] [--only-last-reason R[,R...]]
-  branch-certificates probe --cert-dir DIR --checker CHECKER --upto N --ply I --move MOVE [--exclude-dependents] [--witness-rule ply|line-reach] [OPTIONS] VISITS VERTICES
+  branch-certificates probe --cert-dir DIR --checker CHECKER --upto N --ply I --move MOVE [--exclude-dependents] [--witness-rule ply|line-reach] [--dump FILE] [OPTIONS] VISITS VERTICES
   branch-certificates count-exits --cert-dir DIR --checker CHECKER
 For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert,
 and diagnostic-all or diagnostic-bounded with their respective certificate options.
@@ -64,6 +63,7 @@ OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-orde
          --early-arrivals expand|line|line-and-shared --pn-reply-order generation|closing
          --short-mates rank|close-one --pn-stall graph|sweep --pn-numbers sum|weak
          --reply-hints off|line|checked|line-and-checked --input audit|usi --finite-after-win off|on
+         --arrays contiguous|segmented --keys boxed|packed --untried-replies stored|regenerate
 MOVE uses lower.csv encoding: from,to,mid,promote.
 USI input is a file with SFEN on its first line and a verified upper-bound line of USI moves
 on subsequent lines. The moves must trace a longest branch of the verified strategy.
@@ -72,7 +72,7 @@ or fewer remain to the deadline. With --finite-after-win on, a graph win trigger
 generation with the remaining visits. The retry time limit applies across the second pass.
 Early-arrival exclusions apply only to unbounded proof-number generation with timed exits.
 If they give the attacker a win, ordinary generation resumes with the remaining visits.
-Audit diagnostics read the uncompressed certificate from stdin.";
+The --dump option records an unbounded --strategy pn probe to a new file outside --cert-dir.";
 
 const EARLY_LOSS: &str = "attacker_wins_with_early_arrival";
 
@@ -237,7 +237,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (branches, extra) = branches.as_chunks::<2>();
     let finite = match mode {
         "single" if branches.len() == 1 && extra.is_empty() => false,
-        "batch" | "diagnose" if !branches.is_empty() && extra.is_empty() => false,
+        "batch" if !branches.is_empty() && extra.is_empty() => false,
         "finite" if !branches.is_empty() && extra.is_empty() => true,
         "all" if branches.is_empty() && extra.is_empty() => false,
         _ => return Err(USAGE.into()),
@@ -262,14 +262,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             "retry-visits must exceed the initial limit and requires all or batch mode".into(),
         );
     }
-    if mode == "diagnose"
-        && (campaign.usi_input
-            || campaign.sharing != Sharing::Off
-            || campaign.finite_window.is_some()
-            || campaign.finite_after_win)
-    {
-        return Err("diagnostics compare unbounded, independent branches from the audit".into());
-    }
     if certificate {
         return durable::all(campaign, visits, vertices, diagnostic);
     }
@@ -287,21 +279,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     if campaign.sharing == Sharing::Exits && !branches.is_sorted_by_key(|&(ply, _)| ply) {
         return Err("shared branches must be given in nondecreasing ply order".into());
     }
-    let mut audit = if mode == "diagnose" {
-        let wanted: HashSet<_> = branches
-            .iter()
-            .map(|&(ply, mv)| (ply, encode_move(mv)))
-            .collect();
-        if wanted.len() != branches.len() {
-            return Err("duplicate diagnostic branch".into());
-        }
-        Some((
-            diagnose::read_records(std::io::stdin().lock(), &wanted)?,
-            puzzle.audit_prefix(),
-        ))
-    } else {
-        None
-    };
     let mut output = std::io::stdout().lock();
     let mut verifier = Verifier::new(campaign.sharing);
     let mut hints = Hints::new();
@@ -353,38 +330,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 memory_budget: campaign.memory_budget,
             };
             generation_resources::reset_branch_high_water_marks()?;
-            let mut row = if let Some((records, prefix)) = &mut audit {
-                let record = records
-                    .remove(&(ply, encode_move(departure)))
-                    .expect("requested record");
-                let mut trace = record.trace(&branch, prefix)?;
-                let mut row = solve(
-                    board,
-                    &branch,
-                    &mut verifier,
-                    &mut hints,
-                    attempt,
-                    |key, ply, mv| {
-                        trace.observe(key, ply, mv);
-                    },
-                );
-                row["audit"] = trace.report();
-                row["audit"]["independent_replay"] = trace.replay(board, &branch, vertices, limit);
-                row["audit"]["forced_generation"] =
-                    json!(trace.force(board, &branch, options, vertices, limit));
-                row["audit"]["mandatory_prefix"] =
-                    diagnose::mandatory_prefix(board, &branch, deadline, vertices, limit);
-                row
-            } else {
-                solve(
-                    board,
-                    &branch,
-                    &mut verifier,
-                    &mut hints,
-                    attempt,
-                    |_, _, _| {},
-                )
-            };
+            let mut row = solve(board, &branch, &mut verifier, &mut hints, attempt, |_, _, _| {});
             if row["result"] != "verified" {
                 if limit == visits
                     && campaign.retry_visits.is_some()
@@ -484,7 +430,7 @@ fn validate_search_options(mode: &str, campaign: &Campaign) -> Result<(), Box<dy
     if campaign.early_arrivals != EarlyArrivals::Expand
         && (options.strategy != Strategy::ProofNumbers
             || options.exit != ExitMode::Timed
-            || matches!(mode, "finite" | "diagnose"))
+            || mode == "finite")
     {
         return Err("early arrivals require timed, unbounded proof-number generation".into());
     }
@@ -518,7 +464,7 @@ fn validate_search_options(mode: &str, campaign: &Campaign) -> Result<(), Box<dy
 fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {
     let mut campaign = Campaign::default();
     let options = &mut campaign.options;
-    let mut seen = [false; 20];
+    let mut seen = [false; 23];
     while let [flag, rest @ ..] = args {
         if !flag.as_encoded_bytes().starts_with(b"--") {
             break;
@@ -670,6 +616,18 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
                 campaign.trials = parse_trials(value)?;
                 19
             }
+            ("--arrays", "contiguous" | "segmented") => {
+                options.segmented = value == "segmented";
+                20
+            }
+            ("--keys", "boxed" | "packed") => {
+                options.packed_keys = value == "packed";
+                21
+            }
+            ("--untried-replies", "stored" | "regenerate") => {
+                options.regenerate_replies = value == "regenerate";
+                22
+            }
             (flag, value) => return Err(format!("unknown option or value: {flag} {value}").into()),
         };
         if std::mem::replace(&mut seen[slot], true) {
@@ -776,7 +734,20 @@ fn solve_with_proof<B: Board>(
     hints: &mut Hints<B::Move>,
     attempt: Attempt,
     record_proof: bool,
+    observe_reply: impl FnMut(&B::Key, Ply, B::Move),
+) -> Solved<B::Move> {
+    solve_observed(board, branch, verifier, hints, attempt, record_proof, observe_reply, None)
+}
+
+fn solve_observed<B: Board>(
+    board: &B,
+    branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Ply>>,
+    verifier: &mut Verifier<B::Key>,
+    hints: &mut Hints<B::Move>,
+    attempt: Attempt,
+    record_proof: bool,
     mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
+    mut snapshot: Option<&mut comparison::snapshot::Sink<'_, B::Key>>,
 ) -> Solved<B::Move> {
     let Attempt {
         mut deadline,
@@ -836,7 +807,7 @@ fn solve_with_proof<B: Board>(
             vertices,
             visits,
         ),
-        Strategy::ProofNumbers => pn::generate(
+        Strategy::ProofNumbers => pn::generate_observed(
             board,
             &Branch {
                 before: branch.before,
@@ -853,6 +824,7 @@ fn solve_with_proof<B: Board>(
             options,
             vertices,
             visits,
+            snapshot.as_deref_mut(),
         ),
     };
     profile::take();

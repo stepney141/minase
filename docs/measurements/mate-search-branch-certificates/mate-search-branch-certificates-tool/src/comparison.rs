@@ -1,6 +1,8 @@
 //! One comparison trial against the committed prefix before a chosen phase-2
-//! attempt. The only file it writes is an ephemeral candidate outside the
-//! certificate directory; the standalone checker rebuilds its own prefix.
+//! attempt. The independent checker rebuilds the prefix. The ephemeral
+//! candidate and optional graph dump are written outside the certificate directory.
+
+pub(crate) mod snapshot;
 
 use std::error::Error;
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -15,17 +17,21 @@ use serde_json::{Value, json};
 
 use crate::certificate::{BranchId, Manifest};
 use crate::checker::{self, ProbeRequest};
+use crate::chu::Key;
+use crate::dump::PositionRecord;
 use crate::durable::{self, Flags};
 use crate::graph::Stop;
 use crate::hints::Hints;
+use crate::retro::Strategy;
 use crate::verify::WitnessRule;
-use crate::{Attempt, USAGE, describe_branch, generation_resources, parse_options, solve_with_proof,
+use crate::{Attempt, USAGE, describe_branch, generation_resources, parse_options, solve_observed,
     utf8, validate_search_options, write_row};
 
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 
 pub(crate) fn probe(args: &[OsString]) -> Result<()> {
     let (mut upto, mut ply, mut departure, mut witness_rule) = (None, None, None, None);
+    let mut dump_path = None;
     let (mut exclude, mut has_exit, mut has_sharing) = (false, false, false);
     let mut exploration = Vec::new();
     let mut args = args;
@@ -42,6 +48,7 @@ pub(crate) fn probe(args: &[OsString]) -> Result<()> {
             "--upto" => upto.replace(utf8(value)?.parse()?).is_some(),
             "--ply" => ply.replace(utf8(value)?.parse()?).is_some(),
             "--move" => departure.replace(crate::puzzle::csv_move(utf8(value)?)?).is_some(),
+            "--dump" => dump_path.replace(Path::new(value)).is_some(),
             "--witness-rule" => witness_rule.replace(match utf8(value)? {
                 "ply" => WitnessRule::Ply,
                 "line-reach" => WitnessRule::LineReach,
@@ -71,6 +78,9 @@ pub(crate) fn probe(args: &[OsString]) -> Result<()> {
         return Err("probe takes its input from the manifest and does not retry a trial".into());
     }
     validate_search_options("all", &campaign)?;
+    if dump_path.is_some() && campaign.options.strategy != Strategy::ProofNumbers {
+        return Err("--dump requires --strategy pn".into());
+    }
     let (dir, checker) = std::mem::take(&mut campaign.certificate).comparison_paths()?;
     let request = ProbeRequest {
         upto: upto.ok_or("probe requires --upto")?,
@@ -78,14 +88,14 @@ pub(crate) fn probe(args: &[OsString]) -> Result<()> {
         exclude_dependents: exclude,
         witness_rule: witness_rule.unwrap_or_default(),
     };
-    let (mut row, checked) = run_trial(&dir, &checker, &campaign, visits, vertices, request)?;
+    let (mut row, checked) = run_trial(&dir, &checker, &campaign, visits, vertices, request, dump_path)?;
     row["checker"] = json!(checked);
     write_row(&mut io::stdout().lock(), row)
 }
 
 fn run_trial(
     dir: &Path, checker_path: &Path, campaign: &super::Campaign, visits: u64, vertices: usize,
-    request: ProbeRequest,
+    request: ProbeRequest, dump_path: Option<&Path>,
 ) -> Result<(Value, Option<checker::CheckResponse>)> {
     let manifest = Manifest::read(dir)?;
     let diagnostic = manifest.upper.is_none();
@@ -108,8 +118,21 @@ fn run_trial(
         visits, vertices, options, early_arrivals: campaign.early_arrivals, memory_budget: campaign.memory_budget,
         ..Attempt::default()
     };
+    let mut snapshot = if let Some(path) = dump_path {
+        if attempt.deadline.is_some() {
+            return Err("--dump requires an unbounded --strategy pn probe".into());
+        }
+        Some(SnapshotFile::new(path, dir)?)
+    } else { None };
+    let mut sink = snapshot.as_mut().map(|file| snapshot::Sink {
+        output: &mut file.writer,
+        encode: |key: &Key, grace| PositionRecord::new(&key.position(), grace),
+        result: Ok(()),
+    });
     generation_resources::reset_branch_high_water_marks()?;
-    let solved = solve_with_proof(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {});
+    let solved = solve_observed(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {}, sink.as_mut());
+    if let Some(sink) = sink { sink.result?; }
+    if let Some(snapshot) = snapshot { snapshot.publish()?; }
     let mut row = solved.row;
     describe_branch(&mut row, branch_id.departure.0, deadline, campaign.sharing, &verifier);
     row["prior_certificate"] = json!(request.upto);
@@ -142,6 +165,32 @@ pub(crate) fn count_exits(args: &[OsString]) -> Result<()> {
     if status.success() { Ok(()) } else { Err(format!("exit-count checker exited with {status}").into()) }
 }
 
+struct SnapshotFile {
+    name: PathBuf,
+    temp: Temporary,
+    writer: BufWriter<File>,
+}
+
+impl SnapshotFile {
+    fn new(name: &Path, certificates: &Path) -> Result<Self> {
+        let parent = name.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize()?;
+        if parent.starts_with(certificates.canonicalize()?) {
+            return Err("--dump must be outside the certificate directory".into());
+        }
+        let name = parent.join(name.file_name().ok_or("--dump requires a file name")?);
+        if name.try_exists()? { return Err(format!("dump already exists: {}", name.display()).into()); }
+        let (temp, file) = Temporary::in_directory(&parent)?;
+        Ok(Self { name, temp, writer: BufWriter::new(file) })
+    }
+
+    fn publish(mut self) -> io::Result<()> {
+        self.writer.flush()?;
+        self.writer.get_ref().sync_all()?;
+        fs::hard_link(&self.temp.0, &self.name)?;
+        crate::certificate::sync_directory(self.name.parent().expect("canonical parent"))
+    }
+}
+
 struct Temporary(PathBuf);
 
 impl Temporary {
@@ -150,6 +199,10 @@ impl Temporary {
         if root.starts_with(source.canonicalize()?) {
             return Err("probe requires a temporary directory outside the certificate directory".into());
         }
+        Self::in_directory(&root)
+    }
+
+    fn in_directory(root: &Path) -> Result<(Self, File)> {
         let mut template = CString::new(root.join("branch-comparison-XXXXXX").as_os_str().as_encoded_bytes())?.into_bytes_with_nul();
         // SAFETY: mkstemp replaces the trailing Xs and returns an owned file descriptor.
         let fd = unsafe { libc::mkstemp(template.as_mut_ptr().cast()) };

@@ -79,6 +79,165 @@ impl Board for Tiny {
 }
 
 #[test]
+fn segmented_growth_preserves_offsets_and_checks_the_next_segment_before_allocating() {
+    use crate::generation_resources::Array;
+    use crate::resources::Memory;
+
+    let exact = 4 * size_of::<Vec<u64>>() + 8 * size_of::<u64>();
+    for budget in [exact - 1, exact] {
+        let mut memory = Memory::new(Some(budget), 0);
+        let mut array = Array::<u64, 4>::new(true);
+        array.reserve(&mut memory, 4).unwrap();
+        for value in [101, 103, 107, 109] {
+            array.push(value);
+        }
+        if budget < exact {
+            assert_eq!(array.reserve(&mut memory, 1), Err(Stop::MemoryBudget));
+            assert_eq!(array.capacity(), 4);
+            assert_eq!(array.iter().copied().collect::<Vec<_>>(), [101, 103, 107, 109]);
+        } else {
+            array.reserve(&mut memory, 1).unwrap();
+            array.push(113);
+            assert_eq!(array.iter().copied().collect::<Vec<_>>(), [101, 103, 107, 109, 113]);
+        }
+    }
+}
+
+#[test]
+fn compact_key_uses_the_complete_position_and_round_trips_it() {
+    use crate::graph::PackedKey;
+    use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
+
+    let position = |side, file, deferred, lion| {
+        let mut builder = PositionBuilder::new(side);
+        let pawn = Square::new(file, 8).unwrap();
+        for (square, color, kind) in [
+            (Square::new(0, 0).unwrap(), Color::Black, PieceKind::King),
+            (Square::new(11, 11).unwrap(), Color::White, PieceKind::King),
+            (pawn, Color::Black, PieceKind::Pawn),
+        ] {
+            builder.put(square, PieceCode::new(color, kind).unwrap()).unwrap();
+        }
+        if deferred {
+            builder.mark_promotion_deferred(pawn).unwrap();
+        }
+        let mut position = builder.finish().unwrap();
+        if lion {
+            position.set_lion_capture(Square::new(3, 3)).unwrap();
+        }
+        crate::chu::Key::from_position(&position)
+    };
+    let distinct = [
+        position(Color::Black, 5, false, false),
+        position(Color::Black, 6, false, false),
+        position(Color::White, 5, false, false),
+        position(Color::Black, 5, false, true),
+        position(Color::Black, 5, true, false),
+    ];
+    let mut encodings = Vec::new();
+    for key in distinct {
+        let mut bytes = [0; 182];
+        let len = key.pack(&mut bytes);
+        assert!(crate::chu::Key::unpack(&bytes[..len]) == key);
+        assert!(!encodings.iter().any(|prior: &Vec<u8>| prior == &bytes[..len]));
+        encodings.push(bytes[..len].to_vec());
+    }
+}
+
+#[test]
+fn packed_index_checks_collisions_and_reserves_before_publishing() {
+    use crate::generation_resources::Keys;
+    use crate::graph::PackedKey;
+    use crate::resources::Memory;
+    use std::hash::{Hash, Hasher};
+
+    #[derive(Clone, Eq, PartialEq)]
+    struct Collision(u8);
+    impl Hash for Collision {
+        fn hash<H: Hasher>(&self, state: &mut H) { 0.hash(state); }
+    }
+    impl PackedKey for Collision {
+        fn pack(&self, output: &mut [u8; 182]) -> usize { self.0.pack(output) }
+        fn unpack(input: &[u8]) -> Self { Self(u8::unpack(input)) }
+    }
+
+    // Minimum 8-byte arena, four 16-byte directory entries and a four-bucket table.
+    let first = 8 + 4 * 16 + (4 * 17 + 16);
+    let mut denied = Keys::new(true);
+    assert!(matches!(
+        denied.insert(&mut Memory::new(Some(first - 1), 0), Collision(3), 0, true),
+        Err(Stop::MemoryBudget)
+    ));
+    assert_eq!(denied.find(&Collision(3)), None);
+
+    let mut keys = Keys::new(true);
+    let mut memory = Memory::new(Some(first), 0);
+    keys.insert(&mut memory, Collision(3), 0, true).unwrap();
+    keys.insert(&mut memory, Collision(9), 1, true).unwrap();
+    assert_eq!(keys.find(&Collision(3)), Some(0));
+    assert_eq!(keys.find(&Collision(9)), Some(1));
+    assert_eq!(keys.find(&Collision(8)), None);
+}
+
+#[test]
+fn memory_layouts_preserve_results_visits_and_replies_in_both_generators() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, To(3)), (NON_EVASION, Win)]),
+        (Attack, &[(3, Win)]),
+        (Attack, &[(4, To(1)), (5, Safe)]),
+    ]);
+    let before = entry();
+    let mut hints = Hints::new();
+    hints.add(0, 2).unwrap();
+    for closing in [false, true] {
+        for proof_numbers in [false, true] {
+            let base = Options {
+                exit: ExitMode::Timed,
+                pn_reply_order: if closing { PnReplyOrder::Closing } else { PnReplyOrder::Generation },
+                reply_order: if closing { ReplyOrder::Closing } else { ReplyOrder::Evasions },
+                ..Options::default()
+            };
+            let run = |options, budget| {
+                let mut visits = Visits::new(100).with_memory_budget(budget, 0);
+                let mut opened = Vec::new();
+                let observe = |key: &usize, _, mv| opened.push((*key, mv));
+                let generated = if proof_numbers {
+                    pn::generate(
+                        &graph, &pn_branch(&before, |_| None, false), observe,
+                        pn::Guide { only_reply: |_: &usize| Ok(None), hints: Some(&hints), reply_candidates: None },
+                        options, 20, &mut visits,
+                    )
+                } else {
+                    retro::generate(
+                        &graph, &branch(&before, |_| None), observe, options, None, 20, &mut visits,
+                    )
+                };
+                (generated, (visits.search, visits.propagation, visits.probe), opened)
+            };
+            let (expected, visits, opened) = run(base, None);
+            assert_eq!(expected.end, SearchEnd::Closed);
+            assert_eq!(expected.replies.get(&1), Some(&2));
+            for options in [
+                Options { segmented: true, ..base },
+                Options { packed_keys: true, ..base },
+                Options { regenerate_replies: true, ..base },
+            ] {
+                let (candidate, work, order) = run(options, None);
+                assert_eq!(candidate.end, expected.end);
+                assert_eq!(candidate.stats.vertices, expected.stats.vertices);
+                assert_eq!(work, visits);
+                assert_eq!(candidate.replies, expected.replies);
+                assert_eq!(order, opened);
+                let peak = candidate.stats.resources.peak_bytes;
+                assert_eq!(run(options, Some(peak)).0.end, expected.end);
+                assert_eq!(run(options, Some(peak - 1)).0.end, SearchEnd::Stopped(Stop::MemoryBudget));
+            }
+        }
+    }
+}
+
+#[test]
 fn bounded_rebuild_rolls_back_successes_that_the_checker_never_visits() {
     use crate::bounded_check;
     use crate::bounded_rebuild::rebuild;

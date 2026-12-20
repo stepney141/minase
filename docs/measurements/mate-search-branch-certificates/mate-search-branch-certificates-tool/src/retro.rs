@@ -10,7 +10,7 @@ use crate::graph::{
 use crate::hints::HintMode;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::generation_resources::GraphResources;
+use crate::generation_resources::{Array, GraphResources, Keys, store_packed_reply};
 use crate::resources::{Memory, hash_bytes};
 
 type Id = usize;
@@ -76,6 +76,9 @@ pub(crate) struct Options {
     pub(crate) pn_stall: PnStall,
     pub(crate) pn_numbers: PnNumbers,
     pub(crate) reply_hints: HintMode,
+    pub(crate) segmented: bool,
+    pub(crate) packed_keys: bool,
+    pub(crate) regenerate_replies: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -137,21 +140,20 @@ struct Reply<M> {
 
 struct Node<B: Board> {
     arrival: Ply,
-    key: Rc<B::Key>,
+    key: Option<Rc<B::Key>>,
     grace: Option<Box<B::Cursor>>,
-    parents: Vec<Id>,
+    parents: Array<Id, 8>,
     reply: Option<Reply<B::Move>>,
     won: bool,
 }
 
 struct TimedVertex {
-    children: Vec<Id>,
+    children: Array<Id, 8>,
     held_until: Option<Ply>,
 }
 
-#[derive(Default)]
 struct Timed {
-    vertices: Vec<TimedVertex>,
+    vertices: Array<TimedVertex>,
     held: usize,
 }
 
@@ -194,8 +196,8 @@ struct Search<'a, B: Board, Exit> {
     branch_ply: Ply,
     deadline: Option<Ply>,
     options: Options,
-    index: HashMap<Rc<B::Key>, Id>,
-    nodes: Vec<Node<B>>,
+    keys: Keys<B::Key>,
+    nodes: Array<Node<B>>,
     frontier: VecDeque<Id>,
     wins: VecDeque<Id>,
     timed: Option<Timed>,
@@ -237,11 +239,14 @@ pub(crate) fn generate<B: Board>(
         branch_ply: branch.ply,
         deadline,
         options,
-        index: HashMap::new(),
-        nodes: Vec::new(),
+        keys: Keys::new(options.packed_keys),
+        nodes: Array::new(options.segmented),
         frontier: VecDeque::new(),
         wins: VecDeque::new(),
-        timed: (options.exit == ExitMode::Timed).then(Timed::default),
+        timed: (options.exit == ExitMode::Timed).then(|| Timed {
+            vertices: Array::new(options.segmented),
+            held: 0,
+        }),
         probe: Probe::new(options.short_depth),
         nested_bytes: 0,
         stacked_edges: 0,
@@ -259,7 +264,20 @@ pub(crate) fn generate<B: Board>(
     search.stats.resources = search.resources();
 
     let mut replies = HashMap::new();
-    if !matches!(end, SearchEnd::Stopped(_)) {
+    if !matches!(end, SearchEnd::Stopped(_)) && options.packed_keys {
+        for (id, node) in search.nodes.iter().enumerate() {
+            if let Some(reply) = &node.reply
+                && let Err(stop) = store_packed_reply(
+                    &mut replies, &mut search.memory, search.keys.read(id, &node.key), reply.selected,
+                )
+            {
+                end = SearchEnd::Stopped(stop);
+                replies.clear();
+                break;
+            }
+        }
+        search.stats.resources.peak_bytes = search.memory.peak;
+    } else if !matches!(end, SearchEnd::Stopped(_)) {
         let count = search
             .nodes
             .iter()
@@ -269,9 +287,9 @@ pub(crate) fn generate<B: Board>(
             end = SearchEnd::Stopped(Stop::Allocation);
         } else {
             search.observe(table_bytes::<Rc<B::Key>, B::Move>(replies.capacity()));
-            for node in search.nodes {
-                if let Some(reply) = node.reply {
-                    replies.entry(node.key).or_insert(reply.selected);
+            for (id, node) in search.nodes.iter().enumerate() {
+                if let Some(reply) = &node.reply {
+                    replies.entry(search.keys.owned(id, &node.key)).or_insert(reply.selected);
                 }
             }
         }
@@ -334,7 +352,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         if line_ply.is_some_and(|q| q < self.branch_ply) {
             return Ok(Target::Safe);
         }
-        if merge && let Some(&id) = time(Work::Lookup, || self.index.get(&state.key)) {
+        if merge && let Some(id) = time(Work::Lookup, || self.keys.find(&state.key)) {
             if self.timed.is_some() {
                 self.update_arrival(id, ply)?;
             }
@@ -349,37 +367,29 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         if id == self.capacity {
             return Err(Stop::VertexLimit);
         }
-        self.memory.reserve_vec(&mut self.nodes, 1)?;
+        self.nodes.reserve(&mut self.memory, 1)?;
         if let Some(timed) = &mut self.timed {
-            self.memory.reserve_vec(&mut timed.vertices, 1)?;
+            timed.vertices.reserve(&mut self.memory, 1)?;
         }
-        if merge {
-            self.memory.reserve_map(&mut self.index, 1)?;
-        }
-        let bytes = key_bytes::<B::Key>();
-        self.memory.check(bytes)?;
         if held_until.is_none() {
             self.enqueue(id)?;
         }
-        let key = Rc::new(state.key);
-        self.memory.add(bytes);
+        let key = self.keys.insert(&mut self.memory, state.key, id, merge)?;
         if let Some(timed) = &mut self.timed {
             timed.vertices.push(TimedVertex {
-                children: Vec::new(),
+                children: Array::new(self.options.segmented),
                 held_until,
             });
             timed.held += usize::from(held_until.is_some());
         }
-        if merge {
-            self.index.insert(Rc::clone(&key), id);
-        } else {
+        if !merge {
             self.nested_bytes += size_of::<B::Cursor>();
         }
         self.nodes.push(Node {
             arrival: ply,
             key,
             grace: state.grace,
-            parents: Vec::new(),
+            parents: Array::new(self.options.segmented),
             reply: None,
             won: false,
         });
@@ -435,7 +445,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         while let Some((id, ply)) = queue.pop_front() {
             self.update_arrival(id, ply)?;
             let timed = self.timed.as_ref().expect("timed repair has forward edges");
-            for &child in &timed.vertices[id].children {
+            for &child in timed.vertices[id].children.iter() {
                 visits.charge(Stage::Search)?;
                 self.stats.repair_entries += 1;
                 if !seen[child] {
@@ -457,7 +467,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
     ) -> Result<(), Stop> {
         self.stats.expanded += 1;
         let mut cursor = self.cursor(id);
-        match self.board.role(&self.nodes[id].key) {
+        match self.board.role(&self.keys.read(id, &self.nodes[id].key)) {
             Role::Attack => {
                 let checks = self.board.attacks(&cursor);
                 self.stacked_edges += checks.len();
@@ -485,7 +495,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
                     self.board.order_evasions(&cursor, &mut moves);
                     moves.reverse();
                 }
-                self.select(id, &mut cursor, moves, false, observe_reply, visits)?;
+                self.select(id, &mut cursor, moves, Vec::new(), false, observe_reply, visits)?;
             }
         }
         Ok(())
@@ -497,10 +507,13 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         observe_reply: &mut impl FnMut(&B::Key, Ply, B::Move),
         visits: &mut Visits,
     ) -> Result<(), Stop> {
-        let parents = take(&mut self.nodes[winner].parents);
-        let bytes = parents.capacity() * size_of::<Id>();
+        let parents = std::mem::replace(
+            &mut self.nodes[winner].parents,
+            Array::new(self.options.segmented),
+        );
+        let bytes = parents.bytes();
         let result = (|| {
-            for id in parents {
+            for &id in parents.iter() {
                 visits.charge(Stage::Propagation)?;
                 if self.nodes[id].won {
                     continue;
@@ -513,10 +526,23 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
                     self.mark_win(id)?;
                     continue;
                 }
-                let remaining = take(&mut reply.remaining);
-                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>();
+                let stored = take(&mut reply.remaining);
+                self.nested_bytes -= stored.capacity() * size_of::<B::Move>();
                 let mut cursor = self.cursor(id);
-                self.select(id, &mut cursor, remaining, true, observe_reply, visits)?;
+                let (remaining, tried) = if self.options.regenerate_replies {
+                    // Regenerate the original legal array, remove only moves
+                    // already opened, and keep the original tie order.
+                    let mut moves = self.board.replies(&cursor);
+                    if self.options.reply_order == ReplyOrder::Evasions {
+                        self.board.order_evasions(&cursor, &mut moves);
+                        moves.reverse();
+                    }
+                    moves.retain(|mv| !stored.contains(mv));
+                    (moves, stored)
+                } else {
+                    (stored, Vec::new())
+                };
+                self.select(id, &mut cursor, remaining, tried, true, observe_reply, visits)?;
             }
             Ok(())
         })();
@@ -530,11 +556,12 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         id: Id,
         cursor: &mut B::Cursor,
         mut remaining: Vec<B::Move>,
+        mut tried: Vec<B::Move>,
         mut replacing: bool,
         observe_reply: &mut impl FnMut(&B::Key, Ply, B::Move),
         visits: &mut Visits,
     ) -> Result<(), Stop> {
-        self.nested_bytes += remaining.capacity() * size_of::<B::Move>();
+        self.nested_bytes += (remaining.capacity() + tried.capacity()) * size_of::<B::Move>();
         if let Some(timed) = &mut self.timed {
             timed.vertices[id].children.clear();
         }
@@ -559,15 +586,26 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
                     (selected, landing)
                 }
             };
-            observe_reply(&self.nodes[id].key, ply, mv);
+            observe_reply(&self.keys.read(id, &self.nodes[id].key), ply, mv);
             let target = self.enter(landing, ply)?;
+            if self.options.regenerate_replies && !remaining.is_empty() {
+                let old = tried.capacity();
+                self.memory.reserve_vec(&mut tried, 1)?;
+                tried.push(mv);
+                self.nested_bytes += (tried.capacity() - old) * size_of::<B::Move>();
+            }
             if matches!(target, Target::Win) && !remaining.is_empty() {
                 replacing = true;
                 continue;
             }
             if remaining.is_empty() {
-                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>();
+                let tried_bytes = tried.capacity() * size_of::<B::Move>();
+                self.memory.release(tried_bytes);
+                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>() + tried_bytes;
                 remaining = Vec::new();
+            } else if self.options.regenerate_replies {
+                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>();
+                remaining = tried;
             }
             self.nodes[id].reply = Some(Reply {
                 selected: mv,
@@ -644,7 +682,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         incumbent: Option<ReplyRank>,
     ) -> Option<ReplyRank> {
         let known = if state.grace.is_none() {
-            time(Work::Lookup, || self.index.get(&state.key).copied())
+            time(Work::Lookup, || self.keys.find(&state.key))
         } else {
             None
         };
@@ -669,7 +707,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
 
     fn cursor(&self, id: Id) -> B::Cursor {
         let node = &self.nodes[id];
-        self.board.resume(&node.key, node.grace.as_deref())
+        self.board.resume(&self.keys.read(id, &node.key), node.grace.as_deref())
     }
 
     fn edge(
@@ -696,16 +734,16 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
 
     fn add_parent(&mut self, child: Id, parent: Id) -> Result<(), Stop> {
         let parents = &mut self.nodes[child].parents;
-        let old = parents.capacity();
-        self.memory.reserve_vec(parents, 1)?;
+        let old = parents.bytes();
+        parents.reserve(&mut self.memory, 1)?;
         parents.push(parent);
-        self.nested_bytes += (parents.capacity() - old) * size_of::<Id>();
+        self.nested_bytes += parents.bytes() - old;
         if let Some(timed) = &mut self.timed {
             let forward = &mut timed.vertices[parent].children;
-            let old = forward.capacity();
-            self.memory.reserve_vec(forward, 1)?;
+            let old = forward.bytes();
+            forward.reserve(&mut self.memory, 1)?;
             forward.push(child);
-            self.nested_bytes += (forward.capacity() - old) * size_of::<Id>();
+            self.nested_bytes += forward.bytes() - old;
         }
         self.observe(0);
         Ok(())
@@ -718,12 +756,13 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         let forward = self
             .timed
             .iter()
-            .flat_map(|timed| &timed.vertices)
+            .flat_map(|timed| timed.vertices.iter())
             .map(|node| &node.children);
         let (edges_len, edges_capacity) =
             reverse.chain(forward).fold((0, 0), |(len, capacity), edges| {
                 (len + edges.len(), capacity + edges.capacity())
             });
+        let (index_len, index_capacity, index_bytes) = self.keys.index_resources();
         GraphResources {
             vertices_len: self.nodes.len(),
             vertices_capacity: self.nodes.capacity(),
@@ -732,10 +771,10 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
             edges_capacity,
             stacked_edges: self.stacked_edges,
             opened_edges: self.stats.edges,
-            index_len: self.index.len(),
-            index_capacity: self.index.capacity(),
-            index_bytes: hash_bytes::<Rc<B::Key>, Id>(self.index.capacity()),
-            vertex_key_bytes: self.nodes.len() * key_bytes::<B::Key>(),
+            index_len,
+            index_capacity,
+            index_bytes,
+            vertex_key_bytes: self.keys.key_bytes(self.nodes.len()),
             peak_bytes: self.memory.peak,
         }
     }
@@ -743,13 +782,13 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
     fn observe(&mut self, scratch: usize) {
         let bytes = self.nested_bytes
             + scratch
-            + self.nodes.len() * key_bytes::<B::Key>()
-            + self.nodes.capacity() * size_of::<Node<B>>()
+            + self.keys.key_bytes(self.nodes.len())
+            + self.nodes.bytes()
             + (self.frontier.capacity() + self.wins.capacity()) * size_of::<Id>()
             + self.timed.as_ref().map_or(0, |timed| {
-                timed.vertices.capacity() * size_of::<TimedVertex>()
+                timed.vertices.bytes()
             })
-            + table_bytes::<Rc<B::Key>, Id>(self.index.capacity())
+            + self.keys.index_resources().2
             + self.probe.bytes();
         self.stats.peak_bytes = self.stats.peak_bytes.max(bytes);
     }

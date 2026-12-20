@@ -1,16 +1,17 @@
 use std::collections::{HashMap, VecDeque};
 use std::mem::size_of;
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use crate::graph::{
-    Board, Branch, Landing, Outcome, Ply, Role, Stage, State, Stop, Visits, key_bytes, table_bytes,
+    Board, Branch, Landing, Outcome, Ply, Role, Stage, State, Stop, Visits, table_bytes,
     travel,
 };
 use crate::hints::Hints;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::generation_resources::GraphResources;
-use crate::resources::{Memory, hash_bytes};
+use crate::generation_resources::{Array, GraphResources, Keys, store_packed_reply};
+use crate::resources::Memory;
 use crate::retro::{
     Generated, Options, PnNumbers, PnReplyOrder, PnStall, ReplyRank, SearchEnd, SearchStats,
 };
@@ -74,7 +75,8 @@ enum Update {
 }
 
 struct Node<B: Board> {
-    key: Rc<B::Key>,
+    key: Option<Rc<B::Key>>,
+    role: Role,
     grace: Option<Box<B::Cursor>>,
     last_move: B::Move,
     ply: Ply,
@@ -107,6 +109,152 @@ struct Edge<M> {
     last_descent: u64,
 }
 
+struct Edges<M> {
+    records: Array<Edge<M>>,
+    sparse: Option<SparseEdges>,
+}
+
+#[derive(Default)]
+struct SparseEdges {
+    spans: Vec<Span>,
+    deferred: Vec<Deferred>,
+}
+
+struct Span {
+    start: Id,
+    end: Id,
+    base: u32,
+    deferred: bool,
+}
+
+struct Deferred {
+    ordinal: u32,
+    record: Option<NonZeroU32>,
+}
+
+impl<M: Copy + Eq> Edges<M> {
+    fn new(options: Options) -> Self {
+        Self {
+            records: Array::new(options.segmented),
+            sparse: options.regenerate_replies.then(SparseEdges::default),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match &self.sparse {
+            None => self.records.len(),
+            Some(sparse) => sparse.spans.last().map_or(0, |span| span.end as usize),
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.records.bytes() + self.sparse.as_ref().map_or(0, |sparse| {
+            sparse.spans.capacity() * size_of::<Span>()
+                + sparse.deferred.capacity() * size_of::<Deferred>()
+        })
+    }
+
+    fn append(
+        &mut self,
+        memory: &mut Memory,
+        parent: Id,
+        moves: &[M],
+        target: Id,
+        original: Option<&[M]>,
+    ) -> Result<(), Stop> {
+        if moves.is_empty() {
+            return Ok(());
+        }
+        let start = self.len();
+        let base;
+        if let Some(sparse) = &mut self.sparse {
+            memory.reserve_vec(&mut sparse.spans, 1)?;
+            if let Some(original) = original {
+                base = sparse.deferred.len();
+                memory.reserve_vec(&mut sparse.deferred, moves.len())?;
+                for mv in moves {
+                    let ordinal = original.iter().position(|candidate| candidate == mv)
+                        .expect("ranked reply came from the original list");
+                    sparse.deferred.push(Deferred {
+                        ordinal: u32::try_from(ordinal).map_err(|_| Stop::EdgeLimit)?,
+                        record: None,
+                    });
+                }
+            } else {
+                base = self.records.len();
+                self.records.reserve(memory, moves.len())?;
+            }
+            sparse.spans.push(Span {
+                start: start as Id,
+                end: (start + moves.len()) as Id,
+                base: base as u32,
+                deferred: original.is_some(),
+            });
+        } else {
+            self.records.reserve(memory, moves.len())?;
+        }
+        if original.is_none() {
+            for &mv in moves {
+                self.records.push(Self::record(mv, target, parent));
+            }
+        }
+        Ok(())
+    }
+
+    fn record(mv: M, target: Id, parent: Id) -> Edge<M> {
+        Edge { mv, target, parent, previous_parent: NONE, short_mate: false, last_descent: 0 }
+    }
+
+    fn slot(&self, id: Id) -> (bool, usize) {
+        let Some(sparse) = &self.sparse else { return (false, id as usize) };
+        let span = &sparse.spans[sparse.spans.partition_point(|span| span.end <= id)];
+        (span.deferred, span.base as usize + (id - span.start) as usize)
+    }
+
+    fn record_index(&self, id: Id) -> Option<usize> {
+        let (deferred, index) = self.slot(id);
+        if deferred {
+            self.sparse.as_ref().expect("deferred edge").deferred[index].record
+                .map(|record| record.get() as usize - 1)
+        } else {
+            Some(index)
+        }
+    }
+
+    fn get(&self, id: Id) -> Option<&Edge<M>> {
+        self.record_index(id).map(|index| &self.records[index])
+    }
+
+    fn target(&self, id: Id) -> Id {
+        self.get(id).map_or(OPEN, |edge| edge.target)
+    }
+
+    fn opened_mut(&mut self, id: Id) -> &mut Edge<M> {
+        let index = self.record_index(id).expect("materialized edge");
+        &mut self.records[index]
+    }
+
+    fn ordinal(&self, id: Id) -> usize {
+        let (deferred, index) = self.slot(id);
+        assert!(deferred);
+        self.sparse.as_ref().expect("deferred edge").deferred[index].ordinal as usize
+    }
+
+    fn materialize(&mut self, id: Id, parent: Id, mv: M, memory: &mut Memory) -> Result<(), Stop> {
+        let (deferred, index) = self.slot(id);
+        assert!(deferred);
+        self.records.reserve(memory, 1)?;
+        self.records.push(Self::record(mv, OPEN, parent));
+        self.sparse.as_mut().expect("deferred edge").deferred[index].record =
+            NonZeroU32::new(self.records.len() as u32);
+        Ok(())
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Edge<M>> {
+        (0..self.len() as Id).filter_map(|id| self.get(id))
+    }
+}
+
 struct Frame<B: Board> {
     id: Id,
     limit: Numbers,
@@ -136,9 +284,9 @@ struct Search<'a, B: Board, Exit, Restrict> {
     exit: &'a Exit,
     guide: Guide<'a, B::Key, B::Move, Restrict>,
     ply: Ply,
-    nodes: Vec<Node<B>>,
-    edges: Vec<Edge<B::Move>>,
-    index: HashMap<Rc<B::Key>, Id>,
+    nodes: Array<Node<B>>,
+    edges: Edges<B::Move>,
+    keys: Keys<B::Key>,
     updates: VecDeque<Update>,
     optimistic: Vec<Id>,
     probe: Probe<B::Key>,
@@ -167,20 +315,33 @@ pub(crate) fn sizes<B: Board>() -> serde_json::Value {
 pub(crate) fn generate<B: Board>(
     board: &B,
     branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Exit>>,
+    observe_reply: impl FnMut(&B::Key, Ply, B::Move),
+    guide: Guide<'_, B::Key, B::Move, impl Fn(&B::Key) -> Result<Option<B::Move>, Stop>>,
+    options: Options,
+    capacity: usize,
+    visits: &mut Visits,
+) -> Generated<B> {
+    generate_observed(board, branch, observe_reply, guide, options, capacity, visits, None)
+}
+
+pub(crate) fn generate_observed<B: Board>(
+    board: &B,
+    branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Exit>>,
     mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
     guide: Guide<'_, B::Key, B::Move, impl Fn(&B::Key) -> Result<Option<B::Move>, Stop>>,
     options: Options,
     capacity: usize,
     visits: &mut Visits,
+    snapshot: Option<&mut crate::comparison::snapshot::Sink<'_, B::Key>>,
 ) -> Generated<B> {
     let mut search = Search {
         board,
         exit: &branch.exit,
         guide,
         ply: branch.ply,
-        nodes: Vec::new(),
-        edges: Vec::new(),
-        index: HashMap::new(),
+        nodes: Array::new(options.segmented),
+        edges: Edges::new(options),
+        keys: Keys::new(options.packed_keys),
         updates: VecDeque::new(),
         optimistic: Vec::new(),
         probe: Probe::new(options.short_depth),
@@ -201,6 +362,71 @@ pub(crate) fn generate<B: Board>(
     let end = search
         .run(branch.before, branch.departure, visits, &mut replies)
         .unwrap_or_else(SearchEnd::Stopped);
+    // A search discarded by the early-arrival retry is not the final graph.
+    if let Some(sink) = snapshot && end != SearchEnd::AttackerWinWithEarlyArrival {
+        use crate::comparison::snapshot::{self, Edge, Next, Node};
+        use crate::dump::{Reply, State as DumpState};
+        let settled = &search;
+        sink.result = snapshot::write(
+            sink, board, branch, end, search.nodes.len(),
+            |id| settled.nodes[id as usize].edges()
+                .map(|edge| settled.edges.target(edge)).filter(|&target| target < LOST),
+            |id| {
+                let vertex = &settled.nodes[id as usize];
+                let state = match vertex.timed {
+                    _ if vertex.numbers.disproof == 0 => DumpState::AttackerWin,
+                    Timed::Held(ply) | Timed::Terminal(ply) => DumpState::Exit(ply),
+                    Timed::None => DumpState::Unresolved,
+                };
+                let mut opened_edges = 0;
+                let mut complete = vertex.role == Role::Attack && vertex.first_edge != NONE;
+                for edge in vertex.edges() {
+                    let target = settled.edges.target(edge);
+                    opened_edges += u32::from(target != OPEN);
+                    // A direct capture can short-circuit listing all checks.
+                    complete &= target != OPEN && target != LOST;
+                }
+                Node {
+                    key: settled.keys.read(id as usize, &vertex.key),
+                    grace: vertex.grace.as_deref(),
+                    state,
+                    all_attacks_open: complete,
+                    opened_edges,
+                }
+            },
+            |id| {
+                let vertex = &settled.nodes[id as usize];
+                let defend = vertex.role == Role::Defend;
+                let chosen = if defend {
+                    let witness = (!replies.is_empty() && end == SearchEnd::Closed)
+                        .then(|| replies.get(settled.keys.read(id as usize, &vertex.key).as_ref()))
+                        .flatten().copied();
+                    witness.map_or_else(
+                        || settled.numbers(id, false, vertex.ply + 1).1,
+                        |mv| vertex.edges().find(|&edge| settled.edges.get(edge)
+                            .is_some_and(|edge| edge.target != OPEN && edge.mv == mv)).unwrap_or(NONE),
+                    )
+                } else { NONE };
+                vertex.edges().filter_map(move |index| {
+                    let edge = settled.edges.get(index)?;
+                    let next = match edge.target {
+                        OPEN => return None,
+                        SAFE => Next::Safe,
+                        LOST => Next::Win,
+                        child => Next::Vertex(child),
+                    };
+                    let reply = if defend && settled.edge_numbers(Some(edge), vertex.ply + 1).disproof == 0 {
+                        Reply::Losing
+                    } else if index == chosen {
+                        Reply::Selected
+                    } else {
+                        Reply::Other
+                    };
+                    Some(Edge { mv: edge.mv, reply, next })
+                })
+            },
+        );
+    }
     search.stats.pending =
         search.nodes.len() - search.stats.expanded - search.held - search.early_terminals;
     search.stats.pn_held_exits = search.held;
@@ -211,10 +437,11 @@ pub(crate) fn generate<B: Board>(
         .filter(|update| matches!(update, Update::Lost(_)))
         .count();
     search.stats.evasion_candidates += search.probe.evasion_candidates;
-    for edge in &search.edges {
-        let parent = &search.nodes[edge.parent as usize];
-        if edge.target != OPEN && board.role(&parent.key) == Role::Defend {
-            observe_reply(&parent.key, parent.ply + 1, edge.mv);
+    for edge in search.edges.iter() {
+        let id = edge.parent as usize;
+        let parent = &search.nodes[id];
+        if edge.target != OPEN && parent.role == Role::Defend {
+            observe_reply(&search.keys.read(id, &parent.key), parent.ply + 1, edge.mv);
         }
     }
     #[cfg(feature = "arrival-diagnostics")]
@@ -223,12 +450,12 @@ pub(crate) fn generate<B: Board>(
         diagnostics["certificate_entrance_reply"] = serde_json::json!(
             search
                 .nodes
-                .first()
-                .and_then(|root| replies.get(&root.key))
+                .get(0)
+                .and_then(|root| replies.get(search.keys.read(0, &root.key).as_ref()))
                 .map(|mv| format!("{mv:?}"))
         );
         if end == SearchEnd::Stopped(Stop::VisitLimit)
-            && !search.nodes.is_empty()
+            && search.nodes.len() != 0
             && search.held == 0
             && search.early_terminals == 0
         {
@@ -244,18 +471,19 @@ pub(crate) fn generate<B: Board>(
         }
         search.stats.arrival_diagnostics = Some(diagnostics);
     }
+    let (index_len, index_capacity, index_bytes) = search.keys.index_resources();
     search.stats.resources = GraphResources {
         vertices_len: search.nodes.len(),
         vertices_capacity: search.nodes.capacity(),
         timed_vertices_capacity: 0,
-        edges_len: search.edges.len(),
-        edges_capacity: search.edges.capacity(),
+        edges_len: search.edges.records.len(),
+        edges_capacity: search.edges.records.capacity(),
         stacked_edges: search.edges.len(),
         opened_edges: search.stats.resources.opened_edges,
-        index_len: search.index.len(),
-        index_capacity: search.index.capacity(),
-        index_bytes: hash_bytes::<Rc<B::Key>, Id>(search.index.capacity()),
-        vertex_key_bytes: search.nodes.len() * key_bytes::<B::Key>(),
+        index_len,
+        index_capacity,
+        index_bytes,
+        vertex_key_bytes: search.keys.key_bytes(search.nodes.len()),
         peak_bytes: search.memory.peak,
     };
     Generated {
@@ -379,25 +607,18 @@ impl<
             {
                 return Ok(SAFE);
             }
-            if let Some(&id) = time(Work::Lookup, || self.index.get(&state.key)) {
-                return Ok(id);
+            if let Some(id) = time(Work::Lookup, || self.keys.find(&state.key)) {
+                return Ok(id as Id);
             }
         }
         if self.nodes.len() >= self.capacity || self.nodes.len() >= LOST as usize {
             return Err(Stop::VertexLimit);
         }
         let id = self.nodes.len() as Id;
-        self.memory.reserve_vec(&mut self.nodes, 1)?;
-        if merge {
-            self.memory.reserve_map(&mut self.index, 1)?;
-        }
-        let bytes = key_bytes::<B::Key>();
-        self.memory.check(bytes)?;
-        let key = Rc::new(state.key);
-        self.memory.add(bytes);
-        if merge {
-            self.index.insert(Rc::clone(&key), id);
-        } else {
+        self.nodes.reserve(&mut self.memory, 1)?;
+        let role = self.board.role(&state.key);
+        let key = self.keys.insert(&mut self.memory, state.key, id as usize, merge)?;
+        if !merge {
             self.grace_bytes += size_of::<B::Cursor>();
         }
         let timed = match earliest_exit {
@@ -418,6 +639,7 @@ impl<
         };
         self.nodes.push(Node {
             key,
+            role,
             grace: state.grace,
             last_move,
             ply,
@@ -471,7 +693,7 @@ impl<
                 visits.charge(Stage::Propagation)?;
                 frame.backup = false;
             }
-            let attack = self.board.role(&self.nodes[id as usize].key) == Role::Attack;
+            let attack = self.nodes[id as usize].role == Role::Attack;
             let (numbers, best, next, other_cost) = self.numbers(id, attack, ply + 1);
             if numbers.disproof == 0 && self.nodes[id as usize].defers_replies {
                 self.list(frame, visits)?;
@@ -496,7 +718,7 @@ impl<
                 self.nodes[id as usize].on_path = false;
                 frames.pop();
             } else {
-                let child = self.edges[best as usize].target;
+                let child = self.edges.target(best);
                 frame.backup = true;
                 #[cfg(feature = "arrival-diagnostics")]
                 {
@@ -518,7 +740,7 @@ impl<
                     revision = self.revision;
                     repeated = 0;
                 }
-                if self.edges[best as usize].last_descent == revision {
+                if self.edges.opened_mut(best).last_descent == revision {
                     #[cfg(feature = "arrival-diagnostics")]
                     {
                         self.repeated_descents += 1;
@@ -532,9 +754,9 @@ impl<
                         return Ok(true);
                     }
                 }
-                self.edges[best as usize].last_descent = self.revision;
-                let edge = &self.edges[best as usize];
-                let chosen = self.edge_numbers(edge, ply + 1);
+                self.edges.opened_mut(best).last_descent = self.revision;
+                let edge = self.edges.get(best).expect("opened continuation");
+                let chosen = self.edge_numbers(Some(edge), ply + 1);
                 let mut limit = if attack {
                     Numbers {
                         proof: frame.limit.proof
@@ -579,16 +801,15 @@ impl<
         let mut largest = 0;
         let mut active = 0u32;
         let deferred = if node.deferred_first != NONE
-            && !self.edges[node.first_edge as usize..node.edge_end as usize]
-                .iter()
-                .any(|edge| self.edge_numbers(edge, child_ply).disproof != 0)
+            && !(node.first_edge..node.edge_end)
+                .any(|id| self.edge_numbers(self.edges.get(id), child_ply).disproof != 0)
         {
             node.deferred_first..node.deferred_end
         } else {
             0..0
         };
         for i in (node.first_edge..node.edge_end).chain(deferred) {
-            let child = self.edge_numbers(&self.edges[i as usize], child_ply);
+            let child = self.edge_numbers(self.edges.get(i), child_ply);
             let (cost, add, total) = if attack {
                 if child.disproof == 0 {
                     return (Numbers::LOST, i, INF, 0);
@@ -634,7 +855,8 @@ impl<
         (numbers, best.1, runner, other_cost)
     }
 
-    fn edge_numbers(&self, edge: &Edge<B::Move>, ply: Ply) -> Numbers {
+    fn edge_numbers(&self, edge: Option<&Edge<B::Move>>, ply: Ply) -> Numbers {
+        let Some(edge) = edge else { return Numbers::UNKNOWN };
         match edge.target {
             SAFE => Numbers::SAFE,
             LOST => Numbers::LOST,
@@ -660,11 +882,11 @@ impl<
         let id = frame.id;
         let node = &self.nodes[id as usize];
         let board = self.board;
-        let cursor = frame
-            .cursor
-            .get_or_insert_with(|| board.resume(&node.key, node.grace.as_deref()));
-        let attack = board.role(&node.key) == Role::Attack;
+        let key = || self.keys.read(id as usize, &node.key);
+        let cursor = frame.cursor.get_or_insert_with(|| board.resume(&key(), node.grace.as_deref()));
+        let attack = node.role == Role::Attack;
         let opening_deferred = node.defers_replies;
+        let mut original = None;
         let moves;
         let direct;
         let (list, defers_replies, target) = if attack && let Some(mv) = board.royal_capture(cursor)
@@ -689,7 +911,11 @@ impl<
                 if candidates.is_empty() {
                     return Err(Stop::RefereeState);
                 }
-                if let Some(reply) = (self.guide.only_reply)(&node.key)? {
+                if self.options.regenerate_replies {
+                    original = Some(candidates.clone());
+                }
+                let key = key();
+                if let Some(reply) = (self.guide.only_reply)(&key)? {
                     if !candidates.contains(&reply) {
                         return Err(Stop::IllegalMove);
                     }
@@ -703,7 +929,7 @@ impl<
                     && let Some(index) = self
                         .guide
                         .reply_candidates
-                        .and_then(|replies| replies.get(node.key.as_ref()))
+                        .and_then(|replies| replies.get(key.as_ref()))
                         .and_then(|reply| candidates.iter().position(|mv| mv == reply))
                         .or_else(|| {
                             self.guide
@@ -744,15 +970,7 @@ impl<
         if list.len() >= LOST as usize - first {
             return Err(Stop::EdgeLimit);
         }
-        self.memory.reserve_vec(&mut self.edges, list.len())?;
-        self.edges.extend(list.iter().map(|&mv| Edge {
-            mv,
-            target,
-            parent: id,
-            previous_parent: NONE,
-            short_mate: false,
-            last_descent: 0,
-        }));
+        self.edges.append(&mut self.memory, id, list, target, original.as_deref())?;
         let node = &mut self.nodes[id as usize];
         if opening_deferred {
             node.deferred_first = first as Id;
@@ -827,8 +1045,8 @@ impl<
             if exit.as_ref().is_some_and(|exit| exit.earliest <= self.ply) {
                 return ReplyRank::ExitOrTerminal;
             }
-            if let Some(&id) = time(Work::Lookup, || self.index.get(&key)) {
-                let node = &self.nodes[id as usize];
+            if let Some(id) = time(Work::Lookup, || self.keys.find(&key)) {
+                let node = &self.nodes[id];
                 if node.numbers.disproof == 0 {
                     return ReplyRank::Lost;
                 }
@@ -849,13 +1067,21 @@ impl<
     fn open(&mut self, frame: &mut Frame<B>, edge_id: Id, visits: &mut Visits) -> Result<(), Stop> {
         let parent = &self.nodes[frame.id as usize];
         let board = self.board;
-        let cursor = frame
-            .cursor
-            .get_or_insert_with(|| board.resume(&parent.key, parent.grace.as_deref()));
-        let defend = board.role(&parent.key) == Role::Defend;
+        let cursor = frame.cursor.get_or_insert_with(|| {
+            board.resume(&self.keys.read(frame.id as usize, &parent.key), parent.grace.as_deref())
+        });
+        let defend = parent.role == Role::Defend;
         let ply = parent.ply + 1;
-        let mv = self.edges[edge_id as usize].mv;
         visits.charge(Stage::Search)?;
+        let mv = if let Some(edge) = self.edges.get(edge_id) {
+            edge.mv
+        } else {
+            // Regenerating an already enumerated move is not a referee visit.
+            // Its ordinal was frozen at listing, before ranking or hints changed the order.
+            let mv = board.replies(cursor)[self.edges.ordinal(edge_id)];
+            self.edges.materialize(edge_id, frame.id, mv, &mut self.memory)?;
+            mv
+        };
         self.stats.edges += 1;
         self.stats.reply_probes += u64::from(defend);
         let outcome = board.visit(
@@ -893,7 +1119,7 @@ impl<
         } else {
             self.enter(landing, mv, ply)?
         };
-        let edge = &mut self.edges[edge_id as usize];
+        let edge = self.edges.opened_mut(edge_id);
         edge.target = target;
         edge.short_mate = short_mate && !self.options.close_mate_in_one;
         if target < LOST {
@@ -919,7 +1145,7 @@ impl<
             node.losing_replies += 1;
             let listed =
                 (node.edge_end - node.first_edge) + (node.deferred_end - node.deferred_first);
-            if self.board.role(&node.key) == Role::Attack
+            if node.role == Role::Attack
                 || (!node.defers_replies && node.losing_replies == listed)
             {
                 self.updates.try_reserve(1).map_err(|_| Stop::Allocation)?;
@@ -964,8 +1190,8 @@ impl<
     fn required_arrival(&self, node: &Node<B>, child_bound: impl Fn(Id) -> Option<Ply>) -> Ply {
         let options = node
             .edges()
-            .filter_map(|edge| child_bound(self.edges[edge as usize].target));
-        let required = match self.board.role(&node.key) {
+            .filter_map(|edge| child_bound(self.edges.target(edge)));
+        let required = match node.role {
             Role::Attack => options.max(),
             Role::Defend => options.min(),
         };
@@ -984,7 +1210,7 @@ impl<
                 if self.root_loss(0).is_some() {
                     return Ok(());
                 }
-                let reversed = &self.edges[edge as usize];
+                let reversed = self.edges.get(edge).expect("reverse edge is open");
                 let parent = reversed.parent;
                 edge = reversed.previous_parent;
                 if lost {
@@ -1011,7 +1237,7 @@ impl<
             }
             if let Some(edge) = node
                 .edges()
-                .find(|&edge| self.edges[edge as usize].target == OPEN)
+                .find(|&edge| self.edges.target(edge) == OPEN)
             {
                 self.open(&mut frame, edge, visits)?;
                 return Ok(true);
@@ -1051,10 +1277,10 @@ impl<
                 u32::from(open_is_safe)
             } else {
                 let admissible = |edge: Id| {
-                    let target = self.edges[edge as usize].target;
+                    let target = self.edges.target(edge);
                     target < LOST || target == SAFE || (open_is_safe && target == OPEN)
                 };
-                if self.board.role(&node.key) == Role::Attack {
+                if node.role == Role::Attack {
                     u32::from(node.edges().all(admissible))
                 } else {
                     node.edges().filter(|&edge| admissible(edge)).count() as u32
@@ -1078,7 +1304,7 @@ impl<
             let mut edge = self.nodes[id as usize].first_parent;
             while edge != NONE {
                 visits.charge(Stage::Propagation)?;
-                let reversed = &self.edges[edge as usize];
+                let reversed = self.edges.get(edge).expect("reverse edge is open");
                 let parent = reversed.parent;
                 let remaining = &mut support[parent as usize];
                 if *remaining != 0 {
@@ -1135,7 +1361,7 @@ impl<
             let mut edge = self.nodes[id as usize].first_parent;
             while edge != NONE {
                 visits.charge(Stage::Propagation)?;
-                let reversed = &self.edges[edge as usize];
+                let reversed = self.edges.get(edge).expect("reverse edge is open");
                 edge = reversed.previous_parent;
                 let parent = reversed.parent as usize;
                 let node = &self.nodes[parent];
@@ -1168,15 +1394,14 @@ impl<
     }
 
     fn reply<'a>(
-        edges: &'a [Edge<B::Move>],
-        nodes: &[Node<B>],
+        edges: &'a Edges<B::Move>,
+        node: &Node<B>,
         id: usize,
         support: &[u32],
         bounds: &[Ply],
     ) -> &'a Edge<B::Move> {
-        nodes[id]
-            .edges()
-            .map(|edge| &edges[edge as usize])
+        node.edges()
+            .filter_map(|edge| edges.get(edge))
             .find(|edge| {
                 edge.target == SAFE
                     || (edge.target < LOST
@@ -1199,11 +1424,14 @@ impl<
         };
         if self.held == 0 && bounds.is_empty() {
             for (id, node) in self.nodes.iter().enumerate() {
-                if support[id] != 0 && self.board.role(&node.key) == Role::Defend {
-                    replies.try_reserve(1).map_err(|_| Stop::Allocation)?;
-                    replies
-                        .entry(Rc::clone(&node.key))
-                        .or_insert(Self::reply(&self.edges, &self.nodes, id, support, &bounds).mv);
+                if support[id] != 0 && node.role == Role::Defend {
+                    let mv = Self::reply(&self.edges, node, id, support, &bounds).mv;
+                    if self.options.packed_keys {
+                        store_packed_reply(replies, &mut self.memory, self.keys.read(id, &node.key), mv)?;
+                    } else {
+                        replies.try_reserve(1).map_err(|_| Stop::Allocation)?;
+                        replies.entry(self.keys.owned(id, &node.key)).or_insert(mv);
+                    }
                 }
             }
             self.observe(
@@ -1259,17 +1487,22 @@ impl<
                 }
                 Ok(())
             };
-            match self.board.role(&node.key) {
+            match node.role {
                 Role::Attack => {
                     for edge in node.edges() {
-                        follow(self.edges[edge as usize].target)?;
+                        follow(self.edges.target(edge))?;
                     }
                 }
                 Role::Defend => {
-                    let reply =
-                        Self::reply(&self.edges, &self.nodes, id as usize, support, &bounds);
-                    replies.try_reserve(1).map_err(|_| Stop::Allocation)?;
-                    replies.entry(Rc::clone(&node.key)).or_insert(reply.mv);
+                    let reply = Self::reply(&self.edges, node, id as usize, support, &bounds);
+                    if self.options.packed_keys {
+                        store_packed_reply(
+                            replies, &mut self.memory, self.keys.read(id as usize, &node.key), reply.mv,
+                        )?;
+                    } else {
+                        replies.try_reserve(1).map_err(|_| Stop::Allocation)?;
+                        replies.entry(self.keys.owned(id as usize, &node.key)).or_insert(reply.mv);
+                    }
                     follow(reply.target)?;
                 }
             }
@@ -1282,6 +1515,9 @@ impl<
                 + table_bytes::<Rc<B::Key>, B::Move>(replies.capacity()),
         );
         if reopened {
+            if self.options.packed_keys {
+                self.memory.release(replies.len() * crate::graph::key_bytes::<B::Key>());
+            }
             replies.clear();
         }
         Ok(!reopened)
@@ -1293,7 +1529,7 @@ impl<
         let targets = |id: usize| {
             self.nodes[id]
                 .edges()
-                .map(|edge| self.edges[edge as usize].target)
+                .map(|edge| self.edges.target(edge))
                 .filter(|&target| target < LOST)
                 .map(|target| target as usize)
         };
@@ -1318,9 +1554,10 @@ impl<
             .nodes
             .iter()
             .zip(&earliest)
-            .map(|(node, &ply)| {
+            .enumerate()
+            .map(|(id, (node, &ply))| {
                 node.grace.is_none()
-                    && (self.exit)(&node.key).is_some_and(|exit| ply < exit.earliest)
+                    && (self.exit)(&self.keys.read(id, &node.key)).is_some_and(|exit| ply < exit.earliest)
             })
             .collect();
         let early_vertices = early.iter().filter(|&&found| found).count();
@@ -1359,7 +1596,7 @@ impl<
             queue.push_back(0);
         }
         while let Some(id) = queue.pop_front() {
-            let defend = self.board.role(&self.nodes[id].key) == Role::Defend;
+            let defend = self.nodes[id].role == Role::Defend;
             for target in targets(id) {
                 if !(defend && self.nodes[target].numbers.disproof == 0)
                     && !std::mem::replace(&mut without_losing_reply[target], true)
@@ -1373,22 +1610,28 @@ impl<
             (0..self.nodes.len()).filter(|&id| descendants[id] && !early[id] && expanded(id));
         let root_replies: Vec<_> = self
             .nodes
-            .first()
+            .get(0)
             .into_iter()
-            .filter(|node| self.board.role(&node.key) == Role::Defend)
+            .filter(|node| node.role == Role::Defend)
             .flat_map(Node::edges)
             .map(|id| {
-                let edge = &self.edges[id as usize];
+                let edge = self.edges.get(id);
+                let destination = self.edges.target(id);
+                let mv = edge.map_or_else(|| {
+                    let root = &self.nodes[0];
+                    let cursor = self.board.resume(&self.keys.read(0, &root.key), root.grace.as_deref());
+                    self.board.replies(&cursor)[self.edges.ordinal(id)]
+                }, |edge| edge.mv);
                 let [choices, descendant_choices] =
                     self.root_choices.get(&id).copied().unwrap_or_default();
-                let target = self.nodes.get(edge.target as usize);
+                let target = self.nodes.get(destination as usize);
                 let numbers = target.map_or_else(
                     || self.edge_numbers(edge, self.ply + 1),
                     |target| target.numbers,
                 );
                 serde_json::json!({
-                    "move": format!("{:?}", edge.mv),
-                    "state": match edge.target {
+                    "move": format!("{mv:?}"),
+                    "state": match destination {
                         OPEN => "unopened",
                         LOST => "attacker_win",
                         SAFE => "safe_terminal",
@@ -1422,12 +1665,12 @@ impl<
         let bytes = scratch
             + self.grace_bytes
             + self.probe.bytes()
-            + self.nodes.len() * key_bytes::<B::Key>()
-            + self.nodes.capacity() * size_of::<Node<B>>()
-            + self.edges.capacity() * size_of::<Edge<B::Move>>()
+            + self.keys.key_bytes(self.nodes.len())
+            + self.nodes.bytes()
+            + self.edges.bytes()
             + self.updates.capacity() * size_of::<Update>()
             + self.optimistic.capacity() * size_of::<Id>()
-            + table_bytes::<Rc<B::Key>, Id>(self.index.capacity());
+            + self.keys.index_resources().2;
         self.stats.peak_bytes = self.stats.peak_bytes.max(bytes);
     }
 }

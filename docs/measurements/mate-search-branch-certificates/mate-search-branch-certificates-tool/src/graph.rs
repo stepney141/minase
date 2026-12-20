@@ -2,7 +2,9 @@ use std::hash::Hash;
 use std::mem::size_of;
 use std::time::Instant;
 
-use crate::resources::Memory;
+use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
+
+use crate::{chu::Key, resources::Memory};
 
 pub type Ply = u64;
 
@@ -12,8 +14,93 @@ pub enum Role {
     Defend,
 }
 
+/// A lossless in-process representation for the generator's key arena.
+pub trait PackedKey: Clone + Eq + Hash {
+    fn pack(&self, output: &mut [u8; 182]) -> usize;
+    fn unpack(input: &[u8]) -> Self;
+}
+
+impl PackedKey for usize {
+    fn pack(&self, output: &mut [u8; 182]) -> usize {
+        let bytes = self.to_le_bytes();
+        output[..bytes.len()].copy_from_slice(&bytes);
+        bytes.len()
+    }
+
+    fn unpack(input: &[u8]) -> Self {
+        Self::from_le_bytes(input.try_into().expect("packed usize"))
+    }
+}
+
+impl PackedKey for u8 {
+    fn pack(&self, output: &mut [u8; 182]) -> usize {
+        output[0] = *self;
+        1
+    }
+
+    fn unpack(input: &[u8]) -> Self {
+        input[0]
+    }
+}
+
+impl PackedKey for Key {
+    fn pack(&self, output: &mut [u8; 182]) -> usize {
+        let position = self.position();
+        output[0] = u8::from(position.side_to_move() == Color::White);
+        output[1] = position.lion_capture_square().map_or(144, |sq| sq.dense_index() as u8);
+        // Two 144-bit masks distinguish empty squares and deferred promotion.
+        output[2..38].fill(0);
+        for square in position.promotion_deferred() {
+            let i = square.dense_index();
+            output[20 + i / 8] |= 1 << (i % 8);
+        }
+        let mut len = 38;
+        for square in position.occupied() {
+            let i = square.dense_index();
+            output[2 + i / 8] |= 1 << (i % 8);
+            let piece = position.piece_at(square).expect("occupied square");
+            let kind = piece.kind().expect("board piece kind") as u8;
+            output[len] = (kind + 1)
+                | (u8::from(piece.is_promoted()) << 5)
+                | (u8::from(piece.color() == Some(Color::White)) << 6);
+            len += 1;
+        }
+        len
+    }
+
+    fn unpack(input: &[u8]) -> Self {
+        let side = if input[0] == 0 { Color::Black } else { Color::White };
+        let mut builder = PositionBuilder::new(side);
+        let mut pieces = input[38..].iter().copied();
+        let mut lion = None;
+        for square in Square::all() {
+            let i = square.dense_index();
+            if i == usize::from(input[1]) {
+                lion = Some(square);
+            }
+            if input[2 + i / 8] & (1 << (i % 8)) != 0 {
+                let code = pieces.next().expect("packed occupied square");
+                let color = if code & 0x40 == 0 { Color::Black } else { Color::White };
+                let kind = PieceKind::from_index((code & 0x1f) - 1).expect("packed piece kind");
+                let piece = if code & 0x20 == 0 {
+                    PieceCode::new(color, kind)
+                } else {
+                    PieceCode::new_promoted(color, kind)
+                }.expect("packed piece");
+                builder.put(square, piece).expect("packed board");
+            }
+            if input[20 + i / 8] & (1 << (i % 8)) != 0 {
+                builder.mark_promotion_deferred(square).expect("packed deferred promotion");
+            }
+        }
+        let mut position = builder.finish().expect("packed position");
+        position.set_lion_capture(lion).expect("packed lion capture");
+        Key::from_position(&position)
+    }
+}
+
 pub trait Board: Sized {
-    type Key: Clone + Eq + Hash;
+    type Key: PackedKey;
     type Move: Copy + Eq + Hash + std::fmt::Debug;
     type Cursor: Clone;
 

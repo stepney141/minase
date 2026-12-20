@@ -95,14 +95,11 @@ def encode(move):
     return ",".join(map(str, move))
 
 
-def check_inputs(audit, *, certificate):
+def check_inputs(audit):
     checksums = {name: digest for digest, name in (
         line.split() for line in (audit / "SHA256SUMS").read_text().splitlines()
     )}
-    names = ["puzzle.txt", "lower.csv", "unresolved.csv"]
-    if certificate:
-        names.append("defense.bin.gz")
-    for name in names:
+    for name in ("puzzle.txt", "lower.csv", "unresolved.csv"):
         with (audit / name).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != checksums[name]:
                 raise ValueError(f"{name} differs from SHA256SUMS")
@@ -213,13 +210,12 @@ def run(args, suite, expected, setting, sharing):
     timing = args.out / f"{name}.time"
     cpu = ["taskset", "-c", str(args.cpu)]
     is_all = suite == "all"
-    is_diagnosis = args.experiment == "diagnose"
     visits = args.all_visits if is_all else args.easy_visits if suite == "easy" else args.hard_visits
     argv = [
         "/usr/bin/time", "-f", "%M %e", "-o", str(timing),
         "systemd-run", "--user", "--scope", "--slice=compute.slice",
         "-p", "MemoryMax=16G", "-p", "MemorySwapMax=0", "--", *cpu, str(args.binary),
-        "all" if is_all else "diagnose" if is_diagnosis else "batch",
+        "all" if is_all else "batch",
         "--strategy", strategy, "--exit", args.exit_mode, "--frontier", "dfs",
         "--reply-order", "closing", "--sharing", sharing,
         "--early-arrivals", args.early_arrivals, *extra,
@@ -231,24 +227,12 @@ def run(args, suite, expected, setting, sharing):
     argv += [str(args.audit / "puzzle.txt"), str(visits), str(args.vertices)]
     if not is_all:
         argv += [token for ply, move in expected for token in (str(ply), encode(move))]
-    if is_diagnosis:
-        unzip = [*cpu, "gzip", "-dc", str(args.audit / "defense.bin.gz")]
-        command = f"set -o pipefail\n{shlex.join(unzip)} | {shlex.join(argv)}\n"
-    else:
-        command = f"{shlex.join(argv)}\n"
     (args.out / f"{name}.command.sh").write_text(
-        f"{command.rstrip()} > {shlex.quote(str(output))} "
+        f"{shlex.join(argv)} > {shlex.quote(str(output))} "
         f"2> {shlex.quote(str(args.out / f'{name}.stderr'))}\n"
     )
     with output.open("x") as stream, (args.out / f"{name}.stderr").open("x") as errors:
-        if is_diagnosis:
-            with subprocess.Popen(unzip, stdout=subprocess.PIPE) as source:
-                with source.stdout:
-                    subprocess.run(argv, stdin=source.stdout, stdout=stream, stderr=errors, check=True)
-                if source.wait() != 0:
-                    raise RuntimeError("gzip failed decoding the audit")
-        else:
-            subprocess.run(argv, stdout=stream, stderr=errors, check=True)
+        subprocess.run(argv, stdout=stream, stderr=errors, check=True)
     with output.open() as stream:
         rows = list(map(json.loads, stream))
     rss, wall = timing.read_text().split()
@@ -262,28 +246,20 @@ def run(args, suite, expected, setting, sharing):
     summary["exit_mode"] = args.exit_mode
     summary["early_arrivals"] = args.early_arrivals
     summary["cgroup_memory_max_mib"] = 16 * 1024
-    if is_diagnosis:
-        summary["audit"] = {
-            field: sum(row["audit"][field] for row in rows)
-            for field in (
-                "reference_vertices", "reference_replies", "distinct_reference_reply_positions_visited",
-                "matched_choices", "different_choices", "choices_outside_reference",
-            )
-        }
     return summary
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Diagnose the audit sample, compare generators, or run all departures twice"
+        description="Compare generators on samples or run all departures twice"
     )
     parser.add_argument("binary", type=lambda value: Path(value).resolve(strict=True), help="path to branch-certificates")
     parser.add_argument("audit", type=lambda value: Path(value).resolve(strict=True))
     parser.add_argument("out", type=lambda value: Path(value).resolve(), help="new output directory")
     parser.add_argument("--cpu", type=int, required=True)
-    parser.add_argument("--experiment", choices=("diagnose", "sample", "all"), required=True)
+    parser.add_argument("--experiment", choices=("sample", "all"), required=True)
     parser.add_argument("--setting", choices=SETTINGS, action="append")
-    parser.add_argument("--suite", choices=("easy", "hard", "recovery", "recoverable"), action="append")
+    parser.add_argument("--suite", choices=("easy", "hard", "recovery"), action="append")
     parser.add_argument("--baseline", type=lambda value: Path(value).resolve(strict=True),
                         help="full baseline JSONL for the recovery sample")
     parser.add_argument("--sharing", choices=("off", "count", "exits"), action="append")
@@ -310,13 +286,9 @@ def main():
     if args.experiment == "all" and (not args.setting or len(args.setting) != 1):
         parser.error("all requires one --setting chosen from the sample comparison")
     if args.experiment == "all" and args.suite:
-        parser.error("--suite applies only to the sample and diagnose experiments")
-    if bool({"recovery", "recoverable"}.intersection(args.suite or ())) != (args.baseline is not None):
-        parser.error("recovery and recoverable require --baseline, and only those suites use it")
-    if "recoverable" in (args.suite or ()) and args.experiment != "diagnose":
-        parser.error("recoverable is the full diagnostic cohort; use recovery for timed comparisons")
-    if args.experiment == "diagnose" and (args.sharing or args.early_arrivals != "expand"):
-        parser.error("audit diagnosis uses independent branches without early-arrival exclusions")
+        parser.error("--suite applies only to the sample experiment")
+    if ("recovery" in (args.suite or ())) != (args.baseline is not None):
+        parser.error("recovery requires --baseline, and only recovery uses it")
     if args.early_arrivals != "expand" and (
         args.exit_mode != "timed" or not args.setting or any(SETTINGS[name][0] != "pn" for name in args.setting)
     ):
@@ -327,7 +299,7 @@ def main():
         if selection and len(set(selection)) != len(selection):
             parser.error("duplicate experiment setting, suite, or sharing mode")
 
-    check_inputs(args.audit, certificate=args.experiment == "diagnose")
+    check_inputs(args.audit)
     if args.experiment == "all":
         expected = [(ply, move) for ply, move, _ in audit_rows(args.audit) if ply <= DEADLINE]
         if len(expected) != 4678 or len(set(expected)) != len(expected):
@@ -336,12 +308,9 @@ def main():
     else:
         selected = samples(args.audit)
         if args.baseline is not None:
-            selected["recoverable"] = recoverable(args.audit, args.baseline)
-            selected["recovery"] = spaced(selected["recoverable"], RECOVERY_COUNT)
-        suites, settings = (
-            (("easy",), ("retro",)) if args.experiment == "diagnose" else
-            (("easy", "hard"), ("retro", "retro-short", "pn", "pn-short", "pn-mate-one"))
-        )
+            selected["recovery"] = spaced(recoverable(args.audit, args.baseline), RECOVERY_COUNT)
+        suites = ("easy", "hard")
+        settings = ("retro", "retro-short", "pn", "pn-short", "pn-mate-one")
         work = (
             (suite, selected[suite], setting, sharing)
             for suite in args.suite or suites

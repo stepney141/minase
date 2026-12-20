@@ -17,6 +17,10 @@ path = "src/main.rs"
 name = "branch-certificate-checker"
 path = "src/checker_main.rs"
 
+[[bin]]
+name = "branch-certificate-collator"
+path = "src/collator_main.rs"
+
 [dependencies]
 libc = "0.2"
 minase-core = { path = "../../../../data/mate-search-branch-certificates/product/measure/crates/minase-core" }
