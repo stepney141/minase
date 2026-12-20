@@ -22,8 +22,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
  required-features = ["native"]
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-bounded-query/main.rs d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/main.rs
 --- d84f0d7f/crates/minase/src/bin/mate-bounded-query/main.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/main.rs	2026-12-20 12:21:15.684907658 +0900
-@@ -0,0 +1,451 @@
++++ d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/main.rs	2026-12-20 13:24:29.979459272 +0900
+@@ -0,0 +1,467 @@
 +//! Measures one departure from a USI-format upper-bound line under JCSA rules.
 +
 +use std::error::Error;
@@ -169,6 +169,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    SameMove(u32),
 +    LineNotation { ply: u32, error: usi::UsiError },
 +    LineMove { ply: u32, error: GameError },
++    LineNotCheck(u32),
 +    UpperDoesNotWin(GameStatus),
 +    IllegalDeparture(GameError),
 +    NotCheck,
@@ -188,6 +189,12 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +            Self::SameMove(ply) => write!(f, "departure is the upper-bound move at ply {ply}"),
 +            Self::LineNotation { ply, error } => write!(f, "line move {ply}: {error}"),
 +            Self::LineMove { ply, error } => write!(f, "line move {ply}: {error}"),
++            Self::LineNotCheck(ply) => {
++                write!(
++                    f,
++                    "attacking line move {ply} neither gives check nor captures the last royals"
++                )
++            }
 +            Self::UpperDoesNotWin(status) => {
 +                write!(f, "the upper-bound line does not end in an attacker win: {status:?}")
 +            }
@@ -254,13 +261,15 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +            .map_err(BranchError::Setup)?
 +    };
 +    let attacker = position.side_to_move();
++    let generator = MoveGenerator::new(rules.moves);
 +    let mut line = Game::from_position(rules, position);
 +    let mut branch = None;
 +    for (line_ply, token) in (1..=upper).zip(moves) {
++        let attacking = line.position().side_to_move() == attacker;
 +        let mv = usi::parse(line.position(), token)
 +            .map_err(|error| BranchError::LineNotation { ply: line_ply, error })?;
 +        if line_ply == ply {
-+            if line.position().side_to_move() != attacker {
++            if !attacking {
 +                return Err(BranchError::DefenderTurn(ply));
 +            }
 +            if departure == mv {
@@ -270,6 +279,10 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        }
 +        line.play(mv)
 +            .map_err(|error| BranchError::LineMove { ply: line_ply, error })?;
++        // The history-free disproof argument requires every attacking turn to give check.
++        if attacking && !is_check_or_royal_capture(&line, &generator) {
++            return Err(BranchError::LineNotCheck(line_ply));
++        }
 +    }
 +    if !matches!(line.result(), Some(GameResult::Win { winner, .. }) if winner == attacker) {
 +        return Err(BranchError::UpperDoesNotWin(line.status()));
@@ -282,6 +295,16 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        game,
 +        decision,
 +    })
++}
++
++fn is_check_or_royal_capture(game: &Game, generator: &MoveGenerator) -> bool {
++    matches!(
++        game.result(),
++        Some(GameResult::Win {
++            reason: WinReason::RoyalCapture,
++            ..
++        })
++    ) || game.position().is_in_check(generator)
 +}
 +
 +fn adjudicate_departure(
@@ -298,14 +321,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        before.clone()
 +    };
 +    let status = after.play(departure).map_err(BranchError::IllegalDeparture)?;
-+    let royal_capture = matches!(
-+        status,
-+        GameStatus::Finished(GameResult::Win {
-+            reason: WinReason::RoyalCapture,
-+            ..
-+        })
-+    );
-+    if !royal_capture && !after.position().is_in_check(&MoveGenerator::new(before.rules().moves)) {
++    if !is_check_or_royal_capture(&after, &MoveGenerator::new(before.rules().moves)) {
 +        return Err(BranchError::NotCheck);
 +    }
 +    let decision = if fresh && pending_grace {
@@ -477,8 +493,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +mod tests;
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-bounded-query/tests.rs d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/tests.rs
 --- d84f0d7f/crates/minase/src/bin/mate-bounded-query/tests.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/tests.rs	2026-12-20 12:23:33.743419451 +0900
-@@ -0,0 +1,144 @@
++++ d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/tests.rs	2026-12-20 13:24:29.979459272 +0900
+@@ -0,0 +1,173 @@
 +use super::*;
 +
 +// ...Q2b is mate: the queen covers 1a, 2a, and the b rank, and R2e defends Q2b.
@@ -569,6 +585,35 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 +
 +#[test]
++fn white_attacking_turn_can_supply_the_departure_in_either_mode() {
++    // The queen's 3j-4k is the alternative check. The given line ends in a royal
++    // capture, which is allowed even though there is no king left in check.
++    let puzzle = "k11/12/12/12/12/12/12/12/10r1/9q2/12/11K w\n\
++2i2h\n1l1k\n3j3k\n1k2k\n3k2k\n";
++    let departure = csv("33,46,144,0");
++    for mode in [Mode::Fresh, Mode::History] {
++        let branch = prepare_branch(puzzle, 3, departure, mode).unwrap();
++        assert_eq!(branch.attacker, Color::White);
++        assert_eq!(branch.game.position().side_to_move(), Color::Black);
++        assert_eq!(branch.decision, Decision::Query);
++    }
++}
++
++#[test]
++fn article_8_upper_bound_line_rejects_a_legal_attackers_move_that_does_not_check() {
++    // Q3c-4d does not attack k1b. White may still walk into check on 1a,
++    // allowing the legal capture 4d1a and a win at the end of the line.
++    let puzzle = "11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b\n\
++2d2e\n1a1b\n3c4d\n1b1a\n4d1a\n";
++    for mode in [Mode::Fresh, Mode::History] {
++        assert!(matches!(
++            prepare_branch(puzzle, 1, csv("15,17,144,0"), mode),
++            Err(BranchError::LineNotCheck(3))
++        ));
++    }
++}
++
++#[test]
 +fn invalid_departures_are_rejected_before_search() {
 +    let alternative = csv("26,37,144,0");
 +    for ply in [0, 5, 6] {
@@ -625,12 +670,13 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/tests.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/tests.rs
 --- d84f0d7f/crates/minase/src/search/mate/measurement/tests.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tests.rs	2026-12-20 12:17:08.148283882 +0900
-@@ -0,0 +1,118 @@
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tests.rs	2026-12-20 13:21:39.640466521 +0900
+@@ -0,0 +1,130 @@
 +use minase_core::notation::{sfen, usi};
++use minase_core::test_util::reflect_ranks_and_swap_colors;
 +use minase_core::{GameResult, GameStatus, Rules};
 +
-+use super::super::{ZeroClock, reference, tt::search_key};
++use super::super::{ZeroClock, reference};
 +use super::*;
 +
 +fn referee(sfen: &str) -> Game {
@@ -651,23 +697,42 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    let captures_required = referee("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w");
 +    assert!(!reference::mates_within(&captures_required, Color::White, 2));
 +
-+    // Under JCSA the queen can mate on 2b or 2c after the king escapes
-+    // to 1a or 1c. The rook on 2e protects either mating square.
-+    let jcsa = Game::from_position(
++    let jcsa = jcsa_defender_root();
++    check_with_reference(
++        Color::Black,
++        &[
++            (&captures_required, 2, true),
++            (&captures_required, 1, false),
++            (&captures_required, 3, true),
++            (&jcsa, 2, true),
++            (&jcsa, 1, false),
++        ],
++    );
++}
++
++#[test]
++fn article_21_jcsa_bounded_defender_root_retains_white_as_attacker() {
++    let game = Game::from_position(
++        Rules::JCSA,
++        reflect_ranks_and_swap_colors(jcsa_defender_root().position()),
++    );
++    check_with_reference(Color::White, &[(&game, 2, true), (&game, 1, false)]);
++}
++
++fn jcsa_defender_root() -> Game {
++    // The queen mates on 2b or 2c after the king escapes to 1a or 1c.
++    // The rook on 2e protects either mating square.
++    Game::from_position(
 +        Rules::JCSA,
 +        sfen::parse_sfen("12/9Q1k/12/12/10R1/12/12/12/12/12/12/K11 w").unwrap(),
-+    );
++    )
++}
++
++fn check_with_reference(attacker: Color, cases: &[(&Game, u32, bool)]) {
 +    let mut checked = 0;
-+    for (game, remaining, expected_mate) in [
-+        (&captures_required, 2, true),
-+        (&captures_required, 1, false),
-+        (&captures_required, 3, true),
-+        (&jcsa, 2, true),
-+        (&jcsa, 1, false),
-+    ] {
-+        let attacker = Color::Black;
++    for &(game, remaining, expected_mate) in cases {
 +        assert_eq!(game.repetition_key_history().len(), 1);
-+        assert_eq!(game.position().side_to_move(), Color::White);
++        assert_eq!(game.position().side_to_move(), attacker.opposite());
 +        assert_eq!(
 +            reference::mates_within(game, attacker, remaining),
 +            expected_mate
@@ -703,36 +768,28 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +
 +#[test]
 +fn article_31_r1_bounded_cycle_keeps_lower_bounds_only_from_the_fresh_root() {
-+    let mut history = referee("12/11k/12/9R2/12/12/12/12/12/12/12/K11 w");
-+    assert_eq!(play(&mut history, "1b1a"), GameStatus::Ongoing);
-+    assert_eq!(history.repetition_key_history().len(), 2);
++    let mut history = referee("11k/12/12/9R2/12/12/12/12/12/12/12/K11 b");
++    assert_eq!(play(&mut history, "3d1d"), GameStatus::Ongoing);
 +    let fresh = Game::from_position(history.rules(), history.position().clone());
-+    let mut first_check = fresh.clone();
-+    assert_eq!(play(&mut first_check, "3d1d"), GameStatus::Ongoing);
-+    let mut cycle = first_check.clone();
++    let mut cycle = fresh.clone();
 +    for text in ["1a2a", "1d2d", "2a1a", "2d1d"] {
 +        assert_eq!(play(&mut cycle, text), GameStatus::Ongoing);
 +    }
-+    assert_eq!(cycle.position(), first_check.position());
++    assert_eq!(cycle.position(), fresh.position());
++    assert_eq!(fresh.position().side_to_move(), Color::White);
 +
-+    // A return before the cutoff can close under R1 only without prior history.
-+    // The verifier then retains lower bounds for closed non-root positions.
-+    let mut fresh_solver = MateSolver::new(1).unwrap();
-+    let mut history_solver = MateSolver::new(1).unwrap();
-+    let attacker = Color::Black;
-+    let fresh_result = run_bounded(&mut fresh_solver, &fresh, attacker, 7, 20_000, &ZeroClock);
-+    let history_result = run_bounded(&mut history_solver, &history, attacker, 7, 20_000, &ZeroClock);
-+    for result in [&fresh_result, &history_result] {
++    // The bounded verifier can retain lower bounds below a fresh R1 root.
++    // Supplying the preceding check as history disables all registrations.
++    for (game, history_len, records) in [(&fresh, 1, true), (&history, 2, false)] {
++        assert_eq!(game.repetition_key_history().len(), history_len);
++        let mut solver = MateSolver::new(1).unwrap();
++        let result = run_bounded(&mut solver, game, Color::Black, 6, 20_000, &ZeroClock);
 +        assert!(
 +            matches!(result.outcome, BoundedOutcome::NoMate { .. }),
 +            "{result:?}"
 +        );
++        assert_eq!(!solver.lower_bound.is_empty_for_test(), records);
 +    }
-+    let position = first_check.position();
-+    let key = search_key(position);
-+    assert!(fresh_solver.lower_bound.lookup(key, position).is_some());
-+    assert_eq!(history_solver.lower_bound.lookup(key, position), None);
-+    assert!(fresh_result.stats.verifier_positions() < history_result.stats.verifier_positions());
 +}
 +
 +#[test]
@@ -747,7 +804,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement.rs d84f0d7f-work/crates/minase/src/search/mate/measurement.rs
 --- d84f0d7f/crates/minase/src/search/mate/measurement.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/search/mate/measurement.rs	2026-12-20 12:23:33.742553689 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement.rs	2026-12-20 13:26:32.681131784 +0900
 @@ -0,0 +1,158 @@
 +//! Measurement-only access to the verified bounded mate query used for cook searches.
 +
@@ -954,6 +1011,41 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
  }
  
  fn propose_bounded(
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/verifier/tests.rs d84f0d7f-work/crates/minase/src/search/mate/verifier/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/verifier/tests.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/verifier/tests.rs	2026-12-20 13:21:39.643799900 +0900
+@@ -3698,6 +3698,31 @@
+ }
+ 
+ #[test]
++fn article_31_r1_bounded_defender_root_closes_the_return_without_a_stored_bound() {
++    let before = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
++    let history = played(before, &["3d1d"]);
++    let fresh = Game::from_position(history.rules(), history.position().clone());
++    let reply = mv(&fresh, "1a2a");
++
++    // Each turn of the rook has two checks. Sliding to rank a lets the
++    // king take the rook, and changing files continues the four-ply cycle.
++    // The fresh verifier visits four moves on the cycle and two moves on
++    // each capture branch. With prior history it must also replay the king
++    // move and both rook checks through ply six: 8 + 3 visits.
++    for (game, expected_visits) in [(&fresh, 8), (&history, 11)] {
++        // The table cannot store any bounds, so a saved bound cannot close a branch.
++        let mut table = LowerBoundTable::with_budget(0).unwrap();
++        let (result, stats) = verify_bounded_disproof(
++            bounded_request(game, Color::Black, VerifyClaim::BoundedDisproof, 6),
++            Some(&mut table),
++            &mut Script(CYCLE_REPLIES, Claim::Disproof),
++        );
++        assert_eq!(passed(&result).root_move, Some(reply));
++        assert_eq!(stats.verifier_positions(), expected_visits);
++    }
++}
++
++#[test]
+ fn article_31_r1_bounded_disproof_registers_the_cycle_start_not_its_interior() {
+     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
+     let start = played(root.clone(), &["3d1d"]);
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase-core/src/game/referee.rs d84f0d7f-work/crates/minase-core/src/game/referee.rs
 --- d84f0d7f/crates/minase-core/src/game/referee.rs	2026-12-20 11:26:20.000000000 +0900
 +++ d84f0d7f-work/crates/minase-core/src/game/referee.rs	2026-12-20 12:24:00.314539508 +0900
