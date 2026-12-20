@@ -519,10 +519,11 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-root-tighten/main.rs d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs
 --- d84f0d7f/crates/minase/src/bin/mate-root-tighten/main.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs	2026-12-20 15:03:30.823357130 +0900
-@@ -0,0 +1,203 @@
++++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs	2026-12-20 16:39:09.511865382 +0900
+@@ -0,0 +1,211 @@
 +//! Measures root mate tightening with and without information from early mates.
 +
++use std::borrow::Cow;
 +use std::error::Error;
 +use std::fmt;
 +use std::fs;
@@ -646,7 +647,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    visits_at_final_upper: u64,
 +    visits_total: u64,
 +    seconds_total: f64,
-+    stop: String,
++    stop: Cow<'static, str>,
 +    final_line: Vec<String>,
 +    vm_hwm_kib: u64,
 +}
@@ -681,6 +682,14 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    )
 +}
 +
++fn stop_label(stop: Stop) -> Cow<'static, str> {
++    match stop {
++        Stop::Proved => "proved".into(),
++        Stop::NoMateBelowInputUpper => "no_mate_below_input_upper".into(),
++        Stop::Unknown(reason) => format!("unknown:{}", reason_name(reason)).into(),
++    }
++}
++
 +fn run(args: Args) -> Result<(), Box<dyn Error>> {
 +    let puzzle = Puzzle::parse(&fs::read_to_string(&args.puzzle)?)?;
 +    let method = parse_method(&puzzle, args.method, &args.early_mate)?;
@@ -692,10 +701,6 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        args.hash_mib.get(),
 +        |query| emit_query(&mut out, args.method, query),
 +    )?;
-+    let stop = match result.stop {
-+        Stop::Proved | Stop::NoMateBelowInputUpper => "proved".to_owned(),
-+        Stop::Unknown(reason) => format!("unknown:{}", reason_name(reason)),
-+    };
 +    let final_line = format_line(puzzle.root().clone(), &result.final_line)?;
 +    let summary = SummaryEvent {
 +        event: "summary",
@@ -707,7 +712,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        visits_at_final_upper: result.visits_at_final_upper,
 +        visits_total: result.visits_total,
 +        seconds_total: result.elapsed.as_secs_f64(),
-+        stop,
++        stop: stop_label(result.stop),
 +        final_line,
 +        vm_hwm_kib: vm_hwm_kib()?,
 +    };
@@ -723,6 +728,22 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +            ExitCode::FAILURE
 +        }
 +    }
++}
++
++#[cfg(test)]
++mod tests;
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-root-tighten/tests.rs d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/tests.rs
+--- d84f0d7f/crates/minase/src/bin/mate-root-tighten/tests.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/tests.rs	2026-12-20 16:38:36.849777549 +0900
+@@ -0,0 +1,9 @@
++use super::{Stop, stop_label};
++
++#[test]
++fn a_lower_bound_without_a_verified_mate_has_its_own_stop_label() {
++    assert_eq!(
++        stop_label(Stop::NoMateBelowInputUpper),
++        "no_mate_below_input_upper"
++    );
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-upper-certificate/main.rs d84f0d7f-work/crates/minase/src/bin/mate-upper-certificate/main.rs
 --- d84f0d7f/crates/minase/src/bin/mate-upper-certificate/main.rs	1970-01-01 09:00:00.000000000 +0900
