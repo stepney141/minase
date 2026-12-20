@@ -1,0 +1,786 @@
+#![recursion_limit = "256"]
+
+mod chu;
+mod dfpn_replies;
+mod diagnose;
+mod graph;
+mod hints;
+mod pn;
+mod probe;
+mod profile;
+mod puzzle;
+mod retro;
+mod verify;
+
+use std::collections::HashSet;
+use std::error::Error;
+use std::ffi::OsString;
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use minase_core::Move;
+use serde_json::{Value, json};
+
+use graph::{Board, Branch, Ply, Visits};
+use hints::{HintMode, Hints};
+use puzzle::{Puzzle, csv_move, encode_move, format_move};
+use retro::{ExitMode, Frontier, Options, PnNumbers, PnStall, ReplyOrder, SearchEnd, Strategy};
+use verify::{CheckStats, Claim, Rejection, ReplyTrace, Sharing, Verifier};
+
+const USAGE: &str = "\
+Usage:
+  mate-search-defence-graphs-phase1 single [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE
+  mate-search-defence-graphs-phase1 batch|finite|diagnose [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE [PLY MOVE ...]
+  mate-search-defence-graphs-phase1 all [OPTIONS] PUZZLE VISITS VERTICES
+  mate-search-defence-graphs-phase1 list [--input audit|usi] PUZZLE
+  mate-search-defence-graphs-phase1 dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
+OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
+         --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
+         --retry-seconds SECONDS --early-arrivals expand|line|line-and-shared
+         --short-mates rank|close-one --pn-stall graph|sweep --pn-numbers sum|weak
+         --reply-hints off|line|checked|line-and-checked --input audit|usi --finite-after-win off|on
+MOVE uses lower.csv encoding: from,to,mid,promote.
+USI input is a file with SFEN on its first line and a verified upper-bound line of USI moves
+on subsequent lines. The moves must trace a longest branch of the verified strategy.
+The finite mode bounds generation and checking. A finite window does the same when PLIES
+or fewer remain to the deadline. With --finite-after-win on, a graph win triggers bounded
+generation with the remaining visits. The retry time limit applies across the second pass.
+Early-arrival exclusions apply only to unbounded proof-number generation with timed exits.
+If they give the attacker a win, ordinary generation resumes with the remaining visits.
+Audit diagnostics read the uncompressed certificate from stdin.";
+
+const EARLY_LOSS: &str = "attacker_wins_with_early_arrival";
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum EarlyArrivals {
+    #[default]
+    Expand,
+    Line,
+    LineAndShared,
+}
+
+impl EarlyArrivals {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Expand => "expand",
+            Self::Line => "line",
+            Self::LineAndShared => "line-and-shared",
+        }
+    }
+}
+
+#[derive(Default)]
+struct Campaign {
+    options: Options,
+    sharing: Sharing,
+    finite_window: Option<Ply>,
+    finite_after_win: bool,
+    usi_input: bool,
+    retry_visits: Option<u64>,
+    retry_seconds: Option<u64>,
+    early_arrivals: EarlyArrivals,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Attempt {
+    deadline: Option<Ply>,
+    finite_after_win: Option<Ply>,
+    retry_until: Option<Instant>,
+    visits: u64,
+    vertices: usize,
+    options: Options,
+    early_arrivals: EarlyArrivals,
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let [mode, args @ ..] = args.as_slice() else {
+        return Err(USAGE.into());
+    };
+    if mode == "dfpn-check" {
+        return dfpn_replies::run(args);
+    }
+    let (campaign, args) = parse_options(args)?;
+    let options = campaign.options;
+    let mode = utf8(mode)?;
+    if mode == "list" {
+        let [path] = args else {
+            return Err(USAGE.into());
+        };
+        let puzzle = read_puzzle(path, campaign.usi_input)?;
+        let mut output = std::io::stdout().lock();
+        for (ply, departure) in puzzle.departures(&puzzle.board) {
+            serde_json::to_writer(
+                &mut output,
+                &json!({
+                    "ply": ply,
+                    "move": format_move(departure),
+                    "deadline_ply": puzzle.deadline(),
+                }),
+            )?;
+            writeln!(output)?;
+        }
+        return Ok(());
+    }
+    let [puzzle, visits, vertices, branches @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    let (branches, extra) = branches.as_chunks::<2>();
+    let finite = match mode {
+        "single" if branches.len() == 1 && extra.is_empty() => false,
+        "batch" | "diagnose" if !branches.is_empty() && extra.is_empty() => false,
+        "finite" if !branches.is_empty() && extra.is_empty() => true,
+        "all" if branches.is_empty() && extra.is_empty() => false,
+        _ => return Err(USAGE.into()),
+    };
+    if campaign.early_arrivals != EarlyArrivals::Expand
+        && (options.strategy != Strategy::ProofNumbers
+            || options.exit != ExitMode::Timed
+            || matches!(mode, "finite" | "diagnose"))
+    {
+        return Err("early arrivals require timed, unbounded proof-number generation".into());
+    }
+    if campaign.early_arrivals == EarlyArrivals::LineAndShared && campaign.sharing != Sharing::Exits
+    {
+        return Err("early arrivals to shared proofs require --sharing exits".into());
+    }
+    if options.short_depth != 0
+        && options.strategy == Strategy::Retro
+        && options.reply_order != ReplyOrder::Closing
+    {
+        return Err("short-depth on the retro generator requires closing reply order".into());
+    }
+    if (options.pn_numbers != PnNumbers::Sum
+        || options.pn_stall != PnStall::Graph
+        || options.reply_hints != HintMode::Off)
+        && (options.strategy != Strategy::ProofNumbers || mode == "finite")
+    {
+        return Err("proof-number settings require --strategy pn".into());
+    }
+    if options.close_mate_in_one
+        && (options.strategy != Strategy::ProofNumbers
+            || options.short_depth != 1
+            || mode == "finite")
+    {
+        return Err("--short-mates close-one requires --strategy pn --short-depth 1".into());
+    }
+    let visits = utf8(visits)?.parse()?;
+    let vertices = utf8(vertices)?.parse()?;
+    if visits == 0 || vertices == 0 {
+        return Err("visit and vertex limits must be positive".into());
+    }
+    if campaign
+        .retry_seconds
+        .is_some_and(|seconds| seconds == 0 || campaign.retry_visits.is_none())
+    {
+        return Err("retry-seconds must be positive and requires retry-visits".into());
+    }
+    if campaign
+        .retry_visits
+        .is_some_and(|retry| retry <= visits || !matches!(mode, "all" | "batch"))
+    {
+        return Err(
+            "retry-visits must exceed the initial limit and requires all or batch mode".into(),
+        );
+    }
+    if mode == "diagnose"
+        && (campaign.usi_input
+            || campaign.sharing != Sharing::Off
+            || campaign.finite_window.is_some()
+            || campaign.finite_after_win)
+    {
+        return Err("diagnostics compare unbounded, independent branches from the audit".into());
+    }
+    let puzzle = read_puzzle(puzzle, campaign.usi_input)?;
+    let board = &puzzle.board;
+    let deadline = puzzle.deadline();
+    let branches = if mode == "all" {
+        puzzle.departures(board)
+    } else {
+        branches
+            .iter()
+            .map(|[ply, encoded]| Ok((utf8(ply)?.parse()?, csv_move(utf8(encoded)?)?)))
+            .collect::<Result<Vec<(Ply, Move)>, Box<dyn Error>>>()?
+    };
+    if campaign.sharing == Sharing::Exits && !branches.is_sorted_by_key(|&(ply, _)| ply) {
+        return Err("shared branches must be given in nondecreasing ply order".into());
+    }
+    let mut audit = if mode == "diagnose" {
+        let wanted: HashSet<_> = branches
+            .iter()
+            .map(|&(ply, mv)| (ply, encode_move(mv)))
+            .collect();
+        if wanted.len() != branches.len() {
+            return Err("duplicate diagnostic branch".into());
+        }
+        Some((
+            diagnose::read_records(std::io::stdin().lock(), &wanted)?,
+            puzzle.audit_prefix(),
+        ))
+    } else {
+        None
+    };
+    let mut output = std::io::stdout().lock();
+    let mut verifier = Verifier::new(campaign.sharing);
+    let mut hints = Hints::new();
+    if options.reply_hints.line() {
+        for (check, reply) in puzzle.line_replies() {
+            hints.add(check, reply);
+        }
+    }
+    let mut pending = branches;
+    for limit in [Some(visits), campaign.retry_visits].into_iter().flatten() {
+        let retry_until = if limit == visits {
+            None
+        } else {
+            campaign
+                .retry_seconds
+                .map(|seconds| {
+                    now()
+                        .checked_add(Duration::from_secs(seconds))
+                        .ok_or("retry time limit is too large")
+                })
+                .transpose()?
+        };
+        let mut retry = Vec::new();
+        for (ply, departure) in pending {
+            if retry_until.is_some_and(|end| now() >= end) {
+                eprintln!("retry time limit reached before ply {ply}");
+                break;
+            }
+            let branch = puzzle.branch(board, ply, departure, options.exit == ExitMode::Timed)?;
+            let bounded = campaign
+                .finite_window
+                .is_some_and(|window| deadline - ply <= window);
+            let attempt = Attempt {
+                deadline: (bounded || finite).then_some(deadline),
+                finite_after_win: campaign.finite_after_win.then_some(deadline),
+                retry_until,
+                visits: limit,
+                vertices,
+                options,
+                early_arrivals: campaign.early_arrivals,
+            };
+            let mut row = if let Some((records, prefix)) = &mut audit {
+                let record = records
+                    .remove(&(ply, encode_move(departure)))
+                    .expect("requested record");
+                let mut trace = record.trace(&branch, prefix)?;
+                let mut row = solve(
+                    board,
+                    &branch,
+                    &mut verifier,
+                    &mut hints,
+                    attempt,
+                    |key, ply, mv| {
+                        trace.observe(key, ply, mv);
+                    },
+                );
+                row["audit"] = trace.report();
+                row["audit"]["independent_replay"] = trace.replay(board, &branch, vertices, limit);
+                row["audit"]["forced_generation"] =
+                    json!(trace.force(board, &branch, options, vertices, limit));
+                row["audit"]["mandatory_prefix"] =
+                    diagnose::mandatory_prefix(board, &branch, deadline, vertices, limit);
+                row
+            } else {
+                solve(
+                    board,
+                    &branch,
+                    &mut verifier,
+                    &mut hints,
+                    attempt,
+                    |_, _, _| {},
+                )
+            };
+            if limit == visits && campaign.retry_visits.is_some() && row["result"] != "verified" {
+                retry.push((ply, departure));
+            }
+            row["move"] = json!(format_move(departure));
+            row["deadline_ply"] = json!(deadline);
+            row["pass"] = json!(if limit == visits { 1 } else { 2 });
+            row["distinct_verified_vertices"] = if campaign.sharing == Sharing::Off {
+                Value::Null
+            } else {
+                json!(verifier.distinct())
+            };
+            serde_json::to_writer(&mut output, &row)?;
+            writeln!(output)?;
+            output.flush()?;
+        }
+        pending = retry;
+    }
+    Ok(())
+}
+
+fn read_puzzle(path: &OsString, usi_input: bool) -> Result<Puzzle, Box<dyn Error>> {
+    let path = Path::new(path);
+    if usi_input {
+        Puzzle::from_usi(&std::fs::read_to_string(path)?)
+    } else {
+        Puzzle::read(path)
+    }
+}
+
+fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {
+    let mut campaign = Campaign::default();
+    let options = &mut campaign.options;
+    let mut seen = [false; 16];
+    while let [flag, rest @ ..] = args {
+        if !flag.as_encoded_bytes().starts_with(b"--") {
+            break;
+        }
+        let flag = utf8(flag)?;
+        let [value, tail @ ..] = rest else {
+            return Err(format!("missing value for {flag}").into());
+        };
+        let slot = match (flag, utf8(value)?) {
+            ("--exit", "prefix") => {
+                options.exit = ExitMode::Prefix;
+                0
+            }
+            ("--exit", "timed") => {
+                options.exit = ExitMode::Timed;
+                0
+            }
+            ("--frontier", "bfs") => {
+                options.frontier = Frontier::Bfs;
+                1
+            }
+            ("--frontier", "dfs") => {
+                options.frontier = Frontier::Dfs;
+                1
+            }
+            ("--reply-order", "evasions") => {
+                options.reply_order = ReplyOrder::Evasions;
+                2
+            }
+            ("--reply-order", "closing") => {
+                options.reply_order = ReplyOrder::Closing;
+                2
+            }
+            ("--short-depth", value) => {
+                options.short_depth = value.parse()?;
+                if options.short_depth > probe::MAX_DEPTH {
+                    return Err(
+                        format!("short probe depth must be at most {}", probe::MAX_DEPTH).into(),
+                    );
+                }
+                3
+            }
+            ("--strategy", "retro") => {
+                options.strategy = Strategy::Retro;
+                4
+            }
+            ("--strategy", "pn") => {
+                options.strategy = Strategy::ProofNumbers;
+                4
+            }
+            ("--sharing", value) => {
+                campaign.sharing = match value {
+                    "off" => Sharing::Off,
+                    "count" => Sharing::Count,
+                    "exits" => Sharing::Exits,
+                    _ => return Err(format!("unknown sharing mode: {value}").into()),
+                };
+                5
+            }
+            ("--finite-window", value) => {
+                campaign.finite_window = Some(value.parse()?);
+                6
+            }
+            ("--retry-visits", value) => {
+                campaign.retry_visits = Some(value.parse()?);
+                7
+            }
+            ("--retry-seconds", value) => {
+                campaign.retry_seconds = Some(value.parse()?);
+                8
+            }
+            ("--early-arrivals", value) => {
+                campaign.early_arrivals = match value {
+                    "expand" => EarlyArrivals::Expand,
+                    "line" => EarlyArrivals::Line,
+                    "line-and-shared" => EarlyArrivals::LineAndShared,
+                    _ => return Err(format!("unknown early-arrival treatment: {value}").into()),
+                };
+                9
+            }
+            ("--short-mates", "rank") => {
+                options.close_mate_in_one = false;
+                10
+            }
+            ("--short-mates", "close-one") => {
+                options.close_mate_in_one = true;
+                10
+            }
+            ("--pn-stall", value) => {
+                options.pn_stall = match value {
+                    "graph" => PnStall::Graph,
+                    "sweep" => PnStall::Sweep,
+                    _ => return Err(format!("unknown proof-number stall policy: {value}").into()),
+                };
+                11
+            }
+            ("--pn-numbers", value) => {
+                options.pn_numbers = match value {
+                    "sum" => PnNumbers::Sum,
+                    "weak" => PnNumbers::Weak,
+                    _ => return Err(format!("unknown proof-number aggregation: {value}").into()),
+                };
+                12
+            }
+            ("--reply-hints", value) => {
+                options.reply_hints = match value {
+                    "off" => HintMode::Off,
+                    "line" => HintMode::Line,
+                    "checked" => HintMode::Checked,
+                    "line-and-checked" => HintMode::LineAndChecked,
+                    _ => return Err(format!("unknown reply hints: {value}").into()),
+                };
+                13
+            }
+            ("--input", "audit" | "usi") => {
+                campaign.usi_input = value == "usi";
+                14
+            }
+            ("--finite-after-win", "off" | "on") => {
+                campaign.finite_after_win = value == "on";
+                15
+            }
+            (flag, value) => return Err(format!("unknown option or value: {flag} {value}").into()),
+        };
+        if std::mem::replace(&mut seen[slot], true) {
+            return Err(format!("repeated option: {flag}").into());
+        }
+        args = tail;
+    }
+    Ok((campaign, args))
+}
+
+fn utf8(arg: &OsString) -> Result<&str, Box<dyn Error>> {
+    arg.to_str()
+        .ok_or_else(|| "non-UTF-8 command argument".into())
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Measure prototype work and cap the retry campaign"
+)]
+fn now() -> Instant {
+    Instant::now()
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Measure prototype work and cap the retry campaign"
+)]
+fn elapsed(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64()
+}
+
+fn measure<T>(work: impl FnOnce() -> T) -> (T, f64) {
+    let start = now();
+    let value = work();
+    (value, elapsed(start))
+}
+
+fn solve<B: Board>(
+    board: &B,
+    branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Ply>>,
+    verifier: &mut Verifier<B::Key>,
+    hints: &mut Hints<B::Move>,
+    attempt: Attempt,
+    mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
+) -> Value {
+    let Attempt {
+        mut deadline,
+        finite_after_win,
+        retry_until,
+        visits: limit,
+        vertices,
+        options,
+        early_arrivals,
+    } = attempt;
+    let mut visits = Visits::new(limit).with_retry_deadline(retry_until);
+    let strategy_for = |deadline: Option<Ply>| {
+        if deadline.is_some() {
+            Strategy::Retro
+        } else {
+            options.strategy
+        }
+    };
+    let shared_before = verifier.bytes() + hints.bytes();
+    // The checker receives only the actual branch and computes the
+    // shared threshold independently during its breadth-first traversal.
+    let exits = |key: &B::Key, mode: EarlyArrivals| {
+        let line = (branch.exit)(key);
+        if let Some(q) = line.filter(|&q| q <= branch.ply) {
+            return Some(pn::Exit {
+                earliest: q,
+                early_loses: false,
+            });
+        }
+        let shared = verifier.earliest_exit(key, branch.ply);
+        let earliest = line.into_iter().chain(shared).min()?;
+        Some(pn::Exit {
+            earliest,
+            early_loses: (mode != EarlyArrivals::Expand && line.is_some())
+                || (mode == EarlyArrivals::LineAndShared && shared.is_some()),
+        })
+    };
+    let mut generate = |deadline, mode, visits: &mut Visits| match strategy_for(deadline) {
+        Strategy::Retro => retro::generate(
+            board,
+            &Branch {
+                before: branch.before,
+                departure: branch.departure,
+                ply: branch.ply,
+                exit: |key: &B::Key| exits(key, mode).map(|exit| exit.earliest),
+            },
+            &mut observe_reply,
+            options,
+            deadline,
+            vertices,
+            visits,
+        ),
+        Strategy::ProofNumbers => pn::generate(
+            board,
+            &Branch {
+                before: branch.before,
+                departure: branch.departure,
+                ply: branch.ply,
+                exit: |key: &B::Key| exits(key, mode),
+            },
+            &mut observe_reply,
+            pn::Guide {
+                only_reply: |_: &B::Key| Ok(None),
+                hints: (options.reply_hints != HintMode::Off).then_some(&*hints),
+                reply_candidates: None,
+            },
+            options,
+            vertices,
+            visits,
+        ),
+    };
+    profile::take();
+    let (mut generated, mut generation_seconds) =
+        measure(|| generate(deadline, early_arrivals, &mut visits));
+    let mut prior_vertices = 0;
+    let mut prior_peak = 0;
+    let mut prior_early_terminals = 0;
+    let retry_after_early_arrival = if generated.end == SearchEnd::AttackerWinWithEarlyArrival {
+        let spent = visits.search + visits.probe + visits.propagation;
+        let first_seconds = generation_seconds;
+        prior_vertices = generated.stats.vertices;
+        prior_peak = generated.stats.peak_bytes;
+        prior_early_terminals = generated.stats.pn_early_terminals;
+        // Do not keep the generated reply map or add to the branch budget.
+        drop(generated);
+        let (ordinary, seconds) =
+            measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits));
+        generated = ordinary;
+        generation_seconds += seconds;
+        Some(json!({
+            "reason": EARLY_LOSS,
+            "visits": spent,
+            "vertices": prior_vertices,
+            "early_terminals": prior_early_terminals,
+            "generation_seconds": first_seconds,
+        }))
+    } else {
+        None
+    };
+    let retry_after_graph_win = if let Some(bound) = finite_after_win
+        && deadline.is_none()
+        && generated.end == SearchEnd::AttackerWin
+    {
+        let unbounded = json!({
+            "deadline_ply": bound,
+            "visits": visits.search + visits.probe + visits.propagation,
+            "vertices": prior_vertices + generated.stats.vertices,
+            "generation_seconds": generation_seconds,
+        });
+        prior_vertices += generated.stats.vertices;
+        prior_peak = prior_peak.max(generated.stats.peak_bytes);
+        prior_early_terminals += generated.stats.pn_early_terminals;
+        drop(generated);
+        deadline = Some(bound);
+        let (bounded, seconds) = measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits));
+        generated = bounded;
+        generation_seconds += seconds;
+        Some(unbounded)
+    } else {
+        None
+    };
+    let strategy = strategy_for(deadline);
+    let generation_profile = profile::take();
+    let (generation, claim) = match generated.end {
+        SearchEnd::Closed => match deadline {
+            Some(ply) => ("finite_candidate", Some(Claim::Through(ply))),
+            None => ("closed", Some(Claim::Closed)),
+        },
+        // An eventual mate is not necessarily a shorter mate. It is a distinct
+        // unresolved outcome of the unbounded graph, not a visit-limit stop.
+        SearchEnd::AttackerWin if deadline.is_some() => ("attacker_wins_in_bounded_graph", None),
+        SearchEnd::AttackerWin => ("attacker_wins_in_graph", None),
+        SearchEnd::AttackerWinWithEarlyArrival => {
+            unreachable!("the ordinary retry never prunes early arrivals")
+        }
+        SearchEnd::Stopped(stop) => (stop.code(), None),
+    };
+    let mut verification_seconds = 0.0;
+    let mut temporary_hint_bytes = 0;
+    let mut checked_stats = CheckStats::default();
+    let mut rejected_at = None;
+    let (result, reason) = if let Some(claim) = claim {
+        let (checked, seconds) = measure(|| {
+            if !options.reply_hints.checked() {
+                return verifier.check(
+                    board,
+                    branch,
+                    |key| generated.replies.get(key).copied(),
+                    claim,
+                    vertices,
+                    &mut visits,
+                );
+            }
+            let mut from_branch = Hints::new();
+            let checked = verifier.check_with_trace(
+                board,
+                branch,
+                ReplyTrace {
+                    select: |key: &B::Key| generated.replies.get(key).copied(),
+                    observe: |check, reply| from_branch.add(check, reply),
+                },
+                claim,
+                vertices,
+                &mut visits,
+            );
+            temporary_hint_bytes = from_branch.bytes();
+            if checked.result.is_ok() {
+                hints.extend(from_branch);
+            }
+            checked
+        });
+        verification_seconds = seconds;
+        checked_stats = checked.stats;
+        match checked.result {
+            Ok(()) => match claim {
+                Claim::Closed if checked_stats.timed_shared_exits != 0 => {
+                    ("verified", "closed_with_timed_shared_exits")
+                }
+                Claim::Closed if checked_stats.shared_exits != 0 => {
+                    ("verified", "closed_with_shared_exits")
+                }
+                Claim::Closed if checked_stats.exits == 0 => ("verified", "closed"),
+                Claim::Closed
+                    if checked_stats
+                        .exit_targets
+                        .range(branch.ply..)
+                        .next()
+                        .is_some() =>
+                {
+                    ("verified", "closed_with_timed_exits")
+                }
+                Claim::Closed => ("verified", "closed_with_prefix_exits"),
+                Claim::Through(_) => ("verified", "finite"),
+            },
+            Err(rejection) => {
+                let reason = match rejection {
+                    Rejection::Stopped(stop) => stop.code(),
+                    Rejection::AttackerWin { ply } => {
+                        rejected_at = Some(ply);
+                        "attacker_win_within_claim"
+                    }
+                    Rejection::MissingReply { ply } => {
+                        rejected_at = Some(ply);
+                        "missing_reply"
+                    }
+                    Rejection::IllegalReply { ply } => {
+                        rejected_at = Some(ply);
+                        "illegal_reply"
+                    }
+                };
+                ("unresolved", reason)
+            }
+        }
+    } else {
+        ("unresolved", generation)
+    };
+    let verification_peak = checked_stats.peak_bytes + generated.reply_bytes();
+    let stats = generated.stats;
+    let verification_profile = profile::take();
+    #[cfg(feature = "arrival-diagnostics")]
+    let arrival_diagnostics = stats.arrival_diagnostics;
+    #[cfg(not(feature = "arrival-diagnostics"))]
+    let arrival_diagnostics = Value::Null;
+    json!({
+        "ply": branch.ply,
+        "generation_deadline_ply": deadline,
+        "strategy": if strategy == Strategy::ProofNumbers { "pn" } else { "retro" },
+        "exit": if options.exit == ExitMode::Timed { "timed" } else { "prefix" },
+        "frontier": if options.frontier == Frontier::Dfs { "dfs" } else { "bfs" },
+        "reply_order": if options.reply_order == ReplyOrder::Closing { "closing" } else { "evasions" },
+        "early_arrivals": early_arrivals.code(),
+        "pn_stall": if options.pn_stall == PnStall::Sweep { "sweep" } else { "graph" },
+        "reply_hints": options.reply_hints.code(),
+        "pn_numbers": if options.pn_numbers == PnNumbers::Weak { "weak" } else { "sum" },
+        "retry_after_early_arrival": retry_after_early_arrival,
+        "retry_after_graph_win": retry_after_graph_win,
+        "result": result,
+        "reason": reason,
+        "stopped_in": if result == "verified" { None } else if claim.is_some() { Some("verification") } else { Some("generation") },
+        "rejected_at_ply": rejected_at,
+        "generation_end": generation,
+        "visit_limit": limit,
+        "visits": {
+            "generation_entries": visits.search,
+            "reply_probes_in_generation": stats.reply_probes,
+            "evasion_candidates_not_charged": stats.evasion_candidates,
+            "short_mate_probe_entries": visits.probe,
+            "timed_repair_entries_in_generation": stats.repair_entries,
+            "propagation_parents": visits.propagation,
+            "verification_entries": visits.check,
+            "total": visits.search + visits.probe + visits.propagation + visits.check,
+        },
+        "vertices": stats.vertices + prior_vertices,
+        "expanded_vertices": stats.expanded,
+        "generation_deepest_ply": stats.deepest_ply,
+        "arrival_diagnostics": arrival_diagnostics,
+        "edges": stats.edges,
+        "reply_changes": stats.reply_changes,
+        "short_mate_hits": stats.short_mate_hits,
+        "short_depth": options.short_depth,
+        "short_mates": if strategy == Strategy::ProofNumbers && options.close_mate_in_one { "close-one" } else { "rank" },
+        "pn_closure_passes": stats.pn_closure_passes,
+        "pn_stalls": stats.pn_stalls,
+        "pn_held_exits": stats.pn_held_exits,
+        "pn_early_terminals": stats.pn_early_terminals + prior_early_terminals,
+        "attacker_winning_vertices": stats.wins,
+        "pending_vertices": stats.pending,
+        "pending_wins": stats.pending_wins,
+        "reopened_timed_exits": stats.reopened_exits,
+        "verification_vertices": checked_stats.vertices,
+        "verification_edges": checked_stats.edges,
+        "verification_exits": checked_stats.exits,
+        "verification_shared_exits": checked_stats.shared_exits,
+        "verification_timed_shared_exits": checked_stats.timed_shared_exits,
+        "verification_exit_targets": checked_stats.exit_targets,
+        "verification_deadline_leaves": checked_stats.deadline_leaves,
+        "verification_deepest_ply": checked_stats.deepest_ply,
+        "shared_table_bytes": verifier.bytes(),
+        "reply_hint_table_bytes": hints.bytes(),
+        "reusable_verified_vertices": verifier.reusable(),
+        "peak_estimated_bytes": (stats.peak_bytes.max(prior_peak) + shared_before)
+            .max(verification_peak + verifier.bytes() + hints.bytes() + temporary_hint_bytes),
+        "generation_seconds": generation_seconds,
+        "verification_seconds": verification_seconds,
+        "generation_profile": generation_profile,
+        "verification_profile": verification_profile,
+    })
+}
+
+#[cfg(test)]
+mod tests;

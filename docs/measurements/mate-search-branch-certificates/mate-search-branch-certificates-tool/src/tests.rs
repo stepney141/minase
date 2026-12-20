@@ -1,0 +1,1383 @@
+use crate::graph::{Board, Branch, Outcome, Ply, Role, State, Stop, Visits};
+use crate::hints::{HintMode, Hints};
+use crate::pn;
+use crate::retro::{
+    self, ExitMode, Frontier, Options, PnNumbers, PnStall, ReplyOrder, SearchEnd, Strategy,
+};
+use crate::verify::{Claim, Rejection, Sharing, Verifier};
+
+#[derive(Clone, Copy)]
+enum End {
+    To(usize),
+    Win,
+    Safe,
+}
+use End::{Safe, To, Win};
+use Role::{Attack, Defend};
+
+struct Tiny(&'static [(Role, &'static [(u8, End)])]);
+const NON_EVASION: u8 = u8::MAX - 1;
+
+impl Board for Tiny {
+    type Key = usize;
+    type Move = u8;
+    type Cursor = usize;
+
+    fn role(&self, key: &usize) -> Role {
+        self.0[*key].0
+    }
+
+    fn key(&self, cursor: &usize) -> usize {
+        *cursor
+    }
+
+    fn resume(&self, key: &usize, _: Option<&usize>) -> usize {
+        *key
+    }
+
+    fn attacks(&self, cursor: &usize) -> Vec<u8> {
+        self.replies(cursor)
+    }
+
+    fn replies(&self, cursor: &usize) -> Vec<u8> {
+        self.0[*cursor].1.iter().map(|&(mv, _)| mv).collect()
+    }
+
+    fn can_capture_last_royal(&self, cursor: &usize) -> bool {
+        self.0[*cursor].1.iter().any(|&(mv, _)| mv == u8::MAX)
+    }
+
+    fn order_evasions(&self, _: &usize, moves: &mut [u8]) -> usize {
+        moves.iter().take_while(|&&mv| mv != NON_EVASION).count()
+    }
+
+    fn visit<T, C>(
+        &self,
+        cursor: &mut usize,
+        mv: u8,
+        context: &mut C,
+        _: impl Fn(&mut C) -> Result<(), Stop>,
+        ongoing: impl FnOnce(&mut usize, &mut C) -> Result<T, Stop>,
+    ) -> Result<Outcome<T>, Stop> {
+        let (_, end) = self.0[*cursor]
+            .1
+            .iter()
+            .find(|&&(legal, _)| legal == mv)
+            .ok_or(Stop::IllegalMove)?;
+        match *end {
+            To(mut key) => ongoing(&mut key, context).map(Outcome::Ongoing),
+            Win => Ok(Outcome::AttackerWin),
+            Safe => Ok(Outcome::SafeTerminal),
+        }
+    }
+}
+
+fn entry() -> State<Tiny> {
+    State {
+        key: 0,
+        grace: None,
+    }
+}
+
+fn branch(
+    before: &State<Tiny>,
+    exit: impl Fn(&usize) -> Option<Ply>,
+) -> Branch<'_, Tiny, impl Fn(&usize) -> Option<Ply>> {
+    Branch {
+        before,
+        departure: 0,
+        ply: 1,
+        exit,
+    }
+}
+
+fn inspect(
+    graph: &Tiny,
+    replies: &[(usize, u8)],
+    exit: impl Fn(&usize) -> Option<Ply>,
+    claim: Claim,
+) -> Result<(), Rejection> {
+    Verifier::default()
+        .check(
+            graph,
+            &branch(&entry(), exit),
+            |key| {
+                replies
+                    .iter()
+                    .find(|&&(id, _)| id == *key)
+                    .map(|&(_, mv)| mv)
+            },
+            claim,
+            20,
+            &mut Visits::new(100),
+        )
+        .result
+}
+
+#[test]
+fn closed_cycle_needs_no_terminal_leaf() {
+    // The departing check reaches D1, whose reply reaches A2. Its only check returns to D1.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(1))]),
+    ]);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options::default(),
+        None,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&1), Some(&1));
+    assert_eq!(inspect(&graph, &[(1, 1)], |_| None, Claim::Closed), Ok(()));
+}
+
+#[test]
+fn an_attacker_win_leaving_the_cycle_propagates_to_the_entrance() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(1)), (3, Win)]),
+    ]);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options::default(),
+        None,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::AttackerWin);
+    assert_eq!(
+        inspect(&graph, &[(1, 1)], |_| None, Claim::Closed),
+        Err(Rejection::AttackerWin { ply: 3 })
+    );
+}
+
+#[test]
+fn proof_numbers_close_a_cycle_with_no_terminal_leaf() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(1))]),
+    ]);
+    let candidate = pn_candidate(&graph, |_| None, false, 100);
+    assert_eq!(candidate.end, SearchEnd::Closed);
+    assert_eq!(
+        inspect(
+            &graph,
+            &[(1, *candidate.replies.get(&1).expect("defending reply"))],
+            |_| None,
+            Claim::Closed
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn proof_numbers_do_not_close_a_cycle_with_an_unanswered_check() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(1)), (3, Win)]),
+    ]);
+    let candidate = pn_candidate(&graph, |_| None, false, 100);
+    assert_eq!(candidate.end, SearchEnd::AttackerWin);
+}
+
+#[test]
+fn proof_numbers_reaches_a_forced_win_when_counts_grow_around_a_cycle() {
+    // Two replies at D1 lead to A2 and A4, both of which can win at once.
+    // Their first checks instead enter a cycle through D3. A third reply loses
+    // immediately. None of the cycle edges can make the immediate wins disappear.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, Win), (2, To(4)), (3, To(2))]),
+        (Attack, &[(4, To(3)), (5, Safe), (6, Win)]),
+        (Defend, &[(7, To(2))]),
+        (Attack, &[(8, To(3)), (9, Win)]),
+    ]);
+    let candidate = pn_candidate(&graph, |_| None, false, 150);
+    assert_eq!(candidate.end, SearchEnd::AttackerWin);
+}
+
+#[test]
+fn proof_numbers_accepts_a_line_exit_reached_at_its_required_time() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3))]),
+        (Defend, &[(3, Win)]),
+    ]);
+    let timed = |key: &usize| (*key == 3).then_some(3);
+    let candidate = pn_candidate(&graph, timed, false, 150);
+    assert_eq!(candidate.end, SearchEnd::Closed);
+    assert_eq!(inspect(&graph, &[(1, 1)], timed, Claim::Closed), Ok(()));
+}
+
+#[test]
+fn proof_numbers_reopens_a_timed_exit_reached_by_a_shorter_check() {
+    // The first check reaches D5 on ply 5; the second reaches it on ply 3.
+    // The defender's reply at D5 loses and cannot be skipped on the short arm.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(5))]),
+        (Defend, &[(4, To(4))]),
+        (Attack, &[(5, To(5))]),
+        (Defend, &[(6, Win)]),
+    ]);
+    let timed = |key: &usize| (*key == 5).then_some(5);
+    let candidate = pn_candidate(&graph, timed, false, 150);
+    assert_eq!(candidate.end, SearchEnd::AttackerWin);
+}
+
+fn pn_branch(
+    before: &State<Tiny>,
+    exit: impl Fn(&usize) -> Option<Ply>,
+    early_loses: bool,
+) -> Branch<'_, Tiny, impl Fn(&usize) -> Option<pn::Exit>> {
+    Branch {
+        before,
+        departure: 0,
+        ply: 1,
+        exit: move |key: &usize| {
+            exit(key).map(|earliest| pn::Exit {
+                earliest,
+                early_loses,
+            })
+        },
+    }
+}
+
+#[test]
+fn usi_line_uses_the_root_turn_and_excludes_the_final_win() {
+    let puzzle =
+        crate::puzzle::Puzzle::from_usi("11k/8r3/8K3/12/12/12/12/12/12/12/12/12 w - 27\n4b4c")
+            .unwrap();
+    assert_eq!(puzzle.deadline(), 0);
+    assert!(puzzle.departures(&puzzle.board).is_empty());
+}
+
+const WHITE_THREE_PLY_LINE: &str = "11k/8r3/12/8K3/12/12/12/12/12/12/2P9/12 w\n4b4c 4d4e 4c4e";
+
+#[test]
+fn usi_white_line_enumerates_only_earlier_alternative_checks() {
+    let puzzle = crate::puzzle::Puzzle::from_usi(WHITE_THREE_PLY_LINE).unwrap();
+    let departures = puzzle.departures(&puzzle.board);
+    let capture = crate::puzzle::csv_move("37,39,144,0").unwrap();
+    let line_check = crate::puzzle::csv_move("37,38,144,0").unwrap();
+    assert!(departures.contains(&(1, capture)));
+    assert!(!departures.contains(&(1, line_check)));
+    assert!(departures.iter().all(|&(ply, _)| ply == 1));
+    assert_eq!(puzzle.deadline(), 2);
+}
+
+#[test]
+fn usi_white_branch_is_rejected_when_the_attacker_captures_the_king() {
+    let puzzle = crate::puzzle::Puzzle::from_usi(WHITE_THREE_PLY_LINE).unwrap();
+    let board = &puzzle.board;
+    let capture = crate::puzzle::csv_move("37,39,144,0").unwrap();
+    let branch = puzzle.branch(board, 1, capture, true).unwrap();
+    let checked = Verifier::default().check(
+        board,
+        &branch,
+        |_| None,
+        Claim::Through(2),
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(checked.result, Err(Rejection::AttackerWin { ply: 1 }));
+}
+
+#[test]
+fn usi_line_rejects_illegal_incomplete_and_post_terminal_moves() {
+    let sfen = "11k/8r3/8K3/12/12/12/12/12/12/12/12/12 w";
+    for moves in ["", "馬", "4c4b", "1a1b", "4b4c 4c4d"] {
+        assert!(
+            crate::puzzle::Puzzle::from_usi(&format!("{sfen}\n{moves}")).is_err(),
+            "{moves:?}"
+        );
+    }
+}
+
+#[test]
+fn finite_retry_negates_an_eventual_win_after_the_deadline() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(2, To(2))]),
+        (Attack, &[(3, Win)]),
+    ]);
+    let row = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut Verifier::default(),
+        &mut Hints::new(),
+        crate::Attempt {
+            finite_after_win: Some(2),
+            visits: 100,
+            vertices: 20,
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(row["result"], "verified");
+    assert_eq!(row["reason"], "finite");
+    assert_eq!(row["retry_after_graph_win"]["deadline_ply"], 2);
+}
+
+#[test]
+fn finite_retry_does_not_certify_a_win_on_the_deadline() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(2, To(2))]),
+        (Attack, &[(3, Win)]),
+    ]);
+    let row = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut Verifier::default(),
+        &mut Hints::new(),
+        crate::Attempt {
+            finite_after_win: Some(3),
+            visits: 100,
+            vertices: 20,
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(row["result"], "unresolved");
+    assert_eq!(row["reason"], "attacker_wins_in_bounded_graph");
+}
+
+#[test]
+fn graph_win_and_finite_retry_share_one_visit_limit() {
+    let graph = Tiny(&[(Attack, &[(0, Win)])]);
+    let row = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut Verifier::default(),
+        &mut Hints::new(),
+        crate::Attempt {
+            finite_after_win: Some(2),
+            visits: 1,
+            vertices: 20,
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(row["reason"], "visit_limit");
+    assert_eq!(row["visits"]["total"], 1);
+}
+
+fn pn_candidate(
+    graph: &Tiny,
+    exit: impl Fn(&usize) -> Option<Ply>,
+    early_loses: bool,
+    limit: u64,
+) -> retro::Generated<Tiny> {
+    pn::generate(
+        graph,
+        &pn_branch(&entry(), exit, early_loses),
+        |_, _, _| {},
+        pn::Guide {
+            only_reply: |_: &usize| Ok(None),
+            hints: None,
+            reply_candidates: None,
+        },
+        Options::default(),
+        20,
+        &mut Visits::new(limit),
+    )
+}
+
+#[test]
+fn checked_reply_for_the_same_check_can_close_a_different_position_within_budget() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(2, Safe)]),
+        (Attack, &[(0, To(3))]),
+        (Defend, &[(1, To(4)), (2, Safe)]),
+        (Attack, &[(3, To(5)), (4, To(5))]),
+        (Defend, &[(5, Safe)]),
+    ]);
+    let mut hints = Hints::new();
+    let mut verifier = Verifier::default();
+    let attempt = crate::Attempt {
+        deadline: None,
+        visits: 100,
+        vertices: 20,
+        options: Options {
+            strategy: Strategy::ProofNumbers,
+            reply_hints: HintMode::Checked,
+            ..Options::default()
+        },
+        early_arrivals: crate::EarlyArrivals::Expand,
+        ..crate::Attempt::default()
+    };
+    let taught = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut verifier,
+        &mut hints,
+        attempt,
+        |_, _, _| {},
+    );
+    assert_eq!(taught["result"], "verified");
+    let row = crate::solve(
+        &graph,
+        &branch(
+            &State {
+                key: 2,
+                grace: None,
+            },
+            |_| None,
+        ),
+        &mut verifier,
+        &mut hints,
+        crate::Attempt {
+            visits: 7,
+            ..attempt
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(row["result"], "verified");
+}
+
+#[test]
+fn a_reply_seen_in_an_unfinished_verification_is_not_learned() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(2, To(2))]),
+        (Attack, &[(3, To(3))]),
+        (Defend, &[(4, Safe)]),
+    ]);
+    let mut hints = Hints::new();
+    let row = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut Verifier::default(),
+        &mut hints,
+        crate::Attempt {
+            deadline: None,
+            visits: 18,
+            vertices: 20,
+            options: Options {
+                strategy: Strategy::ProofNumbers,
+                reply_hints: HintMode::Checked,
+                ..Options::default()
+            },
+            early_arrivals: crate::EarlyArrivals::Expand,
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(row["stopped_in"], "verification");
+    assert_eq!(hints.first(0, &[2]), None);
+}
+
+#[test]
+fn a_hinted_reply_does_not_exclude_an_unhinted_escape() {
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe), (2, Win)])]);
+    let mut hints = Hints::new();
+    hints.add(0, 3); // Not legal here.
+    hints.add(0, 2);
+    let result = pn::generate(
+        &graph,
+        &pn_branch(&entry(), |_| None, false),
+        |_, _, _| {},
+        pn::Guide {
+            only_reply: |_: &usize| Ok(None),
+            hints: Some(&hints),
+            reply_candidates: None,
+        },
+        Options::default(),
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&1), Some(&1));
+}
+
+#[test]
+fn a_closure_sweep_after_stagnation_can_certify_a_cycle_before_the_visit_limit() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, To(6))]),
+        (Attack, &[(1, To(3)), (2, To(5))]),
+        (Defend, &[(1, To(4))]),
+        (Attack, &[(1, To(8))]),
+        (Defend, &[(1, To(6))]),
+        (Attack, &[(2, To(3)), (3, To(5)), (4, To(5))]),
+        (Attack, &[(1, To(3)), (2, To(5))]),
+        (Defend, &[(1, Safe), (2, To(7)), (3, To(7)), (4, To(6))]),
+    ]);
+    let row = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut Verifier::default(),
+        &mut Hints::new(),
+        crate::Attempt {
+            deadline: None,
+            visits: 145,
+            vertices: 20,
+            options: Options {
+                strategy: Strategy::ProofNumbers,
+                pn_stall: PnStall::Sweep,
+                ..Options::default()
+            },
+            early_arrivals: crate::EarlyArrivals::Expand,
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(row["result"], "verified");
+}
+
+#[test]
+fn weak_proof_numbers_do_not_drop_an_attack_outside_the_shared_cycle() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(3)), (4, To(4))]),
+        (Defend, &[(5, To(2))]),
+        (Defend, &[(6, Win)]),
+    ]);
+    let candidate = pn::generate(
+        &graph,
+        &pn_branch(&entry(), |_| None, false),
+        |_, _, _| {},
+        pn::Guide {
+            only_reply: |_: &usize| Ok(None),
+            hints: None,
+            reply_candidates: None,
+        },
+        Options {
+            pn_numbers: PnNumbers::Weak,
+            ..Options::default()
+        },
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(candidate.end, SearchEnd::AttackerWin);
+}
+
+#[test]
+fn proof_numbers_choose_a_reply_that_avoids_an_early_arrival() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, Safe)]),
+        (Attack, &[]),
+    ]);
+    let candidate = pn_candidate(&graph, |key| (*key == 2).then_some(4), true, 300);
+    assert_eq!(candidate.end, SearchEnd::Closed);
+    assert_eq!(candidate.replies.get(&1), Some(&2));
+}
+
+#[test]
+fn proof_numbers_distinguish_an_unavoidable_early_arrival_from_mate() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[]),
+    ]);
+    let candidate = pn_candidate(&graph, |key| (*key == 2).then_some(4), true, 300);
+    assert_eq!(candidate.end, SearchEnd::AttackerWinWithEarlyArrival);
+}
+
+#[test]
+fn checker_rejects_the_missing_reply_at_an_early_line_arrival() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3))]),
+        (Defend, &[(3, Safe)]),
+    ]);
+    let on_time = |key: &usize| (*key == 3).then_some(3);
+    let early = |key: &usize| (*key == 3).then_some(5);
+    assert_eq!(inspect(&graph, &[(1, 1)], on_time, Claim::Closed), Ok(()));
+    assert_eq!(
+        inspect(&graph, &[(1, 1)], early, Claim::Closed),
+        Err(Rejection::MissingReply { ply: 3 })
+    );
+}
+
+#[test]
+fn early_arrival_search_uses_the_shorter_of_all_attacker_routes() {
+    // Both checks reach D5, and the longer route alone would allow the exit.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(5))]),
+        (Defend, &[(4, To(4))]),
+        (Attack, &[(5, To(5))]),
+        (Defend, &[(6, Safe)]),
+    ]);
+    let candidate = pn_candidate(&graph, |key| (*key == 5).then_some(5), true, 300);
+    assert_eq!(candidate.end, SearchEnd::AttackerWinWithEarlyArrival);
+}
+
+#[test]
+fn early_arrival_search_can_replace_the_short_reply_with_an_on_time_route() {
+    // Both replies reach A5. Only the second one reaches D6 at or after ply 7.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, To(3))]),
+        (Attack, &[(3, To(4))]),
+        (Attack, &[(4, To(7))]),
+        (Defend, &[(5, To(5))]),
+        (Attack, &[(6, To(6))]),
+        (Defend, &[(7, Safe)]),
+        (Defend, &[(8, To(8))]),
+        (Attack, &[(9, To(9))]),
+        (Defend, &[(10, To(5))]),
+    ]);
+    let exit = |key: &usize| (*key == 6).then_some(7);
+    let candidate = pn_candidate(&graph, exit, true, 300);
+    assert_eq!(candidate.end, SearchEnd::Closed);
+    assert_eq!(candidate.replies.get(&1), Some(&2));
+    assert_eq!(
+        Verifier::default()
+            .check(
+                &graph,
+                &branch(&entry(), exit),
+                |key| candidate.replies.get(key).copied(),
+                Claim::Closed,
+                20,
+                &mut Visits::new(100),
+            )
+            .result,
+        Ok(())
+    );
+}
+
+#[test]
+fn branch_with_unavoidable_early_arrival_retries_without_the_approximation() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[]),
+    ]);
+    let row = crate::solve(
+        &graph,
+        &branch(&entry(), |key| (*key == 2).then_some(4)),
+        &mut Verifier::default(),
+        &mut Hints::new(),
+        crate::Attempt {
+            deadline: None,
+            visits: 100,
+            vertices: 20,
+            options: Options {
+                strategy: Strategy::ProofNumbers,
+                exit: ExitMode::Timed,
+                ..Options::default()
+            },
+            early_arrivals: crate::EarlyArrivals::Line,
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    );
+    assert_eq!(
+        row["retry_after_early_arrival"]["reason"],
+        "attacker_wins_with_early_arrival"
+    );
+    assert_eq!(row["result"], "verified");
+    assert_eq!(row["reason"], "closed");
+}
+
+#[test]
+fn proof_numbers_try_a_deferred_reply_if_all_evasions_lose() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, Win), (NON_EVASION, Safe)]),
+    ]);
+    let candidate = pn_candidate(&graph, |_| None, false, 100);
+    assert_eq!(candidate.end, SearchEnd::Closed);
+    assert_eq!(candidate.replies.get(&1), Some(&NON_EVASION));
+}
+
+#[test]
+fn propagation_replaces_a_losing_reply_with_an_escape() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, Safe)]),
+        (Attack, &[(3, Win)]),
+    ]);
+    let mut visits = Visits::new(100);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options::default(),
+        None,
+        20,
+        &mut visits,
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&1), Some(&2));
+    assert_eq!(result.stats.reply_changes, 1);
+    assert_eq!(visits.propagation, 1);
+}
+
+#[test]
+fn checker_expands_every_check_and_rejects_an_omitted_reply() {
+    // Omitting only the response needed by the second check must not hide that check.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(4))]),
+        (Defend, &[(4, Safe)]),
+        (Defend, &[(5, Safe)]),
+    ]);
+    assert_eq!(
+        inspect(&graph, &[(1, 1), (3, 4), (4, 5)], |_| None, Claim::Closed),
+        Ok(())
+    );
+    assert_eq!(
+        inspect(&graph, &[(1, 1), (3, 4)], |_| None, Claim::Closed),
+        Err(Rejection::MissingReply { ply: 3 })
+    );
+}
+
+// The earlier certificate proves D1 by a legal reply to a safe terminal.
+// Another branch reaches the same D1 but carries no reply of its own.
+fn check_shared_exit(
+    proved_at: Ply,
+    claim: Claim,
+    first_reply: Option<u8>,
+    arrival_branch: Ply,
+) -> Result<(), Rejection> {
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
+    let before = entry();
+    let departure = |ply| Branch {
+        before: &before,
+        departure: 0,
+        ply,
+        exit: |_: &usize| None,
+    };
+    let mut verifier = Verifier::new(Sharing::Exits);
+    let prior = verifier.check(
+        &graph,
+        &departure(proved_at),
+        |_| first_reply,
+        claim,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(
+        prior.result,
+        if first_reply.is_some() || matches!(claim, Claim::Through(_)) {
+            Ok(())
+        } else {
+            Err(Rejection::MissingReply { ply: proved_at })
+        }
+    );
+    verifier
+        .check(
+            &graph,
+            &departure(arrival_branch),
+            |_| None,
+            Claim::Closed,
+            20,
+            &mut Visits::new(100),
+        )
+        .result
+}
+
+#[test]
+fn checker_accepts_shared_exits_verified_at_the_same_or_earlier_departure() {
+    for proved_at in [1, 3] {
+        assert_eq!(
+            check_shared_exit(proved_at, Claim::Closed, Some(1), 3),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn checker_rejects_a_shared_exit_verified_at_a_later_departure() {
+    assert_eq!(
+        check_shared_exit(5, Claim::Closed, Some(1), 3),
+        Err(Rejection::MissingReply { ply: 3 })
+    );
+}
+
+#[test]
+fn checker_rejects_shared_exits_of_a_rejected_certificate() {
+    assert_eq!(
+        check_shared_exit(1, Claim::Closed, None, 3),
+        Err(Rejection::MissingReply { ply: 3 })
+    );
+}
+
+#[test]
+fn checker_does_not_share_vertices_from_a_finite_certificate() {
+    assert_eq!(
+        check_shared_exit(1, Claim::Through(2), Some(1), 3),
+        Err(Rejection::MissingReply { ply: 3 })
+    );
+}
+
+fn timed_share_fixture() -> Tiny {
+    Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3))]),
+        (Defend, &[(3, To(4))]),
+        (Attack, &[(4, To(5))]),
+        (Defend, &[(5, Win)]),
+        (Attack, &[(0, To(3))]),
+        (Attack, &[(0, To(8))]),
+        (Defend, &[(8, To(9))]),
+        (Attack, &[(9, To(10))]),
+        (Defend, &[(10, To(11))]),
+        (Attack, &[(11, To(3))]),
+        (Attack, &[(0, To(10))]),
+        (Attack, &[(0, To(14))]),
+        (Defend, &[(14, To(15))]),
+        (Attack, &[(15, To(16))]),
+        (Defend, &[(16, To(17))]),
+        (Attack, &[(17, To(3))]),
+    ])
+}
+
+fn check_in_session(
+    verifier: &mut Verifier<usize>,
+    before: usize,
+    ply: Ply,
+    exit_at: Option<Ply>,
+    replies: &[(usize, u8)],
+) -> Result<(), Rejection> {
+    verifier
+        .check(
+            &timed_share_fixture(),
+            &Branch {
+                before: &State {
+                    key: before,
+                    grace: None,
+                },
+                departure: 0,
+                ply,
+                exit: |key: &usize| if *key == 5 { exit_at } else { None },
+            },
+            |key| {
+                replies
+                    .iter()
+                    .find(|&(position, _)| position == key)
+                    .map(|&(_, mv)| mv)
+            },
+            Claim::Closed,
+            20,
+            &mut Visits::new(100),
+        )
+        .result
+}
+
+fn verified_timed_source(exit_at: Ply) -> Verifier<usize> {
+    let mut verifier = Verifier::new(Sharing::Exits);
+    assert_eq!(
+        check_in_session(&mut verifier, 0, 1, Some(exit_at), &[(1, 1), (3, 3)]),
+        Ok(())
+    );
+    verifier
+}
+
+#[test]
+fn checker_accepts_a_timed_shared_exit_on_time_or_later() {
+    let mut verifier = verified_timed_source(5);
+    for ply in [3, 5] {
+        assert_eq!(check_in_session(&mut verifier, 6, ply, None, &[]), Ok(()));
+    }
+}
+
+#[test]
+fn checker_rejects_a_timed_shared_exit_reached_too_early() {
+    let mut verifier = verified_timed_source(5);
+    assert_eq!(
+        check_in_session(&mut verifier, 6, 2, None, &[]),
+        Err(Rejection::MissingReply { ply: 2 })
+    );
+}
+
+#[test]
+fn generation_only_excludes_early_shared_arrival_when_requested() {
+    let graph = timed_share_fixture();
+    let before = State {
+        key: 6,
+        grace: None,
+    };
+    let branch = Branch {
+        before: &before,
+        departure: 0,
+        ply: 2,
+        exit: |_: &usize| None,
+    };
+    let solve = |early_arrivals| {
+        crate::solve(
+            &graph,
+            &branch,
+            &mut verified_timed_source(5),
+            &mut Hints::new(),
+            crate::Attempt {
+                deadline: None,
+                visits: 100,
+                vertices: 20,
+                options: Options {
+                    exit: ExitMode::Timed,
+                    strategy: Strategy::ProofNumbers,
+                    ..Options::default()
+                },
+                early_arrivals,
+                ..crate::Attempt::default()
+            },
+            |_, _, _| {},
+        )
+    };
+    let expand = solve(crate::EarlyArrivals::Line);
+    assert_eq!(expand["reason"], "attacker_wins_in_graph");
+    assert!(expand["retry_after_early_arrival"].is_null());
+    let exclude = solve(crate::EarlyArrivals::LineAndShared);
+    assert_eq!(exclude["reason"], "attacker_wins_in_graph");
+    assert_eq!(
+        exclude["retry_after_early_arrival"]["reason"],
+        "attacker_wins_with_early_arrival"
+    );
+}
+
+#[test]
+fn checker_allows_an_earlier_arrival_to_shared_vertices_when_only_prefix_exits_were_used() {
+    let mut verifier = verified_timed_source(0);
+    assert_eq!(check_in_session(&mut verifier, 6, 2, None, &[]), Ok(()));
+}
+
+#[test]
+fn checker_carries_the_time_constraint_through_a_shared_exit() {
+    let mut verifier = verified_timed_source(5);
+    assert_eq!(
+        check_in_session(&mut verifier, 7, 1, None, &[(8, 8), (10, 10)]),
+        Ok(())
+    );
+    assert_eq!(
+        check_in_session(&mut verifier, 12, 2, None, &[]),
+        Err(Rejection::MissingReply { ply: 2 })
+    );
+}
+
+#[test]
+fn checker_does_not_combine_the_branch_ply_and_arrival_from_different_proofs() {
+    let mut verifier = Verifier::new(Sharing::Exits);
+    assert_eq!(
+        check_in_session(&mut verifier, 7, 1, Some(5), &[(8, 8), (10, 10), (3, 3)]),
+        Ok(())
+    );
+    assert_eq!(
+        check_in_session(&mut verifier, 6, 3, Some(5), &[(3, 3)]),
+        Ok(())
+    );
+    assert_eq!(
+        check_in_session(&mut verifier, 0, 1, None, &[(1, 1)]),
+        Err(Rejection::MissingReply { ply: 3 })
+    );
+    assert_eq!(
+        check_in_session(&mut verifier, 13, 1, None, &[(14, 14), (16, 16)]),
+        Ok(())
+    );
+}
+
+#[test]
+fn checker_rejects_an_illegal_selected_reply() {
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
+    assert_eq!(
+        inspect(&graph, &[(1, 2)], |_| None, Claim::Closed),
+        Err(Rejection::IllegalReply { ply: 1 })
+    );
+}
+
+#[test]
+fn win_on_the_deadline_fails_but_a_win_after_the_deadline_does_not() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Win)]),
+    ]);
+    let replies = &[(1, 1)];
+    assert_eq!(
+        inspect(&graph, replies, |_| None, Claim::Through(2)),
+        Ok(())
+    );
+    assert_eq!(
+        inspect(&graph, replies, |_| None, Claim::Through(3)),
+        Err(Rejection::AttackerWin { ply: 3 })
+    );
+}
+
+#[test]
+fn attacker_win_is_checked_even_on_the_entrance_move() {
+    let graph = Tiny(&[(Attack, &[(0, Win)])]);
+    assert_eq!(
+        inspect(&graph, &[], |_| None, Claim::Through(1)),
+        Err(Rejection::AttackerWin { ply: 1 })
+    );
+}
+
+#[test]
+fn checker_expands_a_line_position_reached_too_early() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Win)]),
+    ]);
+    let exit = |line_ply| move |key: &usize| (*key == 2).then_some(line_ply);
+    assert_eq!(
+        inspect(&graph, &[(1, 1)], exit(2), Claim::Through(3)),
+        Ok(())
+    );
+    assert_eq!(
+        inspect(&graph, &[(1, 1)], exit(4), Claim::Through(3)),
+        Err(Rejection::AttackerWin { ply: 3 })
+    );
+}
+
+// With a stack, the long arm registers A7 at ply 6 before the short arm
+// reaches it at ply 4. D8 is then discovered as a possible exit at ply 7.
+fn early_join_graph() -> Tiny {
+    Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(4))]),
+        (Defend, &[(4, To(7))]),
+        (Defend, &[(5, To(5))]),
+        (Attack, &[(6, To(6))]),
+        (Defend, &[(7, To(7))]),
+        (Attack, &[(8, To(8))]),
+        (Defend, &[(9, Safe)]),
+    ])
+}
+
+#[test]
+fn timed_checker_rejects_a_later_exit_witness_when_a_shorter_route_reaches_it_early() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(4))]),
+        (Defend, &[(4, To(7))]),
+        (Defend, &[(5, To(5))]),
+        (Attack, &[(6, To(6))]),
+        (Defend, &[(7, To(9))]),
+        (Attack, &[(8, To(8))]),
+        (Defend, &[(9, Safe)]),
+        (Attack, &[(10, To(8))]),
+    ]);
+    let replies = [(1, 1), (3, 4), (4, 5), (6, 7)];
+    let find_reply = |key: &usize| {
+        replies
+            .iter()
+            .find(|&&(id, _)| id == *key)
+            .map(|&(_, mv)| mv)
+    };
+    let before = entry();
+    let early = Verifier::default().check(
+        &graph,
+        &branch(&before, |key| (*key == 8).then_some(7)),
+        find_reply,
+        Claim::Closed,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(early.result, Err(Rejection::MissingReply { ply: 5 }));
+    let on_time = Verifier::default().check(
+        &graph,
+        &branch(&before, |key| (*key == 8).then_some(5)),
+        find_reply,
+        Claim::Closed,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(on_time.result, Ok(()));
+    assert_eq!(on_time.stats.exit_targets.get(&5), Some(&(5, 2)));
+
+    let supplied = Verifier::default().check(
+        &graph,
+        &branch(&before, |key| (*key == 8).then_some(7)),
+        |key| if *key == 8 { Some(9) } else { find_reply(key) },
+        Claim::Closed,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(supplied.result, Ok(()));
+    assert!(
+        supplied.stats.exit_targets.is_empty(),
+        "the earlier arrival was expanded"
+    );
+}
+
+#[test]
+fn timed_generation_reopens_an_exit_reached_earlier_through_an_expanded_join() {
+    let graph = early_join_graph();
+    let before = entry();
+    let branch = branch(&before, |key| (*key == 8).then_some(7));
+    let mut visits = Visits::new(100);
+    let result = retro::generate(
+        &graph,
+        &branch,
+        |_, _, _| {},
+        Options {
+            exit: ExitMode::Timed,
+            frontier: Frontier::Dfs,
+            ..Options::default()
+        },
+        None,
+        20,
+        &mut visits,
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&8), Some(&9));
+    let checked = Verifier::default().check(
+        &graph,
+        &branch,
+        |key| result.replies.get(key).copied(),
+        Claim::Closed,
+        20,
+        &mut visits,
+    );
+    assert_eq!(checked.result, Ok(()));
+}
+
+#[test]
+fn closing_prefers_the_first_terminal_escape_over_an_unexpanded_leaf() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, Safe), (3, Safe)]),
+        (Attack, &[]),
+    ]);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options {
+            reply_order: ReplyOrder::Closing,
+            ..Options::default()
+        },
+        None,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&1), Some(&2));
+}
+
+#[test]
+fn closing_prefers_an_existing_candidate_to_a_new_one_with_no_checks() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(4))]),
+        (Defend, &[(4, To(7)), (5, To(5))]),
+        (Defend, &[(6, To(5))]),
+        (Attack, &[(7, To(6))]),
+        (Defend, &[(8, Safe)]),
+        (Attack, &[]),
+    ]);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options {
+            frontier: Frontier::Dfs,
+            reply_order: ReplyOrder::Closing,
+            ..Options::default()
+        },
+        None,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&3), Some(&5));
+}
+
+#[test]
+fn closing_prioritizes_avoiding_a_royal_capture_over_a_fewer_checks() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, To(3))]),
+        (Attack, &[(u8::MAX, Win)]),
+        (Attack, &[(3, Safe), (4, Safe)]),
+    ]);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options {
+            reply_order: ReplyOrder::Closing,
+            ..Options::default()
+        },
+        None,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(result.replies.get(&1), Some(&2));
+    assert_eq!(result.stats.reply_changes, 0);
+}
+
+#[test]
+fn checker_expands_a_join_with_the_largest_remaining_horizon() {
+    // The shorter route reaches A7 on ply 4 and wins on ply 7.
+    // A stack visits the longer route first and records A7 on ply 6, hiding the win.
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(3, To(6)), (2, To(3))]),
+        (Defend, &[(4, To(4))]),
+        (Attack, &[(5, To(5))]),
+        (Defend, &[(6, To(7))]),
+        (Defend, &[(7, To(7))]),
+        (Attack, &[(8, To(8))]),
+        (Defend, &[(9, To(9))]),
+        (Attack, &[(10, Win)]),
+    ]);
+    let replies = &[(1, 1), (3, 4), (5, 6), (6, 7), (8, 9)];
+    assert_eq!(
+        inspect(&graph, replies, |_| None, Claim::Through(7)),
+        Err(Rejection::AttackerWin { ply: 7 })
+    );
+}
+
+#[test]
+fn bounded_generation_supplies_replies_only_needed_through_the_deadline() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Win)]),
+    ]);
+    let before = entry();
+    let branch = branch(&before, |_| None);
+    let mut visits = Visits::new(10);
+    let result = retro::generate(
+        &graph,
+        &branch,
+        |_, _, _| {},
+        Options::default(),
+        Some(2),
+        20,
+        &mut visits,
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    let reply = |key: &usize| result.replies.get(key).copied();
+    let bounded =
+        Verifier::default().check(&graph, &branch, reply, Claim::Through(2), 20, &mut visits);
+    assert_eq!(bounded.result, Ok(()));
+    let closed = Verifier::default().check(&graph, &branch, reply, Claim::Closed, 20, &mut visits);
+    assert_eq!(closed.result, Err(Rejection::AttackerWin { ply: 3 }));
+}
+
+#[test]
+fn an_eventual_mate_can_pass_a_finite_deadline() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Win)]),
+    ]);
+    let branch = Branch {
+        before: &entry(),
+        departure: 0,
+        ply: 1,
+        exit: |_: &usize| None,
+    };
+    let attempt = crate::Attempt {
+        deadline: None,
+        visits: 100,
+        vertices: 20,
+        options: Options {
+            strategy: Strategy::ProofNumbers,
+            ..Options::default()
+        },
+        early_arrivals: crate::EarlyArrivals::Expand,
+        ..crate::Attempt::default()
+    };
+    let solve = |attempt| {
+        crate::solve(
+            &graph,
+            &branch,
+            &mut Verifier::default(),
+            &mut Hints::new(),
+            attempt,
+            |_, _, _| {},
+        )
+    };
+    assert_eq!(solve(attempt)["reason"], "attacker_wins_in_graph");
+    let finite = solve(crate::Attempt {
+        deadline: Some(2),
+        ..attempt
+    });
+    assert_eq!(finite["result"], "verified");
+    assert_eq!(finite["reason"], "finite");
+}
+
+#[test]
+fn an_unexpanded_vertex_at_the_capacity_limit_is_not_a_proof() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[]),
+    ]);
+    let before = entry();
+    let branch = branch(&before, |_| None);
+    let result = retro::generate(
+        &graph,
+        &branch,
+        |_, _, _| {},
+        Options::default(),
+        None,
+        1,
+        &mut Visits::new(10),
+    );
+    assert_eq!(result.end, SearchEnd::Stopped(Stop::VertexLimit));
+    let checked = Verifier::default().check(
+        &graph,
+        &branch,
+        |_| Some(1),
+        Claim::Closed,
+        1,
+        &mut Visits::new(10),
+    );
+    assert_eq!(checked.result, Err(Rejection::Stopped(Stop::VertexLimit)));
+}
+
+#[test]
+fn verification_consumes_the_budget_left_after_generation() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[]),
+    ]);
+    let mut visits = Visits::new(3);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options::default(),
+        None,
+        20,
+        &mut visits,
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    assert_eq!(
+        Verifier::default()
+            .check(
+                &graph,
+                &branch(&entry(), |_| None),
+                |key| result.replies.get(key).copied(),
+                Claim::Closed,
+                20,
+                &mut visits
+            )
+            .result,
+        Err(Rejection::Stopped(Stop::VisitLimit))
+    );
+}
