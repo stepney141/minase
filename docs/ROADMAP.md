@@ -191,6 +191,7 @@
 | デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
 | 自己対局の結果から駒位置表の補正量を再推定する | [plans/archived/nnue-fit-correction.md](plans/archived/nnue-fit-correction.md) | 完了（採用） | 2026年12月19日 |
 | 通常対局でv2.6.0の時間配分を使う効果を測る | [plans/archived/direct-screlu-time-allocation.md](plans/archived/direct-screlu-time-allocation.md) | 完了（採用） | 2026年12月19日 |
+| 長編の詰め中将棋で最短手数の下界を分岐ごとに証明し、証明書に残す道具の試作 | [plans/mate-search-branch-certificates.md](plans/mate-search-branch-certificates.md) | 起案 | |
 
 ## 現在地
 
@@ -287,6 +288,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
+- [長編の詰め中将棋で最短手数の下界を分岐ごとに証明し、証明書に残す道具の試作](plans/mate-search-branch-certificates.md)は起案の段階にあり、利用者の着手指示を待っている。この計画は製品の外に証明用の道具を作り、検証済みの詰みの手順から攻め方が外れる王手（分岐）ごとに、それより短い詰みがないこと（下界）を証明して、別のプロセスが検査し直せる証明書に残す。まず300手を超える長編作品の第12図と第20図で、局面のグラフと手数の上限を付けた探索の使い分けを測り、次に時間の制限を外して3,257手詰の作品「摩天楼」の全分岐を処理する。前提として、[詰み探索の高速化と省メモリ化、長編の最短手順の証明](plans/archived/mate-search-defence-graphs.md)で分岐ごとの証明を製品に入れないと決めており、本計画も製品のコードを変えない。
 
 ### 合法手生成と対局ハーネス
 
