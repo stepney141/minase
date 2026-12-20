@@ -453,7 +453,8 @@ def main():
         return
 
     parser = argparse.ArgumentParser(description="Run the phase 1 branch certificate comparison.")
-    for argument in ("--tool", "--query", "--puzzle", "--out"):
+    parser.add_argument("--tool", type=Path, required=True, help="path to branch-certificates")
+    for argument in ("--query", "--puzzle", "--out"):
         parser.add_argument(argument, type=Path, required=True)
     parser.add_argument("--cpu", type=int, required=True)
     parser.add_argument(

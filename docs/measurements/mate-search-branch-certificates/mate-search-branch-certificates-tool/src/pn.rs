@@ -9,7 +9,8 @@ use crate::graph::{
 use crate::hints::Hints;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::resources::{GraphResources, Memory, hash_bytes};
+use crate::generation_resources::GraphResources;
+use crate::resources::{Memory, hash_bytes};
 use crate::retro::{
     Generated, Options, PnNumbers, PnReplyOrder, PnStall, ReplyRank, SearchEnd, SearchStats,
 };

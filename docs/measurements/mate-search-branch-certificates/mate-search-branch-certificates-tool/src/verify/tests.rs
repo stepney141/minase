@@ -1,0 +1,160 @@
+use super::*;
+use crate::graph::Outcome;
+
+use Role::{Attack, Defend};
+
+#[derive(Clone, Copy)]
+enum End {
+    To(u8),
+    Win,
+    Safe,
+}
+use End::{Safe, To, Win};
+
+struct Small(&'static [(Role, &'static [(u8, End)])]);
+
+impl Board for Small {
+    type Cursor = u8;
+    type Key = u8;
+    type Move = u8;
+
+    fn role(&self, key: &u8) -> Role { self.0[usize::from(*key)].0 }
+    fn key(&self, cursor: &u8) -> u8 { *cursor }
+    fn resume(&self, key: &u8, _: Option<&u8>) -> u8 { *key }
+    fn attacks(&self, cursor: &u8) -> Vec<u8> { self.replies(cursor) }
+    fn replies(&self, cursor: &u8) -> Vec<u8> {
+        self.0[usize::from(*cursor)].1.iter().map(|&(mv, _)| mv).collect()
+    }
+    fn can_capture_last_royal(&self, _: &u8) -> bool { false }
+    fn move_bytes(&self, mv: u8) -> [u8; 4] { [mv, 0, 0, 0] }
+
+    fn visit<T, C>(
+        &self, cursor: &mut u8, mv: u8, context: &mut C,
+        _: impl Fn(&mut C) -> Result<(), Stop>,
+        ongoing: impl FnOnce(&mut u8, &mut C) -> Result<T, Stop>,
+    ) -> Result<Outcome<T>, Stop> {
+        let Some(&(_, end)) = self.0[usize::from(*cursor)].1.iter().find(|&&(m, _)| m == mv) else {
+            return Err(Stop::IllegalMove);
+        };
+        match end {
+            To(mut target) => ongoing(&mut target, context).map(Outcome::Ongoing),
+            Win => Ok(Outcome::AttackerWin),
+            Safe => Ok(Outcome::SafeTerminal),
+        }
+    }
+}
+
+fn walk(
+    verifier: &Verifier<u8>,
+    graph: &Small,
+    ply: Ply,
+    exit: impl Fn(&u8) -> Option<Ply>,
+    claim: Claim,
+    refs: &[u64],
+    replies: impl FnMut(&u8) -> Option<u8>,
+) -> Check<u8, Rejection> {
+    let mut replies = replies;
+    verifier.walk(
+        graph,
+        &Branch { before: &graph.state(&0), departure: 0, ply, exit },
+        WalkOptions { references: Some(refs), record_references: true, ..WalkOptions::new(claim, 50) },
+        &mut Visits::new(100),
+        |key| Ok(replies(key)),
+        |_, _, _| Ok(()),
+    )
+}
+
+#[test]
+fn deadline_includes_wins_on_it_but_not_after_it() {
+    // The only continuation wins on ply 3. Reaching A2 on ply 2 is not a win.
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, To(2))]), (Attack, &[(2, Win)])]);
+    let verifier = Verifier::new(Sharing::Exits);
+    for (deadline, expected) in [(2, Ok(())), (3, Err(Rejection::AttackerWin { ply: 3 })), (4, Err(Rejection::AttackerWin { ply: 3 }))] {
+        let result = walk(&verifier, &graph, 1, |_| None, Claim::Through(deadline), &[], |_| Some(1));
+        assert_eq!(result.result.map(|_| ()), expected, "deadline {deadline}");
+    }
+}
+
+#[test]
+fn follows_unexpanded_defender_instead_of_claiming_escape() {
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
+    let result = walk(&Verifier::default(), &graph, 1, |_| None, Claim::Closed, &[], |_| None);
+    assert!(matches!(result.result, Err(Rejection::MissingReply { ply: 1 })));
+}
+
+#[test]
+fn consumes_unique_defender_replies_in_breadth_first_byte_order() {
+    let graph = Small(&[
+        (Attack, &[(0, To(1))]), (Defend, &[(1, To(2))]),
+        (Attack, &[(9, To(3)), (2, To(4)), (8, To(4))]),
+        (Defend, &[(3, Safe)]), (Defend, &[(4, Safe)]),
+    ]);
+    let mut replies = [1, 4, 3].into_iter();
+    let result = walk(&Verifier::default(), &graph, 1, |_| None, Claim::Closed, &[], |_| replies.next());
+    assert_eq!(result.result.map(|_| ()), Ok(()));
+    assert_eq!(result.stats.replies, 3);
+    assert_eq!(replies.next(), None);
+}
+
+#[test]
+fn earlier_line_occurrence_is_an_exit_but_early_arrival_at_a_later_one_is_not() {
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
+    let verifier = Verifier::default();
+    let past = walk(&verifier, &graph, 3, |_| Some(1), Claim::Closed, &[], |_| Some(1));
+    assert_eq!(past.result.map(|_| ()), Ok(()));
+    assert_eq!(past.stats.exit_targets.get(&1), Some(&(3, 1)));
+    let future = walk(&verifier, &graph, 3, |_| Some(5), Claim::Closed, &[], |_| Some(1));
+    assert!(matches!(future.result, Err(Rejection::AttackerWin { ply: 4 })));
+}
+
+// Install a witness with its three fields intact, so the decision at the
+// destination can be tested without reusing the walk that created it.
+fn evidence(verifier: &mut Verifier<u8>, number: u64, branch: Ply, earliest: Option<Ply>) {
+    verifier.store(Rc::new(1), Some(Witness { number, branch, earliest }));
+}
+
+#[test]
+fn cannot_combine_the_departure_and_arrival_of_two_witnesses() {
+    let mut verifier = Verifier::new(Sharing::Exits);
+    evidence(&mut verifier, 1, 1, Some(9));
+    evidence(&mut verifier, 2, 7, Some(7));
+    // The first witness was reached too soon; the second departed too late.
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
+    let checked = walk(&verifier, &graph, 5, |_| None, Claim::Closed, &[1, 2], |_| Some(1));
+    assert!(matches!(checked.result, Err(Rejection::AttackerWin { ply: 6 })));
+}
+
+#[test]
+fn unlisted_witness_does_not_hide_a_listed_one_or_make_an_exit() {
+    let mut verifier = Verifier::new(Sharing::Exits);
+    evidence(&mut verifier, 1, 1, None);
+    evidence(&mut verifier, 2, 1, Some(3));
+    evidence(&mut verifier, 3, 1, Some(3));
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
+    let checked = walk(&verifier, &graph, 3, |_| None, Claim::Closed, &[2, 3], |_| None);
+    assert_eq!(checked.result.map(|_| ()), Ok(()));
+    assert_eq!(checked.stats.references, vec![2]);
+    assert_eq!(checked.stats.timed_shared_exits, 1);
+    let unlisted = walk(&verifier, &graph, 3, |_| None, Claim::Closed, &[], |_| None);
+    assert!(matches!(unlisted.result, Err(Rejection::MissingReply { ply: 3 })));
+}
+
+#[test]
+fn a_proof_that_uses_a_timed_witness_can_only_be_reused_at_its_arrival_or_later() {
+    let mut verifier = Verifier::new(Sharing::Exits);
+    evidence(&mut verifier, 1, 1, Some(5));
+    verifier.number = 1;
+    let first = Small(&[
+        (Attack, &[(0, To(2))]), (Defend, &[]), (Defend, &[(2, To(1))]),
+    ]);
+    let checked = walk(&verifier, &first, 5, |_| None, Claim::Closed, &[1], |_| Some(2));
+    assert_eq!(checked.stats.references, vec![1]);
+    let proof = checked.result.expect("D2 uses witness 1");
+    assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    assert_eq!(verifier.earliest_exit(&2, 5), Some(5));
+    // A later certificate may return to earlier plies of the line, but cannot
+    // move this proof's earliest arrival earlier. Inspect the witnessed exit.
+    assert_eq!(verifier.exit(&2, 5, 4, true, Some(&[2])), None);
+    assert_eq!(verifier.exit(&2, 5, 5, true, Some(&[2])), Some(2));
+    assert_eq!(verifier.exit(&2, 5, 5, false, Some(&[2])), None);
+}

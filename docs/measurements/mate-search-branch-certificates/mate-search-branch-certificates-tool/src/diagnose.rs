@@ -10,6 +10,7 @@ use crate::chu::{AUDIT_ATTACKER, Chu, Key};
 use crate::graph::{
     Board, Branch, Landing, Outcome, Ply, Role, Stage, State, Stop, Visits, travel,
 };
+use crate::generation_check::{self, Candidate};
 use crate::pn;
 use crate::puzzle::{decode_move, encode_move, format_move};
 use crate::retro::Options;
@@ -278,7 +279,8 @@ impl Trace {
             &mut visits,
         );
         let checked = (generated.end == crate::retro::SearchEnd::Closed).then(|| {
-            Verifier::default().check_with_hints(
+            generation_check::check(
+                &mut Verifier::default(),
                 board,
                 &Branch {
                     before: branch.before,
@@ -290,8 +292,7 @@ impl Trace {
                 Claim::Closed,
                 capacity,
                 &mut visits,
-                None,
-                generated.reply_resource_bytes(),
+                Candidate { reply_bytes: generated.reply_resource_bytes(), ..Candidate::default() },
             )
         });
         Some(json!({

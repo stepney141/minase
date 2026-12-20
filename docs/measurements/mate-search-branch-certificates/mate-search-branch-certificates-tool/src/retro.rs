@@ -10,7 +10,8 @@ use crate::graph::{
 use crate::hints::HintMode;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::resources::{GraphResources, Memory, hash_bytes};
+use crate::generation_resources::GraphResources;
+use crate::resources::{Memory, hash_bytes};
 
 type Id = usize;
 

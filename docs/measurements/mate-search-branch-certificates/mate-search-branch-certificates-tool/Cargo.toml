@@ -1,5 +1,5 @@
 [package]
-name = "mate-search-defence-graphs-phase1"
+name = "mate-search-branch-certificates-tool"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -9,8 +9,19 @@ alloc-diagnostics = []
 arrival-diagnostics = []
 profile = []
 
+[[bin]]
+name = "branch-certificates"
+path = "src/main.rs"
+
+[[bin]]
+name = "branch-certificate-checker"
+path = "src/checker_main.rs"
+
 [dependencies]
-minase-core = { path = "../../../../crates/minase-core" }
+libc = "0.2"
+minase-core = { path = "../../../../data/mate-search-branch-certificates/product/measure/crates/minase-core" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 
 [workspace]

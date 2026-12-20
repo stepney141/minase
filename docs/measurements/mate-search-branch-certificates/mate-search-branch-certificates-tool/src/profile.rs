@@ -1,5 +1,5 @@
 #[derive(Clone, Copy)]
-pub(crate) enum Work {
+pub enum Work {
     Moves,
     Checks,
     Key,
@@ -12,12 +12,12 @@ pub(crate) enum Work {
 
 #[cfg(not(feature = "profile"))]
 #[inline(always)]
-pub(crate) fn time<T>(_: Work, work: impl FnOnce() -> T) -> T {
+pub fn time<T>(_: Work, work: impl FnOnce() -> T) -> T {
     work()
 }
 
 #[cfg(not(feature = "profile"))]
-pub(crate) fn take() -> Option<serde_json::Value> {
+pub fn take() -> Option<serde_json::Value> {
     None
 }
 
@@ -47,7 +47,7 @@ mod enabled {
         static TOTALS: Cell<Totals> = const { Cell::new([(0, 0); NAMES.len()]) };
     }
 
-    pub(crate) fn time<T>(kind: Work, work: impl FnOnce() -> T) -> T {
+    pub fn time<T>(kind: Work, work: impl FnOnce() -> T) -> T {
         #[expect(clippy::disallowed_methods, reason = "diagnostic operation timer")]
         let start = Instant::now();
         let result = work();
@@ -63,7 +63,7 @@ mod enabled {
         result
     }
 
-    pub(crate) fn take() -> Option<Value> {
+    pub fn take() -> Option<Value> {
         Some(Value::Object(TOTALS.with(|cell| {
             NAMES
                 .into_iter()
@@ -75,4 +75,4 @@ mod enabled {
 }
 
 #[cfg(feature = "profile")]
-pub(crate) use enabled::{take, time};
+pub use enabled::{take, time};

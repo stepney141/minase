@@ -277,7 +277,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Diagnose the audit sample, compare generators, or run all departures twice"
     )
-    parser.add_argument("binary", type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("binary", type=lambda value: Path(value).resolve(strict=True), help="path to branch-certificates")
     parser.add_argument("audit", type=lambda value: Path(value).resolve(strict=True))
     parser.add_argument("out", type=lambda value: Path(value).resolve(), help="new output directory")
     parser.add_argument("--cpu", type=int, required=True)

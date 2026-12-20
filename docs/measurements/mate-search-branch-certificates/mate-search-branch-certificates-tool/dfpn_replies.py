@@ -396,7 +396,7 @@ def main():
         "sfen": json.loads((args.data / "inputs/matenro.json").read_text())["sfen"],
         "line": audit_line(puzzle.read_text()),
         "diagnostic": args.data / "bin/minase-phase1-dfpn",
-        "prototype": args.data / "bin/phase1-dfpn-check",
+        "prototype": args.data / "bin/branch-certificates",
     }
     campaign(args, targets, inputs)
 

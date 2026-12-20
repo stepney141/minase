@@ -3,26 +3,27 @@ use std::error::Error;
 use std::path::Path;
 
 use minase_core::{
-    Color, GameResult, GameStatus, Move, PieceCode, PieceKind, Position, PositionBuilder, Square,
+    BOARD_SQUARE_COUNT, Color, GameResult, GameStatus, Move, PieceCode, PieceKind, Position,
+    PositionBuilder, Square,
 };
 
 use minase_core::notation::{sfen, usi};
 
+use crate::certificate::{CsvMove, Problem};
 use crate::chu::{AUDIT_ATTACKER, Chu, Key, RULES};
-use crate::diagnose::AuditKey;
 use crate::graph::{Board, Branch, Ply, Role, State};
 
-type InputResult<T> = Result<T, Box<dyn Error>>;
+type InputResult<T, E = Box<dyn Error>> = Result<T, E>;
 
-pub(crate) struct Puzzle {
-    pub(crate) board: Chu,
+pub struct Puzzle {
+    pub board: Chu,
     positions: Vec<State<Chu>>,
     line: Vec<Move>,
     line_positions: HashMap<Key, Ply>,
 }
 
 impl Puzzle {
-    pub(crate) fn read(file: &Path) -> InputResult<Self> {
+    pub fn read(file: &Path) -> InputResult<Self> {
         let text = std::fs::read_to_string(file)?;
         let mut tokens = text.split_whitespace();
         let mut builder = PositionBuilder::new(AUDIT_ATTACKER);
@@ -47,10 +48,10 @@ impl Puzzle {
                 format!("puzzle contains {} moves, expected {expected}", line.len()).into(),
             );
         }
-        Self::replay(builder.finish()?, line, |_, mv| Ok(mv))
+        Self::replay(builder.finish()?, line.into_iter(), |_, mv| Ok(mv))
     }
 
-    pub(crate) fn line(&self) -> impl Iterator<Item = InputResult<(usize, Move, String)>> + '_ {
+    pub fn line(&self) -> impl Iterator<Item = InputResult<(usize, Move, String)>> + '_ {
         self.positions
             .iter()
             .zip(&self.line)
@@ -64,23 +65,35 @@ impl Puzzle {
             })
     }
 
-    pub(crate) fn from_usi(text: &str) -> InputResult<Self> {
+    pub fn from_usi(text: &str) -> InputResult<Self> {
         let (sfen, moves) = text.split_once('\n').ok_or("expected SFEN and USI moves")?;
-        let initial = if sfen.split_whitespace().count() == 2 {
-            sfen::parse_sfen(sfen)?
-        } else {
-            sfen::parse_extended_sfen(sfen, RULES.moves)?.restore_position()?
-        };
+        let initial = parse_position(sfen)?;
         Self::replay(
             initial,
-            moves.split_whitespace().collect(),
+            moves.split_whitespace().collect::<Vec<_>>().into_iter(),
             |position, token| Ok(usi::parse(position, token)?),
         )
     }
 
+    pub fn from_csv(initial: Position, line: &[CsvMove]) -> InputResult<Self> {
+        Self::replay(initial, line.iter().map(|mv| mv.0), |_, mv| Ok(mv))
+    }
+
+    pub fn problem(&self) -> InputResult<Problem> {
+        let initial = self.positions.first().ok_or("the principal line is empty")?.key.position();
+        let lion = initial.lion_capture_square();
+        let setup = sfen::SetupPosition::new(initial, lion, 1)?;
+        Ok(Problem {
+            rules: "JCSA".to_owned(),
+            sfen: sfen::to_extended_sfen(&setup),
+            upper_bound: self.line.len() as Ply,
+            line: self.line.iter().copied().map(CsvMove).collect(),
+        })
+    }
+
     fn replay<T>(
         initial: Position,
-        tokens: Vec<T>,
+        tokens: impl ExactSizeIterator<Item = T>,
         parse: impl Fn(&Position, T) -> InputResult<Move>,
     ) -> InputResult<Self> {
         let len = tokens.len();
@@ -97,7 +110,7 @@ impl Puzzle {
             grace: None,
         };
         let mut actual = Chu::initial_game(initial);
-        for (index, token) in tokens.into_iter().enumerate() {
+        for (index, token) in tokens.enumerate() {
             let ply = index + 1;
             let mv =
                 parse(actual.position(), token).map_err(|err| format!("line move {ply}: {err}"))?;
@@ -147,11 +160,11 @@ impl Puzzle {
         })
     }
 
-    pub(crate) fn deadline(&self) -> Ply {
+    pub fn deadline(&self) -> Ply {
         self.line.len() as Ply - 1
     }
 
-    pub(crate) fn departures(&self, board: &Chu) -> Vec<(Ply, Move)> {
+    pub fn departures(&self, board: &Chu) -> Vec<(Ply, Move)> {
         let mut branches = Vec::new();
         for (index, state) in self
             .positions
@@ -174,7 +187,7 @@ impl Puzzle {
         branches
     }
 
-    pub(crate) fn line_replies(&self) -> impl Iterator<Item = (Move, Move)> + '_ {
+    pub fn line_replies(&self) -> impl Iterator<Item = (Move, Move)> + '_ {
         self.line
             .as_chunks::<2>()
             .0
@@ -182,7 +195,7 @@ impl Puzzle {
             .map(|&[check, reply]| (check, reply))
     }
 
-    pub(crate) fn audit_prefix(&self) -> HashMap<AuditKey, Ply> {
+    pub fn audit_prefix(&self) -> HashMap<([PieceCode; BOARD_SQUARE_COUNT], Color), Ply> {
         let mut prefix = HashMap::with_capacity(self.positions.len());
         for (ply, state) in self.positions.iter().enumerate() {
             prefix
@@ -192,7 +205,7 @@ impl Puzzle {
         prefix
     }
 
-    pub(crate) fn branch(
+    pub fn branch(
         &self,
         board: &Chu,
         ply: Ply,
@@ -204,8 +217,10 @@ impl Puzzle {
             return Err(format!("departure ply {ply} is outside 1..={deadline}").into());
         }
         let index = (ply - 1) as usize;
-        let before = &self.positions[index];
-        if board.role(&before.key) != Role::Attack || self.line[index] == departure {
+        let (Some(before), Some(&on_line)) = (self.positions.get(index), self.line.get(index)) else {
+            return Err(format!("missing line position at ply {ply}").into());
+        };
+        if board.role(&before.key) != Role::Attack || on_line == departure {
             return Err(
                 format!("ply {ply} does not specify a departure from the attacking line").into(),
             );
@@ -226,6 +241,14 @@ impl Puzzle {
             },
         })
     }
+}
+
+pub fn parse_position(text: &str) -> InputResult<Position> {
+    Ok(if text.split_whitespace().count() == 2 {
+        sfen::parse_sfen(text)?
+    } else {
+        sfen::parse_extended_sfen(text, RULES.moves)?.restore_position()?
+    })
 }
 
 fn parse_piece(token: &str) -> Result<Option<PieceCode>, Box<dyn Error>> {
@@ -298,7 +321,7 @@ fn puzzle_square(number: u8) -> Option<Square> {
     (number < 144).then(|| Square::new(11 - number / 12, 11 - number % 12).expect("puzzle index"))
 }
 
-pub(crate) fn encode_move(mv: Move) -> [u8; 4] {
+pub fn encode_move(mv: Move) -> [u8; 4] {
     let num = |square: Square| (11 - square.file()) * 12 + 11 - square.rank();
     [
         num(mv.from),
@@ -308,12 +331,12 @@ pub(crate) fn encode_move(mv: Move) -> [u8; 4] {
     ]
 }
 
-pub(crate) fn format_move(mv: Move) -> String {
+pub fn format_move(mv: Move) -> String {
     let [from, to, mid, promote] = encode_move(mv);
     format!("{from},{to},{mid},{promote}")
 }
 
-pub(crate) fn csv_move(text: &str) -> Result<Move, Box<dyn Error>> {
+pub fn csv_move(text: &str) -> Result<Move, Box<dyn Error>> {
     let mut fields = text.split(',');
     let mut field = || -> Result<u8, Box<dyn Error>> {
         Ok(fields
@@ -328,7 +351,7 @@ pub(crate) fn csv_move(text: &str) -> Result<Move, Box<dyn Error>> {
     decode_move(encoded)
 }
 
-pub(crate) fn decode_move([from, to, mid, promote]: [u8; 4]) -> InputResult<Move> {
+pub fn decode_move([from, to, mid, promote]: [u8; 4]) -> InputResult<Move> {
     let from = puzzle_square(from).ok_or("move origin must be in 0..144")?;
     let to = puzzle_square(to).ok_or("move destination must be in 0..144")?;
     let mid = match mid {

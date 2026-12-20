@@ -3,24 +3,22 @@ use std::hash::Hash;
 use std::io;
 use std::mem::size_of;
 
-use serde_json::{Value, json};
-
 use crate::graph::Stop;
 
-pub(crate) fn fits(counted: usize, request: usize, budget: usize) -> bool {
+pub fn fits(counted: usize, request: usize, budget: usize) -> bool {
     counted
         .checked_add(request)
         .is_some_and(|total| total <= budget)
 }
 
-pub(crate) struct Memory {
+pub struct Memory {
     budget: Option<usize>,
     counted: usize,
-    pub(crate) peak: usize,
+    pub peak: usize,
 }
 
 impl Memory {
-    pub(crate) fn new(budget: Option<usize>, counted: usize) -> Self {
+    pub fn new(budget: Option<usize>, counted: usize) -> Self {
         Self {
             budget,
             counted,
@@ -28,7 +26,7 @@ impl Memory {
         }
     }
 
-    pub(crate) fn check(&self, request: usize) -> Result<(), Stop> {
+    pub fn check(&self, request: usize) -> Result<(), Stop> {
         if self
             .budget
             .is_some_and(|limit| !fits(self.counted, request, limit))
@@ -38,16 +36,16 @@ impl Memory {
         Ok(())
     }
 
-    pub(crate) fn add(&mut self, bytes: usize) {
+    pub fn add(&mut self, bytes: usize) {
         self.counted += bytes;
         self.peak = self.peak.max(self.counted);
     }
 
-    pub(crate) fn release(&mut self, bytes: usize) {
+    pub fn release(&mut self, bytes: usize) {
         self.counted -= bytes;
     }
 
-    pub(crate) fn reserve_vec<T>(
+    pub fn reserve_vec<T>(
         &mut self,
         vec: &mut Vec<T>,
         additional: usize,
@@ -60,7 +58,13 @@ impl Memory {
         self.reserve_vec_exact(vec, grown_capacity::<T>(old, required))
     }
 
-    pub(crate) fn reserve_vec_exact<T>(
+    pub fn vec_growth<T>(vec: &Vec<T>, additional: usize) -> Result<usize, Stop> {
+        let required = vec.len().checked_add(additional).ok_or(Stop::Allocation)?;
+        if required <= vec.capacity() { return Ok(0); }
+        grown_capacity::<T>(vec.capacity(), required).checked_mul(size_of::<T>()).ok_or(Stop::Allocation)
+    }
+
+    pub fn reserve_vec_exact<T>(
         &mut self,
         vec: &mut Vec<T>,
         new: usize,
@@ -76,7 +80,7 @@ impl Memory {
         Ok(())
     }
 
-    pub(crate) fn reserve_deque<T>(&mut self, deque: &mut VecDeque<T>) -> Result<(), Stop> {
+    pub fn reserve_deque<T>(&mut self, deque: &mut VecDeque<T>) -> Result<(), Stop> {
         let old = deque.capacity();
         if deque.len() < old {
             return Ok(());
@@ -91,16 +95,9 @@ impl Memory {
         Ok(())
     }
 
-    pub(crate) fn reserve_map<K: Eq + Hash, V>(
-        &mut self,
-        map: &mut HashMap<K, V>,
-        additional: usize,
-    ) -> Result<(), Stop> {
+    pub fn map_growth<K, V>(map: &HashMap<K, V>, additional: usize) -> Result<usize, Stop> {
         let required = map.len().checked_add(additional).ok_or(Stop::Allocation)?;
-        if required <= map.capacity() {
-            return Ok(());
-        }
-        let old_bytes = hash_bytes::<K, V>(map.capacity());
+        if required <= map.capacity() { return Ok(0); }
         // std's SwissTable uses power-of-two buckets, with a maximum load of
         // 7/8 (one empty bucket in tables with fewer than eight buckets).
         let buckets = match required {
@@ -111,7 +108,16 @@ impl Memory {
                 .checked_next_power_of_two()
                 .ok_or(Stop::Allocation)?,
         };
-        self.check(bucket_bytes::<K, V>(buckets))?;
+        Ok(bucket_bytes::<K, V>(buckets))
+    }
+
+    pub fn reserve_map<K: Eq + Hash, V>(
+        &mut self, map: &mut HashMap<K, V>, additional: usize,
+    ) -> Result<(), Stop> {
+        let growth = Self::map_growth(map, additional)?;
+        if growth == 0 { return Ok(()); }
+        let old_bytes = hash_bytes::<K, V>(map.capacity());
+        self.check(growth)?;
         map.try_reserve(additional).map_err(|_| Stop::Allocation)?;
         self.add(hash_bytes::<K, V>(map.capacity()));
         self.release(old_bytes);
@@ -129,7 +135,7 @@ fn grown_capacity<T>(old: usize, required: usize) -> usize {
     required.max(old.saturating_mul(2)).max(minimum)
 }
 
-pub(crate) fn hash_bytes<K, V>(capacity: usize) -> usize {
+pub fn hash_bytes<K, V>(capacity: usize) -> usize {
     if capacity == 0 {
         0
     } else {
@@ -143,77 +149,13 @@ fn bucket_bytes<K, V>(buckets: usize) -> usize {
     buckets.saturating_mul(size_of::<(K, V)>() + 1).saturating_add(16)
 }
 
-#[derive(Default)]
-pub(crate) struct GraphResources {
-    pub(crate) vertices_len: usize,
-    pub(crate) vertices_capacity: usize,
-    pub(crate) timed_vertices_capacity: usize,
-    pub(crate) edges_len: usize,
-    pub(crate) edges_capacity: usize,
-    pub(crate) stacked_edges: usize,
-    pub(crate) opened_edges: u64,
-    pub(crate) index_len: usize,
-    pub(crate) index_capacity: usize,
-    pub(crate) index_bytes: usize,
-    pub(crate) vertex_key_bytes: usize,
-    pub(crate) peak_bytes: usize,
-}
-
-impl GraphResources {
-    pub(crate) fn report(&self) -> Value {
-        json!({
-            "vertices_len": self.vertices_len,
-            "vertices_capacity": self.vertices_capacity,
-            "timed_vertices_capacity": self.timed_vertices_capacity,
-            "edges_len": self.edges_len,
-            "edges_capacity": self.edges_capacity,
-            "stacked_edges": self.stacked_edges,
-            "opened_edges": self.opened_edges,
-            "index_len": self.index_len,
-            "index_capacity": self.index_capacity,
-            "index_bytes": self.index_bytes,
-            "vertex_key_bytes": self.vertex_key_bytes,
-            "counted_peak_bytes": self.peak_bytes,
+pub fn process_kib(status: &str, field: &str) -> io::Result<u64> {
+    status.lines().find_map(|line| line.strip_prefix(field))
+        .and_then(|value| {
+            let mut parts = value.split_whitespace();
+            let kib = parts.next()?.parse::<u64>().ok()?;
+            (parts.next() == Some("kB") && parts.next().is_none()).then_some(kib)
         })
-    }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("missing or invalid {field} in /proc/self/status")))
 }
 
-pub(crate) fn reset_branch_high_water_marks() -> io::Result<()> {
-    const CLEAR_REFS: &str = "/proc/self/clear_refs";
-    std::fs::write(CLEAR_REFS, b"5").map_err(|error| {
-        io::Error::new(error.kind(), format!("resetting VmHWM via {CLEAR_REFS}: {error}"))
-    })?;
-    #[cfg(feature = "alloc-diagnostics")]
-    crate::alloc_diagnostics::reset_peak();
-    Ok(())
-}
-
-pub(crate) fn sample_process(row: &mut Value) -> io::Result<()> {
-    let status = std::fs::read_to_string("/proc/self/status")?;
-    let read_kib = |field| {
-        status
-            .lines()
-            .find_map(|line| line.strip_prefix(field))
-            .and_then(|value| {
-                let mut parts = value.split_whitespace();
-                let kib = parts.next()?.parse::<u64>().ok()?;
-                (parts.next() == Some("kB") && parts.next().is_none()).then_some(kib)
-            })
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("missing or invalid {field} in /proc/self/status"),
-                )
-            })
-    };
-    row["vm_size_kib"] = json!(read_kib("VmSize:")?);
-    row["vm_rss_kib"] = json!(read_kib("VmRSS:")?);
-    row["vm_hwm_kib"] = json!(read_kib("VmHWM:")?);
-    #[cfg(feature = "alloc-diagnostics")]
-    {
-        let (current, peak) = crate::alloc_diagnostics::bytes();
-        row["heap_bytes"] = json!(current);
-        row["heap_peak_bytes"] = json!(peak);
-    }
-    Ok(())
-}

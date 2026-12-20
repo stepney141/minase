@@ -14,7 +14,8 @@ use crate::graph::{Board, Branch, Ply, Visits};
 use crate::hints::{HintMode, Hints};
 use crate::pn;
 use crate::puzzle::{Puzzle, csv_move};
-use crate::resources;
+use crate::generation_check::{self, Candidate, HintUse};
+use crate::generation_resources as resources;
 use crate::retro::{Frontier, Options, PnStall, ReplyOrder, SearchEnd, Strategy};
 use crate::verify::{CheckResources, Claim, Rejection, Verifier};
 use crate::{measure, utf8};
@@ -119,7 +120,7 @@ pub(crate) fn run(args: &[OsString]) -> InputResult<()> {
         vertices,
         &mut visits,
         None,
-        resources::hash_bytes::<Key, Move>(replies.capacity()),
+        crate::resources::hash_bytes::<Key, Move>(replies.capacity()),
     );
     independent["resources"] = independent_resources.report();
     let map_size = replies.len();
@@ -167,15 +168,10 @@ fn check(
 ) -> (Value, Option<Rejection>, CheckResources) {
     let before = visits.check;
     let (checked, seconds) = measure(|| {
-        Verifier::default().check_with_hints(
-            board,
-            branch,
-            reply,
-            Claim::Closed,
-            vertices,
-            visits,
-            hints.map(|table| (table, false)),
-            reply_bytes,
+        generation_check::check(
+            &mut Verifier::default(), board, branch, reply, Claim::Closed, vertices, visits,
+            Candidate { hints: hints.map_or(HintUse::Off, |table| HintUse::Read(table)),
+                reply_bytes, ..Candidate::default() },
         )
     });
     let rejection = checked.result.err();

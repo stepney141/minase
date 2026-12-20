@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use minase_core::PieceKind;
 use crate::graph::{Branch, Landing, State, Visits};
 use crate::verify::{Claim, Rejection, Verifier};
 
@@ -68,6 +69,30 @@ fn article_24_a_colliding_hash_does_not_merge_any_distinct_state() {
 }
 
 #[test]
+fn articles_8_and_21_checker_generates_the_winning_alternative_check() {
+    let board = Chu::new(Color::Black);
+    let initial = Chu::initial_game(position(
+        Color::Black,
+        &[
+            (11, 0, Color::Black, PieceKind::King),
+            (1, 9, Color::Black, PieceKind::Rook),
+            (3, 1, Color::Black, PieceKind::Pawn),
+            (0, 11, Color::White, PieceKind::King),
+            (9, 11, Color::White, PieceKind::Pawn),
+        ],
+    ));
+    let branch = Branch { before: &board.state(&initial), departure: mv((1, 9), (0, 9)), ply: 1,
+        // Even a matching exit on ply 3 must not hide the royal capture there.
+        exit: |_: &Key| Some(3) };
+    let mut game = initial;
+    assert_eq!(game.play(branch.departure), Ok(GameStatus::Ongoing));
+    let ignored = mv((9, 11), (9, 10));
+    assert_eq!(game.play(ignored), Ok(GameStatus::Ongoing));
+    let checked = Verifier::default().check(&board, &branch, |_| Some(ignored), Claim::Through(3), 30, &mut Visits::new(100));
+    assert!(matches!(checked.result, Err(Rejection::AttackerWin { ply: 3 })));
+}
+
+#[test]
 fn article_8_last_royal_capture_is_an_attacking_move() {
     let board = Chu::new(Color::Black);
     let game = Chu::initial_game(position(
@@ -126,6 +151,7 @@ fn article_22_grace_retains_the_adjudicated_position_for_the_reply() {
         panic!("white must be allowed to capture the extra piece");
     };
     assert_eq!(parent.play(departure), Ok(GameStatus::Ongoing));
+    assert!(board.has_grace(&parent));
     let mut grace = board.resume(&state.key, state.grace.as_deref());
     assert!(grace.same_state(&parent));
     assert_eq!(
@@ -142,6 +168,7 @@ fn article_22_grace_retains_the_adjudicated_position_for_the_reply() {
             reason: minase_core::DrawReason::PieceExhaustion,
         }))
     );
+    assert!(!board.has_grace(&grace));
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use crate::generation_check::{self, Candidate, HintUse};
 use crate::graph::{Board, Branch, Outcome, Ply, Role, State, Stop, Visits};
 use crate::hints::{HintMode, Hints};
 use crate::pn;
@@ -46,6 +47,10 @@ impl Board for Tiny {
 
     fn can_capture_last_royal(&self, cursor: &usize) -> bool {
         self.0[*cursor].1.iter().any(|&(mv, _)| mv == u8::MAX)
+    }
+
+    fn move_bytes(&self, mv: u8) -> [u8; 4] {
+        [mv, 0, 0, 0]
     }
 
     fn order_evasions(&self, _: &usize, moves: &mut [u8]) -> usize {
@@ -216,18 +221,13 @@ fn ordinary_and_trial_checks_stop_mid_graph_without_publishing() {
         + 16
         + 3 * size_of::<usize>();
     let visits = || Visits::new(100).with_memory_budget(Some(reply_bytes + one_key), 0);
-    let checked = verifier.check_with_hints(
-        &graph,
-       &branch,
-       reply,
-       Claim::Closed,
-       20,
-       &mut visits(),
-       Some((&mut hints, true)),
-       reply_bytes,
+    let checked = generation_check::check(
+        &mut verifier, &graph, &branch, reply, Claim::Closed, 20, &mut visits(),
+        Candidate { hints: HintUse::Collect(&mut hints), reply_bytes, ..Candidate::default() },
     );
-    let trial = verifier.check_trial(
-        &graph, &branch, reply, Claim::Closed, 20, &mut visits(), &hints, reply_bytes,
+    let trial = generation_check::check(
+        &mut verifier, &graph, &branch, reply, Claim::Closed, 20, &mut visits(),
+        Candidate { hints: HintUse::Read(&hints), reply_bytes, trial: true, ..Candidate::default() },
     );
     for result in [checked, trial] {
         assert_eq!(result.result, Err(Rejection::Stopped(Stop::MemoryBudget)));

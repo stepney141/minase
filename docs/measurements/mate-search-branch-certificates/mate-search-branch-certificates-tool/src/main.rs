@@ -2,18 +2,15 @@
 
 #[cfg(feature = "alloc-diagnostics")]
 mod alloc_diagnostics;
-mod chu;
 mod dfpn_replies;
 mod diagnose;
-mod graph;
+mod durable;
+mod generation_check;
+mod generation_resources;
 mod hints;
 mod pn;
 mod probe;
-mod profile;
-mod puzzle;
-mod resources;
 mod retro;
-mod verify;
 
 use std::collections::HashSet;
 use std::error::Error;
@@ -24,8 +21,14 @@ use std::num::NonZeroU64;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use mate_search_branch_certificates_tool::{
+    certificate::{self, Kind}, checker, chu, elapsed, graph, now, profile, puzzle, resources, verify,
+};
 use minase_core::Move;
 use serde_json::{Value, json};
+
+use durable::CandidateProof;
+use generation_check::{Candidate, HintUse};
 
 use graph::{Board, Branch, Ply, Visits, key_bytes};
 use hints::{HintMode, Hints};
@@ -37,12 +40,16 @@ use verify::{CheckStats, Claim, Rejection, Sharing, Verifier};
 
 const USAGE: &str = "\
 Usage:
-  mate-search-defence-graphs-phase1 single [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE
-  mate-search-defence-graphs-phase1 batch|finite|diagnose [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE [PLY MOVE ...]
-  mate-search-defence-graphs-phase1 all [OPTIONS] PUZZLE VISITS VERTICES
-  mate-search-defence-graphs-phase1 list|line [--input audit|usi] PUZZLE
-  mate-search-defence-graphs-phase1 sizes
-  mate-search-defence-graphs-phase1 dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
+  branch-certificates single [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE
+  branch-certificates batch|finite|diagnose [OPTIONS] PUZZLE VISITS VERTICES PLY MOVE [PLY MOVE ...]
+  branch-certificates all [OPTIONS] PUZZLE VISITS VERTICES
+  branch-certificates list|line [--input audit|usi] PUZZLE
+  branch-certificates sizes
+  branch-certificates dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
+  branch-certificates init --cert-dir DIR --puzzle USI_PUZZLE --upper-cert UPPER --checker CHECKER
+  branch-certificates all --cert-dir DIR --checker CHECKER --round N [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
+For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert
+and diagnostic-all with the certificate options of all.
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
          --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
          --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N
@@ -114,6 +121,7 @@ struct Campaign {
     trials: Vec<Trial>,
     memory_budget: Option<usize>,
     early_arrivals: EarlyArrivals,
+    certificate: durable::Flags,
 }
 
 impl Campaign {
@@ -143,6 +151,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(USAGE.into());
     };
     let mode = utf8(mode)?;
+    if matches!(mode, "init" | "diagnostic-init") {
+        return durable::init(args, mode == "diagnostic-init");
+    }
+    let diagnostic = mode == "diagnostic-all";
+    let mode = if diagnostic { "all" } else { mode };
     if mode == "dfpn-check" {
         return dfpn_replies::run(args);
     }
@@ -156,6 +169,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let (campaign, args) = parse_options(args)?;
+    let certificate = campaign.certificate.present() || diagnostic;
+    if certificate && (mode != "all" || campaign.retry_visits.is_some() || campaign.retry_seconds.is_some()
+        || campaign.finite_after_win || campaign.usi_input)
+    {
+        return Err("certificate options require all and replace input, retry, and finite-after-win options".into());
+    }
     let options = campaign.options;
     if !campaign.trials.is_empty() && mode != "all" {
         return Err("--trials requires all mode".into());
@@ -194,8 +213,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return Ok(());
     }
-    let [puzzle, visits, vertices, branches @ ..] = args else {
-        return Err(USAGE.into());
+    let (puzzle, visits, vertices, branches) = match (certificate, args) {
+        (true, [visits, vertices]) => (None, visits, vertices, &[][..]),
+        (false, [puzzle, visits, vertices, branches @ ..]) => (Some(puzzle), visits, vertices, branches),
+        _ => return Err(USAGE.into()),
     };
     let (branches, extra) = branches.as_chunks::<2>();
     let finite = match mode {
@@ -263,7 +284,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("diagnostics compare unbounded, independent branches from the audit".into());
     }
-    let puzzle = read_puzzle(puzzle, campaign.usi_input)?;
+    if certificate {
+        return durable::all(campaign, visits, vertices, diagnostic);
+    }
+    let puzzle = read_puzzle(puzzle.ok_or(USAGE)?, campaign.usi_input)?;
     let board = &puzzle.board;
     let deadline = puzzle.deadline();
     let branches = if mode == "all" {
@@ -342,7 +366,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 early_arrivals: campaign.early_arrivals,
                 memory_budget: campaign.memory_budget,
             };
-            resources::reset_branch_high_water_marks()?;
+            generation_resources::reset_branch_high_water_marks()?;
             let mut row = if let Some((records, prefix)) = &mut audit {
                 let record = records
                     .remove(&(ply, encode_move(departure)))
@@ -417,7 +441,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 memory_budget: campaign.memory_budget,
                 ..Attempt::default()
             };
-            resources::reset_branch_high_water_marks()?;
+            generation_resources::reset_branch_high_water_marks()?;
             let mut row = solve(
                 board,
                 &branch,
@@ -453,7 +477,7 @@ fn describe_branch(
 }
 
 fn write_row(output: &mut impl Write, mut row: Value) -> Result<(), Box<dyn Error>> {
-    resources::sample_process(&mut row["resources"])?;
+    generation_resources::sample_process(&mut row["resources"])?;
     serde_json::to_writer(&mut *output, &row)?;
     writeln!(output)?;
     output.flush()?;
@@ -481,6 +505,10 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
         let [value, tail @ ..] = rest else {
             return Err(format!("missing value for {flag}").into());
         };
+        if campaign.certificate.argument(flag, value)? {
+            args = tail;
+            continue;
+        }
         let slot = match (flag, utf8(value)?) {
             ("--exit", "prefix") => {
                 options.exit = ExitMode::Prefix;
@@ -627,6 +655,9 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
         }
         args = tail;
     }
+    if seen[14] && campaign.certificate.present() {
+        return Err("certificate generation takes its input format from the manifest".into());
+    }
     if options.pn_reply_order == PnReplyOrder::Closing && options.strategy != Strategy::ProofNumbers {
         return Err("--pn-reply-order closing requires --strategy pn".into());
     }
@@ -690,22 +721,6 @@ fn utf8(arg: &OsString) -> Result<&str, Box<dyn Error>> {
         .ok_or_else(|| "non-UTF-8 command argument".into())
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Measure prototype work and cap the retry campaign"
-)]
-fn now() -> Instant {
-    Instant::now()
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Measure prototype work and cap the retry campaign"
-)]
-fn elapsed(start: Instant) -> f64 {
-    start.elapsed().as_secs_f64()
-}
-
 fn measure<T>(work: impl FnOnce() -> T) -> (T, f64) {
     let start = now();
     let value = work();
@@ -718,8 +733,25 @@ fn solve<B: Board>(
     verifier: &mut Verifier<B::Key>,
     hints: &mut Hints<B::Move>,
     attempt: Attempt,
-    mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
+    observe_reply: impl FnMut(&B::Key, Ply, B::Move),
 ) -> Value {
+    solve_with_proof(board, branch, verifier, hints, attempt, None, observe_reply).row
+}
+
+struct Solved<M> {
+    row: Value,
+    certificate: Option<CandidateProof<M>>,
+}
+
+fn solve_with_proof<B: Board>(
+    board: &B,
+    branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Ply>>,
+    verifier: &mut Verifier<B::Key>,
+    hints: &mut Hints<B::Move>,
+    attempt: Attempt,
+    durable_sharing: Option<Sharing>,
+    mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
+) -> Solved<B::Move> {
     let Attempt {
         mut deadline,
         finite_after_win,
@@ -747,15 +779,17 @@ fn solve<B: Board>(
     let shared_before = verifier.bytes() + hints.bytes();
     // The checker receives only the actual branch and computes the
     // shared threshold independently during its breadth-first traversal.
+    let allow_shared = durable_sharing.is_none_or(|sharing| sharing == Sharing::Exits);
     let exits = |key: &B::Key, mode: EarlyArrivals| {
-        let line = (branch.exit)(key);
+        let line = (branch.exit)(key).filter(|&q|
+            durable_sharing.is_none() || options.exit == ExitMode::Timed || q < branch.ply);
         if let Some(q) = line.filter(|&q| q <= branch.ply) {
             return Some(pn::Exit {
                 earliest: q,
                 early_loses: false,
             });
         }
-        let shared = verifier.earliest_exit(key, branch.ply);
+        let shared = allow_shared.then(|| verifier.earliest_exit(key, branch.ply)).flatten();
         let earliest = line.into_iter().chain(shared).min()?;
         Some(pn::Exit {
             earliest,
@@ -875,33 +909,17 @@ fn solve<B: Board>(
     let mut verification_seconds = 0.0;
     let mut checked_stats = CheckStats::default();
     let mut rejected_at = None;
+    let mut consumed = Vec::new();
     let (result, reason) = if let Some(claim) = claim {
         let (checked, seconds) = measure(|| {
             let replies = |key: &B::Key| generated.replies.get(key).copied();
-            let reply_bytes = generated.reply_resource_bytes();
-            if trial {
-                verifier.check_trial(
-                    board,
-                    branch,
-                    replies,
-                    claim,
-                    vertices,
-                    &mut visits,
-                    hints,
-                    reply_bytes,
-                )
-            } else {
-                verifier.check_with_hints(
-                    board,
-                    branch,
-                    replies,
-                    claim,
-                    vertices,
-                    &mut visits,
-                    Some((hints, options.reply_hints.checked())),
-                    reply_bytes,
-                )
-            }
+            let hints = if !trial && options.reply_hints.checked() { HintUse::Collect(hints) }
+                else { HintUse::Read(hints) };
+            generation_check::check(
+                verifier, board, branch, replies, claim, vertices, &mut visits,
+                Candidate { hints, trial, reply_bytes: generated.reply_resource_bytes(),
+                    allow_shared, record: durable_sharing.is_some().then_some(&mut consumed) },
+            )
         });
         verification_seconds = seconds;
         checked_stats = checked.stats;
@@ -987,7 +1005,15 @@ fn solve<B: Board>(
     if options.pn_reply_order == PnReplyOrder::Closing {
         visit_counts["reply_order_entries"] = json!(reply_order_visits);
     }
-    json!({
+    let certificate = claim.filter(|_| result == "verified" && durable_sharing.is_some()).map(|claim| {
+        let (kind, limit) = match claim {
+            Claim::Closed => (Kind::Closed, 0),
+            Claim::Through(ply) => (Kind::Timed, ply),
+        };
+        CandidateProof { kind, limit, vertices: checked_stats.vertices as u64,
+            references: std::mem::take(&mut checked_stats.references), replies: consumed }
+    });
+    let row = json!({
         "ply": branch.ply,
         "generation_deadline_ply": deadline,
         "strategy": if strategy == Strategy::ProofNumbers { "pn" } else { "retro" },
@@ -1042,7 +1068,8 @@ fn solve<B: Board>(
         "verification_seconds": verification_seconds,
         "generation_profile": generation_profile,
         "verification_profile": verification_profile,
-    })
+    });
+    Solved { row, certificate }
 }
 
 #[cfg(test)]

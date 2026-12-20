@@ -280,7 +280,7 @@ def table(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("data", type=Path)
-    p.add_argument("binary", type=Path)
+    p.add_argument("binary", type=Path, help="path to branch-certificates")
     p.add_argument("out", type=Path)
     p.add_argument("--group", choices=GROUPS, action="append")
     p.add_argument("--problem", action="append")

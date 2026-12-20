@@ -2,19 +2,20 @@ use std::hash::{Hash, Hasher};
 
 use minase_core::movegen::CheckContext;
 use minase_core::{
-    BOARD_RANKS, BOARD_SQUARE_COUNT, Bitboard, Color, Game, GameResult, GameStatus, Move,
-    MoveGenerator, PieceCode, PieceKind, Position, PositionBuilder, Rules, Square, WinReason,
+    BOARD_SQUARE_COUNT, Bitboard, Color, Game, GameResult, GameStatus, Move,
+    MoveGenerator, PieceCode, Position, PositionBuilder, Rules, Square, WinReason,
     repetition_key,
 };
 
 use crate::graph::{Board, Outcome, Role, Stop};
 use crate::profile::{Work, time};
+use crate::puzzle::encode_move;
 
-pub(crate) const AUDIT_ATTACKER: Color = Color::Black;
-pub(crate) const RULES: Rules = Rules::JCSA;
+pub const AUDIT_ATTACKER: Color = Color::Black;
+pub const RULES: Rules = Rules::JCSA;
 
 #[derive(Clone)]
-pub(crate) struct Key {
+pub struct Key {
     pieces: [PieceCode; BOARD_SQUARE_COUNT],
     deferred: Bitboard,
     side: Color,
@@ -23,7 +24,7 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    pub(crate) fn from_position(position: &Position) -> Self {
+    pub fn from_position(position: &Position) -> Self {
         let mut pieces = [PieceCode::EMPTY; BOARD_SQUARE_COUNT];
         for square in position.occupied() {
             pieces[square.dense_index()] = position.piece_at(square).expect("occupied square");
@@ -37,11 +38,11 @@ impl Key {
         }
     }
 
-    pub(crate) fn audit_identity(&self) -> ([PieceCode; BOARD_SQUARE_COUNT], Color) {
+    pub fn audit_identity(&self) -> ([PieceCode; BOARD_SQUARE_COUNT], Color) {
         (self.pieces, self.side)
     }
 
-    pub(crate) fn position(&self) -> Position {
+    pub fn position(&self) -> Position {
         let mut builder = PositionBuilder::new(self.side);
         for (square, code) in Square::all().zip(self.pieces.iter().copied()) {
             if !code.is_empty() {
@@ -78,20 +79,20 @@ impl Hash for Key {
     }
 }
 
-pub(crate) struct Chu {
+pub struct Chu {
     generator: MoveGenerator,
     attacker: Color,
 }
 
 impl Chu {
-    pub(crate) fn new(attacker: Color) -> Self {
+    pub fn new(attacker: Color) -> Self {
         Self {
             generator: MoveGenerator::new(RULES.moves),
             attacker,
         }
     }
 
-    pub(crate) fn initial_game(position: Position) -> Game {
+    pub fn initial_game(position: Position) -> Game {
         time(Work::CreateGame, || Game::from_position(RULES, position))
     }
 
@@ -193,7 +194,11 @@ impl Board for Chu {
     }
 
     fn has_grace(&self, game: &Game) -> bool {
-        grace_after_ongoing(game.position())
+        game.piece_exhaustion_grace_pending()
+    }
+
+    fn move_bytes(&self, mv: Move) -> [u8; 4] {
+        encode_move(mv)
     }
 
     fn resume(&self, key: &Key, grace: Option<&Game>) -> Game {
@@ -279,44 +284,6 @@ fn captures_all_royals(position: &Position, royals: Bitboard, mv: Move) -> bool 
             .into_iter()
             .all(|square| captured.contains(&Some(square)))
     }
-}
-
-// JCSA exposes no grace flag. For an already adjudicated ongoing position, the
-// qualifying E0 material either started grace or would have finished the game.
-// Do not use this predicate on an arbitrary start position or to decide a result.
-fn grace_after_ongoing(position: &Position) -> bool {
-    let royals = Color::ALL.map(|side| position.royal_pieces(side));
-    if royals.iter().any(|pieces| pieces.is_empty()) {
-        return false;
-    }
-    let living = Color::ALL.map(|side| {
-        let last = if side == Color::Black {
-            BOARD_RANKS - 1
-        } else {
-            0
-        };
-        let dead = Bitboard::from_squares(
-            (position.pieces_of_kind(side, PieceKind::Pawn)
-                | position.pieces_of_kind(side, PieceKind::Lance))
-            .into_iter()
-            .filter(|square| square.rank() == last),
-        );
-        position.pieces_of(side) & !dead
-    });
-    let extra = match living.map(|pieces| pieces.popcount()) {
-        [2, 1] => Color::Black.index(),
-        [1, 2] => Color::White.index(),
-        _ => return false,
-    };
-    if let Some(square) = (living[extra] & !royals[extra]).lsb() {
-        let piece = position.piece_at(square).expect("extra piece");
-        if !piece.is_promoted()
-            && matches!(piece.kind(), Some(PieceKind::Pawn | PieceKind::GoBetween))
-        {
-            return false;
-        }
-    }
-    true
 }
 
 #[cfg(test)]

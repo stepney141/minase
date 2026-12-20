@@ -53,12 +53,23 @@ impl<M: Copy + Eq + Hash> Hints<M> {
         Ok(())
     }
 
-    pub(crate) fn prepare_extend(&mut self, other: &Self, memory: &mut Memory) -> Result<(), Stop> {
-        let added = other
-            .counts
-            .keys()
-            .filter(|pair| !self.counts.contains_key(*pair))
-            .count();
+    pub(crate) fn add_checked(&mut self, check: M, reply: M, memory: &mut Memory) -> Result<(), Stop> {
+        let pair = (check, reply);
+        if let Some(count) = self.counts.get_mut(&pair) {
+            *count += 1;
+        } else {
+            memory.reserve_map(&mut self.counts, 1)?;
+            self.counts.insert(pair, 1);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn extend_growth(&self, other: &Self) -> Result<(usize, usize), Stop> {
+        let added = other.counts.keys().filter(|pair| !self.counts.contains_key(*pair)).count();
+        Ok((added, Memory::map_growth(&self.counts, added)?))
+    }
+
+    pub(crate) fn reserve_extend(&mut self, added: usize, memory: &mut Memory) -> Result<(), Stop> {
         memory.reserve_map(&mut self.counts, added)
     }
 
