@@ -1,0 +1,9 @@
+suite	setting	sharing	verified	finite	unresolved	visits	generation_vertices	verified_vertices_with_multiplicity	distinct_verified_vertices	generation_s	verification_s	peak_shared_table_bytes	peak_rss_kib
+easy	pn	off	47	0	3	851203	84563	5825		0.576518095	0.013390266	0	19284
+easy	pn-closing	off	41	0	9	3451835	308327	2620		1.278154055	0.006262828	0	18396
+easy	pn-sweep-hints	off	48	0	2	777616	83996	6702		0.615057753	0.016202531	0	16740
+easy	pn-sweep-hints-closing	off	41	0	9	3421187	303678	2546		1.277112397	0.006215509	0	10684
+hard	pn	off	0	0	6	120000000	13037608	0		88.62023881	0.0	0	1015672
+hard	pn-closing	off	0	0	6	120000000	11542915	0		52.570534359999996	0.0	0	909756
+hard	pn-sweep-hints	off	0	0	6	120000000	13450762	0		97.400298073	0.0	0	1012264
+hard	pn-sweep-hints-closing	off	0	0	6	120000000	11576937	0		52.5956388	0.0	0	911200

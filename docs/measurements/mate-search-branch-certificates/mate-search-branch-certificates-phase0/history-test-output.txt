@@ -1,0 +1,8 @@
+running 4 tests
+test article_31_r1_a_nonchecking_prefix_can_turn_a_disproof_into_a_repetition_win ... ok
+test article_31_r1_disproof_is_monotone_in_sampled_checking_histories ... compared=610 fresh_no_win=357 lost_wins=4 gained_wins=0
+attacker_losses=12 mutual_attack_draws=8 reversible_lt_12=550 reversible_ge_12=60 defender_roots=340
+ok
+test article_31_r1_retained_history_turns_a_two_ply_mate_into_a_draw ... ok
+test articles_21_3_d_and_31_r1_a_checking_draw_averts_mate_but_cannot_win ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
