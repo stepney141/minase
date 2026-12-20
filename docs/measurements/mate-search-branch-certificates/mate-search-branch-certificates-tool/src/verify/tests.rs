@@ -170,6 +170,82 @@ fn bounded_slot_does_not_shift_the_next_graph_certificate_witness() {
     assert_eq!(checked.stats.references, vec![2]);
 }
 
+fn checked_line_exit(branch: Ply, target: Ply) -> Verifier<u8> {
+    let first = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, To(2))]), (Attack, &[])]);
+    let mut verifier = Verifier::new(Sharing::Exits);
+    verifier.track_line_reach().unwrap();
+    let checked = walk(&verifier, &first, branch, |key| (*key == 2).then_some(target), Claim::Closed, &[], |_| Some(1));
+    assert_eq!(checked.stats.exit_targets.get(&target), Some(&(branch + 1, 1)));
+    let proof = checked.result.unwrap();
+    assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    verifier
+}
+
+#[test]
+fn line_reach_can_use_a_later_departure_with_only_an_earlier_line_exit() {
+    // The proof of D1 comes from ply 9, but only depends on P3. The new
+    // branch is at ply 5, so it can never reach P3 before its line ply.
+    let mut verifier = checked_line_exit(9, 3);
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
+    let ordinary = walk(&verifier, &graph, 5, |_| None, Claim::Closed, &[1], |_| None);
+    assert_eq!(ordinary.result.err(), Some(Rejection::MissingReply { ply: 5 }));
+    verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+    let checked = walk(&verifier, &graph, 5, |_| None, Claim::Closed, &[1], |_| None);
+    assert_eq!(checked.result.map(|_| ()), Ok(()));
+    assert_eq!(checked.stats.references, [1]);
+    assert_eq!(verifier.earliest_exit(&1, 5), Some(0));
+}
+
+#[test]
+fn line_reach_rejects_equal_or_later_targets_and_timed_witnesses() {
+    let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
+    for (origin, target, branch) in [(9, 5, 5), (9, 6, 5), (4, 5, 9)] {
+        let mut verifier = checked_line_exit(origin, target);
+        verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+        let checked = walk(&verifier, &graph, branch, |_| None, Claim::Closed, &[1], |_| None);
+        assert_eq!(checked.result.err(), Some(Rejection::MissingReply { ply: branch }),
+            "origin {origin}, P{target}, branch {branch}");
+        assert_eq!(verifier.earliest_exit(&1, branch), None);
+    }
+}
+
+#[test]
+fn line_reach_inherits_late_line_targets_across_references() {
+    let mut verifier = checked_line_exit(9, 5);
+    let middle = Small(&[
+        (Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]),
+        (Defend, &[(3, To(4))]), (Attack, &[(4, To(1))]),
+    ]);
+    let checked = walk(&verifier, &middle, 11, |_| None, Claim::Closed, &[1], |_| Some(3));
+    assert_eq!(checked.stats.references, [1]);
+    assert!(checked.stats.exit_targets.is_empty(), "P5 occurs only in the dependency");
+    assert_eq!(verifier.publish(checked.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
+    verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+
+    let new = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]), (Defend, &[(3, Win)])]);
+    let too_soon = walk(&verifier, &new, 5, |_| None, Claim::Closed, &[2], |_| None);
+    assert_eq!(too_soon.result.err(), Some(Rejection::MissingReply { ply: 5 }));
+    let later = walk(&verifier, &new, 6, |_| None, Claim::Closed, &[2], |_| None);
+    assert_eq!(later.result.map(|_| ()), Ok(()));
+    assert_eq!(later.stats.references, [2]);
+}
+
+#[test]
+fn exit_counts_deduplicate_witnesses_and_report_the_overlap_of_rules() {
+    // D1 has unconditional sources at ply 9 (P3) and 11 (P2). D3 has
+    // only a timed source at ply 4 (P5). Count each key once per rule.
+    let mut verifier = checked_line_exit(9, 3);
+    let second = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]),
+        (Defend, &[(3, To(2))])]);
+    let proof = walk(&verifier, &second, 4, |key| (*key == 2).then_some(5), Claim::Closed, &[], |_| Some(3)).result.unwrap();
+    assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    let first = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, To(2))]), (Attack, &[])]);
+    let proof = walk(&verifier, &first, 11, |key| (*key == 2).then_some(2), Claim::Closed, &[], |_| Some(1)).result.unwrap();
+    assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    assert_eq!(verifier.exit_counts(&[1, 2, 3, 4, 8, 9, 11]),
+        [[0, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 1, 0], [2, 1, 1], [2, 1, 1]]);
+}
+
 #[test]
 fn a_proof_that_uses_a_timed_witness_can_only_be_reused_at_its_arrival_or_later() {
     let mut verifier = Verifier::new(Sharing::Exits);

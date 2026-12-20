@@ -4,6 +4,7 @@
 mod alloc_diagnostics;
 mod bounded_query;
 mod bounded_rebuild;
+mod comparison;
 mod dfpn_replies;
 mod diagnose;
 mod durable;
@@ -52,6 +53,8 @@ Usage:
   branch-certificates init --cert-dir DIR --puzzle USI_PUZZLE --upper-cert UPPER --checker CHECKER
   branch-certificates all --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
   branch-certificates bounded --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits --query QUERY --visits V --hash-mib M --rebuild-visits V [--memory-budget-mib M] [--only-last-reason R[,R...]]
+  branch-certificates probe --cert-dir DIR --checker CHECKER --upto N --ply I --move MOVE [--exclude-dependents] [--witness-rule ply|line-reach] [OPTIONS] VISITS VERTICES
+  branch-certificates count-exits --cert-dir DIR --checker CHECKER
 For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert,
 and diagnostic-all or diagnostic-bounded with their respective certificate options.
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
@@ -161,6 +164,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     if matches!(mode, "bounded" | "diagnostic-bounded") {
         return durable::bounded(args, mode == "diagnostic-bounded");
     }
+    if mode == "probe" {
+        return comparison::probe(args);
+    }
+    if mode == "count-exits" {
+        return comparison::count_exits(args);
+    }
     let diagnostic = mode == "diagnostic-all";
     let mode = if diagnostic { "all" } else { mode };
     if mode == "dfpn-check" {
@@ -233,37 +242,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "all" if branches.is_empty() && extra.is_empty() => false,
         _ => return Err(USAGE.into()),
     };
-    if campaign.early_arrivals != EarlyArrivals::Expand
-        && (options.strategy != Strategy::ProofNumbers
-            || options.exit != ExitMode::Timed
-            || matches!(mode, "finite" | "diagnose"))
-    {
-        return Err("early arrivals require timed, unbounded proof-number generation".into());
-    }
-    if campaign.early_arrivals == EarlyArrivals::LineAndShared && campaign.sharing != Sharing::Exits
-    {
-        return Err("early arrivals to shared proofs require --sharing exits".into());
-    }
-    if options.short_depth != 0
-        && options.strategy == Strategy::Retro
-        && options.reply_order != ReplyOrder::Closing
-    {
-        return Err("short-depth on the retro generator requires closing reply order".into());
-    }
-    if (options.pn_numbers != PnNumbers::Sum
-        || options.pn_stall != PnStall::Graph
-        || options.reply_hints != HintMode::Off)
-        && (options.strategy != Strategy::ProofNumbers || mode == "finite")
-    {
-        return Err("proof-number settings require --strategy pn".into());
-    }
-    if options.close_mate_in_one
-        && (options.strategy != Strategy::ProofNumbers
-            || options.short_depth != 1
-            || mode == "finite")
-    {
-        return Err("--short-mates close-one requires --strategy pn --short-depth 1".into());
-    }
+    validate_search_options(mode, &campaign)?;
     let visits = utf8(visits)?.parse()?;
     let vertices = utf8(vertices)?.parse()?;
     if visits == 0 || vertices == 0 {
@@ -498,6 +477,42 @@ fn read_puzzle(path: &OsString, usi_input: bool) -> Result<Puzzle, Box<dyn Error
     } else {
         Puzzle::read(path)
     }
+}
+
+fn validate_search_options(mode: &str, campaign: &Campaign) -> Result<(), Box<dyn Error>> {
+    let options = campaign.options;
+    if campaign.early_arrivals != EarlyArrivals::Expand
+        && (options.strategy != Strategy::ProofNumbers
+            || options.exit != ExitMode::Timed
+            || matches!(mode, "finite" | "diagnose"))
+    {
+        return Err("early arrivals require timed, unbounded proof-number generation".into());
+    }
+    if campaign.early_arrivals == EarlyArrivals::LineAndShared && campaign.sharing != Sharing::Exits
+    {
+        return Err("early arrivals to shared proofs require --sharing exits".into());
+    }
+    if options.short_depth != 0
+        && options.strategy == Strategy::Retro
+        && options.reply_order != ReplyOrder::Closing
+    {
+        return Err("short-depth on the retro generator requires closing reply order".into());
+    }
+    if (options.pn_numbers != PnNumbers::Sum
+        || options.pn_stall != PnStall::Graph
+        || options.reply_hints != HintMode::Off)
+        && (options.strategy != Strategy::ProofNumbers || mode == "finite")
+    {
+        return Err("proof-number settings require --strategy pn".into());
+    }
+    if options.close_mate_in_one
+        && (options.strategy != Strategy::ProofNumbers
+            || options.short_depth != 1
+            || mode == "finite")
+    {
+        return Err("--short-mates close-one requires --strategy pn --short-depth 1".into());
+    }
+    Ok(())
 }
 
 fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {

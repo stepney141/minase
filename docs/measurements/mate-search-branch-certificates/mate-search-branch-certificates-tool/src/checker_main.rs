@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use mate_search_branch_certificates_tool::{
     certificate::{FormatError, Manifest, Problem},
-    checker::{self, CheckRequest, CheckResponse, Error, Session},
+    checker::{self, CheckRequest, CheckResponse, Error, ProbeRequest, Session},
     elapsed, now,
     resources::process_kib,
 };
@@ -13,7 +13,8 @@ use serde::Serialize;
 use serde_json::json;
 
 const USAGE: &str = "branch-certificate-checker verify|serve DIR\n\
-    Diagnostics (do not certify minimality): verify-branches-only|serve-branches-only DIR";
+    Diagnostics (do not certify minimality): verify-branches-only|serve-branches-only DIR\n\
+    Comparison: count-exits DIR; probe DIR TEMPORARY_CERTIFICATE (request JSON on stdin)";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -48,6 +49,40 @@ fn run(args: &[std::ffi::OsString], out: &mut impl Write) -> Result<ExitCode, Bo
         [command] if command == "inspect-branches-only" => {
             let problem: Problem = serde_json::from_reader(input)?;
             send(out, &checker::inspect(&problem, None)?)?;
+        }
+        [command, dir, candidate] if command == "probe" => {
+            let dir = Path::new(dir);
+            let request: ProbeRequest = serde_json::from_reader(input)?;
+            let manifest = Manifest::read(dir)?;
+            let (mut session, _) = checker::start_probe(dir, &manifest, request, |_, _, _| Ok(()))?;
+            let error = session.verify_trial(Path::new(candidate), request.branch).err().map(|error| error.to_string());
+            let response = response(manifest.upper.is_none(), error)?;
+            send(out, &response)?;
+            return Ok(if response.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        }
+        [command, dir] if command == "count-exits" => {
+            let dir = Path::new(dir);
+            let manifest = Manifest::read(dir)?;
+            let rows = checker::count_exits(dir, &manifest)?;
+            writeln!(out, "ply,ply_exits,line_reach_exits")?;
+            let mut totals = [0_u128; 3];
+            for (&ply, [old, new, both]) in rows.plies.iter().zip(rows.counts) {
+                writeln!(out, "{ply},{old},{new}")?;
+                totals[0] += old as u128;
+                totals[1] += new as u128;
+                totals[2] += both as u128;
+            }
+            let [old, new, both] = totals;
+            send(out, &json!({
+                "plies": rows.plies.len(),
+                "certificates": manifest.certificates.len(),
+                "diagnostic": manifest.upper.is_none(),
+                "ply_exits": old,
+                "line_reach_exits": new,
+                "added_exits": new - both,
+                "removed_exits": old - both,
+                "net_change": (new as i128) - (old as i128),
+            }))?;
         }
         [command, dir] => {
             let (serve, diagnostic) = match command.to_str() {

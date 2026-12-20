@@ -369,6 +369,20 @@ fn a_shared_exit_survives_interruption_and_requires_its_original_certificate() {
     assert_eq!((witness.kind, dependent.kind), (Kind::Closed, Kind::Closed));
     assert_eq!(dependent.references, [witness.number]);
 
+    // Both processes reconstruct the original numbering after removing
+    // these certificates, even though later unrelated proofs remain.
+    let trial = Command::new(GEN).args(["probe", "--cert-dir"]).arg(&complete)
+        .args(["--checker", CHECKER, "--upto", &expected.certificates.len().to_string(),
+            "--ply", "1", "--move", "25,13,144,0", "--exclude-dependents",
+            "--witness-rule", "line-reach", "--strategy", "pn", "3000", "3000"])
+        .env("TMPDIR", &work.0).output().unwrap();
+    succeeded(&trial);
+    let probe: Value = serde_json::from_slice(&trial.stdout).unwrap();
+    assert_eq!(probe["checker"]["ok"], true);
+    let omitted = probe["excluded_certificates"].as_array().unwrap();
+    assert!(omitted.contains(&serde_json::json!(witness.number)));
+    assert!(omitted.contains(&serde_json::json!(dependent.number)));
+
     let wrapper = interrupted_checker(&work, dependent.number - 1);
     let recovered = work.0.join("recovered");
     init(&recovered);
@@ -477,6 +491,47 @@ print(json.dumps({"ply": ply, "move": args["--move"], "mode": "fresh", "upper": 
     assert_eq!(manifest.certificates, resumed.certificates);
     assert_eq!(resumed.runs.len(), 3);
     assert_eq!(&resumed.runs[..2], manifest.runs.as_slice());
+}
+
+#[test]
+fn probe_reconstructs_the_recorded_prefix_without_changing_any_file() {
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("probe-source");
+    succeeded(&init(&dir, &puzzle, &upper));
+    let original = run(&dir, Path::new(CHECKER));
+    succeeded(&original);
+    let rows: Vec<Value> = fs::read_to_string(dir.join("attempts.jsonl")).unwrap()
+        .lines().map(|row| serde_json::from_str(row).unwrap()).collect();
+    let row = rows.iter().find(|row| row["result"] == "verified" && row["prior_certificate"].as_u64().unwrap() > 0)
+        .expect("pick a successful trial with earlier proofs and learnt replies");
+    let upto = row["prior_certificate"].as_u64().unwrap();
+    let ply = row["ply"].as_u64().unwrap();
+    let mv = row["move"].as_str().unwrap();
+    let contents = || fs::read_dir(&dir).unwrap().map(|entry| {
+        let path = entry.unwrap().path();
+        (path.file_name().unwrap().to_owned(), fs::read(&path).unwrap())
+    }).collect::<std::collections::BTreeMap<_, _>>();
+    let before = contents();
+    let attempt = |exclude: bool| {
+        let mut command = Command::new(GEN);
+        command.args(["probe", "--cert-dir"]).arg(&dir).args(["--checker", CHECKER,
+            "--upto", &upto.to_string(), "--ply", &ply.to_string(), "--move", mv]);
+        if exclude { command.arg("--exclude-dependents"); }
+        command.env("TMPDIR", &work.0).args(["--strategy", "pn", "--exit", "timed", "--sharing", "exits",
+            "--reply-hints", "line-and-checked", "--finite-window", "12", "100000", "10000"]).output().unwrap()
+    };
+    // The input directory now also contains the trial's own certificate.
+    assert!(!attempt(false).status.success());
+    let output = attempt(true);
+    succeeded(&output);
+    let replay: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for key in ["ply", "move", "result", "reason", "vertices", "visits"] {
+        assert_eq!(replay[key], row[key], "{key}");
+    }
+    assert_eq!(replay["checker"]["ok"], true);
+    assert_eq!(replay["excluded_certificates"], serde_json::json!([]));
+    assert_eq!(contents(), before);
 }
 
 #[test]

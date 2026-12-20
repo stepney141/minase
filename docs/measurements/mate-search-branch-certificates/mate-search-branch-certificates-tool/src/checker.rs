@@ -20,6 +20,9 @@ use crate::resources::Memory;
 use crate::upper;
 use crate::verify::{Claim, Rejection, Sharing, Verifier, WalkOptions};
 
+mod comparison;
+pub use comparison::{ExitCounts, ProbeRequest, count_exits, start_probe};
+
 #[derive(Debug)]
 pub enum Error {
     Format(FormatError),
@@ -32,6 +35,8 @@ pub enum Error {
     BranchList,
     UnknownBranch(BranchId),
     Duplicate(BranchId),
+    ProbeCutoff { upto: u64, available: usize },
+    OwnProof(BranchId),
     Reference(u64),
     ExhaustionGrace,
     Number { expected: u64, got: u64 },
@@ -56,6 +61,8 @@ impl Error {
             Self::BranchList => "branch_list",
             Self::UnknownBranch(_) => "unknown_branch",
             Self::Duplicate(_) => "duplicate_branch",
+            Self::ProbeCutoff { .. } => "probe_cutoff",
+            Self::OwnProof(_) => "own_proof",
             Self::ExhaustionGrace => "excluded_exhaustion_grace",
             Self::Number { .. } => "certificate_number",
             Self::Count { .. } => "certificate_count",
@@ -76,6 +83,8 @@ impl fmt::Display for Error {
             Self::BranchList => f.write_str("manifest departures do not match the enumerated checks"),
             Self::UnknownBranch(branch) => write!(f, "unknown departure {branch:?}"),
             Self::Duplicate(branch) => write!(f, "duplicate proof for departure {branch:?}"),
+            Self::ProbeCutoff { upto, available } => write!(f, "--upto {upto} exceeds the {available} saved certificates"),
+            Self::OwnProof(branch) => write!(f, "{branch:?} already has a certificate; use --exclude-dependents"),
             Self::Reference(number) => write!(f, "reference {number} does not name an earlier checked kind-0 certificate"),
             Self::ExhaustionGrace => f.write_str("a bounded certificate cannot start during piece-exhaustion grace"),
             Self::Number { expected, got } => write!(f, "expected certificate {expected}, got {got}"),
@@ -154,7 +163,7 @@ pub struct Session {
     problem_id: ProblemDigest,
     verifier: Verifier<Key>,
     branches: Vec<BranchId>,
-    accepted: Vec<Kind>,
+    accepted: Vec<Option<Kind>>,
     covered: HashSet<BranchId>,
     deadline: Ply,
     checked_vertices: u64,
@@ -204,17 +213,38 @@ impl Session {
         &mut self,
         dir: &Path,
         manifest: &Manifest,
+        observe: impl FnMut(Move, Move, &mut Memory) -> Result<(), Stop>,
+    ) -> Result<(), Error> {
+        self.replay_records(dir, &manifest.certificates, &[], observe)
+    }
+
+    fn replay_records(
+        &mut self,
+        dir: &Path,
+        records: &[BranchRecord],
+        excluded: &[u64],
         mut observe: impl FnMut(Move, Move, &mut Memory) -> Result<(), Stop>,
     ) -> Result<(), Error> {
-        for record in &manifest.certificates {
+        for record in records {
             if record.file != branch_name(record.number) { return Err(FormatError::Inconsistent("branch filename").into()); }
-            self.verify_file(&dir.join(&record.file), record.number, Some(record), &mut observe)?;
+            if excluded.binary_search(&record.number).is_ok() {
+                self.expect_number(record.number)?;
+                self.verifier.advance_without_witness().map_err(Rejection::from)?;
+                self.accepted.push(None);
+            } else {
+                self.verify_file(&dir.join(&record.file), record.number, Some(record), None, &mut observe)?;
+            }
         }
         Ok(())
     }
 
+    fn expect_number(&self, got: u64) -> Result<(), Error> {
+        let expected = self.accepted.len() as u64 + 1;
+        if got == expected { Ok(()) } else { Err(Error::Number { expected, got }) }
+    }
+
     pub fn verify_temporary(&mut self, dir: &Path, number: u64) -> Result<(), Error> {
-        self.verify_file(&dir.join(temporary_branch_name(number)), number, None, |_, _, _| Ok(()))
+        self.verify_file(&dir.join(temporary_branch_name(number)), number, None, None, |_, _, _| Ok(()))
     }
 
     fn verify_file(
@@ -222,14 +252,17 @@ impl Session {
         path: &Path,
         number: u64,
         record: Option<&BranchRecord>,
+        trial: Option<BranchId>,
         mut observe: impl FnMut(Move, Move, &mut Memory) -> Result<(), Stop>,
     ) -> Result<(), Error> {
-        let expected = self.accepted.len() as u64 + 1;
-        if number != expected { return Err(Error::Number { expected, got: number }); }
+        self.expect_number(number)?;
         let (header, mut replies) = BranchHeader::open(path, record.map(|record| record.sha256.as_str()), number)?;
         if header.problem != self.problem_id { return Err(FormatError::ProblemMismatch.into()); }
         if record.is_some_and(|record| !header.matches(record)) {
             return Err(FormatError::Inconsistent("manifest entry").into());
+        }
+        if trial.is_some_and(|branch| branch != header.branch || header.kind == Kind::Bounded) {
+            return Err(FormatError::Inconsistent("probe branch or graph claim").into());
         }
         if header.kind == Kind::Bounded && let Some(&reference) = header.references.first() {
             return Err(Error::Reference(reference));
@@ -239,7 +272,7 @@ impl Session {
         }
         if self.covered.contains(&header.branch) { return Err(Error::Duplicate(header.branch)); }
         for &reference in &header.references {
-            if self.accepted.get((reference - 1) as usize) != Some(&Kind::Closed) {
+            if self.accepted.get((reference - 1) as usize).copied().flatten() != Some(Kind::Closed) {
                 return Err(Error::Reference(reference));
             }
         }
@@ -289,7 +322,7 @@ impl Session {
             self.verifier.advance_without_witness().map_err(Rejection::from)?;
         }
         self.checked_vertices += vertices;
-        self.accepted.push(header.kind);
+        self.accepted.push(Some(header.kind));
         self.covered.insert(header.branch);
         Ok(())
     }
@@ -310,11 +343,11 @@ impl Session {
     pub fn summary(&self, elapsed_seconds: f64) -> Summary {
         let uncovered: Vec<_> = self.branches.iter().filter(|branch| !self.covered.contains(branch)).copied().collect();
         let mut by_kind = [0; 3];
-        for &kind in &self.accepted { by_kind[usize::from(u8::from(kind))] += 1; }
+        for &kind in self.accepted.iter().flatten() { by_kind[usize::from(u8::from(kind))] += 1; }
         let coverage_complete = uncovered.is_empty();
         let complete = !self.diagnostic && coverage_complete;
         Summary { ok: complete || self.diagnostic, complete, coverage_complete, diagnostic: self.diagnostic,
-            upper_bound: self.deadline + 1, branch_count: self.branches.len(), certificate_count: self.accepted.len(),
+            upper_bound: self.deadline + 1, branch_count: self.branches.len(), certificate_count: self.covered.len(),
             by_kind, uncovered, checked_vertices: self.checked_vertices + self.upper_vertices,
             upper_vertices: self.upper_vertices, elapsed_seconds }
     }

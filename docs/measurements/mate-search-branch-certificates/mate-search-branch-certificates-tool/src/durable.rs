@@ -23,7 +23,7 @@ use crate::certificate::{
     ProblemDigest, TrialRecord, TrialResult, UPPER, VERSION, branch_name, create_temp, sha256_file,
     sync_directory, temporary_branch_name,
 };
-use crate::checker::{CheckRequest, CheckResponse, Inspection, Session};
+use crate::checker::{CheckRequest, CheckResponse, Inspection, ProbeRequest, Session};
 use crate::graph::{Ply, Stop};
 use crate::hints::Hints;
 use crate::journal::Journal;
@@ -39,6 +39,17 @@ pub(crate) struct CandidateProof<M> {
     pub(crate) vertices: u64,
     pub(crate) references: Vec<u64>,
     pub(crate) replies: Vec<M>,
+}
+
+impl CandidateProof<Move> {
+    pub(crate) fn write(
+        self, output: &mut impl Write, problem: ProblemDigest, branch: BranchId, number: u64,
+    ) -> Result<BranchHeader> {
+        let header = BranchHeader { number, problem, branch, kind: self.kind, limit: self.limit,
+            vertices: self.vertices, replies: self.replies.len() as u64, references: self.references };
+        header.write(output, &self.replies)?;
+        Ok(header)
+    }
 }
 
 #[derive(Default)]
@@ -72,6 +83,13 @@ impl Flags {
 
     pub(crate) fn present(&self) -> bool {
         self.dir.is_some() || self.checker.is_some() || self.round.is_some() || self.reasons.is_some()
+    }
+
+    pub(crate) fn comparison_paths(self) -> Result<(PathBuf, PathBuf)> {
+        if self.round.is_some() || self.reasons.is_some() {
+            return Err("comparison commands do not take a round or select by previous reason".into());
+        }
+        Ok((self.dir.ok_or("missing --cert-dir")?, self.checker.ok_or("missing --checker")?))
     }
 }
 
@@ -304,10 +322,8 @@ fn pending(manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64, 
 
 fn save_branch(dir: &Path, external: &mut External, problem: ProblemDigest, branch: BranchId, number: u64, proof: CandidateProof<Move>) -> Result<BranchRecord> {
     let temp = dir.join(temporary_branch_name(number));
-    let header = BranchHeader { number, problem, branch, kind: proof.kind, limit: proof.limit, vertices: proof.vertices,
-        replies: proof.replies.len() as u64, references: proof.references };
     let mut file = BufWriter::new(create_temp(&temp)?);
-    header.write(&mut file, &proof.replies)?;
+    let header = proof.write(&mut file, problem, branch, number)?;
     file.flush()?;
     file.get_ref().sync_all()?;
     let sha256 = sha256_file(&temp)?;
@@ -352,6 +368,24 @@ fn lock(dir: &Path) -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     Ok(file)
+}
+
+pub(crate) fn check_trial(
+    checker: &Path, dir: &Path, file: &Path, request: ProbeRequest, diagnostic: bool,
+) -> Result<CheckResponse> {
+    let mut command = Command::new(checker);
+    command.arg("probe").arg(dir).arg(file);
+    let mut external = External::spawn(command, diagnostic)?;
+    serde_json::to_writer(external.input.as_mut().ok_or("checker input is closed")?, &request)?;
+    drop(external.input.take());
+    let line = external.line()?;
+    let status = external.child.wait()?;
+    let response: CheckResponse = serde_json::from_str(&line)
+        .map_err(|error| format!("invalid comparison checker response ({error}): {line}"))?;
+    if status.success() != response.ok || response.diagnostic != diagnostic {
+        return Err(format!("inconsistent comparison checker response ({status}): {line}").into());
+    }
+    Ok(response)
 }
 
 fn inspect(checker: &Path, problem: &Problem, upper: Option<&Path>) -> Result<Inspection> {

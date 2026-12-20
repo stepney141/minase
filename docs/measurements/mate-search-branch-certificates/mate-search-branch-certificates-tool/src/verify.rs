@@ -9,6 +9,8 @@ use std::mem::size_of;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::graph::{
     Board, Branch, Landing, Ply, Role, Stage, Stop, Visits, key_bytes, table_bytes, travel,
 };
@@ -62,6 +64,7 @@ pub struct CheckStats {
     pub peak_bytes: usize,
     pub resources: CheckResources,
     pub temporary_hint_bytes: usize,
+    referenced_reach: LineReach,
 }
 
 #[derive(Default)]
@@ -106,6 +109,7 @@ pub struct Walked<K> {
     // Present for a closed proof only. A timed dependency makes every vertex
     // conditional, even one on a route not using that particular exit.
     origin: Option<(Ply, bool)>,
+    reach: LineReach,
     memory: Memory,
 }
 
@@ -149,11 +153,32 @@ pub enum Sharing {
     Exits,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WitnessRule {
+    #[default]
+    Ply,
+    LineReach,
+}
+
 #[derive(Clone, Copy)]
 struct Witness {
     number: u64,
     branch: Ply,
     earliest: Option<Ply>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct LineReach {
+    max_ply: Ply,
+    conditional: bool,
+}
+
+impl LineReach {
+    fn include(&mut self, other: Self) {
+        self.max_ply = self.max_ply.max(other.max_ply);
+        self.conditional |= other.conditional;
+    }
 }
 
 // Keep the first witness inline. Additional witnesses refer to the previous
@@ -175,6 +200,10 @@ pub struct Verifier<K> {
     additional: Vec<Additional>,
     reusable: usize,
     number: u64,
+    rule: WitnessRule,
+    // Only comparison sessions maintain this table, indexed by certificate
+    // number minus one. It is not stored per vertex or persisted in any file.
+    line_maxima: Option<Vec<LineReach>>,
 }
 
 impl<K: Eq + Hash> Default for Verifier<K> {
@@ -193,11 +222,46 @@ pub fn sizes<B: Board>() -> serde_json::Value {
 
 impl<K: Eq + Hash> Verifier<K> {
     pub fn new(sharing: Sharing) -> Self {
-        Self { sharing, accepted: HashMap::new(), additional: Vec::new(), reusable: 0, number: 0 }
+        Self { sharing, accepted: HashMap::new(), additional: Vec::new(), reusable: 0, number: 0,
+            rule: WitnessRule::Ply, line_maxima: None }
     }
 
-    fn witnesses(&self, key: &K) -> impl Iterator<Item = Witness> + '_ {
-        let entry = self.accepted.get(key);
+    pub(crate) fn track_line_reach(&mut self) -> Result<(), Stop> {
+        if self.number != 0 || self.line_maxima.is_some() { return Err(Stop::RefereeState); }
+        self.line_maxima = Some(Vec::new());
+        Ok(())
+    }
+
+    pub(crate) fn use_witness_rule(&mut self, rule: WitnessRule) -> Result<(), Stop> {
+        if rule == WitnessRule::LineReach && self.line_maxima.is_none() { return Err(Stop::RefereeState); }
+        self.rule = rule;
+        Ok(())
+    }
+
+    fn line_reach(&self, number: u64) -> Option<LineReach> {
+        let index = usize::try_from(number.checked_sub(1)?).ok()?;
+        self.line_maxima.as_ref()?.get(index).copied()
+    }
+
+    // 分岐する第 i 手から逃れの集合へ入る時点の通算手数は i 以上で、
+    // 集合の中を進んでも減らない。到着手数の条件がない証明書に限り、
+    // 直接・間接の出口がすべて q < i の P_q なら、どの出口でも手順の
+    // 前半へ遅く戻るだけである。集合から出ずに続く経路は、従来の
+    // 閉じた集合と同じく攻め方の勝ちにならない。番号は参照の閉路を
+    // 禁じ、q < i はまだ示していない後半の手順への依存を禁じる。
+    fn line_reach_limit(&self, witness: Witness) -> Option<Ply> {
+        if witness.earliest.is_some() { return None; }
+        self.line_reach(witness.number).filter(|reach| !reach.conditional).map(|reach| reach.max_ply)
+    }
+
+    fn eligible(&self, witness: Witness, branch: Ply) -> bool {
+        match self.rule {
+            WitnessRule::Ply => witness.branch <= branch,
+            WitnessRule::LineReach => self.line_reach_limit(witness).is_some_and(|limit| limit < branch),
+        }
+    }
+
+    fn iter_witnesses(&self, entry: Option<&Witnesses>) -> impl Iterator<Item = Witness> + '_ {
         let mut next = entry.and_then(|item| item.tail);
         entry.and_then(|item| item.first).into_iter().chain(std::iter::from_fn(move || {
             let item = &self.additional[next?.get() - 1];
@@ -206,20 +270,54 @@ impl<K: Eq + Hash> Verifier<K> {
         }))
     }
 
+    fn witnesses(&self, key: &K) -> impl Iterator<Item = Witness> + '_ {
+        self.iter_witnesses(self.accepted.get(key))
+    }
+
+    // For each distinct key, a rule starts admitting it at the smallest
+    // applicable threshold of any witness. Add it once, at that threshold.
+    pub(crate) fn exit_counts(&self, plies: &[Ply]) -> Vec<[usize; 3]> {
+        let mut counts = vec![[0; 3]; plies.len()];
+        for entry in self.accepted.values() {
+            let mut origin = Ply::MAX;
+            let mut reach = None;
+            for witness in self.iter_witnesses(Some(entry)) {
+                origin = origin.min(witness.branch);
+                if let Some(limit) = self.line_reach_limit(witness) {
+                    reach = Some(reach.map_or(limit, |old: Ply| old.min(limit)));
+                }
+            }
+            if entry.first.is_none() { continue; }
+            let by_ply = plies.partition_point(|&ply| ply < origin);
+            let by_reach = reach.map_or(plies.len(), |q| plies.partition_point(|&ply| ply <= q));
+            for (rule, index) in [by_ply, by_reach, by_ply.max(by_reach)].into_iter().enumerate() {
+                if let Some(row) = counts.get_mut(index) { row[rule] += 1; }
+            }
+        }
+        let mut totals = [0; 3];
+        for row in &mut counts {
+            for (total, value) in totals.iter_mut().zip(row) {
+                *total += *value;
+                *value = *total;
+            }
+        }
+        counts
+    }
+
     // A zero threshold means a prior witness uses only unconditional exits.
     // The search may use this numerical threshold for ordering; the checker
     // below instead selects a single, identifiable witness.
     pub fn earliest_exit(&self, key: &K, branch: Ply) -> Option<Ply> {
         if self.sharing != Sharing::Exits { return None; }
-        self.witnesses(key).filter(|w| w.branch <= branch)
+        self.witnesses(key).filter(|&w| self.eligible(w, branch))
             .map(|w| w.earliest.unwrap_or(0)).min()
     }
 
     fn exit(&self, key: &K, branch: Ply, arrival: Ply, timed: bool, refs: Option<&[u64]>) -> Option<u64> {
         if self.sharing != Sharing::Exits || refs == Some(&[]) { return None; }
         let mut witnesses = self.witnesses(key).filter(|w| {
-            w.branch <= branch
-                && w.earliest.is_some() == timed
+            w.earliest.is_some() == timed
+                && self.eligible(*w, branch)
                 && w.earliest.is_none_or(|earliest| earliest <= arrival)
                 && refs.is_none_or(|ids| ids.binary_search(&w.number).is_ok())
         });
@@ -235,11 +333,13 @@ impl<K: Eq + Hash> Verifier<K> {
     pub fn bytes(&self) -> usize {
         self.distinct() * key_bytes::<K>() + table_bytes::<Rc<K>, Witnesses>(self.accepted.capacity())
             + self.additional.capacity() * size_of::<Additional>()
+            + self.line_maxima.as_ref().map_or(0, |table| table.capacity() * size_of::<LineReach>())
     }
 
     pub fn resource_bytes(&self) -> usize {
         self.distinct() * key_bytes::<K>() + hash_bytes::<Rc<K>, Witnesses>(self.accepted.capacity())
             + self.additional.capacity() * size_of::<Additional>()
+            + self.line_maxima.as_ref().map_or(0, |table| table.capacity() * size_of::<LineReach>())
     }
 
     pub fn check<B: Board<Key = K>>(
@@ -282,7 +382,19 @@ impl<K: Eq + Hash> Verifier<K> {
                 || queue.stats.exit_targets.range(branch.ply..).next().is_some();
             (branch.ply, timed)
         });
-        Check { result: result.map(|()| Walked { seen: queue.seen, origin, memory: queue.memory }), stats: queue.stats }
+        let mut reach = LineReach::default();
+        if let Some((_, timed)) = origin.filter(|_| self.line_maxima.is_some()) {
+            reach.max_ply = queue.stats.exit_targets.last_key_value().map_or(0, |(&q, _)| q);
+            reach.conditional = timed;
+            reach.include(queue.stats.referenced_reach);
+            // A saved certificate declares its reference set. Include even
+            // redundant entries so that adding declarations cannot enlarge
+            // the circumstances in which this certificate can be an exit.
+            for &number in options.references.into_iter().flatten() {
+                if let Some(dependency) = self.line_reach(number) { reach.include(dependency); }
+            }
+        }
+        Check { result: result.map(|()| Walked { seen: queue.seen, origin, reach, memory: queue.memory }), stats: queue.stats }
     }
 
     // All budget checks precede changes to persistent tables. A merely
@@ -306,11 +418,17 @@ impl<K: Eq + Hash> Verifier<K> {
                     }
                 }
             }
+            let line_growth = self.line_maxima.as_ref().map_or(Ok(0), |table| Memory::vec_growth(table, 1))?;
             let growth = Memory::map_growth(&self.accepted, new_keys)?
-                .checked_add(Memory::vec_growth(&self.additional, overflow)?).and_then(|sum| sum.checked_add(extra_growth))
+                .checked_add(Memory::vec_growth(&self.additional, overflow)?)
+                .and_then(|sum| sum.checked_add(line_growth))
+                .and_then(|sum| sum.checked_add(extra_growth))
                 .ok_or(Stop::Allocation)?;
             walk.memory.check(growth)?;
             prepare(&mut walk.memory)?;
+            if let Some(maxima) = &mut self.line_maxima {
+                walk.memory.reserve_vec(maxima, 1)?;
+            }
             if self.sharing != Sharing::Off {
                 walk.memory.reserve_map(&mut self.accepted, new_keys)?;
                 walk.memory.reserve_vec(&mut self.additional, overflow)?;
@@ -319,6 +437,9 @@ impl<K: Eq + Hash> Verifier<K> {
                     self.store(key, witness);
                 }
             }
+            if let Some(maxima) = &mut self.line_maxima {
+                maxima.push(walk.reach);
+            }
             self.number = number;
             Ok(())
         })();
@@ -326,7 +447,12 @@ impl<K: Eq + Hash> Verifier<K> {
     }
 
     pub(crate) fn advance_without_witness(&mut self) -> Result<(), Stop> {
-        self.number = self.number.checked_add(1).ok_or(Stop::EdgeLimit)?;
+        let number = self.number.checked_add(1).ok_or(Stop::EdgeLimit)?;
+        if let Some(maxima) = &mut self.line_maxima {
+            maxima.try_reserve(1).map_err(|_| Stop::Allocation)?;
+            maxima.push(LineReach::default());
+        }
+        self.number = number;
         Ok(())
     }
 
@@ -434,7 +560,7 @@ impl<B: Board> Queue<B> {
                 return Ok(());
             }
             if let Some(number) = time(Work::Lookup, || verifier.exit(&state.key, branch.ply, ply, false, options.references)) {
-                self.shared_exit(number, false, options.record_references)?;
+                self.shared_exit(number, false, options.record_references, verifier)?;
                 return Ok(());
             }
             if let Some(q) = line {
@@ -442,7 +568,7 @@ impl<B: Board> Queue<B> {
                 return Ok(());
             }
             if let Some(number) = time(Work::Lookup, || verifier.exit(&state.key, branch.ply, ply, true, options.references)) {
-                self.shared_exit(number, true, options.record_references)?;
+                self.shared_exit(number, true, options.record_references, verifier)?;
                 return Ok(());
             }
         }
@@ -471,9 +597,12 @@ impl<B: Board> Queue<B> {
         *count += 1;
     }
 
-    fn shared_exit(&mut self, number: u64, timed: bool, record: bool) -> Result<(), Stop> {
+    fn shared_exit(&mut self, number: u64, timed: bool, record: bool, verifier: &Verifier<B::Key>) -> Result<(), Stop> {
         self.stats.shared_exits += 1;
         self.stats.timed_shared_exits += u64::from(timed);
+        if let Some(reach) = verifier.line_reach(number) {
+            self.stats.referenced_reach.include(reach);
+        }
         if record && let Err(index) = self.stats.references.binary_search(&number) {
             self.memory.reserve_vec(&mut self.stats.references, 1)?;
             self.stats.references.insert(index, number);
