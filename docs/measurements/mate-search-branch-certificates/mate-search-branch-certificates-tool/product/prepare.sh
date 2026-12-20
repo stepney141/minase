@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# From DEST, build both executables:
-# compute taskset -c 8-11,14-19 cargo build --release --locked -p minase --bin minase --bin mate-bounded-query
+# From DEST, build the engine and measurement executables:
+# compute taskset -c 8-11,14-19 cargo build --release --locked -p minase --bin minase --bin mate-bounded-query --bin mate-root-tighten
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
