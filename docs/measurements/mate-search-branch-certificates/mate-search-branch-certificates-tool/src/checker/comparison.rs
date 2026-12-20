@@ -32,7 +32,7 @@ pub fn start_probe(
     let records = usize::try_from(request.upto).ok().and_then(|upto| manifest.certificates.get(..upto))
         .ok_or(Error::ProbeCutoff { upto: request.upto, available: manifest.certificates.len() })?;
     if !manifest.branches.contains(&request.branch) { return Err(Error::UnknownBranch(request.branch)); }
-    if !request.exclude_dependents && manifest.certificates.iter().any(|record| record.branch == request.branch) {
+    if !request.exclude_dependents && records.iter().any(|record| record.branch == request.branch) {
         return Err(Error::OwnProof(request.branch));
     }
     let mut session = Session::start(dir, manifest, manifest.upper.is_none())?;
@@ -55,7 +55,7 @@ impl Session {
 
 pub struct ExitCounts {
     pub plies: Vec<Ply>,
-    // Counts by ply, by line reach, and by both rules, for each row.
+    // Counts under ply, counts under line-reach, and their difference.
     pub counts: Vec<[usize; 3]>,
 }
 

@@ -28,7 +28,7 @@ use crate::graph::{Ply, Stop};
 use crate::hints::Hints;
 use crate::journal::Journal;
 use crate::puzzle::Puzzle;
-use crate::{Attempt, Campaign, describe_branch, generation_resources, solve_with_proof, utf8, write_row};
+use crate::{Attempt, Campaign, describe_branch, describe_generation_options, generation_resources, solve_with_proof, utf8, write_row};
 
 const GIB: u64 = 1 << 30;
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
@@ -89,8 +89,12 @@ impl Flags {
         if self.round.is_some() || self.reasons.is_some() {
             return Err("comparison commands do not take a round or select by previous reason".into());
         }
-        Ok((self.dir.ok_or("missing --cert-dir")?, self.checker.ok_or("missing --checker")?))
+        Ok((self.dir.ok_or("missing --cert-dir")?, executable_path(&self.checker.ok_or("missing --checker")?)?))
     }
+}
+
+pub(crate) fn executable_path(path: &Path) -> Result<PathBuf> {
+    path.canonicalize().map_err(|error| format!("cannot resolve executable {}: {error}", path.display()).into())
 }
 
 pub(crate) fn require_certificate_policy(timed: bool, exits: bool) -> Result<()> {
@@ -118,14 +122,14 @@ pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
         if slot.replace(Path::new(value)).is_some() { return Err(format!("repeated option: {}", utf8(flag)?).into()); }
     }
     let dir = dir.ok_or("init requires --cert-dir")?;
-    let checker = checker.ok_or("init requires --checker")?;
+    let checker = executable_path(checker.ok_or("init requires --checker")?)?;
     let puzzle = puzzle.ok_or("init requires --puzzle")?;
     if !diagnostic && upper.is_none() { return Err("init requires --upper-cert".into()); }
     if dir.try_exists()? { return Err(format!("certificate directory already exists: {}", dir.display()).into()); }
     let parent = dir.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| Path::new("."), |path| path);
     require_space(parent)?;
     let problem = Puzzle::from_usi(&fs::read_to_string(puzzle)?)?.problem()?;
-    let inspection = inspect(checker, &problem, upper)?;
+    let inspection = inspect(&checker, &problem, upper)?;
     fs::create_dir(dir)?;
     let _writer = lock(dir)?;
     if let Some((source, record)) = upper.zip(inspection.upper.as_ref()) {
@@ -150,7 +154,7 @@ pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
 pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: bool) -> Result<()> {
     let Flags { dir, checker, round, reasons } = campaign.certificate;
     let dir = dir.ok_or("certificate generation requires --cert-dir")?;
-    let checker = checker.ok_or("certificate generation requires --checker")?;
+    let checker = executable_path(&checker.ok_or("certificate generation requires --checker")?)?;
     let round = round.ok_or("certificate generation requires --round")?;
     require_space(&dir)?;
     let _writer = lock(&dir)?;
@@ -175,7 +179,9 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
     let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, None)?;
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
-            write_row(&mut output, json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic}))?;
+            let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic});
+            describe_generation_options(&mut row, None);
+            write_row(&mut output, row)?;
             break;
         }
         let branch = puzzle.branch(&puzzle.board, branch_id.ply, branch_id.departure.0, true)?;
@@ -205,7 +211,7 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
 pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
     let (Flags { dir, checker, round, reasons }, settings) = Settings::parse(args)?;
     let dir = dir.ok_or("bounded requires --cert-dir")?;
-    let checker = checker.ok_or("bounded requires --checker")?;
+    let checker = executable_path(&checker.ok_or("bounded requires --checker")?)?;
     let round = round.ok_or("bounded requires --round")?;
     require_space(&dir)?;
     let _writer = lock(&dir)?;
@@ -225,7 +231,9 @@ pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
     let mut output = io::stdout().lock();
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
-            write_row(&mut output, json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic}))?;
+            let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic});
+            describe_generation_options(&mut row, None);
+            write_row(&mut output, row)?;
             break;
         }
         let branch = puzzle.branch(&puzzle.board, branch_id.ply, branch_id.departure.0, true)?;
@@ -384,6 +392,9 @@ pub(crate) fn check_trial(
         .map_err(|error| format!("invalid comparison checker response ({error}): {line}"))?;
     if status.success() != response.ok || response.diagnostic != diagnostic {
         return Err(format!("inconsistent comparison checker response ({status}): {line}").into());
+    }
+    if !response.ok {
+        return Err(format!("independent checker rejected internally checked comparison certificate: {line}").into());
     }
     Ok(response)
 }

@@ -197,15 +197,22 @@ fn line_reach_can_use_a_later_departure_with_only_an_earlier_line_exit() {
 }
 
 #[test]
-fn line_reach_rejects_equal_or_later_targets_and_timed_witnesses() {
+fn line_reach_adds_only_later_unconditional_witnesses_with_strictly_earlier_targets() {
     let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
-    for (origin, target, branch) in [(9, 5, 5), (9, 6, 5), (4, 5, 9)] {
+    for (origin, target, branch, earliest) in [
+        (9, 5, 5, None), (9, 6, 5, None),
+        // Ordinary eligibility still applies to the timed proof at ply 4.
+        (4, 5, 9, Some(4)), (4, 5, 4, Some(4)), (4, 5, 3, None),
+    ] {
         let mut verifier = checked_line_exit(origin, target);
         verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
         let checked = walk(&verifier, &graph, branch, |_| None, Claim::Closed, &[1], |_| None);
-        assert_eq!(checked.result.err(), Some(Rejection::MissingReply { ply: branch }),
-            "origin {origin}, P{target}, branch {branch}");
-        assert_eq!(verifier.earliest_exit(&1, branch), None);
+        let result = match earliest {
+            Some(_) => Ok(()),
+            None => Err(Rejection::MissingReply { ply: branch }),
+        };
+        assert_eq!(checked.result.map(|_| ()), result, "origin {origin}, P{target}, branch {branch}");
+        assert_eq!(verifier.earliest_exit(&1, branch), earliest);
     }
 }
 
@@ -231,7 +238,29 @@ fn line_reach_inherits_late_line_targets_across_references() {
 }
 
 #[test]
-fn exit_counts_deduplicate_witnesses_and_report_the_overlap_of_rules() {
+fn line_reach_preserves_an_ordinary_witness_with_a_timed_dependency() {
+    let mut verifier = checked_line_exit(4, 5);
+    let graph = Small(&[
+        (Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]),
+        (Defend, &[(3, To(4))]), (Attack, &[(4, To(1))]),
+    ]);
+    let proof = walk(&verifier, &graph, 11, |_| None, Claim::Closed, &[1], |_| Some(3));
+    assert_eq!(proof.stats.references, [1]);
+    assert_eq!(proof.stats.timed_shared_exits, 1);
+    assert_eq!(verifier.publish(proof.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
+    verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+
+    // The proof's only line target is P5 through its share, but the
+    // dependence on its earliest arrival prevents extending it to ply 7.
+    assert_eq!(verifier.earliest_exit(&3, 7), None);
+    assert_eq!(verifier.earliest_exit(&3, 11), Some(11));
+    let at_original_ply = walk(&verifier, &graph, 11, |_| None, Claim::Closed, &[2], |_| None);
+    assert_eq!(at_original_ply.result.map(|_| ()), Ok(()));
+    assert_eq!(at_original_ply.stats.references, [2]);
+}
+
+#[test]
+fn exit_counts_deduplicate_witnesses_and_report_only_new_keys_as_additions() {
     // D1 has unconditional sources at ply 9 (P3) and 11 (P2). D3 has
     // only a timed source at ply 4 (P5). Count each key once per rule.
     let mut verifier = checked_line_exit(9, 3);
@@ -243,7 +272,7 @@ fn exit_counts_deduplicate_witnesses_and_report_the_overlap_of_rules() {
     let proof = walk(&verifier, &first, 11, |key| (*key == 2).then_some(2), Claim::Closed, &[], |_| Some(1)).result.unwrap();
     assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
     assert_eq!(verifier.exit_counts(&[1, 2, 3, 4, 8, 9, 11]),
-        [[0, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 1, 0], [2, 1, 1], [2, 1, 1]]);
+        [[0, 0, 0], [0, 0, 0], [0, 1, 1], [1, 2, 1], [1, 2, 1], [2, 2, 0], [2, 2, 0]]);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use std::ops::Range;
 use mate_search_branch_certificates_tool::dump::{State, Target};
 use mate_search_branch_certificates_tool::graph::Ply;
 
-const NEVER: Ply = Ply::MAX;
+pub(super) const NEVER: Ply = Ply::MAX;
 const NIL: u32 = u32::MAX;
 
 #[derive(Clone, Copy)]
@@ -30,7 +30,14 @@ pub(super) struct Vertex {
     pub attack: bool,
     pub all_attacks_open: bool,
     pub state: State,
+    pub earliest_exit: Ply, // NEVER if the vertex cannot be used as an exit.
     pub end: u32,
+}
+
+impl Vertex {
+    fn can_expand(&self) -> bool {
+        self.state == State::Unresolved && (!self.attack || self.all_attacks_open)
+    }
 }
 
 #[derive(Default)]
@@ -50,23 +57,25 @@ impl Graph {
         start as usize..self.vertices[id].end as usize
     }
 
-    pub fn behind_losing_replies(&self) -> usize {
-        let mut seen = vec![false; self.vertices.len()];
-        let mut pending = Vec::new();
-        let mut enter = |to, pending: &mut Vec<_>| {
-            if let To::Vertex(id) = to && !std::mem::replace(&mut seen[id as usize], true) {
-                pending.push(id as usize);
-            }
-        };
-        for arc in &self.edges {
-            if arc.losing_reply { enter(arc.to, &mut pending); }
-        }
+    pub fn behind_losing_replies(&self, root: Option<To>) -> usize {
+        let Some(To::Vertex(root)) = root else { return 0; };
+        let root = root as usize;
+        let mut live = vec![false; self.vertices.len()];
+        live[root] = true;
+        let mut pending = vec![root];
         let mut count = 0;
         while let Some(id) = pending.pop() {
             count += 1;
-            for arc in &self.edges[self.range(id)] { enter(arc.to, &mut pending); }
+            for arc in &self.edges[self.range(id)] {
+                if !arc.losing_reply && let To::Vertex(child) = arc.to {
+                    let child = child as usize;
+                    if !std::mem::replace(&mut live[child], true) { pending.push(child); }
+                }
+            }
         }
-        count
+        // Every stored vertex was reached from the entrance in the dump.
+        // Count only those that require passing at least one losing reply.
+        self.vertices.len() - count
     }
 
     pub fn contains(&self, root: Option<To>, arrival: Ply) -> [bool; 2] {
@@ -93,15 +102,12 @@ impl Graph {
         // Begin with every fully expanded attack vertex and every defender
         // potentially safe. Propagate upward constraints to a fixed point:
         // every attack must meet its child's bound; one defence is sufficient.
-        // A child is reached one ply later. An unlisted attack or an impossible
-        // child has no finite bound, regardless of arrival. Cycles remain in
-        // the greatest subset unless a necessary continuation rules them out.
-        let mut bounds: Vec<_> = self.vertices.iter().map(|node| match node.state {
-            State::Exit(ply) => ply,
-            State::AttackerWin => NEVER,
-            State::Unresolved if node.attack && !node.all_attacks_open => NEVER,
-            State::Unresolved => 0,
-        }).collect();
+        // A child is reached one ply later. An unlisted attack or impossible
+        // child cannot support expansion. Cycles remain in the greatest subset
+        // unless a necessary continuation rules them out. An unexpandable
+        // vertex can still serve as an exit, starting at its own bound.
+        let mut bounds: Vec<_> = self.vertices.iter()
+            .map(|node| if node.can_expand() { 0 } else { node.earliest_exit }).collect();
         let mut queued = vec![false; bounds.len()];
         let mut pending = VecDeque::new();
         let update = |id, bounds: &mut [Ply], queued: &mut [bool], pending: &mut VecDeque<usize>| {
@@ -127,19 +133,73 @@ impl Graph {
     fn bound(&self, id: usize, bounds: &[Ply], public: bool) -> Ply {
         let node = &self.vertices[id];
         let lower = bounds[id];
-        if node.state != State::Unresolved || lower == NEVER { return lower; }
+        if !node.can_expand() || lower == NEVER { return lower; }
         let continuations = self.edges[self.range(id)].iter().filter(|arc| !public || node.attack || arc.public_reply);
         let next = continuations.map(|arc| {
             let bound = match arc.to { To::Vertex(id) => bounds[id as usize], To::Boundary(ply) => ply };
             if bound == NEVER { NEVER } else { bound.saturating_sub(1) }
         });
-        if node.attack { next.max().unwrap_or(0) } else { next.min().unwrap_or(NEVER) }
+        let expanded = if node.attack { next.max().unwrap_or(0) } else { next.min().unwrap_or(NEVER) };
+        expanded.min(node.earliest_exit)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vertex(attack: bool, end: u32) -> Vertex {
+        Vertex { attack, all_attacks_open: attack, state: State::Unresolved, earliest_exit: NEVER, end }
+    }
+
+    fn arc(to: To) -> Arc { Arc { to, public_reply: false, losing_reply: false } }
+
+    #[test]
+    fn only_losing_routes_are_counted_even_when_they_join_the_live_graph_or_return_to_root() {
+        // D0->A1->D3 remains reachable without the losing reply D0->A2.
+        // A2 can return to D0 or join D3; neither makes D0, A1, or D3
+        // work performed exclusively because of the losing reply.
+        let graph = Graph {
+            vertices: vec![vertex(false, 2), vertex(true, 3), vertex(true, 5), vertex(false, 6)],
+            edges: vec![
+                arc(To::Vertex(1)),
+                Arc { losing_reply: true, ..arc(To::Vertex(2)) },
+                arc(To::Vertex(3)),
+                arc(To::Vertex(0)),
+                arc(To::Vertex(3)),
+                arc(To::Boundary(0)),
+            ],
+        };
+        assert_eq!(graph.behind_losing_replies(Some(To::Vertex(0))), 1);
+    }
+
+    #[test]
+    fn a_later_route_can_use_an_exit_expanded_on_an_earlier_route() {
+        // D0 at ply 3: the public reply reaches D4 through A1 at ply 5.
+        // The other reply reaches D4 through A2, D3, and A5 at ply 7.
+        // D4 is open, but its only opened reply loses. It is independently
+        // an exit starting at ply 7.
+        let mut graph = Graph {
+            vertices: vec![vertex(false, 2), vertex(true, 3), vertex(true, 4), vertex(false, 5),
+                Vertex { earliest_exit: 7, ..vertex(false, 6) }, vertex(true, 7)],
+            edges: vec![
+                Arc { public_reply: true, ..arc(To::Vertex(1)) },
+                arc(To::Vertex(2)),
+                arc(To::Vertex(4)),
+                arc(To::Vertex(3)),
+                arc(To::Vertex(5)),
+                Arc { public_reply: true, ..arc(To::Boundary(NEVER)) },
+                arc(To::Vertex(4)),
+            ],
+        };
+        let root = Some(To::Vertex(0));
+        assert_eq!(graph.contains(root, 2), [false, false]);
+        assert_eq!(graph.contains(root, 3), [false, true]);
+        assert_eq!(graph.contains(root, 5), [true, true]);
+        // When the opened continuation is safe earlier, do not force the exit.
+        graph.edges[5].to = To::Boundary(0);
+        assert_eq!(graph.contains(root, 3), [true, true]);
+    }
 
     #[test]
     fn open_cycle_and_timed_boundary_are_checked_for_each_policy() {
@@ -149,8 +209,7 @@ mod tests {
         // ignored to justify the public policy when entering D0 at ply 6.
         let mut graph = Graph {
             vertices: vec![
-                Vertex { attack: false, all_attacks_open: false, state: State::Unresolved, end: 2 },
-                Vertex { attack: true, all_attacks_open: true, state: State::Unresolved, end: 4 },
+                vertex(false, 2), vertex(true, 4),
             ],
             edges: vec![
                 Arc { to: To::Vertex(1), public_reply: true, losing_reply: false },

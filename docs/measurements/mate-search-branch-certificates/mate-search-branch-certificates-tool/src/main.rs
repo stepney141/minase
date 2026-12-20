@@ -72,7 +72,8 @@ or fewer remain to the deadline. With --finite-after-win on, a graph win trigger
 generation with the remaining visits. The retry time limit applies across the second pass.
 Early-arrival exclusions apply only to unbounded proof-number generation with timed exits.
 If they give the attacker a win, ordinary generation resumes with the remaining visits.
-The --dump option records an unbounded --strategy pn probe to a new file outside --cert-dir.";
+The --dump option records an unbounded --strategy pn probe to a new file outside --cert-dir.
+An opened reply counts only if its destination was recorded.";
 
 const EARLY_LOSS: &str = "attacker_wins_with_early_arrival";
 
@@ -817,7 +818,6 @@ fn solve_observed<B: Board>(
             },
             &mut observe_reply,
             pn::Guide {
-                only_reply: |_: &B::Key| Ok(None),
                 hints: (options.reply_hints != HintMode::Off).then_some(&*hints),
                 reply_candidates: None,
             },
@@ -1009,7 +1009,7 @@ fn solve_observed<B: Board>(
         CandidateProof { kind, limit, vertices: checked_stats.vertices as u64,
             references: std::mem::take(&mut checked_stats.references), replies: consumed }
     });
-    let row = json!({
+    let mut row = json!({
         "ply": branch.ply,
         "generation_deadline_ply": deadline,
         "strategy": if strategy == Strategy::ProofNumbers { "pn" } else { "retro" },
@@ -1065,7 +1065,22 @@ fn solve_observed<B: Board>(
         "generation_profile": generation_profile,
         "verification_profile": verification_profile,
     });
+    describe_generation_options(&mut row, Some((strategy, options)));
     Solved { row, certificate }
+}
+
+fn describe_generation_options(row: &mut Value, actual: Option<(Strategy, Options)>) {
+    let arrays = actual.map(|(_, options)| if options.segmented { "segmented" } else { "contiguous" });
+    let keys = actual.map(|(_, options)| if options.packed_keys { "packed" } else { "boxed" });
+    let untried = actual.map(|(strategy, options)| {
+        if strategy == Strategy::ProofNumbers && options.regenerate_replies { "regenerate" } else { "stored" }
+    });
+    let pn_order = actual.filter(|(strategy, _)| *strategy == Strategy::ProofNumbers)
+        .map(|(_, options)| if options.pn_reply_order == PnReplyOrder::Closing { "closing" } else { "generation" });
+    row["arrays"] = json!(arrays);
+    row["keys"] = json!(keys);
+    row["untried_replies"] = json!(untried);
+    row["pn_reply_order"] = json!(pn_order);
 }
 
 #[cfg(test)]

@@ -160,11 +160,16 @@ fn diagnostic_run(dir: &Path, checker: &Path) -> Output {
     all_command("diagnostic-all", dir, checker).args(["3000", "3000"]).output().unwrap()
 }
 
+fn bounded_command(dir: &Path, checker: &Path, query: &Path) -> Command {
+    let mut command = Command::new(GEN);
+    command.args(["bounded", "--cert-dir"]).arg(dir).arg("--checker").arg(checker)
+        .args(["--round", "2", "--exit", "timed", "--sharing", "exits", "--query"])
+        .arg(query).args(["--visits", "10", "--hash-mib", "1", "--rebuild-visits", "10000"]);
+    command
+}
+
 fn bounded_run(dir: &Path, query: &Path) -> Output {
-    Command::new(GEN).args(["bounded", "--cert-dir"]).arg(dir)
-        .args(["--checker", CHECKER, "--round", "2", "--exit", "timed", "--sharing", "exits", "--query"])
-        .arg(query).args(["--visits", "10", "--hash-mib", "1", "--rebuild-visits", "10000"])
-        .output().unwrap()
+    bounded_command(dir, Path::new(CHECKER), query).output().unwrap()
 }
 
 fn verify_as(dir: &Path, mode: &str) -> (Output, Value) {
@@ -474,7 +479,26 @@ print(json.dumps({"ply": ply, "move": args["--move"], "mode": "fresh", "upper": 
     "hash_mib": int(args["--hash-mib"]), "mate_plies": None, "reason": None}))
 "#).unwrap();
     fs::set_permissions(&query, fs::Permissions::from_mode(0o700)).unwrap();
-    succeeded(&bounded_run(&dir, &query));
+    // A bare name could run a different executable through PATH than the
+    // file in the working directory opened to compute its checksum.
+    let checker = work.0.join("checker");
+    std::os::unix::fs::symlink(CHECKER, &checker).unwrap();
+    let shadow = work.0.join("shadow");
+    fs::create_dir(&shadow).unwrap();
+    for name in ["checker", "query"] {
+        let path = shadow.join(name);
+        fs::write(&path, "#!/bin/sh\nexit 99\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let inherited = std::env::var_os("PATH").expect("test executables use PATH");
+    let path = std::env::join_paths(std::iter::once(shadow).chain(std::env::split_paths(&inherited))).unwrap();
+    let bounded = bounded_command(&dir, Path::new("checker"), Path::new("query"))
+        .current_dir(&work.0).env("PATH", path).output().unwrap();
+    succeeded(&bounded);
+    let row: Value = serde_json::from_str(std::str::from_utf8(&bounded.stdout).unwrap().lines().next().unwrap()).unwrap();
+    for key in ["arrays", "keys", "untried_replies", "pn_reply_order"] {
+        assert_eq!(row.get(key), Some(&Value::Null), "bounded does not use graph options: {key}");
+    }
     let (completed, summary) = verify(&dir);
     succeeded(&completed);
     assert_eq!(summary["complete"], true);
@@ -483,6 +507,7 @@ print(json.dumps({"ply": ply, "move": args["--move"], "mode": "fresh", "upper": 
     let manifest = Manifest::read(&dir).unwrap();
     assert_eq!(manifest.runs.len(), 2);
     assert_eq!(manifest.runs[0].query_sha256, None);
+    assert_eq!(manifest.runs[1].checker_sha256, sha256_file(&checker).unwrap());
     assert_eq!(manifest.runs[1].query_sha256, Some(sha256_file(&query).unwrap()));
     assert!(manifest.attempts.iter().any(|trial| trial.round.get() == 2 && trial.run.get() == 2));
     succeeded(&bounded_run(&dir, &query));
@@ -513,17 +538,23 @@ fn probe_reconstructs_the_recorded_prefix_without_changing_any_file() {
         (path.file_name().unwrap().to_owned(), fs::read(&path).unwrap())
     }).collect::<std::collections::BTreeMap<_, _>>();
     let before = contents();
-    let attempt = |exclude: bool| {
+    let manifest = Manifest::read(&dir).unwrap();
+    let own = manifest.certificates.iter().find(|cert| {
+        cert.branch.ply == ply && cert.branch.departure.0 == mate_search_branch_certificates_tool::puzzle::csv_move(mv).unwrap()
+    }).unwrap().number;
+    let attempt = |cutoff: u64| {
         let mut command = Command::new(GEN);
         command.args(["probe", "--cert-dir"]).arg(&dir).args(["--checker", CHECKER,
-            "--upto", &upto.to_string(), "--ply", &ply.to_string(), "--move", mv]);
-        if exclude { command.arg("--exclude-dependents"); }
+            "--upto", &cutoff.to_string(), "--ply", &ply.to_string(), "--move", mv]);
         command.env("TMPDIR", &work.0).args(["--strategy", "pn", "--exit", "timed", "--sharing", "exits",
             "--reply-hints", "line-and-checked", "--finite-window", "12", "100000", "10000"]).output().unwrap()
     };
-    // The input directory now also contains the trial's own certificate.
-    assert!(!attempt(false).status.success());
-    let output = attempt(true);
+    // Its own proof is present, but it was not part of the original prefix.
+    assert!(own > upto);
+    let own_in_prefix = attempt(own);
+    assert!(!own_in_prefix.status.success(), "{own_in_prefix:?}");
+    assert!(String::from_utf8_lossy(&own_in_prefix.stderr).contains("OwnProof"), "{own_in_prefix:?}");
+    let output = attempt(upto);
     succeeded(&output);
     let replay: Value = serde_json::from_slice(&output.stdout).unwrap();
     for key in ["ply", "move", "result", "reason", "vertices", "visits"] {
@@ -531,7 +562,99 @@ fn probe_reconstructs_the_recorded_prefix_without_changing_any_file() {
     }
     assert_eq!(replay["checker"]["ok"], true);
     assert_eq!(replay["excluded_certificates"], serde_json::json!([]));
+    assert_eq!(replay["upto"], upto);
+    assert_eq!(replay["manifest_certificate_count"], manifest.certificates.len());
+    assert_eq!(replay["problem_sha256"], manifest.problem_sha256);
+    assert_eq!(replay.get("pn_reply_order"), Some(&Value::Null), "this probe runs retro");
     assert_eq!(contents(), before);
+}
+
+#[test]
+fn probe_fails_if_its_independent_checker_rejects_the_candidate() {
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("probe-rejection");
+    succeeded(&init(&dir, &puzzle, &upper));
+    succeeded(&run(&dir, Path::new(CHECKER)));
+    let manifest = Manifest::read(&dir).unwrap();
+    let departure = manifest.certificates[0].branch;
+    let reject = work.0.join("reject");
+    // This peer returns the real wire shape and rejects the submitted proof.
+    fs::write(&reject, r#"#!/bin/sh
+test "$1" = probe && test -s "$3" || exit 2
+cat >/dev/null
+printf '%s\n' '{"ok":false,"diagnostic":false,"vm_hwm_kib":1,"error":"rejected test certificate"}'
+exit 1
+"#).unwrap();
+    fs::set_permissions(&reject, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = Command::new(GEN).args(["probe", "--cert-dir"]).arg(&dir)
+        .arg("--checker").arg(reject)
+        .args(["--upto", "0", "--ply", &departure.ply.to_string(),
+            "--move", &mate_search_branch_certificates_tool::puzzle::format_move(departure.departure.0),
+            "--exclude-dependents", "--strategy", "pn", "--finite-window", "12", "100000", "10000"])
+        .env("TMPDIR", &work.0).output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("rejected test certificate"), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
+fn probe_replays_checked_hints_that_change_the_first_pn_reply() {
+    use mate_search_branch_certificates_tool::certificate::{BranchHeader, BranchId, BranchRecord, problem_digest};
+    use mate_search_branch_certificates_tool::dump::Reader;
+    use mate_search_branch_certificates_tool::puzzle::csv_move;
+
+    let work = Dir::new();
+    let puzzle = work.0.join("hints.usi");
+    fs::write(&puzzle, concat!(
+        "10R1/8K2k/12/12/12/12/12/12/12/p11/12/12 b\n",
+        "2a2b 1b1a 2b2a 1a1b 2a2b 1b1a 2b2a 1a1b 2a1a 1b2a 1a2a\n",
+    )).unwrap();
+    let dir = work.0.join("pn-hints");
+    succeeded(&Command::new(GEN).args(["diagnostic-init", "--cert-dir"]).arg(&dir)
+        .arg("--puzzle").arg(&puzzle).args(["--checker", CHECKER]).output().unwrap());
+
+    // K1b-1a takes the checking rook. The other king is too far away
+    // to check, so the first branch has a two-vertex, one-reply proof.
+    // Make this a timed proof: the reply can be learnt, not the exit reused.
+    let check = "12,0,144,0";
+    let reply = csv_move("1,0,144,0").unwrap();
+    let mut manifest = Manifest::read(&dir).unwrap();
+    let problem = problem_digest(&manifest.problem, &manifest.problem.sfen, None);
+    let branch = BranchId::new(1, csv_move(check).unwrap());
+    let path = dir.join("branch-1.cert");
+    BranchHeader {
+        number: 1, problem, branch, kind: Kind::Timed, limit: 10, vertices: 2, replies: 1, references: vec![],
+    }.write(&mut fs::File::create(&path).unwrap(), &[reply]).unwrap();
+    manifest.certificates.push(BranchRecord {
+        number: 1, file: "branch-1.cert".into(), sha256: sha256_file(&path).unwrap(),
+        branch, kind: Kind::Timed, vertices: 2, replies: 1, references: vec![],
+    });
+    manifest.replace(&dir).unwrap();
+
+    // The first four plies restore the position. Without a hint, the
+    // generation order puts K1b-2c ahead of K1b-1a; both evade the file check.
+    // At five visits PN can open only its first choice, before either policy
+    // examines another reply.
+    for (mode, expected) in [("off", "1,14,144,0"), ("checked", "1,0,144,0")] {
+        let dump = work.0.join(mode);
+        let output = Command::new(GEN).args(["probe", "--cert-dir"]).arg(&dir)
+            .args(["--checker", CHECKER, "--upto", "1", "--ply", "5", "--move", check,
+                "--strategy", "pn", "--reply-hints", mode, "--arrays", "segmented",
+                "--keys", "packed", "--untried-replies", "regenerate", "--dump"])
+            .arg(&dump).env("TMPDIR", &work.0).args(["5", "300"]).output().unwrap();
+        succeeded(&output);
+        let row: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(row["strategy"], "pn");
+        assert_eq!(row["reason"], "visit_limit");
+        assert_eq!(row["arrays"], "segmented");
+        assert_eq!(row["keys"], "packed");
+        assert_eq!(row["untried_replies"], "regenerate");
+        assert_eq!(row["pn_reply_order"], "generation");
+        let mut reader = Reader::new(fs::File::open(dump).unwrap()).unwrap();
+        assert_eq!(reader.vertex().unwrap().unwrap().edges, 1);
+        assert_eq!(reader.edge().unwrap().mv, csv_move(expected).unwrap(), "{mode}");
+    }
 }
 
 #[test]

@@ -228,7 +228,6 @@ fn complete_replies(
             },
             |_, _, _| {},
             pn::Guide {
-                only_reply: |_: &Key| Ok(None),
                 hints: Some(&hints),
                 reply_candidates: Some(&replies),
             },

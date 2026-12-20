@@ -243,22 +243,21 @@ impl<K: Eq + Hash> Verifier<K> {
         self.line_maxima.as_ref()?.get(index).copied()
     }
 
-    // 分岐する第 i 手から逃れの集合へ入る時点の通算手数は i 以上で、
-    // 集合の中を進んでも減らない。到着手数の条件がない証明書に限り、
-    // 直接・間接の出口がすべて q < i の P_q なら、どの出口でも手順の
-    // 前半へ遅く戻るだけである。集合から出ずに続く経路は、従来の
-    // 閉じた集合と同じく攻め方の勝ちにならない。番号は参照の閉路を
-    // 禁じ、q < i はまだ示していない後半の手順への依存を禁じる。
+    // 手順の戦略を P_q から再開するとき、通算の手数が q 以上である
+    // ことを保つ。分岐する第 i 手から集合に入った後は通算 i 手以上
+    // なので、直接・間接の出口がすべて q < i の P_q ならこの条件を
+    // 保って手順の前半に戻れる。参照先にも到着手数の条件がなければ、
+    // 途中の合流で別の手数条件を破ることもない。集合から出ない
+    // 経路と証明書番号の順は従来どおり。この規則は、既存の条件を
+    // 満たさない後の分岐の証人だけを追加する。
     fn line_reach_limit(&self, witness: Witness) -> Option<Ply> {
         if witness.earliest.is_some() { return None; }
         self.line_reach(witness.number).filter(|reach| !reach.conditional).map(|reach| reach.max_ply)
     }
 
     fn eligible(&self, witness: Witness, branch: Ply) -> bool {
-        match self.rule {
-            WitnessRule::Ply => witness.branch <= branch,
-            WitnessRule::LineReach => self.line_reach_limit(witness).is_some_and(|limit| limit < branch),
-        }
+        witness.branch <= branch || (self.rule == WitnessRule::LineReach
+            && self.line_reach_limit(witness).is_some_and(|limit| limit < branch))
     }
 
     fn iter_witnesses(&self, entry: Option<&Witnesses>) -> impl Iterator<Item = Witness> + '_ {
@@ -290,16 +289,17 @@ impl<K: Eq + Hash> Verifier<K> {
             if entry.first.is_none() { continue; }
             let by_ply = plies.partition_point(|&ply| ply < origin);
             let by_reach = reach.map_or(plies.len(), |q| plies.partition_point(|&ply| ply <= q));
-            for (rule, index) in [by_ply, by_reach, by_ply.max(by_reach)].into_iter().enumerate() {
+            for (rule, index) in [by_ply, by_ply.min(by_reach)].into_iter().enumerate() {
                 if let Some(row) = counts.get_mut(index) { row[rule] += 1; }
             }
         }
-        let mut totals = [0; 3];
+        let mut totals = [0; 2];
         for row in &mut counts {
-            for (total, value) in totals.iter_mut().zip(row) {
+            for (total, value) in totals.iter_mut().zip(row.iter_mut()) {
                 *total += *value;
                 *value = *total;
             }
+            row[2] = row[1] - row[0];
         }
         counts
     }

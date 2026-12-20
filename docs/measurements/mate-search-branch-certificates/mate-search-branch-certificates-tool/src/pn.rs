@@ -10,7 +10,7 @@ use crate::graph::{
 use crate::hints::Hints;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::generation_resources::{Array, GraphResources, Keys, store_packed_reply};
+use crate::generation_resources::{Array, GraphResources, Keys};
 use crate::resources::Memory;
 use crate::retro::{
     Generated, Options, PnNumbers, PnReplyOrder, PnStall, ReplyRank, SearchEnd, SearchStats,
@@ -273,16 +273,15 @@ impl<B: Board> Frame<B> {
     }
 }
 
-pub(crate) struct Guide<'a, K, M, Restrict> {
-    pub(crate) only_reply: Restrict,
+pub(crate) struct Guide<'a, K, M> {
     pub(crate) hints: Option<&'a Hints<M>>,
     pub(crate) reply_candidates: Option<&'a HashMap<K, M>>,
 }
 
-struct Search<'a, B: Board, Exit, Restrict> {
+struct Search<'a, B: Board, Exit> {
     board: &'a B,
     exit: &'a Exit,
-    guide: Guide<'a, B::Key, B::Move, Restrict>,
+    guide: Guide<'a, B::Key, B::Move>,
     ply: Ply,
     nodes: Array<Node<B>>,
     edges: Edges<B::Move>,
@@ -316,7 +315,7 @@ pub(crate) fn generate<B: Board>(
     board: &B,
     branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Exit>>,
     observe_reply: impl FnMut(&B::Key, Ply, B::Move),
-    guide: Guide<'_, B::Key, B::Move, impl Fn(&B::Key) -> Result<Option<B::Move>, Stop>>,
+    guide: Guide<'_, B::Key, B::Move>,
     options: Options,
     capacity: usize,
     visits: &mut Visits,
@@ -328,7 +327,7 @@ pub(crate) fn generate_observed<B: Board>(
     board: &B,
     branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Exit>>,
     mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
-    guide: Guide<'_, B::Key, B::Move, impl Fn(&B::Key) -> Result<Option<B::Move>, Stop>>,
+    guide: Guide<'_, B::Key, B::Move>,
     options: Options,
     capacity: usize,
     visits: &mut Visits,
@@ -373,9 +372,15 @@ pub(crate) fn generate_observed<B: Board>(
                 .map(|edge| settled.edges.target(edge)).filter(|&target| target < LOST),
             |id| {
                 let vertex = &settled.nodes[id as usize];
+                let key = settled.keys.read(id as usize, &vertex.key);
+                let earliest_exit = match vertex.timed {
+                    Timed::Held(ply) | Timed::Terminal(ply) => Some(ply),
+                    Timed::None if vertex.grace.is_none() => (settled.exit)(&key).map(|exit| exit.earliest),
+                    Timed::None => None,
+                };
                 let state = match vertex.timed {
                     _ if vertex.numbers.disproof == 0 => DumpState::AttackerWin,
-                    Timed::Held(ply) | Timed::Terminal(ply) => DumpState::Exit(ply),
+                    Timed::Held(_) | Timed::Terminal(_) => DumpState::Exit,
                     Timed::None => DumpState::Unresolved,
                 };
                 let mut opened_edges = 0;
@@ -387,9 +392,10 @@ pub(crate) fn generate_observed<B: Board>(
                     complete &= target != OPEN && target != LOST;
                 }
                 Node {
-                    key: settled.keys.read(id as usize, &vertex.key),
+                    key,
                     grace: vertex.grace.as_deref(),
                     state,
+                    earliest_exit,
                     all_attacks_open: complete,
                     opened_edges,
                 }
@@ -493,12 +499,7 @@ pub(crate) fn generate_observed<B: Board>(
     }
 }
 
-impl<
-    B: Board,
-    Exits: Fn(&B::Key) -> Option<Exit>,
-    Restrict: Fn(&B::Key) -> Result<Option<B::Move>, Stop>,
-> Search<'_, B, Exits, Restrict>
-{
+impl<B: Board, Exits: Fn(&B::Key) -> Option<Exit>> Search<'_, B, Exits> {
     fn run(
         &mut self,
         before: &State<B>,
@@ -914,14 +915,6 @@ impl<
                 if self.options.regenerate_replies {
                     original = Some(candidates.clone());
                 }
-                let key = key();
-                if let Some(reply) = (self.guide.only_reply)(&key)? {
-                    if !candidates.contains(&reply) {
-                        return Err(Stop::IllegalMove);
-                    }
-                    candidates.clear();
-                    candidates.push(reply);
-                }
                 self.stats.evasion_candidates += candidates.len() as u64;
                 let mut evasions = board.order_evasions(cursor, &mut candidates);
                 let mut hinted = false;
@@ -929,7 +922,7 @@ impl<
                     && let Some(index) = self
                         .guide
                         .reply_candidates
-                        .and_then(|replies| replies.get(key.as_ref()))
+                        .and_then(|replies| replies.get(key().as_ref()))
                         .and_then(|reply| candidates.iter().position(|mv| mv == reply))
                         .or_else(|| {
                             self.guide
@@ -1426,12 +1419,7 @@ impl<
             for (id, node) in self.nodes.iter().enumerate() {
                 if support[id] != 0 && node.role == Role::Defend {
                     let mv = Self::reply(&self.edges, node, id, support, &bounds).mv;
-                    if self.options.packed_keys {
-                        store_packed_reply(replies, &mut self.memory, self.keys.read(id, &node.key), mv)?;
-                    } else {
-                        replies.try_reserve(1).map_err(|_| Stop::Allocation)?;
-                        replies.entry(self.keys.owned(id, &node.key)).or_insert(mv);
-                    }
+                    self.keys.store_reply(replies, &mut self.memory, id, &node.key, mv)?;
                 }
             }
             self.observe(
@@ -1495,14 +1483,7 @@ impl<
                 }
                 Role::Defend => {
                     let reply = Self::reply(&self.edges, node, id as usize, support, &bounds);
-                    if self.options.packed_keys {
-                        store_packed_reply(
-                            replies, &mut self.memory, self.keys.read(id as usize, &node.key), reply.mv,
-                        )?;
-                    } else {
-                        replies.try_reserve(1).map_err(|_| Stop::Allocation)?;
-                        replies.entry(self.keys.owned(id as usize, &node.key)).or_insert(reply.mv);
-                    }
+                    self.keys.store_reply(replies, &mut self.memory, id as usize, &node.key, reply.mv)?;
                     follow(reply.target)?;
                 }
             }

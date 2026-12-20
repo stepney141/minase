@@ -64,24 +64,22 @@ fn run(args: &[std::ffi::OsString], out: &mut impl Write) -> Result<ExitCode, Bo
             let dir = Path::new(dir);
             let manifest = Manifest::read(dir)?;
             let rows = checker::count_exits(dir, &manifest)?;
-            writeln!(out, "ply,ply_exits,line_reach_exits")?;
+            writeln!(out, "ply,ply_exits,line_reach_exits,added_exits")?;
             let mut totals = [0_u128; 3];
-            for (&ply, [old, new, both]) in rows.plies.iter().zip(rows.counts) {
-                writeln!(out, "{ply},{old},{new}")?;
+            for (&ply, [old, new, added]) in rows.plies.iter().zip(rows.counts) {
+                writeln!(out, "{ply},{old},{new},{added}")?;
                 totals[0] += old as u128;
                 totals[1] += new as u128;
-                totals[2] += both as u128;
+                totals[2] += added as u128;
             }
-            let [old, new, both] = totals;
+            let [old, new, added] = totals;
             send(out, &json!({
                 "plies": rows.plies.len(),
                 "certificates": manifest.certificates.len(),
                 "diagnostic": manifest.upper.is_none(),
                 "ply_exits": old,
                 "line_reach_exits": new,
-                "added_exits": new - both,
-                "removed_exits": old - both,
-                "net_change": (new as i128) - (old as i128),
+                "added_exits": added,
             }))?;
         }
         [command, dir] => {

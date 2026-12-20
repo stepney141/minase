@@ -10,7 +10,7 @@ use crate::graph::{
 use crate::hints::HintMode;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::generation_resources::{Array, GraphResources, Keys, store_packed_reply};
+use crate::generation_resources::{Array, GraphResources, Keys};
 use crate::resources::{Memory, hash_bytes};
 
 type Id = usize;
@@ -142,13 +142,13 @@ struct Node<B: Board> {
     arrival: Ply,
     key: Option<Rc<B::Key>>,
     grace: Option<Box<B::Cursor>>,
-    parents: Array<Id, 8>,
+    parents: Vec<Id>,
     reply: Option<Reply<B::Move>>,
     won: bool,
 }
 
 struct TimedVertex {
-    children: Array<Id, 8>,
+    children: Vec<Id>,
     held_until: Option<Ply>,
 }
 
@@ -264,11 +264,11 @@ pub(crate) fn generate<B: Board>(
     search.stats.resources = search.resources();
 
     let mut replies = HashMap::new();
-    if !matches!(end, SearchEnd::Stopped(_)) && options.packed_keys {
+    if !matches!(end, SearchEnd::Stopped(_)) {
         for (id, node) in search.nodes.iter().enumerate() {
             if let Some(reply) = &node.reply
-                && let Err(stop) = store_packed_reply(
-                    &mut replies, &mut search.memory, search.keys.read(id, &node.key), reply.selected,
+                && let Err(stop) = search.keys.store_reply(
+                    &mut replies, &mut search.memory, id, &node.key, reply.selected,
                 )
             {
                 end = SearchEnd::Stopped(stop);
@@ -276,23 +276,8 @@ pub(crate) fn generate<B: Board>(
                 break;
             }
         }
+        search.observe(table_bytes::<Rc<B::Key>, B::Move>(replies.capacity()));
         search.stats.resources.peak_bytes = search.memory.peak;
-    } else if !matches!(end, SearchEnd::Stopped(_)) {
-        let count = search
-            .nodes
-            .iter()
-            .filter(|node| node.reply.is_some())
-            .count();
-        if replies.try_reserve(count).is_err() {
-            end = SearchEnd::Stopped(Stop::Allocation);
-        } else {
-            search.observe(table_bytes::<Rc<B::Key>, B::Move>(replies.capacity()));
-            for (id, node) in search.nodes.iter().enumerate() {
-                if let Some(reply) = &node.reply {
-                    replies.entry(search.keys.owned(id, &node.key)).or_insert(reply.selected);
-                }
-            }
-        }
     }
     Generated {
         end,
@@ -377,7 +362,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         let key = self.keys.insert(&mut self.memory, state.key, id, merge)?;
         if let Some(timed) = &mut self.timed {
             timed.vertices.push(TimedVertex {
-                children: Array::new(self.options.segmented),
+                children: Vec::new(),
                 held_until,
             });
             timed.held += usize::from(held_until.is_some());
@@ -389,7 +374,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
             arrival: ply,
             key,
             grace: state.grace,
-            parents: Array::new(self.options.segmented),
+            parents: Vec::new(),
             reply: None,
             won: false,
         });
@@ -507,11 +492,8 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         observe_reply: &mut impl FnMut(&B::Key, Ply, B::Move),
         visits: &mut Visits,
     ) -> Result<(), Stop> {
-        let parents = std::mem::replace(
-            &mut self.nodes[winner].parents,
-            Array::new(self.options.segmented),
-        );
-        let bytes = parents.bytes();
+        let parents = take(&mut self.nodes[winner].parents);
+        let bytes = parents.capacity() * size_of::<Id>();
         let result = (|| {
             for &id in parents.iter() {
                 visits.charge(Stage::Propagation)?;
@@ -561,7 +543,11 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         observe_reply: &mut impl FnMut(&B::Key, Ply, B::Move),
         visits: &mut Visits,
     ) -> Result<(), Stop> {
-        self.nested_bytes += (remaining.capacity() + tried.capacity()) * size_of::<B::Move>();
+        // A stored list taken from a vertex for replacement is still live.
+        // Newly generated candidates are scratch until retained in the graph.
+        let already_retained = replacing && !self.options.regenerate_replies;
+        let remaining_bytes = remaining.capacity() * size_of::<B::Move>();
+        self.nested_bytes += remaining_bytes + tried.capacity() * size_of::<B::Move>();
         if let Some(timed) = &mut self.timed {
             timed.vertices[id].children.clear();
         }
@@ -601,11 +587,17 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
             if remaining.is_empty() {
                 let tried_bytes = tried.capacity() * size_of::<B::Move>();
                 self.memory.release(tried_bytes);
-                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>() + tried_bytes;
+                if already_retained {
+                    self.memory.release(remaining_bytes);
+                }
+                self.nested_bytes -= remaining_bytes + tried_bytes;
                 remaining = Vec::new();
             } else if self.options.regenerate_replies {
-                self.nested_bytes -= remaining.capacity() * size_of::<B::Move>();
+                self.nested_bytes -= remaining_bytes;
                 remaining = tried;
+            } else if !already_retained {
+                self.memory.check(remaining_bytes)?;
+                self.memory.add(remaining_bytes);
             }
             self.nodes[id].reply = Some(Reply {
                 selected: mv,
@@ -734,16 +726,16 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
 
     fn add_parent(&mut self, child: Id, parent: Id) -> Result<(), Stop> {
         let parents = &mut self.nodes[child].parents;
-        let old = parents.bytes();
-        parents.reserve(&mut self.memory, 1)?;
+        let old = parents.capacity();
+        self.memory.reserve_vec(parents, 1)?;
         parents.push(parent);
-        self.nested_bytes += parents.bytes() - old;
+        self.nested_bytes += (parents.capacity() - old) * size_of::<Id>();
         if let Some(timed) = &mut self.timed {
             let forward = &mut timed.vertices[parent].children;
-            let old = forward.bytes();
-            forward.reserve(&mut self.memory, 1)?;
+            let old = forward.capacity();
+            self.memory.reserve_vec(forward, 1)?;
             forward.push(child);
-            self.nested_bytes += forward.bytes() - old;
+            self.nested_bytes += (forward.capacity() - old) * size_of::<Id>();
         }
         self.observe(0);
         Ok(())

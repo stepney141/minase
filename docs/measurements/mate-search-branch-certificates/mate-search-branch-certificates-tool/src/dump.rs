@@ -1,6 +1,6 @@
 //! 探索終了時のグラフの記録。分岐の証明書ではない。
 //!
-//! 全整数は小端。先頭に `MSBCDUMP`（8バイト）、版（u32、1）、分岐手数
+//! 全整数は小端。先頭に `MSBCDUMP`（8バイト）、版（u32、2）、分岐手数
 //! （u64）、別の王手（証明書と同じ4バイト）、分岐直前の局面、頂点数（u32）、
 //! 探索の結果（1バイト。0=停止、1=閉じた、2=攻め方の勝ち）、入口を置く。
 //! 停止時は結果の直後に理由（1バイト。訪問、時間、頂点、辺、メモリの各上限、
@@ -13,12 +13,15 @@
 //! 有無（0/1）からなる。猶予つきの頂点は別々の番号を持ち、履歴は保存しない。
 //!
 //! 続く頂点の番号は出現順で0から始まる。局面、開いた辺だけをたどった最早の到着
-//! 手数（u64）、状態（0=未確定、1=攻め方の勝ち、2=出口。2の後に受理できる最早
-//! 手数 u64）、攻めの全王手を開いた印（0/1）、開いた辺の数（u32）と辺が続く。
+//! 手数（u64）、探索上の状態（0=未確定、1=攻め方の勝ち、2=出口で打ち切った）に、
+//! 出口になりうるかの印（0/1。1の後に受理できる最早手数 u64）が続く。
+//! 早く着いて展開した局面でも、遅く着けば出口になる場合はこの手数を記録する。
+//! その後に、全王手を開いた印（0/1）、開いた辺の数（u32）と辺を置く。
 //! 攻め方の勝ちに至る辺で列挙を省いた場合、全王手を開いた印は0にする。
 //! 辺は着手（4バイト）、応手の状態（0=その他、1=選択中、2=負け）、行き先を持つ。
 //! 行き先は0=格納した頂点（その番号 u32）、1=安全な終局、2=攻め方の勝ち、
-//! 3=格納しなかった出口（受理できる最早手数 u64 と局面）。未試行の辺は保存しない。
+//! 3=格納しなかった出口（受理できる最早手数 u64 と局面）。
+//! 行き先まで記録できなかった辺は、着手を試した場合も保存しない。
 
 use std::io::{self, Read, Write};
 
@@ -29,7 +32,7 @@ use crate::graph::{Ply, Stop};
 use crate::puzzle::{decode_move, encode_move};
 
 const MAGIC: [u8; 8] = *b"MSBCDUMP";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MASK_BYTES: usize = BOARD_SQUARE_COUNT.div_ceil(8);
 const POSITION_BYTES: usize = BOARD_SQUARE_COUNT + 3 + MASK_BYTES;
 const NO_SQUARE: u8 = BOARD_SQUARE_COUNT as u8;
@@ -146,7 +149,7 @@ impl End {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum State { Unresolved, AttackerWin, Exit(Ply) }
+pub enum State { Unresolved, AttackerWin, Exit }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reply { Other, Selected, Losing }
@@ -171,6 +174,7 @@ pub struct Vertex {
     pub position: PositionRecord,
     pub arrival: Ply,
     pub state: State,
+    pub earliest_exit: Option<Ply>,
     pub all_attacks_open: bool,
     pub edges: u32,
 }
@@ -202,11 +206,9 @@ pub fn write_header(output: &mut (impl Write + ?Sized), header: &Header) -> io::
 pub fn write_vertex(output: &mut (impl Write + ?Sized), vertex: &Vertex) -> io::Result<()> {
     vertex.position.write(output)?;
     output.write_all(&vertex.arrival.to_le_bytes())?;
-    match vertex.state {
-        State::Unresolved => output.write_all(&[0])?,
-        State::AttackerWin => output.write_all(&[1])?,
-        State::Exit(earliest) => { output.write_all(&[2])?; output.write_all(&earliest.to_le_bytes())?; }
-    }
+    let state = match vertex.state { State::Unresolved => 0, State::AttackerWin => 1, State::Exit => 2 };
+    output.write_all(&[state, u8::from(vertex.earliest_exit.is_some())])?;
+    if let Some(ply) = vertex.earliest_exit { output.write_all(&ply.to_le_bytes())?; }
     output.write_all(&[u8::from(vertex.all_attacks_open)])?;
     output.write_all(&vertex.edges.to_le_bytes())
 }
@@ -271,14 +273,21 @@ impl<R: Read> Reader<R> {
         if arrival < self.header.branch.ply { return Err(invalid("dump vertex precedes the departure")); }
         let state = match bytes::<1>(&mut self.input)?[0] {
             0 => State::Unresolved, 1 => State::AttackerWin,
-            2 if !position.grace() => State::Exit(u64::from_le_bytes(bytes(&mut self.input)?)),
+            2 => State::Exit,
             _ => return Err(invalid("invalid dump vertex state")),
+        };
+        let earliest_exit = if flag(bytes::<1>(&mut self.input)?[0])? {
+            if position.grace() { return Err(invalid("dump exit still has exhaustion grace")); }
+            Some(exit_ply(&mut self.input)?)
+        } else {
+            if state == State::Exit { return Err(invalid("dump exit has no arrival bound")); }
+            None
         };
         let all_attacks_open = flag(bytes::<1>(&mut self.input)?[0])?;
         let edges = u32::from_le_bytes(bytes(&mut self.input)?);
         self.vertices_left -= 1;
         self.edges_left = edges;
-        Ok(Some(Vertex { position, arrival, state, all_attacks_open, edges }))
+        Ok(Some(Vertex { position, arrival, state, earliest_exit, all_attacks_open, edges }))
     }
 
     pub fn edge(&mut self) -> io::Result<Edge> {
@@ -313,13 +322,19 @@ fn read_target(input: &mut impl Read, tag: u8, vertices: u32) -> io::Result<Targ
         1 => Ok(Target::SafeTerminal),
         2 => Ok(Target::AttackerWin),
         3 => {
-            let earliest = u64::from_le_bytes(bytes(input)?);
+            let earliest = exit_ply(input)?;
             let position = PositionRecord::read(input)?;
             if position.grace() { return Err(invalid("dump exit still has exhaustion grace")); }
             Ok(Target::Exit { earliest, position })
         }
         _ => Err(invalid("invalid dump edge target")),
     }
+}
+
+fn exit_ply(input: &mut impl Read) -> io::Result<Ply> {
+    let ply = u64::from_le_bytes(bytes(input)?);
+    if ply == Ply::MAX { return Err(invalid("invalid dump exit arrival")); }
+    Ok(ply)
 }
 
 fn read_move(input: &mut impl Read) -> io::Result<Move> {

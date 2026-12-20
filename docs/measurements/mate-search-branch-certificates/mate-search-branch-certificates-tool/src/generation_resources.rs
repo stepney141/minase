@@ -120,18 +120,6 @@ impl<T, const N: usize> Array<T, N> {
         }
     }
 
-    pub(crate) fn clear(&mut self) {
-        match self {
-            Self::Flat(vec) => vec.clear(),
-            Self::Segmented { chunks, len } => {
-                for chunk in chunks.iter_mut().take(len.div_ceil(N)) {
-                    chunk.clear();
-                }
-                *len = 0;
-            }
-        }
-    }
-
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         (0..self.len()).map(|index| &self[index])
     }
@@ -230,11 +218,33 @@ impl<K: PackedKey> Keys<K> {
         }
     }
 
-    pub(crate) fn owned(&self, vertex: usize, key: &Option<Rc<K>>) -> Rc<K> {
-        match self {
-            Self::Boxed(_) => Rc::clone(key.as_ref().expect("boxed vertex key")),
-            Self::Packed(keys) => Rc::new(K::unpack(keys.encoding(vertex))),
+    pub(crate) fn store_reply<M>(
+        &self,
+        replies: &mut HashMap<Rc<K>, M>,
+        memory: &mut Memory,
+        vertex: usize,
+        boxed_key: &Option<Rc<K>>,
+        mv: M,
+    ) -> Result<(), Stop> {
+        let key = self.read(vertex, boxed_key);
+        if replies.contains_key(key.as_ref()) {
+            return Ok(());
         }
+        memory.reserve_map(replies, 1)?;
+        let key = match key {
+            Cow::Borrowed(_) => Rc::clone(boxed_key.as_ref().expect("boxed vertex key")),
+            Cow::Owned(key) => {
+                // Packed vertices need a separate key for the exported reply;
+                // boxed vertices share their existing key without allocating.
+                let bytes = key_bytes::<K>();
+                memory.check(bytes)?;
+                let key = Rc::new(key);
+                memory.add(bytes);
+                key
+            }
+        };
+        replies.insert(key, mv);
+        Ok(())
     }
 
     pub(crate) fn index_resources(&self) -> (usize, usize, usize) {
@@ -250,24 +260,6 @@ impl<K: PackedKey> Keys<K> {
             Self::Packed(keys) => keys.bytes.capacity() + keys.entries.capacity() * size_of::<(usize, Option<NonZeroUsize>)>(),
         }
     }
-}
-
-// Unlike boxed vertices, packed vertices need a new key allocation for each
-// exported reply. Keep those allocations in the budget until the graph drops.
-pub(crate) fn store_packed_reply<K: PackedKey, M>(
-    replies: &mut HashMap<Rc<K>, M>,
-    memory: &mut Memory,
-    key: Cow<'_, K>,
-    mv: M,
-) -> Result<(), Stop> {
-    if !replies.contains_key(key.as_ref()) {
-        memory.reserve_map(replies, 1)?;
-        let bytes = key_bytes::<K>();
-        memory.check(bytes)?;
-        replies.insert(Rc::new(key.into_owned()), mv);
-        memory.add(bytes);
-    }
-    Ok(())
 }
 
 pub(crate) fn reset_branch_high_water_marks() -> io::Result<()> {

@@ -9,14 +9,14 @@ use std::fmt::Display;
 use std::io::{self, Read};
 
 use mate_search_branch_certificates_tool::certificate::BranchId;
-use mate_search_branch_certificates_tool::dump::{BoardOnly, End, Reader, Reply, State, Target};
+use mate_search_branch_certificates_tool::dump::{BoardOnly, End, Reader, Reply, Target};
 use mate_search_branch_certificates_tool::graph::{Ply, Stop};
 use mate_search_branch_certificates_tool::puzzle::{Puzzle, format_move};
 use minase_core::{PositionBuilder, Square, to_sfen};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use closure::{Arc, Graph, Vertex};
+use closure::{Arc, Graph, NEVER, To, Vertex};
 
 #[derive(Serialize)]
 struct Failure { code: &'static str, ply: Option<Ply>, detail: String }
@@ -32,7 +32,7 @@ impl Failure {
     fn referee(ply: Ply, stop: Stop) -> Self { Self::new("public_referee_disagrees", Some(ply), stop.code()) }
 }
 
-const MATCHING_RULE: &str = "Match only the 144 square occupants, including promotion, and the turn. Count an intersecting public reply position once; any corresponding stored vertex opening the public move counts as a match. First misses use public BFS order among intersecting reply positions. For arrivals take the minimum across full generated positions and incoming edges to unallocated exits. Count distinct projected exit positions, but count stored vertices outside the public set or reachable from a losing reply by vertex id, with joins counted once. Neither referee replay nor opened-graph closure merges different full states.";
+const MATCHING_RULE: &str = "Match only the 144 square occupants, including promotion, and the turn. Count an intersecting public reply position once if any corresponding vertex recorded that reply and its destination. First misses use public BFS order among intersecting reply positions. For arrivals take the minimum across full generated positions and incoming edges to unallocated exits. Count distinct projected positions that can be used as exits; count vertices outside the public set or reachable only through a losing reply by vertex id. Neither referee replay nor opened-graph closure merges different full states.";
 
 pub(crate) fn run(
     puzzle: &Puzzle,
@@ -47,11 +47,14 @@ pub(crate) fn run(
         "matching_rule": MATCHING_RULE,
         "public": { "format": "cp9", "sha256": stream.sha256, "checksum_matched": checksum.map(|s| s == stream.sha256),
             "vertices": null, "replies": null, "horizon_after_departure": null,
+            "required_horizon_after_departure": null, "required_range_covered": null,
             "wire_reconstructed": null, "referee_replayed": null, "legal_replies": null, "all_attacks_covered": null },
         "opened_replies": null, "vertices": null, "exits": null, "earliest_arrival": null, "closed_set": null,
     });
     let result = (|| {
-        if checksum.is_some_and(|expected| expected != stream.sha256) {
+        let expected = checksum.ok_or_else(|| Failure::new("missing_public_checksum", None,
+            "provide the independently confirmed digest of the uncompressed stream with --public-sha256"))?;
+        if expected != stream.sha256 {
             return Err(Failure::new("public_checksum_mismatch", None, "the supplied checksum does not identify the input stream"));
         }
         let record = stream.record?;
@@ -67,20 +70,28 @@ pub(crate) fn run(
         ) {
             return Err(Failure::new("dump_branch_mismatch", Some(branch_id.ply), "departure or its full starting position differs from the audit puzzle"));
         }
+        let required = puzzle.deadline() + 1 - branch.ply;
+        report["public"]["required_horizon_after_departure"] = json!(required);
+        let insufficient = horizon.filter(|&h| Ply::from(h) < required).map(|h| {
+            Failure::new("insufficient_public_horizon", Some(branch.ply),
+                format!("public proof covers {h} plies after the departure; {required} are required"))
+        });
+        if insufficient.is_some() { report["public"]["required_range_covered"] = json!(false); }
         let trace = record.trace(&branch, &puzzle.audit_prefix());
         report["public"]["wire_reconstructed"] = json!(trace.is_ok());
         let trace = trace?;
         let replay = public::replay(&puzzle.board, &branch, &trace, horizon);
         report["public"]["referee_replayed"] = json!(replay.is_ok());
         replay?;
-        Ok(trace)
+        Ok((trace, insufficient))
     })();
-    let mut trace = match result {
-        Ok(trace) => trace,
+    let (mut trace, insufficient) = match result {
+        Ok(result) => result,
         Err(failure) => {
             if failure.code == "illegal_public_reply" { report["public"]["legal_replies"] = json!(false); }
             if matches!(failure.code, "illegal_public_reply" | "missing_public_continuation" | "public_line_loses") {
                 report["public"]["all_attacks_covered"] = json!(false);
+                report["public"]["required_range_covered"] = json!(false);
             }
             report["reason"] = json!(failure);
             return Ok(report);
@@ -88,6 +99,7 @@ pub(crate) fn run(
     };
     report["public"]["legal_replies"] = json!(true);
     report["public"]["all_attacks_covered"] = json!(true);
+    report["public"]["required_range_covered"] = json!(insufficient.is_none());
     let mut graph = Graph::default();
     let mut generated_exits = HashSet::new();
     let (end, root, attacker) = (dump.header().end, dump.header().root, dump.header().before.board().1);
@@ -98,7 +110,7 @@ pub(crate) fn run(
         let comparable = trace.get(key);
         let publicly_chosen = comparable.and_then(|node| node.reply);
         let attack = key.1 == attacker;
-        if matches!(vertex.state, State::Exit(_)) { generated_exits.insert(*key); }
+        if vertex.earliest_exit.is_some() { generated_exits.insert(*key); }
         // A public prefix exit is not a member of the expanded public set.
         if comparable.is_none_or(|node| node.exit) { outside += 1; }
         let mut opened = false;
@@ -114,10 +126,12 @@ pub(crate) fn run(
             node.generated.is_vertex = true;
             node.generated.opened |= opened;
         }
-        graph.vertices.push(Vertex { attack, all_attacks_open: vertex.all_attacks_open, state: vertex.state, end: graph.end()? });
+        graph.vertices.push(Vertex { attack, all_attacks_open: vertex.all_attacks_open, state: vertex.state,
+            earliest_exit: vertex.earliest_exit.unwrap_or(NEVER), end: graph.end()? });
     }
     dump.finish()?;
-    let [public_policy, any_policy] = graph.contains(root.map(Into::into), branch_id.ply);
+    let root = root.map(To::from);
+    let [public_policy, any_policy] = graph.contains(root, branch_id.ply);
     let mut comparable = 0_u32;
     let mut opened = 0_u32;
     let mut first = None;
@@ -163,12 +177,14 @@ pub(crate) fn run(
         }
         observations.push(if any_policy { "closed_set_in_stopped_graph" } else { "no_closed_set_in_stopped_graph" });
     }
-    report["comparison_established"] = json!(true);
-    report["reason"] = Value::Null;
+    // A shorter but verified public record still describes its own horizon.
+    // Its metrics are diagnostic observations, not an established comparison.
+    report["comparison_established"] = json!(insufficient.is_none());
+    report["reason"] = json!(insufficient);
     report["opened_replies"] = json!({ "comparable": comparable, "opened": opened,
         "fraction": (comparable != 0).then(|| f64::from(opened) / f64::from(comparable)), "first_unopened": first });
     report["vertices"] = json!({ "generated": graph.vertices.len(), "outside_public_set": outside,
-        "behind_losing_replies": graph.behind_losing_replies(), "generation_end": end.code() });
+        "behind_losing_replies": graph.behind_losing_replies(root), "generation_end": end.code() });
     report["exits"] = json!({ "both": both, "public_only": public_only, "generated_only": generated_only });
     report["earliest_arrival"] = json!({ "earlier": earlier, "same": same, "later": later,
         "largest_advance": earliest_by, "largest_delay": latest_by });

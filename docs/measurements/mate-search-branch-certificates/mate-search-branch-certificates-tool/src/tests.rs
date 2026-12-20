@@ -104,11 +104,177 @@ fn segmented_growth_preserves_offsets_and_checks_the_next_segment_before_allocat
 }
 
 #[test]
+fn pn_reply_table_growth_obeys_the_budget_in_both_key_layouts() {
+    use std::rc::Rc;
+
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
+    let sizes = pn::sizes::<Tiny>();
+    let graph_arrays = 4 * (sizes["vertex"].as_u64().unwrap() as usize
+        + sizes["edge"].as_u64().unwrap() as usize);
+    let map = 4 * (size_of::<(Rc<usize>, u8)>() + 1) + 16;
+    let key = 3 * size_of::<usize>();
+    for (packed_keys, arena) in [(false, 0), (true, size_of::<usize>() + 4 * 2 * size_of::<usize>())] {
+        // One graph index plus a separate reply table; only packed vertices
+        // need both an arena entry and a separately allocated emitted key.
+        let table_boundary = graph_arrays + map + if packed_keys { arena } else { key } + map;
+        let exact = table_boundary + if packed_keys { key } else { 0 };
+        let run = |budget| pn::generate(
+            &graph,
+            &pn_branch(&entry(), |_| None, false),
+            |_, _, _| {},
+            pn::Guide { hints: None, reply_candidates: None },
+            Options { packed_keys, ..Options::default() },
+            20,
+            &mut Visits::new(100).with_memory_budget(Some(budget), 0),
+        );
+        let denied = run(table_boundary - 1);
+        assert_eq!(denied.end, SearchEnd::Stopped(Stop::MemoryBudget));
+        assert_eq!(denied.stats.vertices, 1);
+        assert_eq!(denied.replies.capacity(), 0);
+        let permitted = run(exact);
+        assert_eq!(permitted.end, SearchEnd::Closed);
+        assert_eq!(permitted.replies.get(&1), Some(&1));
+        assert_eq!(permitted.stats.resources.peak_bytes, exact);
+    }
+}
+
+#[test]
+fn retained_reply_savings_are_visible_with_many_untried_replies() {
+    use crate::graph::PackedKey;
+
+    // 180 defending vertices each offer 231 replies, but only the first
+    // avoids an immediate loss. A narrow surviving line ends safely.
+    struct Wide;
+    const LAST: u16 = 360;
+
+    #[derive(Clone, Eq, Hash, PartialEq)]
+    struct Key([u16; 64]);
+
+    impl PackedKey for Key {
+        fn pack(&self, out: &mut [u8; 182]) -> usize {
+            out[..2].copy_from_slice(&self.0[0].to_le_bytes());
+            2
+        }
+
+        fn unpack(input: &[u8]) -> Self {
+            Self([u16::from_le_bytes(input.try_into().unwrap()); 64])
+        }
+    }
+
+    impl Board for Wide {
+        type Key = Key;
+        type Move = u8;
+        type Cursor = u16;
+
+        fn role(&self, key: &Key) -> Role {
+            if key.0[0] % 2 == 0 { Role::Attack } else { Role::Defend }
+        }
+        fn key(&self, cursor: &u16) -> Key { Key([*cursor; 64]) }
+        fn resume(&self, key: &Key, _: Option<&u16>) -> u16 { key.0[0] }
+        fn attacks(&self, _: &u16) -> Vec<u8> { vec![0] }
+        fn replies(&self, _: &u16) -> Vec<u8> { (0..=230).collect() }
+        fn can_capture_last_royal(&self, _: &u16) -> bool { false }
+        fn move_bytes(&self, mv: u8) -> [u8; 4] { [mv, 0, 0, 0] }
+
+        fn visit<T, C>(
+            &self,
+            cursor: &mut u16,
+            mv: u8,
+            context: &mut C,
+            _: impl Fn(&mut C) -> Result<(), Stop>,
+            ongoing: impl FnOnce(&mut u16, &mut C) -> Result<T, Stop>,
+        ) -> Result<Outcome<T>, Stop> {
+            if mv != 0 {
+                Ok(Outcome::AttackerWin)
+            } else if *cursor == LAST {
+                Ok(Outcome::SafeTerminal)
+            } else {
+                ongoing(&mut (*cursor + 1), context).map(Outcome::Ongoing)
+            }
+        }
+    }
+
+    let board = Wide;
+    let before = board.state(&0);
+    let pn_run = |options| pn::generate(
+        &board,
+        &Branch { before: &before, departure: 0, ply: 1, exit: |_: &Key| None },
+        |_, _, _| {},
+        pn::Guide { hints: None, reply_candidates: None },
+        options,
+        usize::from(LAST),
+        &mut Visits::new(200_000),
+    );
+    let base = Options::default();
+    let expected = pn_run(base);
+    assert_eq!(expected.end, SearchEnd::Closed);
+    assert_eq!(expected.stats.vertices, usize::from(LAST));
+    assert_eq!(expected.replies.len(), usize::from(LAST / 2));
+    for options in [
+        Options { segmented: true, ..base },
+        Options { packed_keys: true, ..base },
+        Options { regenerate_replies: true, ..base },
+    ] {
+        let candidate = pn_run(options);
+        assert_eq!(candidate.end, SearchEnd::Closed);
+        assert!(candidate.replies == expected.replies);
+        assert!(
+            candidate.stats.resources.peak_bytes <= expected.stats.resources.peak_bytes,
+            "segmented={}, packed={}, regenerated={}: {} > {}",
+            options.segmented, options.packed_keys, options.regenerate_replies,
+            candidate.stats.resources.peak_bytes, expected.stats.resources.peak_bytes,
+        );
+    }
+
+    let retro_run = |regenerate_replies| retro::generate(
+        &board,
+        &Branch { before: &before, departure: 0, ply: 1, exit: |_: &Key| None },
+        |_, _, _| {},
+        Options { regenerate_replies, ..base },
+        None,
+        usize::from(LAST),
+        &mut Visits::new(200_000),
+    );
+    let stored = retro_run(false);
+    let regenerated = retro_run(true);
+    assert_eq!(stored.end, SearchEnd::Closed);
+    assert_eq!(regenerated.end, SearchEnd::Closed);
+    assert!(
+        regenerated.stats.resources.peak_bytes < stored.stats.resources.peak_bytes,
+        "regenerated {} >= stored {}",
+        regenerated.stats.resources.peak_bytes, stored.stats.resources.peak_bytes,
+    );
+}
+
+#[test]
+fn retro_segments_only_large_arrays_not_per_vertex_adjacency() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Safe)]),
+    ]);
+    let result = retro::generate(
+        &graph,
+        &branch(&entry(), |_| None),
+        |_, _, _| {},
+        Options { exit: ExitMode::Timed, segmented: true, ..Options::default() },
+        None,
+        20,
+        &mut Visits::new(100),
+    );
+    assert_eq!(result.end, SearchEnd::Closed);
+    let r = result.stats.resources;
+    assert_eq!(r.edges_len, 2);
+    // A single forward link and its reverse, each in a small Vec.
+    assert_eq!(r.edges_capacity, 8);
+}
+
+#[test]
 fn compact_key_uses_the_complete_position_and_round_trips_it() {
     use crate::graph::PackedKey;
     use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
 
-    let position = |side, file, deferred, lion| {
+    let position = |side, file, deferred, lion, extra| {
         let mut builder = PositionBuilder::new(side);
         let pawn = Square::new(file, 8).unwrap();
         for (square, color, kind) in [
@@ -121,6 +287,9 @@ fn compact_key_uses_the_complete_position_and_round_trips_it() {
         if deferred {
             builder.mark_promotion_deferred(pawn).unwrap();
         }
+        if let Some(piece) = extra {
+            builder.put(Square::new(5, 5).unwrap(), piece).unwrap();
+        }
         let mut position = builder.finish().unwrap();
         if lion {
             position.set_lion_capture(Square::new(3, 3)).unwrap();
@@ -128,11 +297,16 @@ fn compact_key_uses_the_complete_position_and_round_trips_it() {
         crate::chu::Key::from_position(&position)
     };
     let distinct = [
-        position(Color::Black, 5, false, false),
-        position(Color::Black, 6, false, false),
-        position(Color::White, 5, false, false),
-        position(Color::Black, 5, false, true),
-        position(Color::Black, 5, true, false),
+        position(Color::Black, 5, false, false, None),
+        position(Color::Black, 6, false, false, None),
+        position(Color::White, 5, false, false, None),
+        position(Color::Black, 5, false, true, None),
+        position(Color::Black, 5, true, false, None),
+        // A natural dragon king and a promoted rook move alike, but are
+        // distinct positions. Replacing just the piece kind differs as well.
+        position(Color::Black, 5, false, false, PieceCode::new(Color::White, PieceKind::DragonKing)),
+        position(Color::Black, 5, false, false, PieceCode::new_promoted(Color::White, PieceKind::DragonKing)),
+        position(Color::Black, 5, false, false, PieceCode::new(Color::White, PieceKind::DragonHorse)),
     ];
     let mut encodings = Vec::new();
     for key in distinct {
@@ -205,7 +379,7 @@ fn memory_layouts_preserve_results_visits_and_replies_in_both_generators() {
                 let generated = if proof_numbers {
                     pn::generate(
                         &graph, &pn_branch(&before, |_| None, false), observe,
-                        pn::Guide { only_reply: |_: &usize| Ok(None), hints: Some(&hints), reply_candidates: None },
+                        pn::Guide { hints: Some(&hints), reply_candidates: None },
                         options, 20, &mut visits,
                     )
                 } else {
@@ -368,7 +542,6 @@ fn generators_stop_before_allocating_a_vertex_over_budget() {
         },
         |_, _, _| {},
         pn::Guide {
-            only_reply: |_: &usize| Ok(None),
             hints: None,
             reply_candidates: None,
         },
@@ -776,7 +949,6 @@ fn pn_candidate(
         &pn_branch(&entry(), exit, early_loses),
         |_, _, _| {},
         pn::Guide {
-            only_reply: |_: &usize| Ok(None),
             hints: None,
             reply_candidates: None,
         },
@@ -884,7 +1056,6 @@ fn pn_closing_opens_an_evasion_with_two_checks_before_a_reply_leaving_royal_capt
         &pn_branch(&entry(), |_| None, false),
         |_, _, mv| opened.push(mv),
         pn::Guide {
-            only_reply: |_: &usize| Ok(None),
             hints: None,
             reply_candidates: None,
         },
@@ -980,7 +1151,6 @@ fn pn_closing_uses_the_first_reply_with_the_fewest_checks() {
         &pn_branch(&entry(), |_| None, false),
         |_, _, _| {},
         pn::Guide {
-            only_reply: |_: &usize| Ok(None),
             hints: None,
             reply_candidates: None,
         },
@@ -1242,7 +1412,6 @@ fn a_hinted_reply_does_not_exclude_an_unhinted_escape() {
         &pn_branch(&entry(), |_| None, false),
         |_, _, _| {},
         pn::Guide {
-            only_reply: |_: &usize| Ok(None),
             hints: Some(&hints),
             reply_candidates: None,
         },
@@ -1303,7 +1472,6 @@ fn weak_proof_numbers_do_not_drop_an_attack_outside_the_shared_cycle() {
         &pn_branch(&entry(), |_| None, false),
         |_, _, _| {},
         pn::Guide {
-            only_reply: |_: &usize| Ok(None),
             hints: None,
             reply_candidates: None,
         },
@@ -1446,9 +1614,30 @@ fn proof_numbers_try_a_deferred_reply_if_all_evasions_lose() {
         (Attack, &[(0, To(1))]),
         (Defend, &[(1, Win), (NON_EVASION, Safe)]),
     ]);
-    let candidate = pn_candidate(&graph, |_| None, false, 100);
-    assert_eq!(candidate.end, SearchEnd::Closed);
+    let run = |regenerate_replies| {
+        let mut visits = Visits::new(100);
+        let mut opened = Vec::new();
+        let candidate = pn::generate(
+            &graph,
+            &pn_branch(&entry(), |_| None, false),
+            |_, _, mv| opened.push(mv),
+            pn::Guide { hints: None, reply_candidates: None },
+            Options { regenerate_replies, ..Options::default() },
+            20,
+            &mut visits,
+        );
+        (candidate, (visits.search, visits.propagation, visits.probe), opened)
+    };
+    let (stored, stored_visits, stored_opened) = run(false);
+    let (candidate, visits, opened) = run(true);
+    assert_eq!(stored.end, SearchEnd::Closed);
+    assert_eq!(candidate.end, stored.end);
     assert_eq!(candidate.replies.get(&1), Some(&NON_EVASION));
+    assert_eq!(candidate.replies, stored.replies);
+    assert_eq!(candidate.stats.vertices, stored.stats.vertices);
+    assert_eq!(visits, stored_visits);
+    assert_eq!(stored_opened, [1, NON_EVASION]);
+    assert_eq!(opened, stored_opened);
 }
 
 #[test]

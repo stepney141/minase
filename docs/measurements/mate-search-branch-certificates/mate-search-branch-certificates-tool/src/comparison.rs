@@ -15,7 +15,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use crate::certificate::{BranchId, Manifest};
+use crate::certificate::{BranchId, Manifest, digest_text};
 use crate::checker::{self, ProbeRequest};
 use crate::chu::Key;
 use crate::dump::PositionRecord;
@@ -136,6 +136,9 @@ fn run_trial(
     let mut row = solved.row;
     describe_branch(&mut row, branch_id.departure.0, deadline, campaign.sharing, &verifier);
     row["prior_certificate"] = json!(request.upto);
+    row["upto"] = json!(request.upto);
+    row["problem_sha256"] = json!(digest_text(problem));
+    row["manifest_certificate_count"] = json!(manifest.certificates.len());
     row["vertex_limit"] = json!(vertices);
     row["memory_budget_bytes"] = json!(campaign.memory_budget);
     row["diagnostic"] = json!(diagnostic);

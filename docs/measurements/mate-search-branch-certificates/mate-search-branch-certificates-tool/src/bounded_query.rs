@@ -18,7 +18,7 @@ use crate::bounded_check::{self, EntryError};
 use crate::bounded_rebuild::rebuild;
 use crate::certificate::{BranchId, CsvMove, Kind, Problem, TrialResult};
 use crate::chu::{Chu, Key};
-use crate::durable::{CandidateProof, Flags, require_certificate_policy};
+use crate::durable::{CandidateProof, Flags, executable_path, require_certificate_policy};
 use crate::graph::{Branch, Outcome, Ply, Stage, Stop, Visits};
 use crate::puzzle::{csv_move, format_move, parse_position};
 use crate::resources::Memory;
@@ -62,7 +62,8 @@ impl Settings {
             if repeated { return Err(format!("repeated option: {flag}").into()); }
         }
         require_certificate_policy(timed == Some(true), exits == Some(true))?;
-        Ok((flags, Self { query: query.ok_or("bounded requires --query")?,
+        let query = executable_path(&query.ok_or("bounded requires --query")?)?;
+        Ok((flags, Self { query,
             visits: visits.ok_or("bounded requires --visits")?, hash_mib: hash_mib.ok_or("bounded requires --hash-mib")?,
             rebuild_visits: rebuild_visits.ok_or("bounded requires --rebuild-visits")?, memory_budget }))
     }
@@ -255,6 +256,7 @@ pub(crate) fn attempt(
         "deadline_ply": deadline, "remaining": remaining, "visit_limit": settings.visits, "hash_mib": settings.hash_mib,
         "rebuild_visit_limit": settings.rebuild_visits, "memory_budget_bytes": settings.memory_budget,
         "fresh_query": null, "history_query": null});
+    crate::describe_generation_options(&mut row, None);
     let mut result = Attempt { proof: None, result: TrialResult::Unresolved, reason: String::new(), mate_plies: None, row: Value::Null };
     let start = bounded_check::departure(board, branch.before, branch.departure, &mut Visits::new(u64::MAX), Stage::Check);
     match start {

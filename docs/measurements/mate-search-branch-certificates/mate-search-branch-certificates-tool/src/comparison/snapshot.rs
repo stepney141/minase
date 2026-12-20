@@ -19,6 +19,7 @@ pub(crate) struct Node<'a, B: Board> {
     pub(crate) key: Cow<'a, B::Key>,
     pub(crate) grace: Option<&'a B::Cursor>,
     pub(crate) state: State,
+    pub(crate) earliest_exit: Option<crate::graph::Ply>,
     pub(crate) all_attacks_open: bool,
     pub(crate) opened_edges: u32,
 }
@@ -93,7 +94,7 @@ where
         let vertex = dump::Vertex {
             position: (sink.encode)(&node.key, node.grace.is_some()),
             arrival: branch.ply + u64::from(distance), state: node.state,
-            all_attacks_open: node.all_attacks_open,
+            earliest_exit: node.earliest_exit, all_attacks_open: node.all_attacks_open,
             edges: node.opened_edges,
         };
         dump::write_vertex(sink.output, &vertex)?;
