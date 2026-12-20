@@ -250,6 +250,7 @@ pub(crate) fn generate<B: Board>(
         edges_len: search.edges.len(),
         edges_capacity: search.edges.capacity(),
         stacked_edges: search.edges.len(),
+        opened_edges: search.stats.resources.opened_edges,
         index_len: search.index.len(),
         index_capacity: search.index.capacity(),
         index_bytes: hash_bytes::<Rc<B::Key>, Id>(search.index.capacity()),
@@ -674,6 +675,7 @@ impl<
                 return Err(Stop::RefereeState);
             }
             self.stats.edges += 1;
+            self.stats.resources.opened_edges += 1;
             direct = [mv];
             (direct.as_slice(), false, LOST)
         } else {
@@ -817,6 +819,7 @@ impl<
     }
 
     fn closing_rank(&self, child: &B::Cursor, ply: Ply) -> ReplyRank {
+        let mut known = false;
         if !self.board.has_grace(child) {
             let key = self.board.key(child);
             let exit = time(Work::Lookup, || (self.exit)(&key));
@@ -833,13 +836,13 @@ impl<
                     if matches!(node.timed, Timed::Held(q) | Timed::Terminal(q) if q <= ply) {
                         return ReplyRank::ExitOrTerminal;
                     }
-                    return ReplyRank::Known;
+                    known = true;
                 }
             } else if exit.is_some_and(|exit| exit.earliest <= ply) {
                 return ReplyRank::ExitOrTerminal;
             }
         }
-        ReplyRank::continuation(self.board, child, false)
+        ReplyRank::continuation(self.board, child, known)
     }
 
     fn open(&mut self, frame: &mut Frame<B>, edge_id: Id, visits: &mut Visits) -> Result<(), Stop> {
@@ -874,6 +877,7 @@ impl<
                 Ok((state, short_mate))
             },
         )?;
+        self.stats.resources.opened_edges += 1;
         let (landing, short_mate) = match outcome {
             Outcome::Ongoing((state, short_mate)) => (Landing::Ongoing(state), short_mate),
             Outcome::AttackerWin => (Landing::AttackerWin, false),

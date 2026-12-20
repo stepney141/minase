@@ -278,7 +278,7 @@ impl Trace {
             &mut visits,
         );
         let checked = (generated.end == crate::retro::SearchEnd::Closed).then(|| {
-            Verifier::default().check(
+            Verifier::default().check_with_hints(
                 board,
                 &Branch {
                     before: branch.before,
@@ -290,6 +290,8 @@ impl Trace {
                 Claim::Closed,
                 capacity,
                 &mut visits,
+                None,
+                generated.reply_resource_bytes(),
             )
         });
         Some(json!({

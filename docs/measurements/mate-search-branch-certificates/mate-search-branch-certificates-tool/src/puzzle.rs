@@ -47,7 +47,7 @@ impl Puzzle {
                 format!("puzzle contains {} moves, expected {expected}", line.len()).into(),
             );
         }
-        Self::replay(builder.finish()?, line, |_, mv| Ok(mv), true)
+        Self::replay(builder.finish()?, line, |_, mv| Ok(mv))
     }
 
     pub(crate) fn line(&self) -> impl Iterator<Item = InputResult<(usize, Move, String)>> + '_ {
@@ -75,7 +75,6 @@ impl Puzzle {
             initial,
             moves.split_whitespace().collect(),
             |position, token| Ok(usi::parse(position, token)?),
-            false,
         )
     }
 
@@ -83,7 +82,6 @@ impl Puzzle {
         initial: Position,
         tokens: Vec<T>,
         parse: impl Fn(&Position, T) -> InputResult<Move>,
-        require_checks: bool,
     ) -> InputResult<Self> {
         let len = tokens.len();
         if len == 0 {
@@ -110,10 +108,7 @@ impl Puzzle {
                     .or_insert(index as Ply);
             }
             let mut fresh = board.resume(&state.key, state.grace.as_deref());
-            if require_checks
-                && board.role(&state.key) == Role::Attack
-                && !board.attacks(&fresh).contains(&mv)
-            {
+            if board.role(&state.key) == Role::Attack && !board.attacks(&fresh).contains(&mv) {
                 return Err(format!("line move {ply} is not a legal check").into());
             }
             let status = fresh

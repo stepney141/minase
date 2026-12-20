@@ -116,6 +116,14 @@ struct Campaign {
     early_arrivals: EarlyArrivals,
 }
 
+impl Campaign {
+    fn retries_ply(&self, ply: Ply) -> bool {
+        self.retry_plies
+            .as_ref()
+            .is_none_or(|plies| plies.binary_search(&ply).is_ok())
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Attempt {
     deadline: Option<Ply>,
@@ -152,10 +160,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     if !campaign.trials.is_empty() && mode != "all" {
         return Err("--trials requires all mode".into());
     }
-    if campaign.retry_plies.is_some()
-        && (campaign.retry_visits.is_none() || !matches!(mode, "all" | "batch"))
-    {
-        return Err("--retry-plies requires --retry-visits and all or batch mode".into());
+    if campaign.retry_plies.is_some() && !matches!(mode, "all" | "batch") {
+        return Err("--retry-plies requires all or batch mode".into());
     }
     if matches!(mode, "list" | "line") {
         let [path] = args else {
@@ -336,6 +342,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 early_arrivals: campaign.early_arrivals,
                 memory_budget: campaign.memory_budget,
             };
+            resources::reset_branch_high_water_marks()?;
             let mut row = if let Some((records, prefix)) = &mut audit {
                 let record = records
                     .remove(&(ply, encode_move(departure)))
@@ -371,10 +378,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if row["result"] != "verified" {
                 if limit == visits
                     && campaign.retry_visits.is_some()
-                    && campaign
-                        .retry_plies
-                        .as_ref()
-                        .is_none_or(|plies| plies.binary_search(&ply).is_ok())
+                    && campaign.retries_ply(ply)
                 {
                     retry.push((ply, departure));
                 } else if !campaign.trials.is_empty() {
@@ -413,7 +417,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 memory_budget: campaign.memory_budget,
                 ..Attempt::default()
             };
-            resources::reset_process_high_water_mark()?;
+            resources::reset_branch_high_water_marks()?;
             let mut row = solve(
                 board,
                 &branch,
@@ -625,6 +629,9 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
     }
     if options.pn_reply_order == PnReplyOrder::Closing && options.strategy != Strategy::ProofNumbers {
         return Err("--pn-reply-order closing requires --strategy pn".into());
+    }
+    if campaign.retry_plies.is_some() && campaign.retry_visits.is_none() {
+        return Err("--retry-plies requires --retry-visits".into());
     }
     if !campaign.trials.is_empty() && campaign.retry_visits.is_none() {
         return Err("--trials requires --retry-visits".into());
@@ -871,6 +878,7 @@ fn solve<B: Board>(
     let (result, reason) = if let Some(claim) = claim {
         let (checked, seconds) = measure(|| {
             let replies = |key: &B::Key| generated.replies.get(key).copied();
+            let reply_bytes = generated.reply_resource_bytes();
             if trial {
                 verifier.check_trial(
                     board,
@@ -880,6 +888,7 @@ fn solve<B: Board>(
                     vertices,
                     &mut visits,
                     hints,
+                    reply_bytes,
                 )
             } else {
                 verifier.check_with_hints(
@@ -890,6 +899,7 @@ fn solve<B: Board>(
                     vertices,
                     &mut visits,
                     Some((hints, options.reply_hints.checked())),
+                    reply_bytes,
                 )
             }
         });
@@ -946,8 +956,13 @@ fn solve<B: Board>(
             .resources
             .peak_bytes
             .max(prior_resource_peak)
-            .max(checked_stats.resource_peak_bytes)
+            .max(checked_stats.resources.peak_bytes)
     );
+    resources["verification"] = if claim.is_some() {
+        checked_stats.resources.report()
+    } else {
+        Value::Null
+    };
     resources["verifier_entries"] = json!(verifier.distinct());
     resources["verifier_bytes"] = json!(verifier.resource_bytes());
     resources["hints_entries"] = json!(hints.len());

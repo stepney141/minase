@@ -16,6 +16,10 @@ pub(crate) fn bytes() -> (usize, usize) {
     (CURRENT.load(Relaxed), PEAK.load(Relaxed))
 }
 
+pub(crate) fn reset_peak() {
+    PEAK.store(CURRENT.load(Relaxed), Relaxed);
+}
+
 fn added(bytes: usize) {
     let now = CURRENT.fetch_add(bytes, Relaxed) + bytes;
     PEAK.fetch_max(now, Relaxed);

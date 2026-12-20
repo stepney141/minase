@@ -153,11 +153,52 @@ fn article_31_r1_a_nonchecking_prefix_can_turn_a_disproof_into_a_repetition_win(
     );
 }
 
-// 閉路の生成には、R1で可逆となる通常の非捕獲手だけを使う。
-fn reversible_direct_move(position: &Position, mv: Move) -> bool {
+// 王手だけの履歴では、受け方の手番の既出局面は、開始局面を除けば王手の直後である。
+// 第8条の王手は第24条の同一局面なら有無も同じなので、非王手では4回目を作れない。
+// ここでは王手を掛けて引き分ける着手で、第21条第3項dの詰み回避を確かめる。
+#[test]
+fn articles_21_3_d_and_31_r1_a_checking_draw_averts_mate_but_cannot_win() {
+    let generator = MoveGenerator::new(Rules::JCSA.moves);
+    let mut retained = start("12/12/12/12/12/12/1P10/3k8/3bD7/1g10/12/K9r1 w");
+    let cycle = ["9i6l", "8i8h", "6l9i", "8h8i"];
+    // 黒の竜王は毎手、白玉9hに王手を掛ける。白の角は6lでは黒歩11gを狙い、
+    // 9iでは黒玉に王手を掛ける。よって双方の全着手が第31条R1の攻撃的着手となる。
+    // 6l9iの両王手を受ける途中の局面では、8hの竜王が白玉をすぐ取れるので詰まない。
+    for text in cycle.into_iter().cycle().take(8).chain(["9i6l", "8i9j"]) {
+        assert_eq!(
+            play_checking_cycle_move(&mut retained, &generator, text).1,
+            GameStatus::Ongoing
+        );
+    }
+    let mut fresh = start("12/12/12/12/12/12/1P10/3k8/12/1g1D8/12/K5b3r1 w");
+    assert_eq!(retained.position(), fresh.position());
+    assert!(!wins_within(&mut fresh, &generator, MAX_PLIES));
+    assert!(!wins_within(&mut retained, &generator, MAX_PLIES));
+
+    // 白の6l9iは角と2lの飛車による両王手。黒玉12lの逃げ升は白金11jと
+    // 飛車が押さえ、9jの竜王では両方の王手を防げず、角9iに遮られて白玉も取れない。
+    // 履歴なしなら第21条第3項により詰みである。履歴を保つと、竜王の9j8iで
+    // 12可逆手目に開始局面の4回目を迎え、双方の攻撃継続により引き分ける。
+    // 同項dではこの着手が詰みの逃れになるが、攻め方の勝ちにはならない。
+    assert_eq!(
+        play_usi(&mut fresh, "6l9i").1,
+        GameStatus::Finished(GameResult::Win {
+            winner: Color::White,
+            reason: WinReason::Mate,
+        })
+    );
+    assert_eq!(play_usi(&mut retained, "6l9i").1, GameStatus::Ongoing);
+    assert!(!wins_within(&mut retained, &generator, MAX_PLIES - 1));
+    assert_eq!(
+        play_checking_cycle_move(&mut retained, &generator, "9j8i").1,
+        GameStatus::Finished(REPETITION_DRAW)
+    );
+}
+
+// 閉路の生成には、R1で可逆となる手だけを使う。捕獲のないじっとも含む。
+fn reversible_move(position: &Position, mv: Move) -> bool {
     !mv.promote
-        && mv.mid.is_none()
-        && position.piece_at(mv.to).is_none()
+        && position.captured_squares(mv) == [None; 2]
         && !matches!(
             position.piece_at(mv.from).and_then(|piece| piece.kind()),
             Some(PieceKind::Pawn | PieceKind::Lance)
@@ -171,12 +212,12 @@ fn play_checking_cycle_move(
 ) -> (Move, GameStatus) {
     let mv = usi::parse(game.position(), text).unwrap();
     assert!(
-        reversible_direct_move(game.position(), mv),
-        "{text} is not reversible"
-    );
-    assert!(
         candidates(game, generator).contains(&mv),
         "{text} is not an allowed move in a checking history"
+    );
+    assert!(
+        reversible_move(game.position(), mv),
+        "{text} is not reversible"
     );
     (mv, game.play(mv).unwrap())
 }
@@ -236,7 +277,7 @@ fn random_reversible(
     rng: &mut XorShift64,
 ) -> Option<Move> {
     let mut moves = candidates(game, generator);
-    moves.retain(|&mv| reversible_direct_move(game.position(), mv));
+    moves.retain(|&mv| reversible_move(game.position(), mv));
     moves.sort_unstable_by_key(|mv| (mv.from.dense_index(), mv.to.dense_index()));
     NonZeroUsize::new(moves.len()).map(|len| moves[rng.index(len)])
 }
@@ -263,8 +304,8 @@ fn random_cycle(
     };
     let returning = [reverse(first), reverse(second)];
     for mv in returning {
-        if !reversible_direct_move(game.position(), mv)
-            || !candidates(game, generator).contains(&mv)
+        if !candidates(game, generator).contains(&mv)
+            || !reversible_move(game.position(), mv)
             || game.play(mv).unwrap() != GameStatus::Ongoing
         {
             return None;
@@ -335,6 +376,14 @@ fn article_31_r1_disproof_is_monotone_in_sampled_checking_histories() {
             cycle: &[
                 "2e1e", "1c2c", "1e2e", "2c1b", "2e1e", "1b2b", "1e2e", "2b1c",
             ],
+            repetition: REPETITION_ATTACKER_LOSS,
+        },
+        Sample {
+            sfen: "12/12/12/6k+eN3/12/12/12/12/12/p11/2K9/12 w",
+            // 第8条・第12条: じっとの後、黒獅子4dは白太子5dと白玉6d（または6e）
+            // を1手で取れる。白は玉を7筋へ逃がせるが、この閉路では王手を放置する。
+            // 移した白玉は黒駒を取れない。太子が既に獅子を狙う利きはR1で数えない。
+            cycle: &["6d6e", "4d4e4d", "6e6d", "4d4e4d"],
             repetition: REPETITION_ATTACKER_LOSS,
         },
     ];

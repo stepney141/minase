@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::io;
 use std::mem::size_of;
@@ -57,14 +57,7 @@ impl Memory {
         if required <= old {
             return Ok(());
         }
-        // Match Vec's amortized growth, including its minimum nonzero capacity.
-        let minimum = match size_of::<T>() {
-            1 => 8,
-            2..=1024 => 4,
-            _ => 1,
-        };
-        let new = required.max(old.saturating_mul(2)).max(minimum);
-        self.reserve_vec_exact(vec, new)
+        self.reserve_vec_exact(vec, grown_capacity::<T>(old, required))
     }
 
     pub(crate) fn reserve_vec_exact<T>(
@@ -80,6 +73,21 @@ impl Memory {
         // Account for both allocations at the point where a resize may copy.
         self.add(vec.capacity() * size_of::<T>());
         self.release(old_bytes);
+        Ok(())
+    }
+
+    pub(crate) fn reserve_deque<T>(&mut self, deque: &mut VecDeque<T>) -> Result<(), Stop> {
+        let old = deque.capacity();
+        if deque.len() < old {
+            return Ok(());
+        }
+        let required = old.checked_add(1).ok_or(Stop::Allocation)?;
+        let new = grown_capacity::<T>(old, required);
+        self.check(new.checked_mul(size_of::<T>()).ok_or(Stop::Allocation)?)?;
+        deque.try_reserve_exact(new - deque.len())
+            .map_err(|_| Stop::Allocation)?;
+        self.add(deque.capacity() * size_of::<T>());
+        self.release(old * size_of::<T>());
         Ok(())
     }
 
@@ -111,6 +119,16 @@ impl Memory {
     }
 }
 
+fn grown_capacity<T>(old: usize, required: usize) -> usize {
+    // Match Rust's amortized growth, including its minimum nonzero capacity.
+    let minimum = match size_of::<T>() {
+        1 => 8,
+        2..=1024 => 4,
+        _ => 1,
+    };
+    required.max(old.saturating_mul(2)).max(minimum)
+}
+
 pub(crate) fn hash_bytes<K, V>(capacity: usize) -> usize {
     if capacity == 0 {
         0
@@ -133,6 +151,7 @@ pub(crate) struct GraphResources {
     pub(crate) edges_len: usize,
     pub(crate) edges_capacity: usize,
     pub(crate) stacked_edges: usize,
+    pub(crate) opened_edges: u64,
     pub(crate) index_len: usize,
     pub(crate) index_capacity: usize,
     pub(crate) index_bytes: usize,
@@ -149,8 +168,7 @@ impl GraphResources {
             "edges_len": self.edges_len,
             "edges_capacity": self.edges_capacity,
             "stacked_edges": self.stacked_edges,
-            // The entrance is the only vertex not created by an internal edge.
-            "opened_edges": self.vertices_len.saturating_sub(1),
+            "opened_edges": self.opened_edges,
             "index_len": self.index_len,
             "index_capacity": self.index_capacity,
             "index_bytes": self.index_bytes,
@@ -160,11 +178,14 @@ impl GraphResources {
     }
 }
 
-pub(crate) fn reset_process_high_water_mark() -> io::Result<()> {
+pub(crate) fn reset_branch_high_water_marks() -> io::Result<()> {
     const CLEAR_REFS: &str = "/proc/self/clear_refs";
     std::fs::write(CLEAR_REFS, b"5").map_err(|error| {
         io::Error::new(error.kind(), format!("resetting VmHWM via {CLEAR_REFS}: {error}"))
-    })
+    })?;
+    #[cfg(feature = "alloc-diagnostics")]
+    crate::alloc_diagnostics::reset_peak();
+    Ok(())
 }
 
 pub(crate) fn sample_process(row: &mut Value) -> io::Result<()> {

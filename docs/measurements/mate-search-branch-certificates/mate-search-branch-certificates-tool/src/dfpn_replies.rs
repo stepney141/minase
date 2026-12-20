@@ -14,8 +14,9 @@ use crate::graph::{Board, Branch, Ply, Visits};
 use crate::hints::{HintMode, Hints};
 use crate::pn;
 use crate::puzzle::{Puzzle, csv_move};
+use crate::resources;
 use crate::retro::{Frontier, Options, PnStall, ReplyOrder, SearchEnd, Strategy};
-use crate::verify::{Claim, Rejection, Verifier};
+use crate::verify::{CheckResources, Claim, Rejection, Verifier};
 use crate::{measure, utf8};
 
 type InputResult<T> = Result<T, Box<dyn Error>>;
@@ -97,6 +98,7 @@ pub(crate) fn run(args: &[OsString]) -> InputResult<()> {
     let departure = csv_move(utf8(departure)?)?;
     let board = &puzzle.board;
     let branch = puzzle.branch(board, ply, departure, false)?;
+    resources::reset_branch_high_water_marks()?;
     let mut entry = board.resume(&branch.before.key, branch.before.grace.as_deref());
     if entry.play(branch.departure)? != GameStatus::Ongoing {
         return Err("reply dump requires a continuing branch entrance".into());
@@ -110,28 +112,32 @@ pub(crate) fn run(args: &[OsString]) -> InputResult<()> {
     // later reached the entrance through another path.
     replies.insert(board.key(&entry), reply);
 
-    let (independent, rejection) = check(
+    let (mut independent, rejection, independent_resources) = check(
         board,
         &branch,
         |key| replies.get(key).copied(),
         vertices,
         &mut visits,
+        None,
+        resources::hash_bytes::<Key, Move>(replies.capacity()),
     );
+    independent["resources"] = independent_resources.report();
     let map_size = replies.len();
-    let (completion, mut resources) =
+    let (completion, mut resources, completion_peak) =
         if complete && matches!(rejection, Some(Rejection::MissingReply { .. })) {
-            let (completion, resources) =
+            let (completion, resources, peak) =
                 complete_replies(&puzzle, &branch, replies, vertices, &mut visits)?;
-            (Some(completion), resources)
+            (Some(completion), resources, peak)
         } else {
-            let mut resources = crate::resources::GraphResources::default().report();
+            let mut resources = resources::GraphResources::default().report();
             resources["hints_entries"] = json!(0);
             resources["hints_bytes"] = json!(0);
-            (None, resources)
+            (None, resources, 0)
         };
+    resources["counted_peak_bytes"] = json!(completion_peak.max(independent_resources.peak_bytes));
     resources["verifier_entries"] = json!(0);
     resources["verifier_bytes"] = json!(0);
-    crate::resources::sample_process(&mut resources)?;
+    resources::sample_process(&mut resources)?;
     println!(
         "{}",
         json!({
@@ -156,10 +162,21 @@ fn check(
     reply: impl Fn(&Key) -> Option<Move>,
     vertices: usize,
     visits: &mut Visits,
-) -> (Value, Option<Rejection>) {
+    hints: Option<&mut Hints<Move>>,
+    reply_bytes: usize,
+) -> (Value, Option<Rejection>, CheckResources) {
     let before = visits.check;
     let (checked, seconds) = measure(|| {
-        Verifier::default().check(board, branch, reply, Claim::Closed, vertices, visits)
+        Verifier::default().check_with_hints(
+            board,
+            branch,
+            reply,
+            Claim::Closed,
+            vertices,
+            visits,
+            hints.map(|table| (table, false)),
+            reply_bytes,
+        )
     });
     let rejection = checked.result.err();
     let (reason, ply) = match rejection {
@@ -181,6 +198,7 @@ fn check(
             "seconds": seconds,
         }),
         rejection,
+        checked.stats.resources,
     )
 }
 
@@ -190,7 +208,7 @@ fn complete_replies(
     replies: Replies,
     vertices: usize,
     visits: &mut Visits,
-) -> InputResult<(Value, Value)> {
+) -> InputResult<(Value, Value, usize)> {
     let mut hints = Hints::new();
     for (check, reply) in puzzle.line_replies() {
         hints.add(check, reply).map_err(|stop| stop.code())?;
@@ -245,10 +263,17 @@ fn complete_replies(
             |key| generated.replies.get(key).copied(),
             vertices,
             visits,
+            Some(&mut hints),
+            generated.reply_resource_bytes(),
         )
-        .0
     });
     let mut resources = generated.stats.resources.report();
+    let mut peak = generated.stats.resources.peak_bytes;
+    let checked = checked.map(|(mut row, _, checked_resources)| {
+        peak = peak.max(checked_resources.peak_bytes);
+        row["resources"] = checked_resources.report();
+        row
+    });
     resources["hints_entries"] = json!(hints.len());
     resources["hints_bytes"] = json!(hints.resource_bytes());
     Ok((
@@ -261,6 +286,7 @@ fn complete_replies(
             "check": checked,
         }),
         resources,
+        peak,
     ))
 }
 

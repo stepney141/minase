@@ -122,6 +122,11 @@ impl<B: Board> Generated<B> {
         table_bytes::<Rc<B::Key>, B::Move>(self.replies.capacity())
             + self.replies.len() * key_bytes::<B::Key>()
     }
+
+    pub(crate) fn reply_resource_bytes(&self) -> usize {
+        hash_bytes::<Rc<B::Key>, B::Move>(self.replies.capacity())
+            + self.replies.len() * key_bytes::<B::Key>()
+    }
 }
 
 struct Reply<M> {
@@ -161,7 +166,9 @@ pub(crate) enum ReplyRank {
 
 impl ReplyRank {
     pub(crate) fn continuation<B: Board>(board: &B, child: &B::Cursor, known: bool) -> Self {
-        if known {
+        if board.can_capture_last_royal(child) {
+            Self::LeavesCapture
+        } else if known {
             Self::Known
         } else {
             Self::Checks(board.attacks(child).len())
@@ -656,9 +663,6 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         } else if incumbent.is_some_and(|best| best <= ReplyRank::Known) {
             return None;
         }
-        if self.board.can_capture_last_royal(child) {
-            return Some(ReplyRank::LeavesCapture);
-        }
         Some(ReplyRank::continuation(self.board, child, known.is_some()))
     }
 
@@ -726,6 +730,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
             edges_len,
             edges_capacity,
             stacked_edges: self.stacked_edges,
+            opened_edges: self.stats.edges,
             index_len: self.index.len(),
             index_capacity: self.index.capacity(),
             index_bytes: hash_bytes::<Rc<B::Key>, Id>(self.index.capacity()),

@@ -43,8 +43,35 @@ pub(crate) struct CheckStats {
     pub(crate) deadline_leaves: u64,
     pub(crate) deepest_ply: Ply,
     pub(crate) peak_bytes: usize,
-    pub(crate) resource_peak_bytes: usize,
+    pub(crate) resources: CheckResources,
     pub(crate) temporary_hint_bytes: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct CheckResources {
+    reply_bytes: usize,
+    pending_capacity: usize,
+    pending_bytes: usize,
+    seen_len: usize,
+    seen_capacity: usize,
+    seen_bytes: usize,
+    key_bytes: usize,
+    pub(crate) peak_bytes: usize,
+}
+
+impl CheckResources {
+    pub(crate) fn report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "reply_bytes": self.reply_bytes,
+            "pending_capacity": self.pending_capacity,
+            "pending_bytes": self.pending_bytes,
+            "seen_len": self.seen_len,
+            "seen_capacity": self.seen_capacity,
+            "seen_bytes": self.seen_bytes,
+            "key_bytes": self.key_bytes,
+            "counted_peak_bytes": self.peak_bytes,
+        })
+    }
 }
 
 pub(crate) struct Checked {
@@ -65,6 +92,7 @@ struct Queue<B: Board> {
     grace_count: usize,
     claim: Claim,
     capacity: usize,
+    memory: Memory,
     stats: CheckStats,
 }
 
@@ -235,7 +263,7 @@ impl<K: Eq + Hash> Verifier<K> {
         capacity: usize,
         visits: &mut Visits,
     ) -> Checked {
-        self.check_with_hints(board, branch, reply, claim, capacity, visits, None)
+        self.check_with_hints(board, branch, reply, claim, capacity, visits, None, 0)
     }
 
     // Trials check against the sweep's proofs without publishing witnesses or hints.
@@ -248,10 +276,15 @@ impl<K: Eq + Hash> Verifier<K> {
         capacity: usize,
         visits: &mut Visits,
         hints: &Hints<B::Move>,
+        reply_bytes: usize,
     ) -> Checked {
-        let mut queue = Queue::new(claim, capacity);
+        let memory = Memory::new(
+            visits.memory_budget,
+            reply_bytes + self.resource_bytes() + hints.resource_bytes(),
+        );
+        let mut queue = Queue::new(claim, capacity, memory);
         let result = queue.run(board, branch, replies, self, visits, None);
-        queue.stats.resource_peak_bytes = self.resource_bytes() + hints.resource_bytes();
+        queue.stats.resources = queue.resources(reply_bytes);
         Checked {
             result,
             stats: queue.stats,
@@ -267,27 +300,32 @@ impl<K: Eq + Hash> Verifier<K> {
         capacity: usize,
         visits: &mut Visits,
         mut hints: Option<(&mut Hints<B::Move>, bool)>,
+        reply_bytes: usize,
     ) -> Checked {
-        let mut queue = Queue::new(claim, capacity);
+        let memory = Memory::new(
+            visits.memory_budget,
+            reply_bytes
+                + self.resource_bytes()
+                + hints.as_ref().map_or(0, |(table, _)| table.resource_bytes()),
+        );
+        let mut queue = Queue::new(claim, capacity, memory);
         let collect = hints.as_ref().is_some_and(|(_, collect)| *collect);
         let mut from_branch = Hints::new();
-        let mut memory = Memory::new(
-            visits.memory_budget,
-            self.resource_bytes() + hints.as_ref().map_or(0, |(table, _)| table.resource_bytes()),
-        );
         let result = (|| {
-            queue.run(
+            let checked = queue.run(
                 board,
                 branch,
                 replies,
                 self,
                 visits,
                 collect.then_some(&mut from_branch),
-            )?;
+            );
+            queue.stats.resources = queue.resources(reply_bytes);
+            checked?;
             // Either both tables receive information from a checked branch or
             // neither does. Reserve the hint table before publishing witnesses.
             if let Some((table, true)) = hints.as_mut() {
-                table.prepare_extend(&from_branch, &mut memory)?;
+                table.prepare_extend(&from_branch, &mut queue.memory)?;
             }
             if self.sharing != Sharing::Off {
                 let timed = queue.stats.timed_shared_exits != 0
@@ -298,12 +336,12 @@ impl<K: Eq + Hash> Verifier<K> {
                         .next()
                         .is_some();
                 let reusable = matches!(claim, Claim::Closed).then_some((branch.ply, timed));
-                self.register(std::mem::take(&mut queue.seen), reusable, &mut memory)?;
+                self.register(std::mem::take(&mut queue.seen), reusable, &mut queue.memory)?;
             }
             Ok(())
         })();
         queue.stats.temporary_hint_bytes = from_branch.bytes();
-        queue.stats.resource_peak_bytes = memory.peak;
+        queue.stats.resources.peak_bytes = queue.memory.peak;
         if result.is_ok() && let Some((table, true)) = hints {
             table.extend(from_branch);
         }
@@ -336,9 +374,8 @@ impl<K: Eq + Hash> Verifier<K> {
             }
         }
         memory.reserve_map(&mut self.accepted, added)?;
-        let new_keys = added * key_bytes::<K>();
-        memory.check(new_keys)?;
-        memory.add(new_keys);
+        // The seen allocation remains live during the reserve. The keys it
+        // transfers are already counted, and inserting them allocates no key.
         for (key, ply) in seen {
             let witnesses = self.accepted.entry(key).or_default();
             if let Some(origin) = reusable {
@@ -352,14 +389,28 @@ impl<K: Eq + Hash> Verifier<K> {
 }
 
 impl<B: Board> Queue<B> {
-    fn new(claim: Claim, capacity: usize) -> Self {
+    fn new(claim: Claim, capacity: usize, memory: Memory) -> Self {
         Self {
             pending: VecDeque::new(),
             seen: HashMap::new(),
             grace_count: 0,
             claim,
             capacity,
+            memory,
             stats: CheckStats::default(),
+        }
+    }
+
+    fn resources(&self, reply_bytes: usize) -> CheckResources {
+        CheckResources {
+            reply_bytes,
+            pending_capacity: self.pending.capacity(),
+            pending_bytes: self.pending.capacity() * size_of::<Pending<B>>(),
+            seen_len: self.seen.len(),
+            seen_capacity: self.seen.capacity(),
+            seen_bytes: hash_bytes::<Rc<B::Key>, Ply>(self.seen.capacity()),
+            key_bytes: (self.seen.len() + self.grace_count) * key_bytes::<B::Key>(),
+            peak_bytes: self.memory.peak,
         }
     }
 
@@ -372,6 +423,7 @@ impl<B: Board> Queue<B> {
         visits: &mut Visits,
         mut hints: Option<&mut Hints<B::Move>>,
     ) -> Result<(), Rejection> {
+        self.memory.check(0)?;
         let mut before = board.resume(&branch.before.key, branch.before.grace.as_deref());
         let landing = travel(board, &mut before, branch.departure, visits, Stage::Check)?;
         self.receive(landing, branch.departure, branch.ply, branch, verifier)?;
@@ -386,28 +438,36 @@ impl<B: Board> Queue<B> {
         {
             let mut cursor = board.resume(&key, grace.as_deref());
             self.grace_count -= usize::from(grace.is_some());
-            match board.role(&key) {
-                Role::Attack => {
-                    for mv in board.attacks(&cursor) {
-                        let landing = travel(board, &mut cursor, mv, visits, Stage::Check)?;
+            let result = (|| {
+                match board.role(&key) {
+                    Role::Attack => {
+                        for mv in board.attacks(&cursor) {
+                            let landing = travel(board, &mut cursor, mv, visits, Stage::Check)?;
+                            self.stats.edges += 1;
+                            self.receive(landing, mv, ply + 1, branch, verifier)?;
+                        }
+                    }
+                    Role::Defend => {
+                        let mv = time(Work::Lookup, || replies(&key))
+                            .ok_or(Rejection::MissingReply { ply })?;
+                        let landing = match travel(board, &mut cursor, mv, visits, Stage::Check) {
+                            Err(Stop::IllegalMove) => return Err(Rejection::IllegalReply { ply }),
+                            other => other?,
+                        };
                         self.stats.edges += 1;
+                        if let Some(table) = &mut hints {
+                            table.add(last_move, mv)?;
+                        }
                         self.receive(landing, mv, ply + 1, branch, verifier)?;
                     }
                 }
-                Role::Defend => {
-                    let mv = time(Work::Lookup, || replies(&key))
-                        .ok_or(Rejection::MissingReply { ply })?;
-                    let landing = match travel(board, &mut cursor, mv, visits, Stage::Check) {
-                        Err(Stop::IllegalMove) => return Err(Rejection::IllegalReply { ply }),
-                        other => other?,
-                    };
-                    self.stats.edges += 1;
-                    if let Some(table) = &mut hints {
-                        table.add(last_move, mv)?;
-                    }
-                    self.receive(landing, mv, ply + 1, branch, verifier)?;
-                }
+                Ok(())
+            })();
+            if grace.is_some() {
+                drop(key);
+                self.memory.release(key_bytes::<B::Key>());
             }
+            result?;
         }
         Ok(())
     }
@@ -460,10 +520,15 @@ impl<B: Board> Queue<B> {
         if self.stats.vertices == self.capacity {
             return Err(Stop::VertexLimit.into());
         }
-        self.pending.try_reserve(1).map_err(|_| Stop::Allocation)?;
-        let key = Rc::new(state.key);
+        self.memory.reserve_deque(&mut self.pending)?;
         if merge {
-            self.seen.try_reserve(1).map_err(|_| Stop::Allocation)?;
+            self.memory.reserve_map(&mut self.seen, 1)?;
+        }
+        let bytes = key_bytes::<B::Key>();
+        self.memory.check(bytes)?;
+        let key = Rc::new(state.key);
+        self.memory.add(bytes);
+        if merge {
             self.seen.insert(Rc::clone(&key), ply);
         } else {
             self.grace_count += 1;

@@ -163,6 +163,124 @@ fn generators_stop_before_allocating_a_vertex_over_budget() {
 }
 
 #[test]
+fn vector_growth_counts_the_entire_new_region_against_the_budget() {
+    use crate::resources::Memory;
+
+    // Four u64s become eight: old 32 B + new 64 B, with another 17 B live.
+    for (budget, expected, capacity) in [(113, Ok(()), 8), (112, Err(Stop::MemoryBudget), 4)] {
+        let mut values = Vec::with_capacity(4);
+        values.extend([1_u64, 2, 3, 4]);
+        assert_eq!(
+            Memory::new(Some(budget), 49).reserve_vec(&mut values, 1),
+            expected,
+        );
+        assert_eq!(values.capacity(), capacity);
+    }
+}
+
+#[test]
+fn hash_table_growth_counts_the_entire_new_region_against_the_budget() {
+    use crate::resources::Memory;
+    use std::collections::HashMap;
+
+    // Four buckets become eight. A (u64, u64) and control byte per bucket,
+    // plus 16 control bytes per table, cost 84 B and 152 B. Another 17 B is live.
+    for (budget, expected, capacity) in [(253, Ok(()), 7), (252, Err(Stop::MemoryBudget), 3)] {
+        let mut values = HashMap::with_capacity(3);
+        values.extend([(0_u64, 1_u64), (1, 2), (2, 3)]);
+        assert_eq!(
+            Memory::new(Some(budget), 101).reserve_map(&mut values, 1),
+            expected,
+        );
+        assert_eq!(values.capacity(), capacity);
+    }
+}
+
+#[test]
+fn ordinary_and_trial_checks_stop_mid_graph_without_publishing() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Safe)]),
+    ]);
+    let before = entry();
+    let branch = branch(&before, |_| None);
+    let mut verifier = Verifier::new(Sharing::Exits);
+    let mut hints = Hints::new();
+    let reply = |key: &usize| (*key == 1).then_some(1);
+    let reply_bytes = 73;
+    // Allow one pending array, one seen table and one Rc<usize>, but not a second key.
+    let sizes = crate::verify::sizes::<Tiny>();
+    let one_key = 4 * sizes["pending"].as_u64().unwrap() as usize
+        + 4 * (sizes["seen_entry"].as_u64().unwrap() as usize + 1)
+        + 16
+        + 3 * size_of::<usize>();
+    let visits = || Visits::new(100).with_memory_budget(Some(reply_bytes + one_key), 0);
+    let checked = verifier.check_with_hints(
+        &graph,
+       &branch,
+       reply,
+       Claim::Closed,
+       20,
+       &mut visits(),
+       Some((&mut hints, true)),
+       reply_bytes,
+    );
+    let trial = verifier.check_trial(
+        &graph, &branch, reply, Claim::Closed, 20, &mut visits(), &hints, reply_bytes,
+    );
+    for result in [checked, trial] {
+        assert_eq!(result.result, Err(Rejection::Stopped(Stop::MemoryBudget)));
+        assert_eq!(result.stats.vertices, 1);
+        assert_eq!(result.stats.edges, 1);
+        assert_eq!(result.stats.resources.peak_bytes, reply_bytes + one_key);
+    }
+    assert_eq!(verifier.earliest_exit(&1, 1), None);
+    assert_eq!(verifier.distinct(), 0);
+    assert_eq!(hints.first(0, &[1]), None);
+}
+
+#[test]
+fn registering_a_checked_key_does_not_count_the_transferred_allocation_twice() {
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
+    let before = entry();
+    let sizes = crate::verify::sizes::<Tiny>();
+    // One queue of four entries and two four-bucket tables coexist just
+    // before registration. The single key moves from one table to the other.
+    let budget = 4 * sizes["pending"].as_u64().unwrap() as usize
+        + 4 * (sizes["seen_entry"].as_u64().unwrap() as usize + 1) + 16
+        + 4 * (sizes["shared_entry"].as_u64().unwrap() as usize + 1) + 16
+        + 3 * size_of::<usize>();
+    let mut visits = Visits::new(100).with_memory_budget(Some(budget), 0);
+    let mut verifier = Verifier::new(Sharing::Exits);
+    let checked = verifier.check(&graph, &branch(&before, |_| None), |_| Some(1), Claim::Closed, 20, &mut visits);
+    assert_eq!(checked.result, Ok(()));
+    assert_eq!(verifier.earliest_exit(&1, 1), Some(0));
+}
+
+#[test]
+fn opened_edges_include_a_join_an_exit_and_a_terminal() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(1)), (3, To(3)), (4, Safe)]),
+        (Defend, &[]),
+    ]);
+    let exit = |key: &usize| (*key == 3).then_some(0);
+    let before = entry();
+    let retro = retro::generate(
+        &graph, &branch(&before, exit), |_, _, _| {}, Options::default(), None, 20,
+        &mut Visits::new(100),
+    );
+    let pn = pn_candidate(&graph, exit, false, 100);
+    for result in [retro, pn] {
+        assert_eq!(result.end, SearchEnd::Closed);
+        // D1's reply creates A2. A2's three checks join D1, exit and end the game.
+        assert_eq!(result.stats.resources.opened_edges, 4);
+    }
+}
+
+#[test]
 fn closed_cycle_needs_no_terminal_leaf() {
     // The departing check reaches D1, whose reply reaches A2. Its only check returns to D1.
     let graph = Tiny(&[
@@ -341,6 +459,15 @@ fn usi_white_branch_is_rejected_when_the_attacker_captures_the_king() {
         &mut Visits::new(100),
     );
     assert_eq!(checked.result, Err(Rejection::AttackerWin { ply: 1 }));
+}
+
+#[test]
+fn usi_line_rejects_a_legal_nonchecking_attack_before_a_royal_capture() {
+    let input = "11k/8r3/8K3/12/12/12/12/12/12/12/12/12 w\n4b3b 4c3c 3b3c";
+    let Err(error) = crate::puzzle::Puzzle::from_usi(input) else {
+        panic!("accepted a legal but nonchecking first move");
+    };
+    assert_eq!(error.to_string(), "line move 1 is not a legal check");
 }
 
 #[test]
@@ -529,6 +656,33 @@ fn pn_closing_does_not_open_an_attacker_win_before_a_safe_terminal() {
 }
 
 #[test]
+fn pn_closing_opens_an_evasion_with_two_checks_before_a_reply_leaving_royal_capture() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(NON_EVASION, To(2)), (1, To(3))]),
+        (Attack, &[(u8::MAX, Win)]),
+        (Attack, &[(2, Safe), (3, Safe)]),
+    ]);
+    let mut opened = Vec::new();
+    let result = pn::generate(
+        &graph,
+        &pn_branch(&entry(), |_| None, false),
+        |_, _, mv| opened.push(mv),
+        pn::Guide {
+            only_reply: |_: &usize| Ok(None),
+            hints: None,
+            reply_candidates: None,
+        },
+        Options { pn_reply_order: PnReplyOrder::Closing, ..Options::default() },
+        20,
+        // Entrance, root, two ranking moves, and one opened reply.
+        &mut Visits::new(5),
+    );
+    assert_eq!(result.end, SearchEnd::Stopped(Stop::VisitLimit));
+    assert_eq!(opened, [1]);
+}
+
+#[test]
 fn pn_closing_ranking_stops_before_opening_a_reply_at_the_visit_limit() {
     let row = solve_pn_order(
         &pn_order_graph(),
@@ -645,6 +799,33 @@ fn pn_reply_order_validates_the_strategy_after_parsing_all_options() {
     );
     assert!(parse(&["--pn-reply-order", "closing"]).is_err());
     assert!(parse(&["--strategy", "pn", "--pn-reply-order", "evasions"]).is_err());
+}
+
+#[test]
+fn retry_plies_reject_zero_duplicates_empty_fields_and_nonnumeric_values() {
+    for text in ["0", "7,7", "", "1,,2", "x"] {
+        let args = ["--retry-visits", "10", "--retry-plies", text].map(std::ffi::OsString::from);
+        assert!(crate::parse_options(&args).is_err(), "{text:?}");
+    }
+}
+
+#[test]
+fn retry_plies_require_retry_visits_and_select_every_move_at_a_selected_ply() {
+    let missing = ["--retry-plies", "5,1"].map(std::ffi::OsString::from);
+    assert!(crate::parse_options(&missing).is_err());
+    let args = ["--retry-visits", "10", "--retry-plies", "5,1"].map(std::ffi::OsString::from);
+    let (campaign, _) = crate::parse_options(&args).unwrap();
+    let mut branches = [(5, 3), (3, 4), (1, 7), (5, 9)];
+    branches.sort_by_key(|&(ply, _)| ply);
+    let selected: Vec<_> = branches.into_iter().filter(|&(ply, _)| campaign.retries_ply(ply)).collect();
+    assert_eq!(selected, [(1, 7), (5, 3), (5, 9)]);
+}
+
+#[test]
+fn memory_budget_mib_rejects_conversion_overflow() {
+    let overflow = ((usize::MAX >> 20) + 1).to_string();
+    let args = ["--memory-budget-mib", &overflow].map(std::ffi::OsString::from);
+    assert!(crate::parse_options(&args).is_err());
 }
 
 #[test]
