@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1330 874" role="img" aria-labelledby="title description">
+<title id="title">評価関数の変更と棋力差</title>
+<desc id="description">19比較のうち12比較を示す。A型の出力部を変えた5比較と現行標準に挑んだ2比較では、感度分析の上限がすべて100 Eloを下回った。</desc>
+<rect width="1330" height="874" fill="white"/>
+<g font-family="Noto Sans CJK JP, Yu Gothic, sans-serif" font-size="18" fill="#162f40">
+<text x="28" y="40" text-anchor="start" font-size="27" font-weight="700" fill="#162f40">評価関数の変更と棋力差</text>
+<text x="28" y="72" text-anchor="start" font-size="18" font-weight="400" fill="#495c6f">点は推定値、横線は19比較の途中終了と打ち切りを考慮した感度分析の区間を示す。</text>
+<text x="28" y="112" text-anchor="start" font-size="17" font-weight="500" fill="#495c6f">比較した条件</text>
+<text x="412" y="112" text-anchor="middle" font-size="17" font-weight="500" fill="#495c6f">制限</text>
+<text x="1210" y="112" text-anchor="middle" font-size="17" font-weight="500" fill="#495c6f">推定値と区間（Elo）</text>
+<rect x="19" y="124" width="1292" height="34" fill="#eaf2f5"/>
+<text x="28" y="148" text-anchor="start" font-size="18" font-weight="700" fill="#162f40">現行標準を相手に直接対局</text>
+<text x="28" y="186" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">補正した第3世代</text>
+<text x="412" y="186" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="186" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">−57.5</text>
+<text x="1301" y="186" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−176.8〜+51.6</text>
+<line x1="508" x2="508" y1="158" y2="201" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="158" y2="201" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="158" y2="201" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="158" y2="201" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="158" y2="201" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="158" y2="201" stroke="#e6ecef" stroke-width="1"/>
+<line x1="523.3" x2="674.1" y1="180" y2="180" stroke="#096966" stroke-width="3"/>
+<line x1="523.3" x2="523.3" y1="175" y2="185" stroke="#096966" stroke-width="2"/>
+<line x1="674.1" x2="674.1" y1="175" y2="185" stroke="#096966" stroke-width="2"/>
+<circle cx="602" cy="180" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="229" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">教師30ファイルで学び補正量の半分を移す</text>
+<text x="412" y="229" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">10秒</text>
+<text x="1162" y="229" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">+4.4</text>
+<text x="1301" y="229" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−60.1〜+75.5</text>
+<line x1="508" x2="508" y1="201" y2="244" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="201" y2="244" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="201" y2="244" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="201" y2="244" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="201" y2="244" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="201" y2="244" stroke="#e6ecef" stroke-width="1"/>
+<line x1="600.3" x2="689.8" y1="223" y2="223" stroke="#096966" stroke-width="3"/>
+<line x1="600.3" x2="600.3" y1="218" y2="228" stroke="#096966" stroke-width="2"/>
+<line x1="689.8" x2="689.8" y1="218" y2="228" stroke="#096966" stroke-width="2"/>
+<circle cx="642.9" cy="223" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<rect x="19" y="244" width="1292" height="34" fill="#eaf2f5"/>
+<text x="28" y="268" text-anchor="start" font-size="18" font-weight="700" fill="#162f40">A型の出力部を変更</text>
+<text x="28" y="306" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">幅128に隠れ層を1段追加</text>
+<text x="412" y="306" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="306" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">−94.6</text>
+<text x="1301" y="306" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−232.6〜+25.8</text>
+<line x1="508" x2="508" y1="278" y2="321" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="278" y2="321" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="278" y2="321" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="278" y2="321" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="278" y2="321" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="278" y2="321" stroke="#e6ecef" stroke-width="1"/>
+<line x1="486.5" x2="657" y1="300" y2="300" stroke="#096966" stroke-width="3"/>
+<line x1="486.5" x2="486.5" y1="295" y2="305" stroke="#096966" stroke-width="2"/>
+<line x1="657" x2="657" y1="295" y2="305" stroke="#096966" stroke-width="2"/>
+<circle cx="577.6" cy="300" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="349" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">幅256に拡大し、隠れ層を2段追加</text>
+<text x="412" y="349" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">10万</text>
+<text x="1162" y="349" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">−34.2</text>
+<text x="1301" y="349" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−93.7〜+27.7</text>
+<line x1="508" x2="508" y1="321" y2="364" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="321" y2="364" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="321" y2="364" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="321" y2="364" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="321" y2="364" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="321" y2="364" stroke="#e6ecef" stroke-width="1"/>
+<line x1="578.2" x2="658.3" y1="343" y2="343" stroke="#096966" stroke-width="3"/>
+<line x1="578.2" x2="578.2" y1="338" y2="348" stroke="#096966" stroke-width="2"/>
+<line x1="658.3" x2="658.3" y1="338" y2="348" stroke="#096966" stroke-width="2"/>
+<circle cx="617.4" cy="343" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="392" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">幅256で第1層の初期値を縮小</text>
+<text x="412" y="392" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">10万</text>
+<text x="1162" y="392" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">−2.6</text>
+<text x="1301" y="392" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−68.6〜+63.9</text>
+<line x1="508" x2="508" y1="364" y2="407" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="364" y2="407" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="364" y2="407" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="364" y2="407" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="364" y2="407" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="364" y2="407" stroke="#e6ecef" stroke-width="1"/>
+<line x1="594.7" x2="682.2" y1="386" y2="386" stroke="#096966" stroke-width="3"/>
+<line x1="594.7" x2="594.7" y1="381" y2="391" stroke="#096966" stroke-width="2"/>
+<line x1="682.2" x2="682.2" y1="381" y2="391" stroke="#096966" stroke-width="2"/>
+<circle cx="638.3" cy="386" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="435" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">左右の積を合わせて重みを共有</text>
+<text x="412" y="435" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="435" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">−23.5</text>
+<text x="1301" y="435" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−71.2〜+24.5</text>
+<line x1="508" x2="508" y1="407" y2="450" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="407" y2="450" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="407" y2="450" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="407" y2="450" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="407" y2="450" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="407" y2="450" stroke="#e6ecef" stroke-width="1"/>
+<line x1="593" x2="656.2" y1="429" y2="429" stroke="#096966" stroke-width="3"/>
+<line x1="593" x2="593" y1="424" y2="434" stroke="#096966" stroke-width="2"/>
+<line x1="656.2" x2="656.2" y1="424" y2="434" stroke="#096966" stroke-width="2"/>
+<circle cx="624.5" cy="429" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="478" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">駒数を4区分し、表と後段を切り替え</text>
+<text x="412" y="478" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="478" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">−16.1</text>
+<text x="1301" y="478" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">−66.8〜+36.4</text>
+<line x1="508" x2="508" y1="450" y2="493" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="450" y2="493" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="450" y2="493" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="450" y2="493" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="450" y2="493" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="450" y2="493" stroke="#e6ecef" stroke-width="1"/>
+<line x1="595.9" x2="664" y1="472" y2="472" stroke="#096966" stroke-width="3"/>
+<line x1="595.9" x2="595.9" y1="467" y2="477" stroke="#096966" stroke-width="2"/>
+<line x1="664" x2="664" y1="467" y2="477" stroke="#096966" stroke-width="2"/>
+<circle cx="629.4" cy="472" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<rect x="19" y="493" width="1292" height="34" fill="#eaf2f5"/>
+<text x="28" y="517" text-anchor="start" font-size="18" font-weight="700" fill="#162f40">自玉の位置で入力を8区分する方式からA型へ変更</text>
+<text x="28" y="555" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">同じ教師で学習</text>
+<text x="412" y="555" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">10秒</text>
+<text x="1162" y="555" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">+279.6</text>
+<text x="1301" y="555" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">+164.6〜+431.6</text>
+<line x1="508" x2="508" y1="527" y2="570" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="527" y2="570" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="527" y2="570" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="527" y2="570" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="527" y2="570" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="527" y2="570" stroke="#e6ecef" stroke-width="1"/>
+<line x1="748.6" x2="924.9" y1="549" y2="549" stroke="#096966" stroke-width="3"/>
+<line x1="748.6" x2="748.6" y1="544" y2="554" stroke="#096966" stroke-width="2"/>
+<line x1="924.9" x2="924.9" y1="544" y2="554" stroke="#096966" stroke-width="2"/>
+<circle cx="824.5" cy="549" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="598" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">教師を再生成して再学習</text>
+<text x="412" y="598" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">10秒</text>
+<text x="1162" y="598" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">+345.0</text>
+<text x="1301" y="598" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">+214.9〜+649.3</text>
+<line x1="508" x2="508" y1="570" y2="613" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="570" y2="613" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="570" y2="613" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="570" y2="613" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="570" y2="613" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="570" y2="613" stroke="#e6ecef" stroke-width="1"/>
+<line x1="781.8" x2="1068.5" y1="592" y2="592" stroke="#096966" stroke-width="3"/>
+<line x1="781.8" x2="781.8" y1="587" y2="597" stroke="#096966" stroke-width="2"/>
+<line x1="1068.5" x2="1068.5" y1="587" y2="597" stroke="#096966" stroke-width="2"/>
+<circle cx="867.7" cy="592" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<rect x="19" y="613" width="1292" height="34" fill="#eaf2f5"/>
+<text x="28" y="637" text-anchor="start" font-size="18" font-weight="700" fill="#162f40">同じ構造で駒位置表を補正</text>
+<text x="28" y="675" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">直接出力の序中盤を升ごとに補正</text>
+<text x="412" y="675" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="675" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">+136.7</text>
+<text x="1301" y="675" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">+72.1〜+203.6</text>
+<line x1="508" x2="508" y1="647" y2="690" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="647" y2="690" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="647" y2="690" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="647" y2="690" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="647" y2="690" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="647" y2="690" stroke="#e6ecef" stroke-width="1"/>
+<line x1="687.6" x2="774.4" y1="669" y2="669" stroke="#096966" stroke-width="3"/>
+<line x1="687.6" x2="687.6" y1="664" y2="674" stroke="#096966" stroke-width="2"/>
+<line x1="774.4" x2="774.4" y1="664" y2="674" stroke="#096966" stroke-width="2"/>
+<circle cx="730.2" cy="669" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="718" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">第3世代を升ごとに補正</text>
+<text x="412" y="718" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="718" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">+200.2</text>
+<text x="1301" y="718" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">+127.1〜+275.5</text>
+<line x1="508" x2="508" y1="690" y2="733" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="690" y2="733" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="690" y2="733" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="690" y2="733" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="690" y2="733" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="690" y2="733" stroke="#e6ecef" stroke-width="1"/>
+<line x1="723.9" x2="821.8" y1="712" y2="712" stroke="#096966" stroke-width="3"/>
+<line x1="723.9" x2="723.9" y1="707" y2="717" stroke="#096966" stroke-width="2"/>
+<line x1="821.8" x2="821.8" y1="707" y2="717" stroke="#096966" stroke-width="2"/>
+<circle cx="772.1" cy="712" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="28" y="761" text-anchor="start" font-size="18" font-weight="400" fill="#162f40">第3世代で未成の龍馬の補正量を統一</text>
+<text x="412" y="761" text-anchor="middle" font-size="17" font-weight="400" fill="#495c6f">2万</text>
+<text x="1162" y="761" text-anchor="end" font-size="18" font-weight="700" fill="#162f40">+250.8</text>
+<text x="1301" y="761" text-anchor="end" font-size="16" font-weight="400" fill="#495c6f">+177.1〜+333.4</text>
+<line x1="508" x2="508" y1="733" y2="776" stroke="#e6ecef" stroke-width="1"/>
+<line x1="640" x2="640" y1="733" y2="776" stroke="#8198a5" stroke-width="1"/>
+<line x1="706" x2="706" y1="733" y2="776" stroke="#a94119" stroke-width="2" stroke-dasharray="5 4"/>
+<line x1="772" x2="772" y1="733" y2="776" stroke="#e6ecef" stroke-width="1"/>
+<line x1="904" x2="904" y1="733" y2="776" stroke="#e6ecef" stroke-width="1"/>
+<line x1="1036" x2="1036" y1="733" y2="776" stroke="#e6ecef" stroke-width="1"/>
+<line x1="756.9" x2="860" y1="755" y2="755" stroke="#096966" stroke-width="3"/>
+<line x1="756.9" x2="756.9" y1="750" y2="760" stroke="#096966" stroke-width="2"/>
+<line x1="860" x2="860" y1="750" y2="760" stroke="#096966" stroke-width="2"/>
+<circle cx="805.5" cy="755" r="6" fill="#096966" stroke="white" stroke-width="1.5"/>
+<text x="508" y="112" text-anchor="middle" font-size="16" font-weight="500" fill="#495c6f">−200</text>
+<text x="640" y="112" text-anchor="middle" font-size="16" font-weight="500" fill="#495c6f">0</text>
+<text x="706" y="112" text-anchor="middle" font-size="16" font-weight="700" fill="#a94119">+100</text>
+<text x="772" y="112" text-anchor="middle" font-size="16" font-weight="500" fill="#495c6f">+200</text>
+<text x="904" y="112" text-anchor="middle" font-size="16" font-weight="500" fill="#495c6f">+400</text>
+<text x="1036" y="112" text-anchor="middle" font-size="16" font-weight="500" fill="#495c6f">+600</text>
+<line x1="20" x2="1310" y1="776" y2="776" stroke="#cbd9df" stroke-width="1"/>
+<text x="28" y="809" text-anchor="start" font-size="17" font-weight="400" fill="#495c6f">「2万」「10万」は1手のノード数、「10秒」は持ち時間10秒に1手ごと0.1秒加算を表す。</text>
+<text x="28" y="838" text-anchor="start" font-size="17" font-weight="400" fill="#495c6f">各点はそれぞれの基準に対する差である。異なる基準での値は足し合わせられない。</text>
+</g>
+</svg>
