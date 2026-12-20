@@ -1,8 +1,9 @@
-//! 第1版の保存形式。バイナリはすべて小端で、詰め物はない。
+//! 目録と分岐証明書は第2版。バイナリはすべて小端で、詰め物はない。
 //!
-//! `upper.cert`: `MSBCUPPR` (8B), 版 (u32), 根の高さ U (u64), 攻め方の
-//! 着手数 (u64), 検査順の着手。その順序と合流の規則は `upper` にある。
-//! `branch-N.cert`: `MSBCBRCH` (8B), 版 (u32), 番号 (u64), 分岐手数 (u64),
+//! `upper.cert` は独立した第1版: `MSBCUPPR` (8B), 版 (u32), 根の高さ
+//! U (u64), 攻め方の着手数 (u64), 検査順の着手。順序と合流の規則は `upper` にある。
+//! `branch-N.cert`: `MSBCBRCH` (8B), 版 (u32), 問題の照合値 (32B),
+//! 番号 (u64), 分岐手数 (u64),
 //! 別の王手 (4B), 種類 (u8: 0=閉じたグラフ, 1=期限つきグラフ,
 //! 2=残り手数つきの木), 期限または残り手数 (u64; 種類0は0),
 //! 展開局面数 (u64), 応手数 (u64), 参照数 (u64), 参照番号 (u64) の昇順列、
@@ -11,17 +12,19 @@
 //! 各1B。移動元・先と有効な経由升は、監査の升順で0..143。
 //!
 //! `manifest.json`: 版、`problem` (JCSA、事前の履歴を含まないSFEN、U、
-//! 最長手順)、列挙順の分岐、上界のファイル名・SHA-256・U・展開局面数、
-//! 確定順の分岐証明書 (番号、ファイル名、SHA-256、分岐、種類、参照番号、
-//! 展開局面数、応手数)、確定順の試行 (分岐、巡回番号、結果、理由)。
-//! 早詰みを確定した試行には、別の王手の後に詰むまでの手数も記録する
-//! (別の王手そのもので勝つ場合は0)。生成部と検査器の実行ファイルのSHA-256も
-//! 保存する。着手は上の4数のCSV文字列。
+//! 最長手順)、問題の照合値、列挙順の分岐、上界のファイル名・SHA-256・U・
+//! 展開局面数、確定順の分岐証明書 (番号、ファイル名、SHA-256、分岐、
+//! 種類、参照番号、展開局面数、応手数)、確定順の試行 (分岐、巡回番号、
+//! 実行番号、結果、理由)。早詰みの手数は別の王手を指した直後から数える。
+//! `runs` は実行順に並び、番号は先頭を1とする。各実行は生成部、検査器、
+//! `bounded` の場合は照会用の実行ファイルのSHA-256を記録する。
+//! 目録の照合値は小文字の16進、着手は上の4数のCSV文字列。
 //! 目録の改名が確定点であり、一覧にないファイルは検査に使わない。
 //! 診断用のディレクトリでは `upper` が null になる。通常の検査はこれを拒む。
 //!
-//! `attempts.jsonl` は生成部の詳細記録。検査器は読まない。再開には目録だけを
-//! 使う。未確定行は無視し、同じ分岐・巡回の詳細が複数あれば最後の行が対応する。
+//! `attempts.jsonl` は生成部の詳細記録。検査器は読まない。再開時は目録の
+//! `journal` が記録する確定範囲の長さ（バイト）とSHA-256を検査し、それ以後の
+//! 未確定分だけを切り捨てる。
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -36,13 +39,16 @@ use sha2::{Digest, Sha256};
 use crate::graph::Ply;
 use crate::puzzle::{csv_move, decode_move, encode_move, format_move};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+const UPPER_VERSION: u32 = 1;
 pub const MANIFEST: &str = "manifest.json";
 pub const UPPER: &str = "upper.cert";
 const UPPER_MAGIC: [u8; 8] = *b"MSBCUPPR";
 const BRANCH_MAGIC: [u8; 8] = *b"MSBCBRCH";
 const UPPER_HEADER: u64 = 28;
-const BRANCH_HEADER: u64 = 65;
+const BRANCH_HEADER: u64 = 97;
+
+pub type ProblemDigest = [u8; 32];
 
 #[derive(Debug)]
 pub enum FormatError {
@@ -56,6 +62,7 @@ pub enum FormatError {
     Inconsistent(&'static str),
     Reference(u64),
     Digest(String),
+    ProblemMismatch,
 }
 
 impl fmt::Display for FormatError {
@@ -71,6 +78,7 @@ impl fmt::Display for FormatError {
             Self::Inconsistent(field) => write!(f, "invalid or inconsistent certificate {field}"),
             Self::Reference(number) => write!(f, "invalid certificate reference {number}"),
             Self::Digest(file) => write!(f, "SHA-256 mismatch: {file}"),
+            Self::ProblemMismatch => f.write_str("certificate problem SHA-256 does not match the manifest problem"),
         }
     }
 }
@@ -131,6 +139,33 @@ pub struct Problem {
     pub line: Vec<CsvMove>,
 }
 
+pub fn problem_digest(problem: &Problem, canonical_sfen: &str, upper_sha256: Option<&str>) -> ProblemDigest {
+    // Prefix the two UTF-8 strings and the move sequence with their lengths.
+    // SFEN is regenerated from the parsed position with next move number 1.
+    let mut hash = Sha256::new();
+    hash.update(b"MSBC-PROBLEM\0");
+    for text in [problem.rules.as_str(), canonical_sfen] {
+        hash.update((text.len() as u64).to_le_bytes());
+        hash.update(text.as_bytes());
+    }
+    hash.update(problem.upper_bound.to_le_bytes());
+    hash.update((problem.line.len() as u64).to_le_bytes());
+    for &CsvMove(mv) in &problem.line {
+        hash.update(encode_move(mv));
+    }
+    if let Some(sha) = upper_sha256 {
+        hash.update([1]);
+        hash.update(sha.as_bytes());
+    } else {
+        hash.update([0]);
+    }
+    hash.finalize().into()
+}
+
+pub fn digest_text(digest: ProblemDigest) -> String {
+    format!("{:x}", sha2::digest::Output::<Sha256>::from(digest))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpperRecord {
@@ -186,6 +221,7 @@ pub enum TrialResult { Verified, Unresolved, EarlyMateConfirmed, Excluded }
 pub struct TrialRecord {
     pub branch: BranchId,
     pub round: NonZeroU64,
+    pub run: NonZeroU64,
     pub result: TrialResult,
     pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -197,18 +233,41 @@ pub struct TrialRecord {
 pub struct Manifest {
     pub version: u32,
     pub problem: Problem,
+    pub problem_sha256: String,
     pub branches: Vec<BranchId>,
     pub upper: Option<UpperRecord>,
     pub certificates: Vec<BranchRecord>,
     pub attempts: Vec<TrialRecord>,
+    pub runs: Vec<Execution>,
+    pub journal: JournalPrefix,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Execution {
     pub generator_sha256: String,
     pub checker_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query_sha256: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPrefix {
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+impl JournalPrefix {
+    pub fn empty() -> Self {
+        Self { bytes: 0, sha256: format!("{:x}", Sha256::digest([])) }
+    }
 }
 
 impl Manifest {
     pub fn read(dir: &Path) -> Result<Self, FormatError> {
         let value: Self = serde_json::from_reader(BufReader::new(File::open(dir.join(MANIFEST))?))?;
-        check_version(value.version)?;
+        check_version(value.version, VERSION)?;
         if let Some(upper) = &value.upper && upper.file != UPPER {
             return Err(FormatError::Inconsistent("upper certificate filename"));
         }
@@ -275,13 +334,13 @@ fn bytes<const N: usize>(input: &mut impl Read) -> Result<[u8; N], FormatError> 
     }
 }
 
-fn check_version(version: u32) -> Result<(), FormatError> {
-    if version == VERSION { Ok(()) } else { Err(FormatError::Version(version)) }
+fn check_version(version: u32, expected: u32) -> Result<(), FormatError> {
+    if version == expected { Ok(()) } else { Err(FormatError::Version(version)) }
 }
 
-fn identifier(input: &mut impl Read, magic: [u8; 8]) -> Result<(), FormatError> {
+fn identifier(input: &mut impl Read, magic: [u8; 8], version: u32) -> Result<(), FormatError> {
     if bytes(input)? != magic { return Err(FormatError::Magic); }
-    check_version(u32::from_le_bytes(bytes(input)?))
+    check_version(u32::from_le_bytes(bytes(input)?), version)
 }
 
 fn read_u64(input: &mut impl Read) -> Result<u64, FormatError> {
@@ -327,7 +386,7 @@ pub struct UpperHeader {
 
 impl UpperHeader {
     pub(crate) fn read<R: Read>(mut input: R, length: u64) -> Result<(Self, Moves<R>), FormatError> {
-        identifier(&mut input, UPPER_MAGIC)?;
+        identifier(&mut input, UPPER_MAGIC, UPPER_VERSION)?;
         let height = read_u64(&mut input)?;
         let attacks = read_u64(&mut input)?;
         if height == 0 || attacks == 0 { return Err(FormatError::Inconsistent("upper counts")); }
@@ -342,7 +401,7 @@ impl UpperHeader {
 
     pub fn write(output: &mut impl Write, height: Ply, attacks: &[Move]) -> io::Result<()> {
         output.write_all(&UPPER_MAGIC)?;
-        output.write_all(&VERSION.to_le_bytes())?;
+        output.write_all(&UPPER_VERSION.to_le_bytes())?;
         output.write_all(&height.to_le_bytes())?;
         output.write_all(&(attacks.len() as u64).to_le_bytes())?;
         write_moves(output, attacks)
@@ -352,6 +411,7 @@ impl UpperHeader {
 #[derive(Debug)]
 pub struct BranchHeader {
     pub number: u64,
+    pub problem: ProblemDigest,
     pub branch: BranchId,
     pub kind: Kind,
     pub limit: Ply,
@@ -361,8 +421,19 @@ pub struct BranchHeader {
 }
 
 impl BranchHeader {
+    fn read_problem(input: &mut impl Read) -> Result<ProblemDigest, FormatError> {
+        identifier(input, BRANCH_MAGIC, VERSION)?;
+        bytes(input)
+    }
+
+    pub fn check_problem(path: &Path, expected: ProblemDigest) -> Result<(), FormatError> {
+        let actual = Self::read_problem(&mut BufReader::new(File::open(path)?))?;
+        if actual != expected { return Err(FormatError::ProblemMismatch); }
+        Ok(())
+    }
+
     fn read<R: Read>(mut input: R, length: u64, expected_number: u64) -> Result<(Self, Moves<R>), FormatError> {
-        identifier(&mut input, BRANCH_MAGIC)?;
+        let problem = Self::read_problem(&mut input)?;
         let number = read_u64(&mut input)?;
         if number == 0 || number != expected_number { return Err(FormatError::Inconsistent("number")); }
         let ply = read_u64(&mut input)?;
@@ -388,7 +459,7 @@ impl BranchHeader {
             references.push(source);
             previous = source;
         }
-        Ok((Self { number, branch, kind, limit, vertices, replies, references }, Moves { input, remaining: replies }))
+        Ok((Self { number, problem, branch, kind, limit, vertices, replies, references }, Moves { input, remaining: replies }))
     }
 
     pub fn open(path: &Path, digest: Option<&str>, number: u64) -> Result<(Self, Moves<BufReader<File>>), FormatError> {
@@ -400,6 +471,7 @@ impl BranchHeader {
         if moves.len() as u64 != self.replies { return Err(FormatError::Inconsistent("reply count")); }
         output.write_all(&BRANCH_MAGIC)?;
         output.write_all(&VERSION.to_le_bytes())?;
+        output.write_all(&self.problem)?;
         output.write_all(&self.number.to_le_bytes())?;
         output.write_all(&self.branch.ply.to_le_bytes())?;
         output.write_all(&encode_move(self.branch.departure.0))?;

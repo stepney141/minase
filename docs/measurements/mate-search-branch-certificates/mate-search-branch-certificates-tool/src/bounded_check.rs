@@ -137,14 +137,15 @@ pub fn verify<B: Board, E: From<Rejection>>(
                 else { stop.into() }
             })?;
             next = Some((child, mv, frame.remaining - 1));
-        } else if let Some(finished) = stack.pop() {
-            memory.release(finished.move_bytes);
-            if let Some(key) = finished.key {
+        } else if let Some(Frame { key, remaining, edges, move_bytes, .. }) = stack.pop() {
+            drop(edges);
+            memory.release(move_bytes);
+            if let Some(key) = key {
                 if let Some(known) = done.get_mut(&key) {
-                    *known = (*known).max(finished.remaining);
+                    *known = (*known).max(remaining);
                 } else {
                     memory.reserve_map(&mut done, 1).map_err(Rejection::from)?;
-                    done.insert(key, finished.remaining);
+                    done.insert(key, remaining);
                 }
             }
         }

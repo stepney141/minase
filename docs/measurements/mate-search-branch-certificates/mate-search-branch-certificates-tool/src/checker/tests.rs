@@ -16,7 +16,9 @@ fn fixture() -> (Manifest, BranchId) {
     // departure itself therefore cannot finish the game (Articles 8/21).
     let first = BranchId::new(1, crate::puzzle::decode_move([15, 2, 144, 0]).unwrap());
     assert!(branches.contains(&first));
-    (Manifest { version: 1, problem, branches, upper: None, certificates: vec![], attempts: vec![], generator_sha256: String::new(), checker_sha256: String::new() }, first)
+    let problem_sha256 = digest_text(problem_digest(&problem, &problem.sfen, None));
+    (Manifest { version: crate::certificate::VERSION, problem, problem_sha256, branches, upper: None,
+        certificates: vec![], attempts: vec![], runs: vec![], journal: crate::certificate::JournalPrefix::empty() }, first)
 }
 
 #[test]
@@ -24,6 +26,17 @@ fn omission_of_an_alternative_check_is_not_incomplete_coverage_but_an_invalid_li
     let (mut manifest, _) = fixture();
     manifest.branches.remove(0);
     assert!(matches!(Session::start(Path::new("."), &manifest, true), Err(Error::BranchList)));
+}
+
+#[test]
+fn a_different_sfen_move_counter_does_not_change_the_problem_binding() {
+    let (mut manifest, _) = fixture();
+    // The position starts without history. The notation's move counter
+    // may differ without changing any of the root position's fields.
+    manifest.problem.sfen = manifest.problem.sfen.replace(" - 1 -", "  -  18  -");
+    assert!(manifest.problem.sfen.contains("18"));
+    let session = Session::start(Path::new("."), &manifest, true).unwrap();
+    assert_eq!(digest_text(session.problem_id()), manifest.problem_sha256);
 }
 
 #[test]
@@ -51,11 +64,14 @@ fn timed_certificate_cannot_shorten_the_deadline_using_its_header() {
     let attacks = [[27, 24, 144, 0], [15, 13, 144, 0], [24, 12, 144, 0], [15, 13, 144, 0]]
         .map(|bytes| crate::puzzle::decode_move(bytes).unwrap());
     UpperHeader::write(&mut fs::File::create(&upper).unwrap(), 3, &attacks).unwrap();
-    manifest.upper = Some(UpperRecord { file: UPPER.to_owned(), sha256: crate::certificate::sha256_file(&upper).unwrap(), height: 3, vertices: 5 });
+    let sha256 = crate::certificate::sha256_file(&upper).unwrap();
+    let problem = problem_digest(&manifest.problem, &manifest.problem.sfen, Some(&sha256));
+    manifest.problem_sha256 = digest_text(problem);
+    manifest.upper = Some(UpperRecord { file: UPPER.to_owned(), sha256, height: 3, vertices: 5 });
     let path = dir.0.join(temporary_branch_name(1));
     // With an honest bound of two, a continuing position at ply one still
     // needs a defending reply. The false bound of one would consume none.
-    let header = BranchHeader { number: 1, branch, kind: Kind::Timed, limit: 1, vertices: 0, replies: 0, references: vec![] };
+    let header = BranchHeader { number: 1, problem, branch, kind: Kind::Timed, limit: 1, vertices: 0, replies: 0, references: vec![] };
     header.write(&mut fs::File::create(&path).unwrap(), &[]).unwrap();
     let mut session = Session::start(&dir.0, &manifest, false).unwrap();
     let error = session.verify_temporary(&dir.0, 1).unwrap_err();
@@ -67,7 +83,8 @@ fn a_bounded_reply_is_checked_at_the_remaining_horizon_derived_from_the_line() {
     let dir = Dir::new();
     let (manifest, branch) = fixture();
     let reply = crate::puzzle::decode_move([0, 12, 144, 0]).unwrap();
-    let mut header = BranchHeader { number: 1, branch, kind: Kind::Bounded, limit: 0, vertices: 1, replies: 1, references: vec![] };
+    let problem = problem_digest(&manifest.problem, &manifest.problem.sfen, None);
+    let mut header = BranchHeader { number: 1, problem, branch, kind: Kind::Bounded, limit: 0, vertices: 1, replies: 1, references: vec![] };
     let path = dir.0.join(temporary_branch_name(1));
     header.write(&mut fs::File::create(&path).unwrap(), &[reply]).unwrap();
     let mut session = Session::start(&dir.0, &manifest, true).unwrap();
@@ -87,11 +104,61 @@ fn the_reference_allowlist_cannot_use_a_valid_finite_certificate_as_a_shared_exi
     let (manifest, first) = fixture();
     let mut session = Session::start(&dir.0, &manifest, true).unwrap();
     let reply = crate::puzzle::decode_move([0, 12, 144, 0]).unwrap();
-    let header = BranchHeader { number: 1, branch: first, kind: Kind::Timed, limit: 2, vertices: 1, replies: 1, references: vec![] };
+    let problem = session.problem_id();
+    let header = BranchHeader { number: 1, problem, branch: first, kind: Kind::Timed, limit: 2, vertices: 1, replies: 1, references: vec![] };
     header.write(&mut fs::File::create(dir.0.join(temporary_branch_name(1))).unwrap(), &[reply]).unwrap();
     session.verify_temporary(&dir.0, 1).unwrap();
     let other = *manifest.branches.iter().find(|&&branch| branch != first).unwrap();
-    let header = BranchHeader { number: 2, branch: other, kind: Kind::Closed, limit: 0, vertices: 0, replies: 0, references: vec![1] };
+    let header = BranchHeader { number: 2, problem, branch: other, kind: Kind::Closed, limit: 0, vertices: 0, replies: 0, references: vec![1] };
     header.write(&mut fs::File::create(dir.0.join(temporary_branch_name(2))).unwrap(), &[]).unwrap();
+    assert!(matches!(session.verify_temporary(&dir.0, 2), Err(Error::Reference(1))));
+}
+
+fn repeated_departure_fixture() -> (Manifest, BranchId, BranchId, Move) {
+    let puzzle = Puzzle::from_usi(concat!(
+        "10R1/9K1k/9B2/12/12/12/12/12/12/p11/12/12 b\n",
+        "2a2b 1b1a 2b2a 1a1b 2a2b 1b1a 2b2a 1a1b 2a1a",
+    )).unwrap();
+    let problem = puzzle.problem().unwrap();
+    let problem_sha256 = digest_text(problem_digest(&problem, &problem.sfen, None));
+    let branches = puzzle.departures(&puzzle.board).into_iter().map(|(ply, mv)| BranchId::new(ply, mv)).collect();
+    let manifest = Manifest { version: crate::certificate::VERSION, problem, problem_sha256, branches, upper: None,
+        certificates: vec![], attempts: vec![], runs: vec![], journal: crate::certificate::JournalPrefix::empty() };
+    // At both attacking turns K3b-2b lets White immediately capture
+    // the last Black royal, by Article 21. The second turn is four plies later.
+    let decode = |mv| crate::puzzle::decode_move(mv).unwrap();
+    let departure = decode([25, 13, 144, 0]);
+    (manifest, BranchId::new(1, departure), BranchId::new(5, departure), decode([1, 13, 144, 0]))
+}
+
+#[test]
+fn a_bounded_certificate_cannot_reference_a_closed_certificate() {
+    let dir = Dir::new();
+    let (manifest, before, after, reply) = repeated_departure_fixture();
+    let mut session = Session::start(&dir.0, &manifest, true).unwrap();
+    let problem = session.problem_id();
+    let closed = BranchHeader { number: 1, problem, branch: before, kind: Kind::Closed,
+        limit: 0, vertices: 1, replies: 1, references: vec![] };
+    closed.write(&mut fs::File::create(dir.0.join(temporary_branch_name(1))).unwrap(), &[reply]).unwrap();
+    session.verify_temporary(&dir.0, 1).unwrap();
+    let bounded = BranchHeader { number: 2, problem, branch: after, kind: Kind::Bounded,
+        limit: 3, vertices: 1, replies: 1, references: vec![1] };
+    bounded.write(&mut fs::File::create(dir.0.join(temporary_branch_name(2))).unwrap(), &[reply]).unwrap();
+    assert!(matches!(session.verify_temporary(&dir.0, 2), Err(Error::Reference(1))));
+}
+
+#[test]
+fn a_closed_certificate_cannot_reference_a_bounded_certificate() {
+    let dir = Dir::new();
+    let (manifest, before, after, reply) = repeated_departure_fixture();
+    let mut session = Session::start(&dir.0, &manifest, true).unwrap();
+    let problem = session.problem_id();
+    let bounded = BranchHeader { number: 1, problem, branch: before, kind: Kind::Bounded,
+        limit: 7, vertices: 1, replies: 1, references: vec![] };
+    bounded.write(&mut fs::File::create(dir.0.join(temporary_branch_name(1))).unwrap(), &[reply]).unwrap();
+    session.verify_temporary(&dir.0, 1).unwrap();
+    let closed = BranchHeader { number: 2, problem, branch: after, kind: Kind::Closed,
+        limit: 0, vertices: 1, replies: 1, references: vec![1] };
+    closed.write(&mut fs::File::create(dir.0.join(temporary_branch_name(2))).unwrap(), &[reply]).unwrap();
     assert!(matches!(session.verify_temporary(&dir.0, 2), Err(Error::Reference(1))));
 }

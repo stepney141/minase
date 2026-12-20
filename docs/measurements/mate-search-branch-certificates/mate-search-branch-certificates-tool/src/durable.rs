@@ -5,12 +5,11 @@
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::ffi::{CString, OsString};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::mem::MaybeUninit;
 use std::num::NonZeroU64;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -20,17 +19,18 @@ use serde_json::{Value, json};
 use crate::bounded_query::{self, Settings, Workspace};
 
 use crate::certificate::{
-    BranchHeader, BranchId, BranchRecord, Kind, Manifest, Problem, TrialRecord, TrialResult, UPPER,
-    VERSION, branch_name, create_temp, sha256_file, sync_directory, temporary_branch_name,
+    BranchHeader, BranchId, BranchRecord, Execution, JournalPrefix, Kind, Manifest, Problem,
+    ProblemDigest, TrialRecord, TrialResult, UPPER, VERSION, branch_name, create_temp, sha256_file,
+    sync_directory, temporary_branch_name,
 };
 use crate::checker::{CheckRequest, CheckResponse, Inspection, Session};
 use crate::graph::{Ply, Stop};
 use crate::hints::Hints;
+use crate::journal::Journal;
 use crate::puzzle::Puzzle;
 use crate::{Attempt, Campaign, describe_branch, generation_resources, solve_with_proof, utf8, write_row};
 
 const GIB: u64 = 1 << 30;
-const JOURNAL: &str = "attempts.jsonl";
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 
 pub(crate) struct CandidateProof<M> {
@@ -75,6 +75,13 @@ impl Flags {
     }
 }
 
+pub(crate) fn require_certificate_policy(timed: bool, exits: bool) -> Result<()> {
+    if !timed || !exits {
+        return Err("certificate generation requires --exit timed and --sharing exits".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
     let mut dir = None;
     let mut puzzle = None;
@@ -100,8 +107,6 @@ pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
     let parent = dir.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| Path::new("."), |path| path);
     require_space(parent)?;
     let problem = Puzzle::from_usi(&fs::read_to_string(puzzle)?)?.problem()?;
-    let generator_sha256 = sha256_file(&std::env::current_exe()?)?;
-    let checker_sha256 = sha256_file(checker)?;
     let inspection = inspect(checker, &problem, upper)?;
     fs::create_dir(dir)?;
     let _writer = lock(dir)?;
@@ -115,9 +120,10 @@ pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
     } else if !diagnostic || inspection.upper.is_some() {
         return Err("checker returned inconsistent upper certificate metadata".into());
     }
-    File::create_new(dir.join(JOURNAL))?.sync_all()?;
-    let manifest = Manifest { version: VERSION, problem, branches: inspection.branches,
-        upper: inspection.upper, certificates: Vec::new(), attempts: Vec::new(), generator_sha256, checker_sha256 };
+    Journal::create(dir)?;
+    let manifest = Manifest { version: VERSION, problem, problem_sha256: inspection.problem_sha256,
+        branches: inspection.branches, upper: inspection.upper, certificates: Vec::new(),
+        attempts: Vec::new(), runs: Vec::new(), journal: JournalPrefix::empty() };
     manifest.replace(dir)?;
     println!("{}", json!({"ok": true, "diagnostic": diagnostic, "upper_bound": manifest.problem.upper_bound, "branch_count": manifest.branches.len()}));
     Ok(())
@@ -130,15 +136,16 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
     let round = round.ok_or("certificate generation requires --round")?;
     require_space(&dir)?;
     let _writer = lock(&dir)?;
-    let mut manifest = Manifest::read(&dir)?;
-    let mut external = External::serve(&checker, &dir, diagnostic)?;
+    let manifest = Manifest::read(&dir)?;
     let mut local = Session::start(&dir, &manifest, diagnostic)?;
+    let external = External::serve(&checker, &dir, diagnostic)?;
     let options = campaign.options;
     let mut hints = Hints::new();
     local.replay(&dir, &manifest, |previous, reply, _| {
         if options.reply_hints.checked() { hints.add(previous, reply)?; }
         Ok(())
     })?;
+    let problem_id = local.problem_id();
     let (puzzle, mut verifier) = local.into_generation();
     if options.reply_hints.line() {
         for (check, reply) in puzzle.line_replies() { hints.add(check, reply).map_err(Stop::code)?; }
@@ -147,9 +154,7 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
     let pending = pending(&manifest, &covered, round, reasons.as_ref())?;
     let deadline = puzzle.deadline();
     let mut output = io::stdout().lock();
-    let mut journal = open_journal(&dir)?;
-    manifest.generator_sha256 = sha256_file(&std::env::current_exe()?)?;
-    manifest.checker_sha256 = sha256_file(&checker)?;
+    let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, None)?;
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
             write_row(&mut output, json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic}))?;
@@ -162,7 +167,7 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
             ..Attempt::default()
         };
         generation_resources::reset_branch_high_water_marks()?;
-        let solved = solve_with_proof(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, Some(campaign.sharing), |_, _, _| {});
+        let solved = solve_with_proof(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {});
         let mut row = solved.row;
         let reason = row["reason"].as_str().ok_or("generation result is missing its reason")?.to_owned();
         if matches!(reason.as_str(), "allocation_failed" | "inconsistent_referee_state" | "illegal_move") {
@@ -172,33 +177,34 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
         describe_branch(&mut row, branch_id.departure.0, deadline, campaign.sharing, &verifier);
         row["vertex_limit"] = json!(vertices);
         row["memory_budget_bytes"] = json!(campaign.memory_budget);
-        commit_attempt(&dir, &mut external, &mut manifest, &mut journal, &mut output,
-            TrialRecord { branch: branch_id, round, result, reason, mate_plies: None }, solved.certificate, row)?;
+        run.commit(&mut output, TrialRecord {
+            branch: branch_id, round, run: run.number, result, reason, mate_plies: None,
+        }, solved.certificate, row)?;
     }
-    external.finish()
+    run.external.finish()
 }
 
-pub(crate) fn bounded(args: &[OsString]) -> Result<()> {
+pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
     let (Flags { dir, checker, round, reasons }, settings) = Settings::parse(args)?;
     let dir = dir.ok_or("bounded requires --cert-dir")?;
     let checker = checker.ok_or("bounded requires --checker")?;
     let round = round.ok_or("bounded requires --round")?;
     require_space(&dir)?;
     let _writer = lock(&dir)?;
-    let mut manifest = Manifest::read(&dir)?;
-    let diagnostic = manifest.upper.is_none();
-    let mut external = External::serve(&checker, &dir, diagnostic)?;
-    let (puzzle, _) = Session::start(&dir, &manifest, diagnostic)?.into_generation();
+    let manifest = Manifest::read(&dir)?;
+    let local = Session::start(&dir, &manifest, diagnostic)?;
+    local.check_problem_headers(&dir, &manifest)?;
+    let problem_id = local.problem_id();
+    let (puzzle, _) = local.into_generation();
+    let external = External::serve(&checker, &dir, diagnostic)?;
     let covered = manifest.certificates.iter().map(|record| record.branch).collect();
     let pending = pending(&manifest, &covered, round, reasons.as_ref())?;
+    let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, Some(settings.query_path()))?;
     if pending.is_empty() {
-        return external.finish();
+        return run.external.finish();
     }
-    let workspace = Workspace::new(&dir, &manifest.problem)?;
+    let workspace = Workspace::new(&dir, &run.manifest.problem)?;
     let mut output = io::stdout().lock();
-    let mut journal = open_journal(&dir)?;
-    manifest.generator_sha256 = sha256_file(&std::env::current_exe()?)?;
-    manifest.checker_sha256 = sha256_file(&checker)?;
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
             write_row(&mut output, json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic}))?;
@@ -207,45 +213,72 @@ pub(crate) fn bounded(args: &[OsString]) -> Result<()> {
         let branch = puzzle.branch(&puzzle.board, branch_id.ply, branch_id.departure.0, true)?;
         generation_resources::reset_branch_high_water_marks()?;
         let attempt = bounded_query::attempt(&settings, &workspace, &puzzle.board, &branch, puzzle.deadline())?;
-        commit_attempt(&dir, &mut external, &mut manifest, &mut journal, &mut output,
-            TrialRecord { branch: branch_id, round, result: attempt.result, reason: attempt.reason, mate_plies: attempt.mate_plies },
-            attempt.proof, attempt.row)?;
+        run.commit(&mut output, TrialRecord {
+            branch: branch_id, round, run: run.number, result: attempt.result, reason: attempt.reason,
+            mate_plies: attempt.mate_plies,
+        }, attempt.proof, attempt.row)?;
     }
-    external.finish()
+    run.external.finish()
 }
 
-fn commit_attempt(
-    dir: &Path,
-    external: &mut External,
-    manifest: &mut Manifest,
-    journal: &mut BufWriter<File>,
-    output: &mut impl Write,
-    trial: TrialRecord,
-    proof: Option<CandidateProof<Move>>,
-    mut row: Value,
-) -> Result<()> {
-    let prior = manifest.certificates.len() as u64;
-    if let Some(proof) = proof {
-        let record = save_branch(dir, external, trial.branch, prior + 1, proof)?;
-        manifest.certificates.push(record);
+struct RunLog<'a> {
+    dir: &'a Path,
+    external: External,
+    manifest: Manifest,
+    journal: Journal,
+    number: NonZeroU64,
+    problem: ProblemDigest,
+}
+
+impl<'a> RunLog<'a> {
+    fn start(
+        dir: &'a Path,
+        mut manifest: Manifest,
+        external: External,
+        problem: ProblemDigest,
+        checker: &Path,
+        query: Option<&Path>,
+    ) -> Result<Self> {
+        let execution = Execution {
+            generator_sha256: sha256_file(&std::env::current_exe()?)?,
+            checker_sha256: sha256_file(checker)?,
+            query_sha256: query.map(sha256_file).transpose()?,
+        };
+        let journal = Journal::resume(dir, &manifest.journal)?;
+        manifest.runs.push(execution);
+        let number = NonZeroU64::new(manifest.runs.len() as u64).ok_or("missing execution record")?;
+        manifest.replace(dir)?;
+        Ok(Self { dir, external, manifest, journal, number, problem })
     }
-    row["result"] = json!(trial.result);
-    row["reason"] = json!(trial.reason);
-    row["round"] = json!(trial.round);
-    row["diagnostic"] = json!(external.diagnostic);
-    row["prior_certificate"] = json!(prior);
-    row["checker_vm_hwm_kib"] = json!(external.hwm);
-    generation_resources::sample_process(&mut row["resources"])?;
-    serde_json::to_writer(&mut *journal, &row)?;
-    journal.write_all(b"\n")?;
-    journal.flush()?;
-    journal.get_ref().sync_all()?;
-    manifest.attempts.push(trial);
-    manifest.replace(dir)?;
-    serde_json::to_writer(&mut *output, &row)?;
-    writeln!(output)?;
-    output.flush()?;
-    Ok(())
+
+    fn commit(
+        &mut self,
+        output: &mut impl Write,
+        trial: TrialRecord,
+        proof: Option<CandidateProof<Move>>,
+        mut row: Value,
+    ) -> Result<()> {
+        let prior = self.manifest.certificates.len() as u64;
+        if let Some(proof) = proof {
+            let record = save_branch(self.dir, &mut self.external, self.problem, trial.branch, prior + 1, proof)?;
+            self.manifest.certificates.push(record);
+        }
+        row["result"] = json!(trial.result);
+        row["reason"] = json!(trial.reason);
+        row["round"] = json!(trial.round);
+        row["run"] = json!(trial.run);
+        row["diagnostic"] = json!(self.external.diagnostic);
+        row["prior_certificate"] = json!(prior);
+        row["checker_vm_hwm_kib"] = json!(self.external.hwm);
+        generation_resources::sample_process(&mut row["resources"])?;
+        self.manifest.journal = self.journal.append(&row)?;
+        self.manifest.attempts.push(trial);
+        self.manifest.replace(self.dir)?;
+        serde_json::to_writer(&mut *output, &row)?;
+        writeln!(output)?;
+        output.flush()?;
+        Ok(())
+    }
 }
 
 fn pending(manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64, reasons: Option<&HashSet<String>>) -> Result<Vec<BranchId>> {
@@ -253,7 +286,8 @@ fn pending(manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64, 
     let mut verified = HashSet::new();
     let mut last = HashMap::new();
     for trial in &manifest.attempts {
-        if manifest.branches.binary_search_by_key(&trial.branch.order_key(), |id| id.order_key()).is_err()
+        if trial.run.get() > manifest.runs.len() as u64
+            || manifest.branches.binary_search_by_key(&trial.branch.order_key(), |id| id.order_key()).is_err()
             || !done.insert((trial.branch, trial.round)) || verified.contains(&trial.branch)
         {
             return Err(format!("invalid completed attempt for {:?} in round {}", trial.branch, trial.round).into());
@@ -268,9 +302,9 @@ fn pending(manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64, 
     }).collect())
 }
 
-fn save_branch(dir: &Path, external: &mut External, branch: BranchId, number: u64, proof: CandidateProof<Move>) -> Result<BranchRecord> {
+fn save_branch(dir: &Path, external: &mut External, problem: ProblemDigest, branch: BranchId, number: u64, proof: CandidateProof<Move>) -> Result<BranchRecord> {
     let temp = dir.join(temporary_branch_name(number));
-    let header = BranchHeader { number, branch, kind: proof.kind, limit: proof.limit, vertices: proof.vertices,
+    let header = BranchHeader { number, problem, branch, kind: proof.kind, limit: proof.limit, vertices: proof.vertices,
         replies: proof.replies.len() as u64, references: proof.references };
     let mut file = BufWriter::new(create_temp(&temp)?);
     header.write(&mut file, &proof.replies)?;
@@ -318,27 +352,6 @@ fn lock(dir: &Path) -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     Ok(file)
-}
-
-fn open_journal(dir: &Path) -> io::Result<BufWriter<File>> {
-    let mut file = OpenOptions::new().read(true).append(true).create(true).custom_flags(libc::O_NOFOLLOW).open(dir.join(JOURNAL))?;
-    // Remove only an interrupted final JSON line; complete uncommitted records
-    // are harmless because nothing in the journal controls a restart.
-    let mut end = file.metadata()?.len();
-    let mut buffer = [0; 4096];
-    while end != 0 {
-        let start = end.saturating_sub(buffer.len() as u64);
-        let bytes = &mut buffer[..(end - start) as usize];
-        file.seek(SeekFrom::Start(start))?;
-        file.read_exact(bytes)?;
-        if let Some(last) = bytes.iter().rposition(|&byte| byte == b'\n') {
-            file.set_len(start + last as u64 + 1)?;
-            return Ok(BufWriter::new(file));
-        }
-        end = start;
-    }
-    file.set_len(0)?;
-    Ok(BufWriter::new(file))
 }
 
 fn inspect(checker: &Path, problem: &Problem, upper: Option<&Path>) -> Result<Inspection> {

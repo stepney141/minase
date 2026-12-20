@@ -5,13 +5,13 @@ use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 
-use minase_core::Move;
+use minase_core::{Move, notation::sfen};
 use serde::{Deserialize, Serialize};
 
 use crate::bounded_check::{self, EntryError};
 use crate::certificate::{
-    BranchHeader, BranchId, BranchRecord, FormatError, Kind, Manifest, Problem, UPPER, UpperHeader,
-    UpperRecord, branch_name, temporary_branch_name,
+    BranchHeader, BranchId, BranchRecord, FormatError, Kind, Manifest, Problem, ProblemDigest,
+    UPPER, UpperHeader, UpperRecord, branch_name, digest_text, problem_digest, temporary_branch_name,
 };
 use crate::chu::Key;
 use crate::graph::{Ply, Stage, Stop, Visits};
@@ -42,6 +42,7 @@ impl Error {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Format(FormatError::Digest(_)) => "sha256_mismatch",
+            Self::Format(FormatError::ProblemMismatch) => "problem_mismatch",
             Self::Format(FormatError::Reference(_)) | Self::Reference(_) => "invalid_reference",
             Self::Format(_) => "certificate_format",
             Self::Upper(_) => "upper_strategy",
@@ -109,24 +110,29 @@ impl From<upper::Error> for Error {
 #[serde(deny_unknown_fields)]
 pub struct Inspection {
     pub branches: Vec<BranchId>,
+    pub problem_sha256: String,
     pub upper: Option<UpperRecord>,
 }
 
 pub fn inspect(problem: &Problem, upper_file: Option<&Path>) -> Result<Inspection, Error> {
     let digest = upper_file.map(crate::certificate::sha256_file).transpose().map_err(FormatError::Io)?;
-    let (_, branches, verified) = prepare(problem, upper_file.zip(digest.as_deref()))?;
+    let (_, branches, verified, problem_id) = prepare(problem, upper_file.zip(digest.as_deref()))?;
     let upper = verified.zip(digest).map(|(verified, sha256)| UpperRecord {
         file: UPPER.to_owned(), sha256, height: verified.height, vertices: verified.vertices,
     });
-    Ok(Inspection { branches, upper })
+    Ok(Inspection { branches, upper, problem_sha256: digest_text(problem_id) })
 }
 
 fn prepare(
     problem: &Problem,
     upper_file: Option<(&Path, &str)>,
-) -> Result<(Puzzle, Vec<BranchId>, Option<upper::Verified>), Error> {
+) -> Result<(Puzzle, Vec<BranchId>, Option<upper::Verified>, ProblemDigest), Error> {
     if problem.rules != "JCSA" { return Err(Error::Rules); }
     let initial = parse_position(&problem.sfen).map_err(Error::Puzzle)?;
+    let lion = initial.lion_capture_square();
+    let setup = sfen::SetupPosition::new(initial, lion, 1).map_err(|error| Error::Puzzle(error.into()))?;
+    let problem_id = problem_digest(problem, &sfen::to_extended_sfen(&setup), upper_file.map(|(_, sha)| sha));
+    let (initial, _, _) = setup.into_parts();
     let verified = upper_file.map(|(path, sha)| -> Result<_, Error> {
         let (header, attacks) = UpperHeader::open(path, Some(sha))?;
         Ok(upper::check(&initial, &problem.line, problem.upper_bound, header, attacks)?)
@@ -136,7 +142,7 @@ fn prepare(
     // not imply that all defences can actually be mated in the claimed bound.
     count("line plies", problem.upper_bound, puzzle.deadline() + 1)?;
     let branches = puzzle.departures(&puzzle.board).into_iter().map(|(ply, mv)| BranchId::new(ply, mv)).collect();
-    Ok((puzzle, branches, verified))
+    Ok((puzzle, branches, verified, problem_id))
 }
 
 fn count(field: &'static str, expected: u64, got: u64) -> Result<(), Error> {
@@ -145,6 +151,7 @@ fn count(field: &'static str, expected: u64, got: u64) -> Result<(), Error> {
 
 pub struct Session {
     puzzle: Puzzle,
+    problem_id: ProblemDigest,
     verifier: Verifier<Key>,
     branches: Vec<BranchId>,
     accepted: Vec<Kind>,
@@ -180,14 +187,15 @@ impl Session {
             (Some(_), true) => return Err(Error::DiagnosticUpper),
         };
         let path = dir.join(UPPER);
-        let (puzzle, branches, verified) = prepare(&manifest.problem, upper.map(|record| (path.as_path(), record.sha256.as_str())))?;
+        let (puzzle, branches, verified, problem_id) = prepare(&manifest.problem, upper.map(|record| (path.as_path(), record.sha256.as_str())))?;
         if branches != manifest.branches { return Err(Error::BranchList); }
+        if digest_text(problem_id) != manifest.problem_sha256 { return Err(FormatError::ProblemMismatch.into()); }
         if let Some((verified, record)) = verified.zip(upper) {
             count("upper height", record.height, verified.height)?;
             count("upper vertices", record.vertices, verified.vertices)?;
         }
         let deadline = verified.map_or_else(|| puzzle.deadline(), |result| result.height - 1);
-        Ok(Self { puzzle, verifier: Verifier::new(Sharing::Exits), branches, accepted: Vec::new(),
+        Ok(Self { puzzle, problem_id, verifier: Verifier::new(Sharing::Exits), branches, accepted: Vec::new(),
             covered: HashSet::new(), deadline, checked_vertices: 0,
             upper_vertices: verified.map_or(0, |result| result.vertices), diagnostic })
     }
@@ -219,6 +227,7 @@ impl Session {
         let expected = self.accepted.len() as u64 + 1;
         if number != expected { return Err(Error::Number { expected, got: number }); }
         let (header, mut replies) = BranchHeader::open(path, record.map(|record| record.sha256.as_str()), number)?;
+        if header.problem != self.problem_id { return Err(FormatError::ProblemMismatch.into()); }
         if record.is_some_and(|record| !header.matches(record)) {
             return Err(FormatError::Inconsistent("manifest entry").into());
         }
@@ -282,6 +291,17 @@ impl Session {
         self.checked_vertices += vertices;
         self.accepted.push(header.kind);
         self.covered.insert(header.branch);
+        Ok(())
+    }
+
+    pub fn problem_id(&self) -> ProblemDigest { self.problem_id }
+
+    // The bounded generator does not need the graph witnesses. It still
+    // checks the binding independently from the checker that replays them.
+    pub fn check_problem_headers(&self, dir: &Path, manifest: &Manifest) -> Result<(), Error> {
+        for record in &manifest.certificates {
+            BranchHeader::check_problem(&dir.join(branch_name(record.number)), self.problem_id)?;
+        }
         Ok(())
     }
 

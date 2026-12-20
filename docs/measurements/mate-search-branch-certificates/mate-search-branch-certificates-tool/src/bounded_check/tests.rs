@@ -1,14 +1,14 @@
 use super::*;
-use crate::chu::Chu;
-use crate::puzzle::parse_position;
+use crate::chu::{Chu, Key};
+use crate::puzzle::{encode_move, parse_position};
 use minase_core::notation::usi;
-use minase_core::{Color, DrawReason, GameResult, GameStatus};
+use minase_core::{Color, DrawReason, Game, GameResult, GameStatus, Move};
 
 use Role::{Attack, Defend};
 
 #[derive(Clone, Copy)]
-enum Edge { To(u8), Safe, Win }
-use Edge::{Safe, To, Win};
+enum Edge { To(u8), Grace(u8), Safe, Win }
+use Edge::{Grace, Safe, To, Win};
 
 struct Graph(&'static [(Role, &'static [(u8, Edge)])]);
 
@@ -18,10 +18,11 @@ impl Board for Graph {
     type Move = u8;
 
     fn role(&self, key: &u8) -> Role { self.0[usize::from(*key)].0 }
-    fn key(&self, cursor: &u8) -> u8 { *cursor }
-    fn resume(&self, key: &u8, _: Option<&u8>) -> u8 { *key }
+    fn key(&self, cursor: &u8) -> u8 { *cursor & 127 }
+    fn resume(&self, key: &u8, grace: Option<&u8>) -> u8 { grace.copied().unwrap_or(*key) }
+    fn has_grace(&self, cursor: &u8) -> bool { *cursor >= 128 }
     fn attacks(&self, cursor: &u8) -> Vec<u8> { self.replies(cursor) }
-    fn replies(&self, cursor: &u8) -> Vec<u8> { self.0[usize::from(*cursor)].1.iter().map(|&(mv, _)| mv).collect() }
+    fn replies(&self, cursor: &u8) -> Vec<u8> { self.0[usize::from(self.key(cursor))].1.iter().map(|&(mv, _)| mv).collect() }
     fn can_capture_last_royal(&self, _: &u8) -> bool { false }
     fn move_bytes(&self, mv: u8) -> [u8; 4] { [mv, 0, 0, 0] }
 
@@ -30,9 +31,10 @@ impl Board for Graph {
         _: impl Fn(&mut C) -> Result<(), Stop>,
         ongoing: impl FnOnce(&mut u8, &mut C) -> Result<T, Stop>,
     ) -> Result<Outcome<T>, Stop> {
-        let (_, edge) = self.0[usize::from(*at)].1.iter().find(|&&(legal, _)| legal == mv).ok_or(Stop::IllegalMove)?;
+        let (_, edge) = self.0[usize::from(self.key(at))].1.iter().find(|&&(legal, _)| legal == mv).ok_or(Stop::IllegalMove)?;
         match *edge {
             To(mut key) => ongoing(&mut key, ctx).map(Outcome::Ongoing),
+            Grace(key) => ongoing(&mut (key | 128), ctx).map(Outcome::Ongoing),
             Safe => Ok(Outcome::SafeTerminal),
             Win => Ok(Outcome::AttackerWin),
         }
@@ -90,6 +92,92 @@ fn a_stronger_horizon_after_a_join_needs_its_own_reply() {
     let result = verify::<_, Rejection>(&graph, Outcome::Ongoing(graph.state(&0)), 0, 1, 4, &mut Visits::new(20), 0, |_, _| Ok(stream.next())).unwrap();
     assert_eq!((result.vertices, result.replies), (5, 3));
     assert_eq!(stream.next(), None);
+}
+
+#[test]
+fn revisiting_an_active_position_at_a_smaller_bound_still_consumes_a_reply() {
+    let graph = Graph(&[(Defend, &[(1, To(1))]), (Attack, &[(2, To(0))])]);
+    let mut stream = [1, 1].into_iter();
+    let verified = verify::<_, Rejection>(&graph, Outcome::Ongoing(graph.state(&0)), 0, 1, 3,
+        &mut Visits::new(20), 0, |_, _| Ok(stream.next())).unwrap();
+    assert_eq!((verified.vertices, verified.replies), (3, 2));
+    assert_eq!(stream.next(), None);
+}
+
+#[test]
+fn grace_neither_uses_nor_seeds_the_completed_position_memo() {
+    let graph = Graph(&[
+        (Attack, &[(2, Grace(1)), (3, To(1)), (4, Grace(1))]),
+        (Defend, &[(5, Safe)]),
+    ]);
+    // All three arrivals have the same key. The first grace cannot cover
+    // the ordinary arrival, and the ordinary arrival cannot cover the last grace.
+    let mut stream = [5, 5, 5].into_iter();
+    let verified = verify::<_, Rejection>(&graph, Outcome::Ongoing(graph.state(&0)), 0, 1, 2,
+        &mut Visits::new(20), 0, |_, _| Ok(stream.next())).unwrap();
+    assert_eq!((verified.vertices, verified.replies), (4, 3));
+    assert_eq!(stream.next(), None);
+}
+
+// Keep the real referee while restricting the attacking alternatives in
+// this test to the reversible checks and R11a-12a. That keeps the first
+// avenue explored long enough for R1 to matter if the history were carried.
+struct RepetitionLine {
+    board: Chu,
+    checks: [Move; 3],
+}
+
+impl Board for RepetitionLine {
+    type Cursor = Game;
+    type Key = Key;
+    type Move = Move;
+
+    fn role(&self, key: &Key) -> Role { self.board.role(key) }
+    fn key(&self, cursor: &Game) -> Key { self.board.key(cursor) }
+    fn resume(&self, key: &Key, grace: Option<&Game>) -> Game { self.board.resume(key, grace) }
+    fn attacks(&self, cursor: &Game) -> Vec<Move> {
+        self.board.attacks(cursor).into_iter().filter(|mv| self.checks.contains(mv)).collect()
+    }
+    fn replies(&self, cursor: &Game) -> Vec<Move> { self.board.replies(cursor) }
+    fn can_capture_last_royal(&self, cursor: &Game) -> bool { self.board.can_capture_last_royal(cursor) }
+    fn move_bytes(&self, mv: Move) -> [u8; 4] { encode_move(mv) }
+
+    fn visit<T, C>(
+        &self, cursor: &mut Game, mv: Move, context: &mut C,
+        charge: impl Fn(&mut C) -> Result<(), Stop>,
+        ongoing: impl FnOnce(&mut Game, &mut C) -> Result<T, Stop>,
+    ) -> Result<Outcome<T>, Stop> {
+        self.board.visit(cursor, mv, context, charge, ongoing)
+    }
+}
+
+#[test]
+fn article_31_a_loop_cannot_draw_when_history_is_discarded_at_each_edge() {
+    let initial = Chu::initial_game(parse_position(
+        "kR10/2K9/2B9/12/12/12/12/12/12/11p/12/12 w",
+    ).unwrap());
+    let mut retained = initial.clone();
+    let mut cycle = Vec::new();
+    for (index, text) in ["12a12b", "11a11b", "12b12a", "11b11a"].into_iter().cycle().take(12).enumerate() {
+        let mv = usi::parse(retained.position(), text).unwrap();
+        if index < 4 { cycle.push(mv); }
+        if index == 11 {
+            assert_eq!(retained.play(mv), Ok(GameStatus::Finished(GameResult::Draw { reason: DrawReason::Repetition })));
+        } else {
+            assert_eq!(retained.play(mv), Ok(GameStatus::Ongoing));
+        }
+    }
+
+    let mate = usi::parse(initial.position(), "11a12a").unwrap();
+    let board = RepetitionLine { board: Chu::new(Color::Black), checks: [cycle[1], cycle[3], mate] };
+    let mut replies = [cycle[0], cycle[2]].into_iter().cycle().take(7);
+    // In the history-free traversal the third cycle does not draw. At
+    // relative ply 14 the last iteration's R11a-12a mates. Carrying a
+    // fresh history through the loop instead draws at relative ply 12
+    // and reaches the winning alternative earlier, at relative ply 10.
+    let result = verify::<_, Rejection>(&board, Outcome::Ongoing(board.state(&initial)), mate, 1, 14,
+        &mut Visits::new(100), 0, |_, _| Ok(replies.next()));
+    assert!(matches!(result, Err(Rejection::AttackerWin { ply: 15 })), "{result:?}");
 }
 
 #[test]

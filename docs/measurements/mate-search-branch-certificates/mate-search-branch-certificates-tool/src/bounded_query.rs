@@ -18,7 +18,7 @@ use crate::bounded_check::{self, EntryError};
 use crate::bounded_rebuild::rebuild;
 use crate::certificate::{BranchId, CsvMove, Kind, Problem, TrialResult};
 use crate::chu::{Chu, Key};
-use crate::durable::{CandidateProof, Flags};
+use crate::durable::{CandidateProof, Flags, require_certificate_policy};
 use crate::graph::{Branch, Outcome, Ply, Stage, Stop, Visits};
 use crate::puzzle::{csv_move, format_move, parse_position};
 use crate::resources::Memory;
@@ -26,6 +26,9 @@ use crate::verify::Rejection;
 use crate::utf8;
 
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) struct Settings {
     query: PathBuf,
@@ -40,12 +43,15 @@ impl Settings {
         let (args, rest) = args.as_chunks::<2>();
         if !rest.is_empty() { return Err("missing bounded option value".into()); }
         let mut flags = Flags::default();
+        let (mut timed, mut exits) = (None, None);
         let (mut query, mut visits, mut hash_mib, mut rebuild_visits, mut memory_budget) = (None, None, None, None, None);
         for [flag, value] in args {
             let flag = utf8(flag)?;
             if flags.argument(flag, value)? { continue; }
             let repeated = match flag {
                 "--query" => query.replace(PathBuf::from(value)).is_some(),
+                "--exit" => timed.replace(utf8(value)? == "timed").is_some(),
+                "--sharing" => exits.replace(utf8(value)? == "exits").is_some(),
                 "--visits" => visits.replace(utf8(value)?.parse()?).is_some(),
                 "--hash-mib" => hash_mib.replace(utf8(value)?.parse()?).is_some(),
                 "--rebuild-visits" => rebuild_visits.replace(utf8(value)?.parse()?).is_some(),
@@ -55,10 +61,13 @@ impl Settings {
             };
             if repeated { return Err(format!("repeated option: {flag}").into()); }
         }
+        require_certificate_policy(timed == Some(true), exits == Some(true))?;
         Ok((flags, Self { query: query.ok_or("bounded requires --query")?,
             visits: visits.ok_or("bounded requires --visits")?, hash_mib: hash_mib.ok_or("bounded requires --hash-mib")?,
             rebuild_visits: rebuild_visits.ok_or("bounded requires --rebuild-visits")?, memory_budget }))
     }
+
+    pub(crate) fn query_path(&self) -> &Path { &self.query }
 }
 
 pub(crate) struct Workspace {
@@ -207,12 +216,29 @@ impl Attempt {
         self.proof = Some(CandidateProof { kind: Kind::Bounded, limit: remaining, vertices, references: vec![], replies });
     }
 
-    fn confirm_mate(&mut self, report: &Fields) {
-        if let Some(plies) = report.mate_plies.or_else(|| (report.outcome == Decision::AttackerWinsByDeparture).then_some(0)) {
-            self.result = TrialResult::EarlyMateConfirmed;
-            self.reason("early_mate_confirmed");
-            self.mate_plies = Some(plies);
-        } else { self.reason("fresh_mate_only"); }
+    fn confirm_mate(&mut self, fresh_departure_win: bool, report: &Fields) -> Result<()> {
+        let history_plies = match (fresh_departure_win, report.outcome) {
+            (true, Decision::AttackerWinsByDeparture) => 0,
+            (false, Decision::Mate) => report.mate_plies.ok_or("missing mate length in history query")?,
+            (_, Decision::Unknown) => {
+                let reason = report.reason.as_deref().ok_or("missing stop reason in history query")?;
+                self.reason = format!("history_{reason}");
+                return Ok(());
+            }
+            (false, Decision::NoMate) => {
+                self.reason("fresh_mate_only");
+                return Ok(());
+            }
+            (_, Decision::ExcludedExhaustionGrace) => return Err("history query excluded exhaustion grace".into()),
+            _ => {
+                self.reason("departure_disagreement");
+                return Ok(());
+            }
+        };
+        self.result = TrialResult::EarlyMateConfirmed;
+        self.reason("early_mate_confirmed");
+        self.mate_plies = Some(history_plies);
+        Ok(())
     }
 }
 
@@ -237,7 +263,7 @@ pub(crate) fn attempt(
         Ok(Outcome::SafeTerminal) => result.prove(remaining, 0, vec![], "ends_without_attacker_win"),
         Ok(Outcome::AttackerWin) => {
             let history = query(settings, &workspace.puzzle, branch_id, deadline, Mode::History, None)?;
-            result.confirm_mate(&history.fields);
+            result.confirm_mate(true, &history.fields)?;
             row["history_query"] = history.json;
         }
         Ok(landing @ Outcome::Ongoing(_)) => {
@@ -247,7 +273,7 @@ pub(crate) fn attempt(
                 Decision::NoMate => rebuild_proof(settings, board, branch, landing, remaining, &hint_path, &mut row, &mut result)?,
                 Decision::Mate => {
                     let history = query(settings, &workspace.puzzle, branch_id, deadline, Mode::History, None)?;
-                    result.confirm_mate(&history.fields);
+                    result.confirm_mate(false, &history.fields)?;
                     row["history_query"] = history.json;
                 }
                 Decision::Unknown => result.reason(fresh.fields.reason.as_deref().ok_or("missing stop reason in bounded query")?),

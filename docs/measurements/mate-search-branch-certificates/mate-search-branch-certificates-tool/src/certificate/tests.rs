@@ -41,7 +41,7 @@ fn upper_rejects_a_move_with_off_board_coordinates() {
 
 fn branch_bytes(references: &[u64]) -> Vec<u8> {
     let mv = decode_move([10, 23, 144, 0]).unwrap();
-    let header = BranchHeader { number: 4, branch: BranchId::new(3, mv), kind: Kind::Timed,
+    let header = BranchHeader { number: 4, problem: [42; 32], branch: BranchId::new(3, mv), kind: Kind::Timed,
         limit: 8, vertices: 2, replies: 1, references: references.to_vec() };
     let mut output = Vec::new();
     header.write(&mut output, &[mv]).unwrap();
@@ -69,9 +69,9 @@ fn branch_rejects_missing_extra_and_unconsumed_reply_data() {
 #[test]
 fn kind_two_is_representable_but_a_kind_outside_the_format_is_not() {
     let mut bytes = branch_bytes(&[]);
-    bytes[32] = 2;
+    bytes[64] = 2;
     let (header, _) = BranchHeader::read(bytes.as_slice(), bytes.len() as u64, 4).unwrap();
     assert_eq!(header.kind, Kind::Bounded);
-    bytes[32] = 3;
+    bytes[64] = 3;
     assert!(matches!(BranchHeader::read(bytes.as_slice(), bytes.len() as u64, 4), Err(FormatError::Kind(3))));
 }

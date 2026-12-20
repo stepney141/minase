@@ -119,6 +119,21 @@ fn bounded_rebuild_does_not_revisit_a_failed_horizon_after_a_join() {
     assert_eq!(visits.search, 4);
 }
 
+#[test]
+fn certificate_all_parser_rejects_prefix_and_non_exit_sharing() {
+    for (exit, sharing) in [("prefix", "exits"), ("timed", "off"), ("timed", "count")] {
+        let flags = ["--cert-dir", "certs", "--exit", exit, "--sharing", sharing].map(std::ffi::OsString::from);
+        let reason = match crate::parse_options(&flags) {
+            Ok(_) => panic!("accepted {exit}/{sharing} for certificates"),
+            Err(error) => error,
+        };
+        assert_eq!(reason.to_string(), "certificate generation requires --exit timed and --sharing exits");
+
+        // These are still valid ordinary search settings without certificates.
+        assert!(crate::parse_options(&flags[2..]).is_ok());
+    }
+}
+
 fn entry() -> State<Tiny> {
     State {
         key: 0,

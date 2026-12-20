@@ -93,6 +93,36 @@ fn articles_8_and_21_checker_generates_the_winning_alternative_check() {
 }
 
 #[test]
+fn articles_8_and_21_two_rook_checks_consume_defences_in_byte_order() {
+    use crate::puzzle::parse_position;
+    use crate::verify::{Check, WalkOptions};
+    use minase_core::notation::usi;
+
+    let board = Chu::new(Color::Black);
+    let mut game = Chu::initial_game(parse_position(
+        "11k/12/10R1/12/12/12/12/12/12/p11/12/K11 w",
+    ).unwrap());
+    let prepare = usi::parse(game.position(), "12j12k").unwrap();
+    let before = board.state(&game);
+    assert_eq!(game.play(prepare), Ok(GameStatus::Ongoing));
+
+    // The two checks after the pawn move are R2c-1c and R2c-2a. K1a-2a
+    // evades the file check and K1a-1b evades the rank check. Playing
+    // K1a-1b against R1c instead leaves a royal capture at ply 4.
+    let file_reply = usi::parse(game.position(), "1a2a").unwrap();
+    let rank_reply = usi::parse(game.position(), "1a1b").unwrap();
+    let branch = Branch { before: &before, departure: prepare, ply: 1, exit: |_: &Key| None };
+    let mut replies = [file_reply, rank_reply].into_iter();
+    let Check { result, stats } = Verifier::default().walk(
+        &board, &branch, WalkOptions::new(Claim::Through(4), 100),
+        &mut Visits::new(300), |_| Ok::<_, Rejection>(replies.next()), |_, _, _| Ok(()),
+    );
+    assert_eq!(result.map(|_| ()), Ok(()));
+    assert_eq!(stats.replies, 2);
+    assert_eq!(replies.next(), None);
+}
+
+#[test]
 fn article_8_last_royal_capture_is_an_attacking_move() {
     let board = Chu::new(Color::Black);
     let game = Chu::initial_game(position(

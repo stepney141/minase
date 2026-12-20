@@ -13,12 +13,11 @@ pub(crate) struct Candidate<'a, M> {
     pub(crate) reply_bytes: usize,
     pub(crate) trial: bool,
     pub(crate) record: Option<&'a mut Vec<M>>,
-    pub(crate) allow_shared: bool,
 }
 
 impl<M> Default for Candidate<'_, M> {
     fn default() -> Self {
-        Self { hints: HintUse::Off, reply_bytes: 0, trial: false, record: None, allow_shared: true }
+        Self { hints: HintUse::Off, reply_bytes: 0, trial: false, record: None }
     }
 }
 
@@ -42,7 +41,6 @@ pub(crate) fn check<B: Board>(
     let Check { result, mut stats } = verifier.walk(
         board, branch,
         WalkOptions {
-            references: (!candidate.allow_shared).then_some(&[]),
             record_references: candidate.record.is_some(),
             reply_bytes: candidate.reply_bytes,
             extra_bytes,

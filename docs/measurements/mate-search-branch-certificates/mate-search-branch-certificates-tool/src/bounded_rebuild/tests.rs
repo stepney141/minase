@@ -43,10 +43,21 @@ fn a_rebuild_with_no_visits_left_cannot_publish_a_reply() {
 }
 
 #[test]
-fn a_rebuild_stops_before_growing_a_table_over_budget() {
+fn a_rebuild_only_grows_its_first_table_when_that_allocation_fits() {
     let board = Chu::new(Color::Black);
     let game = Chu::initial_game(parse_position(CHECKED).unwrap());
-    let attempted = rebuild(&board, Outcome::Ongoing(board.state(&game)), 2, |_| None,
-        &mut Visits::new(512), &mut Memory::new(Some(1), 0));
-    assert_eq!(attempted, Err(Stop::MemoryBudget));
+    let move_bytes = board.replies(&game).capacity() * size_of::<minase_core::Move>();
+    // The first hash table has four buckets, one control byte per bucket
+    // and a 16-byte control group. The separate bounds array is next.
+    let first_table = 4 * (size_of::<(crate::chu::Key, usize)>() + 1) + 16;
+    for (budget, peak) in [(move_bytes + first_table - 1, move_bytes),
+        (move_bytes + first_table, move_bytes + first_table)] {
+        let mut memory = Memory::new(Some(budget), 0);
+        let mut visits = Visits::new(512);
+        let attempted = rebuild(&board, Outcome::Ongoing(board.state(&game)), 2, |_| None,
+            &mut visits, &mut memory);
+        assert_eq!(attempted, Err(Stop::MemoryBudget));
+        assert_eq!(visits.search, 0);
+        assert_eq!(memory.peak, peak, "budget {budget}");
+    }
 }

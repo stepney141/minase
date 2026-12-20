@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mate_search_branch_certificates_tool::certificate::{Manifest, UpperHeader};
+use mate_search_branch_certificates_tool::certificate::{Kind, Manifest, UpperHeader, sha256_file};
 use mate_search_branch_certificates_tool::puzzle::{encode_move, parse_position};
 use minase_core::notation::usi;
 use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, Rules};
@@ -143,32 +143,65 @@ fn init(dir: &Path, puzzle: &Path, upper: &Path) -> Output {
         .arg("--upper-cert").arg(upper).args(["--checker", CHECKER]).output().unwrap()
 }
 
+fn all_command(mode: &str, dir: &Path, checker: &Path) -> Command {
+    let mut command = Command::new(GEN);
+    command.args([mode, "--cert-dir"]).arg(dir).arg("--checker").arg(checker)
+        .args(["--round", "1", "--strategy", "pn", "--exit", "timed", "--sharing", "exits"]);
+    command
+}
+
 fn run(dir: &Path, checker: &Path) -> Output {
-    Command::new(GEN).args(["all", "--cert-dir"]).arg(dir).arg("--checker").arg(checker)
-        .args(["--round", "1", "--strategy", "pn", "--exit", "timed", "--sharing", "exits",
-            "--reply-hints", "line-and-checked", "--finite-window", "12", "100000", "10000"])
+    all_command("all", dir, checker)
+        .args(["--reply-hints", "line-and-checked", "--finite-window", "12", "100000", "10000"])
         .output().unwrap()
 }
 
-fn verify(dir: &Path) -> (Output, Value) {
-    let output = Command::new(CHECKER).arg("verify").arg(dir).output().unwrap();
+fn diagnostic_run(dir: &Path, checker: &Path) -> Output {
+    all_command("diagnostic-all", dir, checker).args(["3000", "3000"]).output().unwrap()
+}
+
+fn bounded_run(dir: &Path, query: &Path) -> Output {
+    Command::new(GEN).args(["bounded", "--cert-dir"]).arg(dir)
+        .args(["--checker", CHECKER, "--round", "2", "--exit", "timed", "--sharing", "exits", "--query"])
+        .arg(query).args(["--visits", "10", "--hash-mib", "1", "--rebuild-visits", "10000"])
+        .output().unwrap()
+}
+
+fn verify_as(dir: &Path, mode: &str) -> (Output, Value) {
+    let output = Command::new(CHECKER).arg(mode).arg(dir).output().unwrap();
     let checked = serde_json::from_slice(&output.stdout).unwrap();
     (output, checked)
 }
 
-// Close the real checker's connection on the second proof request. The first
-// proof has already been acknowledged and committed. The second is a real
-// temporary certificate written by the generator, with no acknowledgement.
-fn interrupted_checker(dir: &Dir) -> PathBuf {
+fn verify(dir: &Path) -> (Output, Value) {
+    verify_as(dir, "verify")
+}
+
+fn assert_same_trials(a: &Manifest, b: &Manifest) {
+    // Interruption changes which execution owns later trials, not their
+    // branch, round, conclusion, reason or mate length.
+    let results = |manifest: &Manifest| {
+        manifest.attempts.iter().cloned().map(|mut trial| {
+            trial.run = std::num::NonZeroU64::MIN;
+            trial
+        }).collect::<Vec<_>>()
+    };
+    assert_eq!(results(a), results(b));
+}
+
+// Acknowledge `completed` proofs using the real checker, then drop the reply
+// to the next request, after the generator writes that certificate to disk.
+fn interrupted_checker(dir: &Dir, completed: u64) -> PathBuf {
     let wrapper = dir.0.join("interrupt-checker");
     fs::write(&wrapper, format!("#!/usr/bin/env python3\n\
         import subprocess, sys\n\
         with subprocess.Popen([{CHECKER:?}, *sys.argv[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:\n\
         \x20   print(child.stdout.readline(), end='', flush=True)\n\
-        \x20   request = sys.stdin.readline()\n\
-        \x20   child.stdin.write(request)\n\
-        \x20   child.stdin.flush()\n\
-        \x20   print(child.stdout.readline(), end='', flush=True)\n\
+        \x20   for _ in range({completed}):\n\
+        \x20       request = sys.stdin.readline()\n\
+        \x20       child.stdin.write(request)\n\
+        \x20       child.stdin.flush()\n\
+        \x20       print(child.stdout.readline(), end='', flush=True)\n\
         \x20   sys.stdin.readline()\n\
         \x20   child.stdin.close()\n\
         \x20   sys.exit(child.wait())\n")).unwrap();
@@ -191,7 +224,7 @@ fn shortest_mate_reaches_complete_coverage_after_an_interrupted_round() {
     assert_eq!(proof["uncovered"], serde_json::json!([]));
     assert!(expected.certificates.len() >= 2, "test needs two separate successful commits");
 
-    let wrapper = interrupted_checker(&work);
+    let wrapper = interrupted_checker(&work, 1);
     for rename in [false, true] {
         let recovered = work.0.join(if rename { "after-rename" } else { "before-rename" });
         succeeded(&init(&recovered, &puzzle, &upper));
@@ -209,7 +242,7 @@ fn shortest_mate_reaches_complete_coverage_after_an_interrupted_round() {
         assert_eq!(proof["complete"], false);
         succeeded(&run(&recovered, Path::new(CHECKER)));
         let restored = Manifest::read(&recovered).unwrap();
-        assert_eq!(restored.attempts, expected.attempts, "attempts across rename={rename}");
+        assert_same_trials(&restored, &expected);
         assert_eq!(restored.certificates, expected.certificates, "proofs across rename={rename}");
         for proof in &expected.certificates {
             assert_eq!(fs::read(recovered.join(&proof.file)).unwrap(), fs::read(uninterrupted.join(&proof.file)).unwrap(), "{}", proof.file);
@@ -238,6 +271,212 @@ fn a_slower_valid_upper_strategy_leaves_an_early_mate_uncovered_and_is_not_retri
     succeeded(&again);
     assert!(again.stdout.is_empty(), "a completed unresolved trial must not be retried in round 1");
     assert_eq!(Manifest::read(&dir).unwrap().attempts, manifest.attempts);
+}
+
+#[test]
+fn changing_to_another_longest_line_invalidates_the_old_branch_certificate() {
+    use mate_search_branch_certificates_tool::puzzle::decode_move;
+
+    // R3d-3a leaves K1a-1b and K1a-2a among its three legal king moves.
+    // Q2d-2b mates after the former; R3a-2a captures the royal after the
+    // latter. A final attack is never enumerated as a departure.
+    let work = Dir::new();
+    let initial = "11k/12/12/9RQ1/12/12/12/12/12/12/12/K11 b - 1";
+    let first = work.0.join("first.usi");
+    let second = work.0.join("second.usi");
+    fs::write(&first, format!("{initial}\n3d3a 1a1b 2d2b\n")).unwrap();
+    fs::write(&second, format!("{initial}\n3d3a 1a2a 3a2a\n")).unwrap();
+    let upper = work.0.join("upper.cert");
+    let attacks = [[27, 24, 144, 0], [15, 13, 144, 0], [24, 12, 144, 0], [15, 13, 144, 0]]
+        .map(|mv| decode_move(mv).unwrap());
+    UpperHeader::write(&mut fs::File::create(&upper).unwrap(), 3, &attacks).unwrap();
+
+    let original = work.0.join("original");
+    let changed = work.0.join("changed");
+    succeeded(&init(&original, &first, &upper));
+    succeeded(&init(&changed, &second, &upper));
+    succeeded(&run(&original, Path::new(CHECKER)));
+    assert!(!Manifest::read(&original).unwrap().certificates.is_empty());
+
+    let path = original.join("manifest.json");
+    let mut old: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let new: Value = serde_json::from_slice(&fs::read(changed.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(new["branches"], old["branches"]);
+    assert_eq!(new["upper"], old["upper"]);
+    assert_ne!(new["problem"]["line"], old["problem"]["line"]);
+    // Make the replacement manifest itself internally consistent. Its
+    // existing certificates must still bind it to the earlier line.
+    old.as_object_mut().unwrap().extend(new.as_object().unwrap().iter()
+        .filter(|(key, _)| matches!(key.as_str(), "problem" | "problem_sha256"))
+        .map(|(key, value)| (key.clone(), value.clone())));
+    fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let (checked, result) = verify(&original);
+    assert_eq!(checked.status.code(), Some(1), "{result}");
+    assert_eq!(result["error_code"], "problem_mismatch");
+    assert!(!run(&original, Path::new(CHECKER)).status.success());
+}
+
+#[test]
+fn committed_attempt_details_cannot_be_missing_short_or_changed() {
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("journal");
+    succeeded(&init(&dir, &puzzle, &upper));
+    succeeded(&run(&dir, Path::new(CHECKER)));
+    let journal = dir.join("attempts.jsonl");
+    let bytes = fs::read(&journal).unwrap();
+    let manifest = fs::read(dir.join("manifest.json")).unwrap();
+    let (first, rest) = bytes.split_first().expect("the run commits some trial details");
+    assert_eq!(*first, b'{');
+    let changed = [&b"["[..], rest].concat();
+    for (label, replacement) in [
+        ("missing", None),
+        ("short", Some(&bytes[..bytes.len() - 1])),
+        ("changed", Some(changed.as_slice())),
+    ] {
+        if let Some(replacement) = replacement { fs::write(&journal, replacement).unwrap(); }
+        else { fs::remove_file(&journal).unwrap(); }
+        let resumed = run(&dir, Path::new(CHECKER));
+        assert!(!resumed.status.success(), "{label}: {resumed:?}");
+        assert_eq!(fs::read(dir.join("manifest.json")).unwrap(), manifest, "{label}");
+    }
+}
+
+#[test]
+fn a_shared_exit_survives_interruption_and_requires_its_original_certificate() {
+    let work = Dir::new();
+    let puzzle = work.0.join("return.usi");
+    // The four-ply cycle restores the root at ply 4, before R1 applies.
+    // At both occurrences K3b-2b allows White to take the Black royal,
+    // so the second occurrence can use the first one's closed proof.
+    // A principal line with a cycle is intentionally diagnostic-only.
+    fs::write(&puzzle, concat!(
+        "10R1/9K1k/9B2/12/12/12/12/12/12/p11/12/12 b\n",
+        "2a2b 1b1a 2b2a 1a1b 2a2b 1b1a 2b2a 1a1b 2a1a\n",
+    )).unwrap();
+    let init = |dir: &Path| {
+        let output = Command::new(GEN).args(["diagnostic-init", "--cert-dir"]).arg(dir)
+            .arg("--puzzle").arg(&puzzle).args(["--checker", CHECKER]).output().unwrap();
+        succeeded(&output);
+    };
+    let complete = work.0.join("uninterrupted");
+    init(&complete);
+    succeeded(&diagnostic_run(&complete, Path::new(CHECKER)));
+    let expected = Manifest::read(&complete).unwrap();
+    let royal_step = [25, 13, 144, 0];
+    let witness = expected.certificates.iter().find(|record| record.branch.ply == 1 && encode_move(record.branch.departure.0) == royal_step).unwrap();
+    let dependent = expected.certificates.iter().find(|record| record.branch.ply == 5 && encode_move(record.branch.departure.0) == royal_step).unwrap();
+    assert_eq!((witness.kind, dependent.kind), (Kind::Closed, Kind::Closed));
+    assert_eq!(dependent.references, [witness.number]);
+
+    let wrapper = interrupted_checker(&work, dependent.number - 1);
+    let recovered = work.0.join("recovered");
+    init(&recovered);
+    let interrupted = diagnostic_run(&recovered, &wrapper);
+    assert!(!interrupted.status.success(), "{interrupted:?}");
+    let temporary = recovered.join(format!("{}.tmp", dependent.file));
+    fs::rename(temporary, recovered.join(&dependent.file)).unwrap();
+    let prefix = Manifest::read(&recovered).unwrap();
+    assert_eq!(prefix.certificates.len() as u64, dependent.number - 1);
+    fs::OpenOptions::new().append(true).open(recovered.join("attempts.jsonl")).unwrap()
+        .write_all(b"{\"orphan\":true}\n{\"unfinished\":").unwrap();
+    succeeded(&diagnostic_run(&recovered, Path::new(CHECKER)));
+    let resumed = Manifest::read(&recovered).unwrap();
+    assert_same_trials(&resumed, &expected);
+    assert_eq!(resumed.certificates, expected.certificates);
+    for proof in &expected.certificates {
+        assert_eq!(fs::read(recovered.join(&proof.file)).unwrap(), fs::read(complete.join(&proof.file)).unwrap(), "{}", proof.file);
+    }
+    assert_eq!(resumed.runs.len(), 2);
+    assert_eq!(resumed.runs[0], prefix.runs[0]);
+    assert_eq!(resumed.runs[0].checker_sha256, sha256_file(&wrapper).unwrap());
+    assert_eq!(resumed.runs[1].checker_sha256, sha256_file(Path::new(CHECKER)).unwrap());
+    let rows: Vec<Value> = fs::read_to_string(recovered.join("attempts.jsonl")).unwrap().lines()
+        .map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(rows.len(), resumed.attempts.len());
+    assert_eq!(rows.iter().map(|row| row["run"].as_u64().unwrap()).collect::<Vec<_>>(),
+        resumed.attempts.iter().map(|trial| trial.run.get()).collect::<Vec<_>>());
+
+    let present = recovered.join(&witness.file);
+    let hidden = recovered.join("witness.tmp");
+    fs::rename(&present, &hidden).unwrap();
+    assert_eq!(verify_as(&recovered, "verify-branches-only").0.status.code(), Some(1));
+    assert!(!diagnostic_run(&recovered, Path::new(CHECKER)).status.success());
+    fs::rename(hidden, present).unwrap();
+
+    let removed = &mut Manifest::read(&recovered).unwrap();
+    removed.certificates.retain(|record| record.number != witness.number);
+    removed.replace(&recovered).unwrap();
+    assert_eq!(verify_as(&recovered, "verify-branches-only").0.status.code(), Some(1));
+    assert!(!diagnostic_run(&recovered, Path::new(CHECKER)).status.success());
+}
+
+#[test]
+fn ordinary_bounded_does_not_treat_a_missing_upper_record_as_diagnostics() {
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("missing-upper");
+    succeeded(&init(&dir, &puzzle, &upper));
+    let mut manifest = Manifest::read(&dir).unwrap();
+    manifest.upper = None;
+    // Do not let the checksum of the removed upper record reject the run
+    // on behalf of the mode check: this must only work in diagnostic-bounded.
+    use mate_search_branch_certificates_tool::certificate::{digest_text, problem_digest};
+    manifest.problem_sha256 = digest_text(problem_digest(&manifest.problem, &manifest.problem.sfen, None));
+    manifest.replace(&dir).unwrap();
+    let failed = bounded_run(&dir, Path::new(CHECKER));
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("MissingUpper"), "{failed:?}");
+    assert!(Manifest::read(&dir).unwrap().runs.is_empty());
+}
+
+#[test]
+fn bounded_completes_an_incomplete_graph_round_and_keeps_its_query_provenance() {
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("bounded");
+    succeeded(&init(&dir, &puzzle, &upper));
+    succeeded(&all_command("all", &dir, Path::new(CHECKER))
+        .args(["--finite-window", "12", "20", "1000"]).output().unwrap());
+    let (before, summary) = verify(&dir);
+    assert_eq!(before.status.code(), Some(2), "{summary}");
+    assert_ne!(summary["certificate_count"], 0);
+    assert_eq!(summary["complete"], false);
+
+    let query = work.0.join("query");
+    // The only fake is the external df-pn answer. The generator must find
+    // legal replies itself and the real checker verifies every certificate.
+    fs::write(&query, r#"#!/usr/bin/env python3
+import json
+import pathlib
+import sys
+args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+assert args["--mode"] == "fresh"
+plies = len(pathlib.Path(args["--puzzle"]).read_text().split("\n", 1)[1].split())
+ply = int(args["--ply"])
+pathlib.Path(args["--replies-out"]).touch(exist_ok=False)
+print(json.dumps({"ply": ply, "move": args["--move"], "mode": "fresh", "upper": plies,
+    "remaining": plies - 1 - ply, "outcome": "no_mate", "visit_limit": int(args["--visits"]),
+    "hash_mib": int(args["--hash-mib"]), "mate_plies": None, "reason": None}))
+"#).unwrap();
+    fs::set_permissions(&query, fs::Permissions::from_mode(0o700)).unwrap();
+    succeeded(&bounded_run(&dir, &query));
+    let (completed, summary) = verify(&dir);
+    succeeded(&completed);
+    assert_eq!(summary["complete"], true);
+    assert!(summary["by_kind"][2].as_u64().unwrap() > 0);
+
+    let manifest = Manifest::read(&dir).unwrap();
+    assert_eq!(manifest.runs.len(), 2);
+    assert_eq!(manifest.runs[0].query_sha256, None);
+    assert_eq!(manifest.runs[1].query_sha256, Some(sha256_file(&query).unwrap()));
+    assert!(manifest.attempts.iter().any(|trial| trial.round.get() == 2 && trial.run.get() == 2));
+    succeeded(&bounded_run(&dir, &query));
+    let resumed = Manifest::read(&dir).unwrap();
+    assert_eq!(manifest.attempts, resumed.attempts);
+    assert_eq!(manifest.certificates, resumed.certificates);
+    assert_eq!(resumed.runs.len(), 3);
+    assert_eq!(&resumed.runs[..2], manifest.runs.as_slice());
 }
 
 #[test]

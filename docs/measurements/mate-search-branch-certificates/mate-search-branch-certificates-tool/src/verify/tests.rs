@@ -97,6 +97,25 @@ fn consumes_unique_defender_replies_in_breadth_first_byte_order() {
 }
 
 #[test]
+fn response_stream_is_breadth_first_across_unequal_subtree_depths() {
+    let graph = Small(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(4))]),
+        (Defend, &[(4, To(5))]),
+        (Defend, &[(5, Safe)]),
+        (Attack, &[(6, To(6))]),
+        (Defend, &[(7, Safe)]),
+    ]);
+    // The reply at D4 precedes D6, even though D6 is a descendant of D3
+    // and the check reaching D3 was processed first.
+    let mut replies = [1, 4, 5, 7].into_iter();
+    let result = walk(&Verifier::default(), &graph, 1, |_| None, Claim::Closed, &[], |_| replies.next());
+    assert_eq!(result.result.map(|_| ()), Ok(()));
+    assert_eq!(replies.next(), None);
+}
+
+#[test]
 fn earlier_line_occurrence_is_an_exit_but_early_arrival_at_a_later_one_is_not() {
     let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
     let verifier = Verifier::default();

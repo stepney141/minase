@@ -243,6 +243,9 @@ impl Puzzle {
     }
 }
 
+#[cfg(test)]
+mod tests;
+
 pub fn parse_position(text: &str) -> InputResult<Position> {
     Ok(if text.split_whitespace().count() == 2 {
         sfen::parse_sfen(text)?

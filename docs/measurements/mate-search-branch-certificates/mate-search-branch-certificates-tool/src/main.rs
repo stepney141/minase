@@ -10,6 +10,7 @@ mod durable;
 mod generation_check;
 mod generation_resources;
 mod hints;
+mod journal;
 mod pn;
 mod probe;
 mod retro;
@@ -49,10 +50,10 @@ Usage:
   branch-certificates sizes
   branch-certificates dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
   branch-certificates init --cert-dir DIR --puzzle USI_PUZZLE --upper-cert UPPER --checker CHECKER
-  branch-certificates all --cert-dir DIR --checker CHECKER --round N [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
-  branch-certificates bounded --cert-dir DIR --checker CHECKER --round N --query QUERY --visits V --hash-mib M --rebuild-visits V [--memory-budget-mib M] [--only-last-reason R[,R...]]
-For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert
-and diagnostic-all with the certificate options of all.
+  branch-certificates all --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
+  branch-certificates bounded --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits --query QUERY --visits V --hash-mib M --rebuild-visits V [--memory-budget-mib M] [--only-last-reason R[,R...]]
+For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert,
+and diagnostic-all or diagnostic-bounded with their respective certificate options.
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
          --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
          --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N
@@ -157,8 +158,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     if matches!(mode, "init" | "diagnostic-init") {
         return durable::init(args, mode == "diagnostic-init");
     }
-    if mode == "bounded" {
-        return durable::bounded(args);
+    if matches!(mode, "bounded" | "diagnostic-bounded") {
+        return durable::bounded(args, mode == "diagnostic-bounded");
     }
     let diagnostic = mode == "diagnostic-all";
     let mode = if diagnostic { "all" } else { mode };
@@ -661,8 +662,12 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
         }
         args = tail;
     }
-    if seen[14] && campaign.certificate.present() {
-        return Err("certificate generation takes its input format from the manifest".into());
+    if campaign.certificate.present() {
+        if seen[14] {
+            return Err("certificate generation takes its input format from the manifest".into());
+        }
+        durable::require_certificate_policy(seen[0] && options.exit == ExitMode::Timed,
+            seen[5] && campaign.sharing == Sharing::Exits)?;
     }
     if options.pn_reply_order == PnReplyOrder::Closing && options.strategy != Strategy::ProofNumbers {
         return Err("--pn-reply-order closing requires --strategy pn".into());
@@ -741,7 +746,7 @@ fn solve<B: Board>(
     attempt: Attempt,
     observe_reply: impl FnMut(&B::Key, Ply, B::Move),
 ) -> Value {
-    solve_with_proof(board, branch, verifier, hints, attempt, None, observe_reply).row
+    solve_with_proof(board, branch, verifier, hints, attempt, false, observe_reply).row
 }
 
 struct Solved<M> {
@@ -755,7 +760,7 @@ fn solve_with_proof<B: Board>(
     verifier: &mut Verifier<B::Key>,
     hints: &mut Hints<B::Move>,
     attempt: Attempt,
-    durable_sharing: Option<Sharing>,
+    record_proof: bool,
     mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
 ) -> Solved<B::Move> {
     let Attempt {
@@ -785,17 +790,15 @@ fn solve_with_proof<B: Board>(
     let shared_before = verifier.bytes() + hints.bytes();
     // The checker receives only the actual branch and computes the
     // shared threshold independently during its breadth-first traversal.
-    let allow_shared = durable_sharing.is_none_or(|sharing| sharing == Sharing::Exits);
     let exits = |key: &B::Key, mode: EarlyArrivals| {
-        let line = (branch.exit)(key).filter(|&q|
-            durable_sharing.is_none() || options.exit == ExitMode::Timed || q < branch.ply);
+        let line = (branch.exit)(key);
         if let Some(q) = line.filter(|&q| q <= branch.ply) {
             return Some(pn::Exit {
                 earliest: q,
                 early_loses: false,
             });
         }
-        let shared = allow_shared.then(|| verifier.earliest_exit(key, branch.ply)).flatten();
+        let shared = verifier.earliest_exit(key, branch.ply);
         let earliest = line.into_iter().chain(shared).min()?;
         Some(pn::Exit {
             earliest,
@@ -924,7 +927,7 @@ fn solve_with_proof<B: Board>(
             generation_check::check(
                 verifier, board, branch, replies, claim, vertices, &mut visits,
                 Candidate { hints, trial, reply_bytes: generated.reply_resource_bytes(),
-                    allow_shared, record: durable_sharing.is_some().then_some(&mut consumed) },
+                    record: record_proof.then_some(&mut consumed) },
             )
         });
         verification_seconds = seconds;
@@ -1011,7 +1014,7 @@ fn solve_with_proof<B: Board>(
     if options.pn_reply_order == PnReplyOrder::Closing {
         visit_counts["reply_order_entries"] = json!(reply_order_visits);
     }
-    let certificate = claim.filter(|_| result == "verified" && durable_sharing.is_some()).map(|claim| {
+    let certificate = claim.filter(|_| result == "verified" && record_proof).map(|claim| {
         let (kind, limit) = match claim {
             Claim::Closed => (Kind::Closed, 0),
             Claim::Through(ply) => (Kind::Timed, ply),
