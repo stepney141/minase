@@ -68,7 +68,7 @@ pub(crate) fn run(
         if header.branch != branch_id || header.before != mate_search_branch_certificates_tool::dump::PositionRecord::new(
             &branch.before.key.position(), branch.before.grace.is_some(),
         ) {
-            return Err(Failure::new("dump_branch_mismatch", Some(branch_id.ply), "departure or its full starting position differs from the audit puzzle"));
+            return Err(Failure::new("dump_branch_mismatch", Some(branch_id.ply), "departure or its full starting position differs from the supplied upper-bound line"));
         }
         let required = puzzle.deadline() + 1 - branch.ply;
         report["public"]["required_horizon_after_departure"] = json!(required);

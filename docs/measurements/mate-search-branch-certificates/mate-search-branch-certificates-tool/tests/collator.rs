@@ -17,7 +17,9 @@ const GEN: &str = env!("CARGO_BIN_EXE_branch-certificates");
 const CHECKER: &str = env!("CARGO_BIN_EXE_branch-certificate-checker");
 const COLLATOR: &str = env!("CARGO_BIN_EXE_branch-certificate-collator");
 const INITIAL: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/K11 b";
+const MAIN_LINE: &str = "3d3a 1a1b 2d2b";
 const RETURN_INITIAL: &str = "10R1/9K1k/9B2/12/12/12/12/12/12/p11/12/12 b";
+const RETURN_LINE: &str = "2a2b 1b1a 2b2c 1a1b 2c2b 1b1a 2b2a 1a1b 2a1a";
 const RETURN_MOVE: &str = "13,12,144,0";
 const DEPARTURE: &str = "15,2,144,0";
 const ESCAPE: &str = "0,12,144,0";
@@ -36,16 +38,11 @@ impl Fixture {
             "collator-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed),
         ));
         fs::create_dir(&dir).unwrap();
-        let puzzle = dir.join("puzzle.txt");
+        let puzzle = dir.join("puzzle.usi");
         let snapshot = dir.join("opened.bin");
         // R3d-3a, K1a-1b, Q2d-2b is the main line. The alternative
         // Q2d-1c checks along the file; K1a-2a escapes, K1a-1b does not.
-        let mut squares = ["aki"; 144];
-        squares[0] = "_gyoku";
-        squares[15] = "hon_ou";
-        squares[27] = "hisha";
-        squares[143] = "gyoku";
-        fs::write(&puzzle, format!("{}\n3\n03040301\n01010102\n02040202\n", squares.join(" "))).unwrap();
+        fs::write(&puzzle, format!("{INITIAL}\n{MAIN_LINE}\n")).unwrap();
         Self { dir, puzzle, snapshot }
     }
 
@@ -160,14 +157,7 @@ fn matches_public_replies_and_counts_losing_work_and_exits_from_a_snapshot() {
 fn returning_departure() -> (Fixture, BranchId, Vec<u8>) {
     let fixture = Fixture::new();
     let initial = parse_position(RETURN_INITIAL).unwrap();
-    let mut squares = ["aki"; 144];
-    for (i, piece) in [(1, "_gyoku"), (12, "hisha"), (25, "gyoku"), (26, "kaku"), (141, "_hyoko")] {
-        squares[i] = piece;
-    }
-    fs::write(&fixture.puzzle, format!(
-        "{}\n9\n02010202 01020101 02020203 01010102 02030202 01020101 02020201 01010102 02010101\n",
-        squares.join(" "),
-    )).unwrap();
+    fs::write(&fixture.puzzle, format!("{RETURN_INITIAL}\n{RETURN_LINE}\n")).unwrap();
     let before = after(&after(&initial, "12,13,144,0"), "1,0,144,0");
     // R2b-2a is an alternative to R2b-2c, and K1a-1b returns to P0.
     // The single public vertex and reply therefore suffice for any horizon.
@@ -273,11 +263,9 @@ fn missing_public_departure_is_a_report_not_a_process_error() {
 #[test]
 fn probe_records_the_cutoff_without_changing_search_or_overwriting_evidence() {
     let fixture = Fixture::new();
-    let usi = fixture.dir.join("puzzle.usi");
-    fs::write(&usi, format!("{INITIAL}\n3d3a 1a1b 2d2b\n")).unwrap();
     let certs = fixture.dir.join("certs");
     let init = Command::new(GEN).arg("diagnostic-init").arg("--cert-dir").arg(&certs)
-        .args(["--checker", CHECKER, "--puzzle"]).arg(usi).output().unwrap();
+        .args(["--checker", CHECKER, "--puzzle"]).arg(&fixture.puzzle).output().unwrap();
     assert!(init.status.success(), "{init:?}");
     let trial = |path: Option<&Path>| {
         let mut command = Command::new(GEN);
@@ -316,11 +304,10 @@ fn probe_records_the_cutoff_without_changing_search_or_overwriting_evidence() {
 #[test]
 fn the_dump_keeps_a_future_exit_on_the_pn_vertex_reached_early() {
     let fixture = Fixture::new();
-    let puzzle = fixture.dir.join("return.usi");
-    fs::write(&puzzle, format!("{RETURN_INITIAL}\n2a2b 1b1a 2b2c 1a1b 2c2b 1b1a 2b2a 1a1b 2a1a\n")).unwrap();
+    fs::write(&fixture.puzzle, format!("{RETURN_INITIAL}\n{RETURN_LINE}\n")).unwrap();
     let certs = fixture.dir.join("certs");
     let init = Command::new(GEN).args(["diagnostic-init", "--cert-dir"]).arg(&certs)
-        .args(["--checker", CHECKER, "--puzzle"]).arg(puzzle).output().unwrap();
+        .args(["--checker", CHECKER, "--puzzle"]).arg(&fixture.puzzle).output().unwrap();
     assert!(init.status.success(), "{init:?}");
     let output = Command::new(GEN).args(["probe", "--cert-dir"]).arg(&certs)
         .args(["--checker", CHECKER, "--upto", "0", "--ply", "3", "--move", RETURN_MOVE,

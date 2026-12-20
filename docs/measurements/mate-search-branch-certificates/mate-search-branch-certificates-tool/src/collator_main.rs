@@ -2,13 +2,14 @@ mod collator;
 
 use std::error::Error;
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufReader, Write};
 use std::path::Path;
 
 use mate_search_branch_certificates_tool::{certificate::BranchId, dump::Reader, puzzle::{Puzzle, csv_move}};
 
-const USAGE: &str = "branch-certificate-collator --puzzle PUZZLE --public FILE|- --dump FILE --ply PLY --move FROM,TO,MID,PROMOTE [--public-sha256 HEX]\n\
+const USAGE: &str = "branch-certificate-collator --puzzle USI_PUZZLE --public FILE|- --dump FILE --ply PLY --move FROM,TO,MID,PROMOTE [--public-sha256 HEX]\n\
+    Use the same SFEN and upper-bound USI moves as for branch-certificates init.\n\
     Public CP9 input must be decompressed; '-' reads standard input.\n\
     Without --public-sha256 the digest is reported but no comparison is established.\n\
     An opened reply counts only if its destination was recorded.";
@@ -37,7 +38,7 @@ fn main() -> Result<()> {
         };
         if repeated { return Err(format!("repeated argument {}", flag.to_string_lossy()).into()); }
     }
-    let puzzle = Puzzle::read(puzzle.ok_or(USAGE)?)?;
+    let puzzle = Puzzle::from_usi(&fs::read_to_string(puzzle.ok_or(USAGE)?)?)?;
     let public = public.ok_or(USAGE)?;
     let dump = Reader::new(BufReader::new(File::open(dump.ok_or(USAGE)?)?))?;
     let branch = BranchId::new(ply.ok_or(USAGE)?, departure.ok_or(USAGE)?);
