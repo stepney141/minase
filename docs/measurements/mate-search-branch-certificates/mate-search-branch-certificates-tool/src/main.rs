@@ -20,6 +20,7 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::mem::size_of;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,7 @@ Usage:
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
          --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
          --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N
+         --trials KIND:VISITS[,KIND:VISITS...] (all with --retry-visits; KIND is graph or finite)
          --early-arrivals expand|line|line-and-shared --pn-reply-order generation|closing
          --short-mates rank|close-one --pn-stall graph|sweep --pn-numbers sum|weak
          --reply-hints off|line|checked|line-and-checked --input audit|usi --finite-after-win off|on
@@ -78,6 +80,27 @@ impl EarlyArrivals {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum TrialKind {
+    Graph,
+    Finite,
+}
+
+impl TrialKind {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Graph => "graph",
+            Self::Finite => "finite",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct Trial {
+    kind: TrialKind,
+    visits: NonZeroU64,
+}
+
 #[derive(Default)]
 struct Campaign {
     options: Options,
@@ -88,6 +111,7 @@ struct Campaign {
     retry_visits: Option<u64>,
     retry_seconds: Option<u64>,
     retry_plies: Option<Vec<Ply>>,
+    trials: Vec<Trial>,
     memory_budget: Option<usize>,
     early_arrivals: EarlyArrivals,
 }
@@ -97,6 +121,7 @@ struct Attempt {
     deadline: Option<Ply>,
     finite_after_win: Option<Ply>,
     retry_until: Option<Instant>,
+    trial: bool,
     visits: u64,
     vertices: usize,
     options: Options,
@@ -124,6 +149,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let (campaign, args) = parse_options(args)?;
     let options = campaign.options;
+    if !campaign.trials.is_empty() && mode != "all" {
+        return Err("--trials requires all mode".into());
+    }
     if campaign.retry_plies.is_some()
         && (campaign.retry_visits.is_none() || !matches!(mode, "all" | "batch"))
     {
@@ -266,6 +294,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             hints.add(check, reply).map_err(|stop| stop.code())?;
         }
     }
+    let bounded = |ply| {
+        campaign
+            .finite_window
+            .is_some_and(|window| deadline - ply <= window)
+    };
+    let mut unresolved = Vec::new();
     let mut pending = branches;
     for limit in [Some(visits), campaign.retry_visits].into_iter().flatten() {
         let retry_until = if limit == visits {
@@ -281,19 +315,21 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .transpose()?
         };
         let mut retry = Vec::new();
-        for (ply, departure) in pending {
+        let mut remaining = pending.into_iter();
+        for (ply, departure) in remaining.by_ref() {
             if retry_until.is_some_and(|end| now() >= end) {
                 eprintln!("retry time limit reached before ply {ply}");
+                if !campaign.trials.is_empty() {
+                    unresolved.push((ply, departure));
+                }
                 break;
             }
             let branch = puzzle.branch(board, ply, departure, options.exit == ExitMode::Timed)?;
-            let bounded = campaign
-                .finite_window
-                .is_some_and(|window| deadline - ply <= window);
             let attempt = Attempt {
-                deadline: (bounded || finite).then_some(deadline),
+                deadline: (bounded(ply) || finite).then_some(deadline),
                 finite_after_win: campaign.finite_after_win.then_some(deadline),
                 retry_until,
+                trial: false,
                 visits: limit,
                 vertices,
                 options,
@@ -332,34 +368,91 @@ fn main() -> Result<(), Box<dyn Error>> {
                     |_, _, _| {},
                 )
             };
-            if limit == visits
-                && campaign.retry_visits.is_some()
-                && row["result"] != "verified"
-                && campaign
-                    .retry_plies
-                    .as_ref()
-                    .is_none_or(|plies| plies.binary_search(&ply).is_ok())
-            {
-                retry.push((ply, departure));
+            if row["result"] != "verified" {
+                if limit == visits
+                    && campaign.retry_visits.is_some()
+                    && campaign
+                        .retry_plies
+                        .as_ref()
+                        .is_none_or(|plies| plies.binary_search(&ply).is_ok())
+                {
+                    retry.push((ply, departure));
+                } else if !campaign.trials.is_empty() {
+                    unresolved.push((ply, departure));
+                }
             }
-            row["move"] = json!(format_move(departure));
-            row["deadline_ply"] = json!(deadline);
+            describe_branch(&mut row, departure, deadline, campaign.sharing, &verifier);
             row["pass"] = json!(if limit == visits { 1 } else { 2 });
-            row["distinct_verified_vertices"] = if campaign.sharing == Sharing::Off {
-                Value::Null
-            } else {
-                json!(verifier.distinct())
-            };
-            resources::sample_process(&mut row["resources"])?;
-            serde_json::to_writer(&mut output, &row)?;
-            writeln!(output)?;
-            output.flush()?;
+            row["trial"] = Value::Null;
+            write_row(&mut output, row)?;
+        }
+        if !campaign.trials.is_empty() {
+            unresolved.extend(remaining);
         }
         if campaign.retry_plies.is_some() {
             retry.sort_by_key(|&(ply, _)| ply);
         }
         pending = retry;
     }
+
+    unresolved.sort_unstable_by_key(|&(ply, mv)| (ply, encode_move(mv)));
+    for (ply, departure) in unresolved {
+        let branch = puzzle.branch(board, ply, departure, options.exit == ExitMode::Timed)?;
+        let within_window = bounded(ply);
+        for &Trial { kind, visits } in &campaign.trials {
+            if kind == TrialKind::Finite && within_window {
+                continue;
+            }
+            let attempt = Attempt {
+                deadline: (within_window || kind == TrialKind::Finite).then_some(deadline),
+                trial: true,
+                visits: visits.get(),
+                vertices,
+                options,
+                early_arrivals: campaign.early_arrivals,
+                memory_budget: campaign.memory_budget,
+                ..Attempt::default()
+            };
+            resources::reset_process_high_water_mark()?;
+            let mut row = solve(
+                board,
+                &branch,
+                &mut verifier,
+                &mut hints,
+                attempt,
+                |_, _, _| {},
+            );
+            describe_branch(&mut row, departure, deadline, campaign.sharing, &verifier);
+            row["pass"] = json!(3);
+            row["trial"] = json!(kind.code());
+            row["trial_visit_limit"] = json!(visits.get());
+            write_row(&mut output, row)?;
+        }
+    }
+    Ok(())
+}
+
+fn describe_branch(
+    row: &mut Value,
+    departure: Move,
+    deadline: Ply,
+    sharing: Sharing,
+    verifier: &Verifier<chu::Key>,
+) {
+    row["move"] = json!(format_move(departure));
+    row["deadline_ply"] = json!(deadline);
+    row["distinct_verified_vertices"] = if sharing == Sharing::Off {
+        Value::Null
+    } else {
+        json!(verifier.distinct())
+    };
+}
+
+fn write_row(output: &mut impl Write, mut row: Value) -> Result<(), Box<dyn Error>> {
+    resources::sample_process(&mut row["resources"])?;
+    serde_json::to_writer(&mut *output, &row)?;
+    writeln!(output)?;
+    output.flush()?;
     Ok(())
 }
 
@@ -375,7 +468,7 @@ fn read_puzzle(path: &OsString, usi_input: bool) -> Result<Puzzle, Box<dyn Error
 fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {
     let mut campaign = Campaign::default();
     let options = &mut campaign.options;
-    let mut seen = [false; 19];
+    let mut seen = [false; 20];
     while let [flag, rest @ ..] = args {
         if !flag.as_encoded_bytes().starts_with(b"--") {
             break;
@@ -519,6 +612,10 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
                 };
                 18
             }
+            ("--trials", value) => {
+                campaign.trials = parse_trials(value)?;
+                19
+            }
             (flag, value) => return Err(format!("unknown option or value: {flag} {value}").into()),
         };
         if std::mem::replace(&mut seen[slot], true) {
@@ -529,7 +626,33 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
     if options.pn_reply_order == PnReplyOrder::Closing && options.strategy != Strategy::ProofNumbers {
         return Err("--pn-reply-order closing requires --strategy pn".into());
     }
+    if !campaign.trials.is_empty() && campaign.retry_visits.is_none() {
+        return Err("--trials requires --retry-visits".into());
+    }
     Ok((campaign, args))
+}
+
+fn parse_trials(value: &str) -> Result<Vec<Trial>, Box<dyn Error>> {
+    let mut seen = HashSet::new();
+    value
+        .split(',')
+        .map(|entry| {
+            let (kind, visits) = entry.split_once(':').ok_or("--trials expects KIND:VISITS")?;
+            let kind = match kind {
+                "graph" => TrialKind::Graph,
+                "finite" => TrialKind::Finite,
+                _ => return Err(format!("unknown trial kind: {kind}").into()),
+            };
+            let visits = visits
+                .parse()
+                .map_err(|_| format!("trial visits must be a positive integer: {visits}"))?;
+            let trial = Trial { kind, visits };
+            if !seen.insert(trial) {
+                return Err(format!("repeated trial: {}:{visits}", kind.code()).into());
+            }
+            Ok(trial)
+        })
+        .collect()
 }
 
 fn parse_retry_plies(value: &str) -> Result<Vec<Ply>, Box<dyn Error>> {
@@ -594,6 +717,7 @@ fn solve<B: Board>(
         mut deadline,
         finite_after_win,
         retry_until,
+        trial,
         visits: limit,
         vertices,
         options,
@@ -746,15 +870,28 @@ fn solve<B: Board>(
     let mut rejected_at = None;
     let (result, reason) = if let Some(claim) = claim {
         let (checked, seconds) = measure(|| {
-            verifier.check_with_hints(
-                board,
-                branch,
-                |key| generated.replies.get(key).copied(),
-                claim,
-                vertices,
-                &mut visits,
-                Some((hints, options.reply_hints.checked())),
-            )
+            let replies = |key: &B::Key| generated.replies.get(key).copied();
+            if trial {
+                verifier.check_trial(
+                    board,
+                    branch,
+                    replies,
+                    claim,
+                    vertices,
+                    &mut visits,
+                    hints,
+                )
+            } else {
+                verifier.check_with_hints(
+                    board,
+                    branch,
+                    replies,
+                    claim,
+                    vertices,
+                    &mut visits,
+                    Some((hints, options.reply_hints.checked())),
+                )
+            }
         });
         verification_seconds = seconds;
         checked_stats = checked.stats;

@@ -238,6 +238,26 @@ impl<K: Eq + Hash> Verifier<K> {
         self.check_with_hints(board, branch, reply, claim, capacity, visits, None)
     }
 
+    // Trials check against the sweep's proofs without publishing witnesses or hints.
+    pub(crate) fn check_trial<B: Board<Key = K>>(
+        &self,
+        board: &B,
+        branch: &Branch<'_, B, impl Fn(&K) -> Option<Ply>>,
+        replies: impl Fn(&K) -> Option<B::Move>,
+        claim: Claim,
+        capacity: usize,
+        visits: &mut Visits,
+        hints: &Hints<B::Move>,
+    ) -> Checked {
+        let mut queue = Queue::new(claim, capacity);
+        let result = queue.run(board, branch, replies, self, visits, None);
+        queue.stats.resource_peak_bytes = self.resource_bytes() + hints.resource_bytes();
+        Checked {
+            result,
+            stats: queue.stats,
+        }
+    }
+
     pub(crate) fn check_with_hints<B: Board<Key = K>>(
         &mut self,
         board: &B,
@@ -248,14 +268,7 @@ impl<K: Eq + Hash> Verifier<K> {
         visits: &mut Visits,
         mut hints: Option<(&mut Hints<B::Move>, bool)>,
     ) -> Checked {
-        let mut queue = Queue {
-            pending: VecDeque::new(),
-            seen: HashMap::new(),
-            grace_count: 0,
-            claim,
-            capacity,
-            stats: CheckStats::default(),
-        };
+        let mut queue = Queue::new(claim, capacity);
         let collect = hints.as_ref().is_some_and(|(_, collect)| *collect);
         let mut from_branch = Hints::new();
         let mut memory = Memory::new(
@@ -339,6 +352,17 @@ impl<K: Eq + Hash> Verifier<K> {
 }
 
 impl<B: Board> Queue<B> {
+    fn new(claim: Claim, capacity: usize) -> Self {
+        Self {
+            pending: VecDeque::new(),
+            seen: HashMap::new(),
+            grace_count: 0,
+            claim,
+            capacity,
+            stats: CheckStats::default(),
+        }
+    }
+
     fn run(
         &mut self,
         board: &B,

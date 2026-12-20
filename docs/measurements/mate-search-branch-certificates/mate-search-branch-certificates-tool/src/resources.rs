@@ -160,6 +160,13 @@ impl GraphResources {
     }
 }
 
+pub(crate) fn reset_process_high_water_mark() -> io::Result<()> {
+    const CLEAR_REFS: &str = "/proc/self/clear_refs";
+    std::fs::write(CLEAR_REFS, b"5").map_err(|error| {
+        io::Error::new(error.kind(), format!("resetting VmHWM via {CLEAR_REFS}: {error}"))
+    })
+}
+
 pub(crate) fn sample_process(row: &mut Value) -> io::Result<()> {
     let status = std::fs::read_to_string("/proc/self/status")?;
     let read_kib = |field| {

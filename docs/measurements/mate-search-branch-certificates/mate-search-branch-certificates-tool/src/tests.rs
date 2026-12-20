@@ -648,6 +648,109 @@ fn pn_reply_order_validates_the_strategy_after_parsing_all_options() {
 }
 
 #[test]
+fn trials_parse_distinct_positive_limits_in_the_requested_order() {
+    use crate::TrialKind::{Finite, Graph};
+
+    let args = ["--trials", "finite:3,graph:3,finite:1", "--retry-visits", "10"]
+        .map(std::ffi::OsString::from);
+    let (campaign, remaining) = crate::parse_options(&args).unwrap();
+    assert!(remaining.is_empty());
+    assert_eq!(
+        campaign
+            .trials
+            .iter()
+            .map(|trial| (trial.kind, trial.visits.get()))
+            .collect::<Vec<_>>(),
+        [(Finite, 3), (Graph, 3), (Finite, 1)]
+    );
+}
+
+#[test]
+fn trials_reject_malformed_or_repeated_pairs_and_require_retry_visits() {
+    for value in [
+        "",
+        "graph",
+        "graph:",
+        "graph:0",
+        "graph:-1",
+        "graph:18446744073709551616",
+        "graph:１",
+        "unknown:1",
+        "graph:1,",
+        "graph:1,graph:01",
+    ] {
+        let args = ["--retry-visits", "10", "--trials", value].map(std::ffi::OsString::from);
+        assert!(crate::parse_options(&args).is_err(), "{value:?}");
+    }
+    let args = ["--trials", "graph:1"].map(std::ffi::OsString::from);
+    assert!(crate::parse_options(&args).is_err());
+}
+
+#[test]
+fn verified_trial_preserves_shared_exits_and_reply_preferences_across_runs() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(7, Safe)]),
+        (Attack, &[(0, To(3))]),
+        (Defend, &[(2, Safe)]),
+    ]);
+    let mut verifier = Verifier::new(Sharing::Exits);
+    let mut hints = Hints::new();
+    let attempt = crate::Attempt {
+        visits: 100,
+        vertices: 20,
+        options: Options {
+            strategy: Strategy::ProofNumbers,
+            reply_hints: HintMode::Checked,
+            ..Options::default()
+        },
+        ..crate::Attempt::default()
+    };
+    let checked = crate::solve(
+        &graph,
+        &branch(&entry(), |_| None),
+        &mut verifier,
+        &mut hints,
+        attempt,
+        |_, _, _| {},
+    );
+    assert_eq!(checked["result"], "verified");
+    let exits = |verifier: &Verifier<usize>| {
+        (0..4)
+            .filter_map(|key| verifier.earliest_exit(&key, 1).map(|ply| (key, ply)))
+            .collect::<Vec<_>>()
+    };
+    let reply = |hints: &Hints<u8>| hints.first(0, &[2, 7]);
+    let after_sweep = (exits(&verifier), reply(&hints));
+    assert_eq!(after_sweep, (vec![(1, 0)], Some(1)));
+
+    let before = State { key: 2, grace: None };
+    let trial = branch(&before, |_| None);
+    let mut observations = Vec::new();
+    for _ in 0..2 {
+        let row = crate::solve(
+            &graph,
+            &trial,
+            &mut verifier,
+            &mut hints,
+            crate::Attempt {
+                trial: true,
+                ..attempt
+            },
+            |_, _, _| {},
+        );
+        assert_eq!(row["result"], "verified");
+        assert_eq!((exits(&verifier), reply(&hints)), after_sweep);
+        observations.push((
+            row["reason"].clone(),
+            row["visits"].clone(),
+            row["vertices"].clone(),
+        ));
+    }
+    assert_eq!(observations[0], observations[1]);
+}
+
+#[test]
 fn checked_reply_for_the_same_check_can_close_a_different_position_within_budget() {
     let graph = Tiny(&[
         (Attack, &[(0, To(1))]),
