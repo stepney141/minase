@@ -17,8 +17,9 @@
 
 状態は進行中である。
 2026年12月20日に起案し、同日に着手した。
-フェーズ0を終えた（[測定記録](../measurements/mate-search-branch-certificates/mate-search-branch-certificates-phase0.md)）。
-次の一手は、フェーズ1で第12図と第20図の未解決の分岐に4案を当て、採否を判定することである。
+フェーズ0とフェーズ1を終えた（[フェーズ0の記録](../measurements/mate-search-branch-certificates/mate-search-branch-certificates-phase0.md)、[フェーズ1の記録](../measurements/mate-search-branch-certificates/mate-search-branch-certificates-phase1.md)）。
+フェーズ1では、履歴なしの上限つきdf-pnと早詰みの確定を採り、有限手数のグラフを不採用とした。
+次の一手は、フェーズ2で証明書、検査器、および再開を実装し、「摩天楼」の全分岐を流すことである。
 
 ## 目的
 

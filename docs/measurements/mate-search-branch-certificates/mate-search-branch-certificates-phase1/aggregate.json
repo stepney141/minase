@@ -1,0 +1,283 @@
+{
+ "directories": [
+  "tumechu12-1009",
+  "tumechu20-469",
+  "tumechu20-455"
+ ],
+ "branches": 5493,
+ "pass1_verified": 5354,
+ "pass2_verified": 125,
+ "test_run": false,
+ "anomalies": [],
+ "unresolved": [
+  {
+   "ply": 223,
+   "move": "76,63,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 535,
+   "move": "61,73,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 627,
+   "move": "76,64,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 749,
+   "move": "72,60,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 779,
+   "move": "61,73,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 809,
+   "move": "74,62,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 447,
+   "move": "23,34,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 449,
+   "move": "35,27,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 449,
+   "move": "36,37,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 451,
+   "move": "35,46,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 451,
+   "move": "35,47,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 453,
+   "move": "36,37,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 443,
+   "move": "10,22,144,0",
+   "directory": "tumechu20-455"
+  },
+  {
+   "ply": 445,
+   "move": "23,15,144,0",
+   "directory": "tumechu20-455"
+  }
+ ],
+ "unresolved_after_a": [
+  {
+   "ply": 223,
+   "move": "76,63,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 535,
+   "move": "61,73,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 627,
+   "move": "76,64,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 749,
+   "move": "72,60,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 779,
+   "move": "61,73,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 809,
+   "move": "74,62,144,0",
+   "directory": "tumechu12-1009"
+  },
+  {
+   "ply": 447,
+   "move": "23,34,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 449,
+   "move": "35,27,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 449,
+   "move": "36,37,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 451,
+   "move": "35,46,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 451,
+   "move": "35,47,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 453,
+   "move": "36,37,144,0",
+   "directory": "tumechu20-469"
+  },
+  {
+   "ply": 443,
+   "move": "10,22,144,0",
+   "directory": "tumechu20-455"
+  },
+  {
+   "ply": 445,
+   "move": "23,15,144,0",
+   "directory": "tumechu20-455"
+  }
+ ],
+ "finite_graph": {
+  "decision": "不採用",
+  "eligible": 12,
+  "count": 0,
+  "branches": []
+ },
+ "fresh_dfpn": {
+  "decision": "採用",
+  "eligible": 14,
+  "count": 5,
+  "branches": [
+   {
+    "ply": 223,
+    "move": "76,63,144,0",
+    "directory": "tumechu12-1009"
+   },
+   {
+    "ply": 809,
+    "move": "74,62,144,0",
+    "directory": "tumechu12-1009"
+   },
+   {
+    "ply": 449,
+    "move": "35,27,144,0",
+    "directory": "tumechu20-469"
+   },
+   {
+    "ply": 443,
+    "move": "10,22,144,0",
+    "directory": "tumechu20-455"
+   },
+   {
+    "ply": 445,
+    "move": "23,15,144,0",
+    "directory": "tumechu20-455"
+   }
+  ]
+ },
+ "confirmed_early_mates": {
+  "decision": "採用",
+  "eligible": 14,
+  "count": 5,
+  "branches": [
+   {
+    "ply": 447,
+    "move": "23,34,144,0",
+    "directory": "tumechu20-469",
+    "C_plies": 8,
+    "D_plies": 8
+   },
+   {
+    "ply": 449,
+    "move": "36,37,144,0",
+    "directory": "tumechu20-469",
+    "C_plies": 8,
+    "D_plies": 8
+   },
+   {
+    "ply": 451,
+    "move": "35,46,144,0",
+    "directory": "tumechu20-469",
+    "C_plies": 4,
+    "D_plies": 4
+   },
+   {
+    "ply": 451,
+    "move": "35,47,144,0",
+    "directory": "tumechu20-469",
+    "C_plies": 4,
+    "D_plies": 4
+   },
+   {
+    "ply": 453,
+    "move": "36,37,144,0",
+    "directory": "tumechu20-469",
+    "C_plies": 8,
+    "D_plies": 8
+   }
+  ]
+ },
+ "departure_mates": {
+  "count": 0,
+  "branches": []
+ },
+ "conclusion_disagreements": {
+  "count": 2,
+  "branches": [
+   {
+    "ply": 223,
+    "move": "76,63,144,0",
+    "directory": "tumechu12-1009",
+    "C": "不詰",
+    "D": "未解決"
+   },
+   {
+    "ply": 809,
+    "move": "74,62,144,0",
+    "directory": "tumechu12-1009",
+    "C": "不詰",
+    "D": "未解決"
+   }
+  ]
+ },
+ "mate_length_disagreements": {
+  "count": 0,
+  "branches": []
+ },
+ "history_only_no_mate": [],
+ "order_comparison": {
+  "eligible": 12,
+  "orders": {
+   "C": {
+    "resolved": 8,
+    "visits": 15559367
+   },
+   "B2+C18": {
+    "resolved": 8,
+    "visits": 23830735
+   },
+   "C18+B2": {
+    "resolved": 8,
+    "visits": 15559367
+   }
+  },
+  "preferred": "既定の順序",
+  "selected": "見送り"
+ }
+}
