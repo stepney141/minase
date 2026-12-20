@@ -1,11 +1,15 @@
+from contextlib import redirect_stderr
+import csv
+import io
 import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from phase3 import (
-    ProbeConfig, control_rows, probe_arguments, run_probes, summarize, target_rows,
+    ProbeConfig, control_rows, main, probe_arguments, run_probes, summarize, target_rows,
 )
 
 MOVE = "58,45,144,0"
@@ -47,6 +51,15 @@ def config(candidate="reply-order", kind="targets", out=Path("/output"), **setti
     )
 
 
+def cli(*args):
+    with patch("sys.argv", ["phase3.py", *map(str, args)]):
+        main()
+
+
+def jsonl(path, *rows):
+    path.write_text("\n".join(map(json.dumps, rows)) + "\n", encoding="utf-8")
+
+
 class Phase3Test(unittest.TestCase):
     def test_targets_keep_the_last_unresolved_attempt_and_classify_its_stop(self):
         rounds = [
@@ -70,14 +83,44 @@ class Phase3Test(unittest.TestCase):
     def test_controls_use_the_verified_attempt_in_sample_order(self):
         attempts = [[trial(1), trial(2, result="verified", prior=5)], [
             {**trial(1, result="verified", round=2, prior=17), "visit_limit": 600, "vertex_limit": 90},
+            trial(2, round=2),
         ]]
-        rows = control_rows(attempts, [identity(2), identity(1)])
+        rows, excluded = control_rows(attempts, [identity(2), identity(1)])
+        self.assertEqual(excluded, [])
         self.assertEqual([
             (r["ply"], r["round"], r["prior_certificate"], r["visit_limit"], r["vertex_limit"])
             for r in rows
         ], [(2, 1, 5, 100, 55), (1, 2, 17, 600, 90)])
-        with self.assertRaisesRegex(ValueError, "not verified"):
-            control_rows([[trial(1)]], [identity(1)])
+
+    def test_unverified_controls_are_reported_and_not_counted_as_missing_probes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            round1, round2 = root / "r1.jsonl", root / "r2.jsonl"
+            sample, controls = root / "sample.csv", root / "controls.csv"
+            targets, summary = root / "targets.csv", root / "summary.json"
+            jsonl(round1, trial(1), trial(3, result="verified"))
+            jsonl(round2, trial(1, reason="vertex_limit", round=2))
+            sample.write_text(f'ply,move\n1,"{MOVE}"\n3,"{MOVE}"\n5,"{MOVE}"\n', encoding="utf-8")
+            targets.write_text(f'ply,move,class\n1,"{MOVE}",graph_size\n', encoding="utf-8")
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                cli("controls", "--rounds", round1, round2, "--sample", sample, "--out", controls)
+            with controls.open(newline="") as stream:
+                self.assertEqual([r["ply"] for r in csv.DictReader(stream)], ["3"])
+            excluded = root / "controls.csv.excluded.csv"
+            with excluded.open(newline="") as stream:
+                self.assertEqual(list(csv.DictReader(stream)), [
+                    {"ply": "1", "move": MOVE, "last_reason": "vertex_limit"},
+                    {"ply": "5", "move": MOVE, "last_reason": "not_attempted"},
+                ])
+            self.assertIn(f"1 {MOVE}: vertex_limit", stderr.getvalue())
+            self.assertIn(f"5 {MOVE}: not_attempted", stderr.getvalue())
+
+            cli("summarize", "--out-dir", root, "--targets", targets, "--controls", controls,
+                "--controls-excluded", excluded, "--out", summary)
+            data = json.loads(summary.read_text())
+            self.assertEqual((data["controls"], data["controls_excluded"]), (1, 2))
+            self.assertEqual(data["candidates"]["reply-order"]["missing_controls"], 1)
 
     def test_probe_selects_snapshot_budget_and_one_candidate(self):
         for name, kind, upto, budget, extra in [
@@ -106,6 +149,90 @@ class Phase3Test(unittest.TestCase):
             config("line-reach", final_certificate=None)
         with self.assertRaisesRegex(ValueError, "visits.*vertices"):
             config(visits=None, vertices=None)
+
+    def test_checkpoint_override_changes_only_baseline_and_memory_targets(self):
+        for candidate in ("baseline", "segmented", "packed", "regenerate"):
+            with self.subTest(candidate=candidate):
+                args = probe_arguments(config(candidate, checkpoint_vertices=14), target(3))
+                self.assertEqual(args[args.index("--checkpoint-vertices") + 1], "14")
+        for candidate, kind in (("packed", "controls"), ("reply-order", "targets")):
+            with self.subTest(candidate=candidate, kind=kind):
+                args = probe_arguments(config(candidate, kind, checkpoint_vertices=14), target(3))
+                self.assertNotIn("--checkpoint-vertices", args)
+        with self.assertRaisesRegex(ValueError, "checkpoint-vertices"):
+            config("baseline", checkpoint_vertices=0)
+
+    def test_run_checkpoint_override_does_not_need_a_vertex_count_in_the_list(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            targets = root / "targets.csv"
+            targets.write_text(f'ply,move,prior_certificate,visit_limit,vertex_limit\n'
+                               f'1,"{MOVE}",9,100,55\n', encoding="utf-8")
+            calls = []
+
+            def launch(command, **_):
+                calls.append(command)
+                Path(command[command.index("-o") + 1]).write_text(
+                    "Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01.25\n"
+                    "Maximum resident set size (kbytes): 1024\n", encoding="utf-8",
+                )
+                return subprocess.CompletedProcess(command, 0, json.dumps(trial(1)), "")
+
+            with patch("phase3.subprocess.run", side_effect=launch):
+                cli("run", "--candidate", "packed", "--kind", "targets", "--list", targets,
+                    "--cert-dir", root, "--tool", root / "tool", "--checker", root / "checker",
+                    "--out", root / "probes", "--cpu", 15, "--visits", 600, "--vertices", 200,
+                    "--checkpoint-vertices", 14)
+            [command] = calls
+            self.assertEqual(command[command.index("--checkpoint-vertices") + 1], "14")
+            self.assertEqual(command[-2:], ["600", "200"])
+
+    def test_import_baseline_keeps_only_listed_rows_and_refuses_to_replace_them(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, targets = root / "r3.jsonl", root / "targets.csv"
+            first = {**trial(1, round=3, prior=9), "checkpoint": checkpoint(),
+                     "generation_seconds": 1.25, "verification_seconds": 0.25}
+            second = {**trial(3, round=3, prior=11), "checkpoint": None,
+                      "generation_seconds": 2.5, "verification_seconds": 0.0}
+            jsonl(source, second, trial(5, round=3), first)
+            targets.write_text(f'ply,move,class,prior_certificate\n1,"{MOVE}",graph_size,9\n'
+                               f'3,"{MOVE}",graph_size,11\n', encoding="utf-8")
+            output = root / "probes"
+            args = ("import-baseline", "--round", source, "--targets", targets, "--out-dir", output)
+            cli(*args)
+            baseline = output / "baseline.targets.jsonl"
+            self.assertEqual(list(map(json.loads, baseline.read_text().splitlines())), [first, second])
+
+            controls = root / "controls.csv"
+            controls.write_text("ply,move\n")
+            cli("summarize", "--out-dir", output, "--targets", targets, "--controls", controls,
+                "--out", output / "summary.json")
+            with (output / "branches.csv").open(newline="") as stream:
+                self.assertEqual([row["baseline_elapsed_seconds"] for row in csv.DictReader(stream)],
+                                 ["1.5", "2.5"])
+
+            jsonl(source, second, {**first, "checkpoint": None})
+            with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+                cli(*args)
+            self.assertIn("File exists", stderr.getvalue())
+            self.assertEqual(list(map(json.loads, baseline.read_text().splitlines())), [first, second])
+
+    def test_import_baseline_rejects_absent_or_different_snapshot_without_partial_output(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, targets = root / "r3.jsonl", root / "targets.csv"
+            jsonl(source, trial(1, round=3, prior=9), trial(3, round=3, prior=11))
+            output = root / "probes"
+            for ply, prior, message in ((5, 11, "no baseline"), (3, 8, "prior_certificate")):
+                with self.subTest(ply=ply), redirect_stderr(io.StringIO()) as stderr:
+                    targets.write_text(f'ply,move,prior_certificate\n1,"{MOVE}",9\n'
+                                       f'{ply},"{MOVE}",{prior}\n', encoding="utf-8")
+                    with self.assertRaises(SystemExit):
+                        cli("import-baseline", "--round", source, "--targets", targets,
+                            "--out-dir", output)
+                    self.assertIn(message, stderr.getvalue())
+                    self.assertFalse((output / "baseline.targets.jsonl").exists())
 
     def test_run_resumes_after_a_completed_unresolved_branch(self):
         with TemporaryDirectory() as tmp:

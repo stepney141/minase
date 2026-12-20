@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import NamedTemporaryFile
 
 
@@ -32,6 +33,7 @@ KINDS = ("targets", "controls")
 CONTROLS_FIELDS = (
     "ply", "move", "round", "vertices", "visits", "prior_certificate", "visit_limit", "vertex_limit",
 )
+EXCLUDED_FIELDS = ("ply", "move", "last_reason")
 TARGETS_FIELDS = (
     "ply", "move", "class", "reason", "round", "vertices", "visits", "prior_certificate",
     "counted_peak_bytes", "visit_limit", "vertex_limit",
@@ -50,10 +52,17 @@ class ProbeConfig:
     visits: int | None = None
     vertices: int | None = None
     final_certificate: int | None = None
+    checkpoint_vertices: int | None = None
+
+    @property
+    def records_checkpoint(self):
+        return self.kind == "targets" and self.candidate in ("baseline", *MEMORY_CANDIDATES)
 
     def __post_init__(self):
         if self.cpu < 0:
             raise ValueError("--cpu must be a logical CPU number")
+        if self.checkpoint_vertices is not None and self.checkpoint_vertices <= 0:
+            raise ValueError("--checkpoint-vertices must be positive")
         if self.kind == "targets" and not (
             self.visits is not None and self.visits > 0
             and self.vertices is not None and self.vertices > 0
@@ -89,14 +98,11 @@ def validate_result(row):
         raise ValueError(f"unknown result for {branch_id(row)}: {row['result']}")
 
 
-def recorded_attempts(rounds, *, verified_only=False):
-    attempts = {}
+def attempt_rows(rounds):
     for rows in rounds:
         for row in rows:
             validate_result(row)
-            if not verified_only or row["result"] == "verified":
-                attempts[branch_id(row)] = row
-    return attempts
+            yield row
 
 
 def attempt_record(row):
@@ -108,7 +114,8 @@ def attempt_record(row):
 
 def target_rows(rounds):
     targets = []
-    for _, row in sorted(recorded_attempts(rounds).items()):
+    last = {branch_id(row): row for row in attempt_rows(rounds)}
+    for _, row in sorted(last.items()):
         if row["result"] == "verified":
             continue
         reason = row["reason"]
@@ -121,13 +128,22 @@ def target_rows(rounds):
 
 
 def control_rows(rounds, sample):
-    verified = recorded_attempts(rounds, verified_only=True)
-    controls = []
-    for key in indexed(sample):
-        if key not in verified:
-            raise ValueError(f"control branch was not verified: {key}")
-        controls.append(attempt_record(verified[key]))
-    return controls
+    sample = indexed(sample)
+    last_reasons, verified = {}, {}
+    for row in attempt_rows(rounds):
+        key = branch_id(row)
+        if key in sample:
+            last_reasons[key] = row["reason"]
+            if row["result"] == "verified":
+                verified[key] = row
+    controls, excluded = [], []
+    for key in sample:
+        if key in verified:
+            controls.append(attempt_record(verified[key]))
+        else:
+            # A missing attempt has no observed stop reason.
+            excluded.append({**departure(key), "last_reason": last_reasons.get(key, "not_attempted")})
+    return controls, excluded
 
 
 def read_jsonl(path):
@@ -136,17 +152,15 @@ def read_jsonl(path):
             yield json.loads(line)
 
 
-def read_listing(path, *, run=False):
-    integer_fields = ("ply", "prior_certificate", "visit_limit", "vertex_limit") if run else ("ply",)
+def read_listing(path, *, extra_integers=(), extra_fields=()):
+    integer_fields = ("ply", *extra_integers)
     with path.open(newline="", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
-        if not set(integer_fields + ("move",)).issubset(reader.fieldnames or ()):
+        if not set((*integer_fields, "move", *extra_fields)).issubset(reader.fieldnames or ()):
             raise ValueError(f"missing listing fields in {path}")
         for row in reader:
             for field in integer_fields:
                 row[field] = int(row[field])
-            if run and "vertices" in row:
-                row["vertices"] = int(row["vertices"])
             if row["ply"] <= 0 or not row["move"]:
                 raise ValueError(f"invalid departure in {path}: {branch_id(row)}")
             yield row
@@ -157,6 +171,34 @@ def write_csv(path, rows, fields):
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_controls(out, rounds, sample):
+    controls, excluded = control_rows(rounds, sample)
+    write_csv(out, controls, CONTROLS_FIELDS)
+    write_csv(out.with_name(out.name + ".excluded.csv"), excluded, EXCLUDED_FIELDS)
+    for row in excluded:
+        print(f"excluded control {row['ply']} {row['move']}: {row['last_reason']}", file=sys.stderr)
+
+
+def import_baseline(round_path, targets, out_dir):
+    baseline = indexed(read_jsonl(round_path))
+    selected = []
+    for key, entry in indexed(targets).items():
+        if key not in baseline:
+            raise ValueError(f"no baseline attempt for {key}")
+        row = baseline[key]
+        if row["prior_certificate"] != entry["prior_certificate"]:
+            raise ValueError(
+                f"baseline prior_certificate differs for {key}: "
+                f"expected {entry['prior_certificate']}, got {row['prior_certificate']}"
+            )
+        validate_result(row)
+        selected.append(row)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "baseline.targets.jsonl").open("x", encoding="utf-8") as stream:
+        for row in selected:
+            write_line(stream, row)
 
 
 def probe_arguments(cfg, row):
@@ -170,8 +212,9 @@ def probe_arguments(cfg, row):
     options = list(CANDIDATE_OPTIONS[cfg.candidate])
     if cfg.kind == "controls" and final_snapshot:
         options.append("--exclude-dependents")
-    if cfg.kind == "targets" and cfg.candidate in ("baseline", *MEMORY_CANDIDATES):
-        options.extend(("--checkpoint-vertices", str(row["vertices"])))
+    if cfg.records_checkpoint:
+        checkpoint = cfg.checkpoint_vertices if cfg.checkpoint_vertices is not None else row["vertices"]
+        options.extend(("--checkpoint-vertices", str(checkpoint)))
     if upto < 0 or visits <= 0 or vertices <= 0:
         raise ValueError(f"invalid snapshot or budget for {branch_id(row)}")
     return [
@@ -338,7 +381,7 @@ def memory_report(name, targets, logs):
     }
 
 
-def summarize(targets, controls, logs):
+def summarize(targets, controls, logs, *, controls_excluded=0):
     cohorts = {group: [] for group in CLASSES}
     for key, row in indexed(targets).items():
         cohorts[row["class"]].append(key)
@@ -355,6 +398,7 @@ def summarize(targets, controls, logs):
         "targets": {group: {"count": len(keys), "plies": [ply for ply, _ in keys]}
                     for group, keys in cohorts.items()},
         "controls": len(sample),
+        "controls_excluded": controls_excluded,
         "candidates": compare(cohorts["graph_size"]),
         "visits_only_comparison": compare(cohorts["visits_only"]),
     }
@@ -368,8 +412,13 @@ def branch_reports(targets, logs) -> Iterable[dict]:
             row = outcomes(logs, name, "targets").get(key)
             if row is None:
                 continue
-            record.update({f"{name}_{field}": row[field]
-                           for field in ("result", "reason", "vertices", "elapsed_seconds")})
+            record.update({f"{name}_{field}": row[field] for field in ("result", "reason", "vertices")})
+            if name == "baseline" and "round" in row:
+                # The official sweep measures search and verification per branch, not process wall time.
+                elapsed = row["generation_seconds"] + row["verification_seconds"]
+            else:
+                elapsed = row["elapsed_seconds"]
+            record[f"{name}_elapsed_seconds"] = elapsed
             record[f"{name}_visits"] = row["visits"]["total"]
             record[f"{name}_counted_peak_bytes"] = row["resources"]["counted_peak_bytes"]
             record[f"{name}_vm_hwm_kib"] = row["resources"]["vm_hwm_kib"]
@@ -381,7 +430,10 @@ def write_reports(args):
     sample = list(read_listing(args.controls))
     logs = {name: {kind: read_results(args.out_dir / f"{name}.{kind}.jsonl") for kind in KINDS}
             for name in CANDIDATE_OPTIONS}
-    report = summarize(targets, sample, logs)
+    excluded = 0
+    if args.controls_excluded is not None:
+        excluded = len(indexed(read_listing(args.controls_excluded, extra_fields=("last_reason",))))
+    report = summarize(targets, sample, logs, controls_excluded=excluded)
     fields = ("result", "reason", "vertices", "visits", "counted_peak_bytes", "vm_hwm_kib", "elapsed_seconds")
     write_csv(args.out_dir / "branches.csv", branch_reports(targets, logs), (
         "ply", "move", "class", *(f"{name}_{field}" for name in CANDIDATE_OPTIONS for field in fields),
@@ -410,22 +462,33 @@ def main():
     run.add_argument("--visits", type=int)
     run.add_argument("--vertices", type=int)
     run.add_argument("--final-certificate", type=int)
+    run.add_argument("--checkpoint-vertices", type=int)
+    baseline = commands.add_parser("import-baseline")
+    for option in ("--round", "--targets", "--out-dir"):
+        baseline.add_argument(option, type=Path, required=True)
     summary = commands.add_parser("summarize")
     for option in ("--out-dir", "--targets", "--controls", "--out"):
         summary.add_argument(option, type=Path, required=True)
+    summary.add_argument("--controls-excluded", type=Path)
 
     args = parser.parse_args()
     try:
         if args.command == "targets":
             write_csv(args.out, target_rows(map(read_jsonl, args.rounds)), TARGETS_FIELDS)
         elif args.command == "controls":
-            rows = control_rows(map(read_jsonl, args.rounds), read_listing(args.sample))
-            write_csv(args.out, rows, CONTROLS_FIELDS)
+            write_controls(args.out, map(read_jsonl, args.rounds), read_listing(args.sample))
         elif args.command == "run":
             values = vars(args).copy()
             values.pop("command")
             listing = values.pop("listing")
-            run_probes(ProbeConfig(**values), read_listing(listing, run=True))
+            cfg = ProbeConfig(**values)
+            integers = ("prior_certificate", "visit_limit", "vertex_limit")
+            if cfg.records_checkpoint and cfg.checkpoint_vertices is None:
+                integers += ("vertices",)
+            run_probes(cfg, read_listing(listing, extra_integers=integers))
+        elif args.command == "import-baseline":
+            targets = read_listing(args.targets, extra_integers=("prior_certificate",))
+            import_baseline(args.round, targets, args.out_dir)
         else:
             write_reports(args)
     except (ValueError, KeyError, TypeError, OSError, csv.Error) as error:
