@@ -1,0 +1,6 @@
+candidate,targets,new_passes_on_targets,separately_tallied_branches,new_passes_on_separate,controls,controls_lost,stage1_visits_equal,stage1_counted_bytes_reduced,decision
+1 reply-order closing,not run,,not run,,56,2,,,rejected (controls lost)
+2 line-reach,55,0,19,7,56,0,,,adopted (user decision on 2026-12-21)
+3 segmented arrays,55,0,,,,,55/55,55/55,rejected (no new pass)
+4 packed keys,55,0,,,,,55/55,55/55,rejected (no new pass)
+5 regenerated untried replies,55,0,,,,,55/55,55/55,rejected (no new pass)

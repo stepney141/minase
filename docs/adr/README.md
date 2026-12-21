@@ -460,3 +460,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月20日 [詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)
 - 2026年12月20日 [最短の詰み手数の下界を、別の王手ごとの逃れの集合では証明しない](do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)
 - 2026年12月20日 [詰み探索は、王駒を取れる駒の根拠を応手のあいだで使い回し、局面と審判を進めて戻し、記録表は圧縮しない](reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)
+- 2026年12月22日 [長編の最短手数の分岐ごとの証明は、証明書を残す製品の外の道具で行い、製品の詰み探索には入れない](keep-per-branch-shortest-mate-certificates-in-a-tool-outside-the-product.md)
