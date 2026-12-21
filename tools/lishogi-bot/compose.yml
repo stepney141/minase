@@ -1,0 +1,24 @@
+# minase の lishogi Bot 専用ブリッジを運用する Docker Compose 定義（手順は README.md と docs/guides/lishogi-bot.md）。
+services:
+  bot:
+    image: minase-lishogi-bot-bridge:latest
+    build:
+      context: .
+      args:
+        APP_UID: ${MINASE_LISHOGI_BOT_UID:?Set MINASE_LISHOGI_BOT_UID in .env to the output of `id -u`}
+        APP_GID: ${MINASE_LISHOGI_BOT_GID:?Set MINASE_LISHOGI_BOT_GID in .env to the output of `id -g`}
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    environment:
+      LISHOGI_BOT_TOKEN: ${LISHOGI_BOT_TOKEN:?Set LISHOGI_BOT_TOKEN in .env to the bot:play token}
+    mem_limit: ${MINASE_LISHOGI_BOT_MEMORY_LIMIT:?Set MINASE_LISHOGI_BOT_MEMORY_LIMIT in .env}
+    memswap_limit: ${MINASE_LISHOGI_BOT_MEMORY_LIMIT:?Set MINASE_LISHOGI_BOT_MEMORY_LIMIT in .env}
+    cpus: ${MINASE_LISHOGI_BOT_CPU_LIMIT:?Set MINASE_LISHOGI_BOT_CPU_LIMIT in .env}
+    volumes:
+      - ./config.toml:/opt/lishogi-bot/config.toml:ro
+      - type: bind
+        source: ./logs
+        target: /var/log/lishogi-bot
+        bind:
+          create_host_path: false

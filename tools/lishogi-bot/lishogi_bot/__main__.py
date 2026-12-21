@@ -15,7 +15,7 @@ from lishogi_bot.runner import run_bot, run_self_check
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
-    parser.add_argument("--log-dir", type=Path, default=Path("logs"))
+    parser.add_argument("--log-dir", type=Path, default=Path("/var/log/lishogi-bot"))
     parser.add_argument("--self-check", action="store_true")
     parser.add_argument("--expected-net-sha256")
     args = parser.parse_args(argv)
