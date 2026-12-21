@@ -31,6 +31,9 @@ jobs:
       RUSTFLAGS: "-C target-cpu=x86-64"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -66,6 +69,10 @@ jobs:
           cargo test --doc -p minase --no-default-features
           cargo test --doc -p minase --no-default-features --features embedded-pst-search
           cargo test --doc -p minase --features embedded-pst-search,search-stats
+      - name: Run lishogi-bot USI integration tests
+        run: |
+          cargo build --locked -p minase --bin minase
+          MINASE_BIN="$PWD/target/debug/minase" MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" python3 tools/lishogi-bot/tests/strict_run.py integration
 
   rust-features:
     name: Rust feature-gated engine tests
@@ -170,6 +177,7 @@ jobs:
           python3 scripts/ci/check_engine_launches.py
           python3 scripts/ci/test_check_cfg_test.py
           python3 scripts/ci/check_cfg_test.py
+          python3 tools/lishogi-bot/tests/strict_run.py unit
       - name: Check links between Markdown documents
         run: python3 scripts/ci/check_doc_links.py
       - uses: astral-sh/setup-uv@v5

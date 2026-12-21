@@ -103,6 +103,63 @@ class WorkflowTest(unittest.TestCase):
             ''')
         self.assertEqual(check_workflow(text), [])
 
+    def test_ci_workflow_requires_lishogi_bot_unit_and_integration_suites(self) -> None:
+        missing_both = dedent('''\
+            jobs:
+              rust:
+                timeout-minutes: 20
+                steps:
+                  - run: cargo nextest run --workspace
+                  - run: scripts/ci/run_feature_only_tests.sh
+              python:
+                timeout-minutes: 5
+                steps:
+                  - name: python3 tools/lishogi-bot/tests/strict_run.py unit
+                    run: echo 'python3 tools/lishogi-bot/tests/strict_run.py unit'
+            ''')
+        self.assertEqual(
+            check_workflow(missing_both, require_lishogi_bot_tests=True),
+            [
+                "no step runs python3 tools/lishogi-bot/tests/strict_run.py unit",
+                "no step runs python3 tools/lishogi-bot/tests/strict_run.py integration",
+            ],
+        )
+
+        complete = dedent('''\
+            jobs:
+              rust:
+                timeout-minutes: 20
+                steps:
+                  - run: cargo nextest run --workspace
+                  - run: scripts/ci/run_feature_only_tests.sh
+                  - run: |
+                      cargo build --locked -p minase --bin minase
+                      MINASE_BIN="$PWD/target/debug/minase" MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" python3 tools/lishogi-bot/tests/strict_run.py integration
+              python:
+                timeout-minutes: 5
+                steps:
+                  - run: python3 tools/lishogi-bot/tests/strict_run.py unit
+            ''')
+        self.assertEqual(check_workflow(complete, require_lishogi_bot_tests=True), [])
+
+        missing_env_or_build = dedent('''\
+            jobs:
+              rust:
+                timeout-minutes: 20
+                steps:
+                  - run: cargo nextest run --workspace
+                  - run: scripts/ci/run_feature_only_tests.sh
+                  - run: python3 tools/lishogi-bot/tests/strict_run.py integration
+              python:
+                timeout-minutes: 5
+                steps:
+                  - run: python3 tools/lishogi-bot/tests/strict_run.py unit
+            ''')
+        self.assertEqual(
+            check_workflow(missing_env_or_build, require_lishogi_bot_tests=True),
+            ["no step runs python3 tools/lishogi-bot/tests/strict_run.py integration"],
+        )
+
 
 class ShellTest(unittest.TestCase):
     def test_only_discovery_and_doctests_may_use_cargo_test(self) -> None:
