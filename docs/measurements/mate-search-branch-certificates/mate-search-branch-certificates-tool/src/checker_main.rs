@@ -8,13 +8,14 @@ use mate_search_branch_certificates_tool::{
     checker::{self, CheckRequest, CheckResponse, Error, ProbeRequest, Session},
     elapsed, now,
     resources::process_kib,
+    verify::WitnessRule,
 };
 use serde::Serialize;
 use serde_json::json;
 
 const USAGE: &str = "branch-certificate-checker verify|serve DIR\n\
     Diagnostics (do not certify minimality): verify-branches-only|serve-branches-only DIR\n\
-    Comparison: count-exits DIR; probe DIR TEMPORARY_CERTIFICATE (request JSON on stdin)";
+    Comparison: count-exits DIR [--witness-rule ply|line-reach]; probe DIR TEMPORARY_CERTIFICATE (request JSON on stdin)";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -60,10 +61,15 @@ fn run(args: &[std::ffi::OsString], out: &mut impl Write) -> Result<ExitCode, Bo
             send(out, &response)?;
             return Ok(if response.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
-        [command, dir] if command == "count-exits" => {
+        [command, dir, options @ ..] if command == "count-exits" => {
+            let rule = match options {
+                [] => WitnessRule::OFFICIAL,
+                [flag, value] if flag == "--witness-rule" => value.to_str().ok_or(USAGE)?.parse()?,
+                _ => return Err(USAGE.into()),
+            };
             let dir = Path::new(dir);
             let manifest = Manifest::read(dir)?;
-            let rows = checker::count_exits(dir, &manifest)?;
+            let rows = checker::count_exits(dir, &manifest, rule)?;
             writeln!(out, "ply,ply_exits,line_reach_exits,added_exits")?;
             let mut totals = [0_u128; 3];
             for (&ply, [old, new, added]) in rows.plies.iter().zip(rows.counts) {

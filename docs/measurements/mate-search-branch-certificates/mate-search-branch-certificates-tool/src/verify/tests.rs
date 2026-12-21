@@ -173,7 +173,7 @@ fn bounded_slot_does_not_shift_the_next_graph_certificate_witness() {
 fn checked_line_exit(branch: Ply, target: Ply) -> Verifier<u8> {
     let first = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, To(2))]), (Attack, &[])]);
     let mut verifier = Verifier::new(Sharing::Exits);
-    verifier.track_line_reach().unwrap();
+    verifier.use_witness_rule(WitnessRule::Ply);
     let checked = walk(&verifier, &first, branch, |key| (*key == 2).then_some(target), Claim::Closed, &[], |_| Some(1));
     assert_eq!(checked.stats.exit_targets.get(&target), Some(&(branch + 1, 1)));
     let proof = checked.result.unwrap();
@@ -189,7 +189,7 @@ fn line_reach_can_use_a_later_departure_with_only_an_earlier_line_exit() {
     let graph = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win)])]);
     let ordinary = walk(&verifier, &graph, 5, |_| None, Claim::Closed, &[1], |_| None);
     assert_eq!(ordinary.result.err(), Some(Rejection::MissingReply { ply: 5 }));
-    verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+    verifier.use_witness_rule(WitnessRule::LineReach);
     let checked = walk(&verifier, &graph, 5, |_| None, Claim::Closed, &[1], |_| None);
     assert_eq!(checked.result.map(|_| ()), Ok(()));
     assert_eq!(checked.stats.references, [1]);
@@ -205,7 +205,7 @@ fn line_reach_adds_only_later_unconditional_witnesses_with_strictly_earlier_targ
         (4, 5, 9, Some(4)), (4, 5, 4, Some(4)), (4, 5, 3, None),
     ] {
         let mut verifier = checked_line_exit(origin, target);
-        verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+        verifier.use_witness_rule(WitnessRule::LineReach);
         let checked = walk(&verifier, &graph, branch, |_| None, Claim::Closed, &[1], |_| None);
         let result = match earliest {
             Some(_) => Ok(()),
@@ -227,7 +227,7 @@ fn line_reach_inherits_late_line_targets_across_references() {
     assert_eq!(checked.stats.references, [1]);
     assert!(checked.stats.exit_targets.is_empty(), "P5 occurs only in the dependency");
     assert_eq!(verifier.publish(checked.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
-    verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+    verifier.use_witness_rule(WitnessRule::LineReach);
 
     let new = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]), (Defend, &[(3, Win)])]);
     let too_soon = walk(&verifier, &new, 5, |_| None, Claim::Closed, &[2], |_| None);
@@ -248,7 +248,7 @@ fn line_reach_preserves_an_ordinary_witness_with_a_timed_dependency() {
     assert_eq!(proof.stats.references, [1]);
     assert_eq!(proof.stats.timed_shared_exits, 1);
     assert_eq!(verifier.publish(proof.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
-    verifier.use_witness_rule(WitnessRule::LineReach).unwrap();
+    verifier.use_witness_rule(WitnessRule::LineReach);
 
     // The proof's only line target is P5 through its share, but the
     // dependence on its earliest arrival prevents extending it to ply 7.
@@ -257,6 +257,27 @@ fn line_reach_preserves_an_ordinary_witness_with_a_timed_dependency() {
     let at_original_ply = walk(&verifier, &graph, 11, |_| None, Claim::Closed, &[2], |_| None);
     assert_eq!(at_original_ply.result.map(|_| ()), Ok(()));
     assert_eq!(at_original_ply.stats.references, [2]);
+}
+
+#[test]
+fn a_later_unconditional_witness_cannot_hide_a_conditional_reference() {
+    // Certificate 1 uses timed P5. Certificate 2 could defend its D3
+    // with no shared exit, but includes certificate 1 in its reference list.
+    // Its witness has no actual arrival bound, so the transitive condition
+    // must prevent reuse by an earlier branch even though all line targets < 7.
+    let mut verifier = checked_line_exit(4, 5);
+    let source = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]), (Defend, &[(3, Safe)])]);
+    let proof = walk(&verifier, &source, 11, |_| None, Claim::Closed, &[1], |_| Some(3));
+    assert!(proof.stats.references.is_empty());
+    assert_eq!(verifier.publish(proof.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
+    verifier.use_witness_rule(WitnessRule::OFFICIAL);
+
+    let target = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]), (Defend, &[(3, Win)])]);
+    let earlier = walk(&verifier, &target, 7, |_| None, Claim::Closed, &[2], |_| None);
+    assert_eq!(earlier.result.err(), Some(Rejection::MissingReply { ply: 7 }));
+    let ordinary = walk(&verifier, &target, 11, |_| None, Claim::Closed, &[2], |_| None);
+    assert_eq!(ordinary.result.map(|_| ()), Ok(()));
+    assert_eq!(ordinary.stats.references, [2]);
 }
 
 #[test]

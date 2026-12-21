@@ -50,10 +50,10 @@ Usage:
   branch-certificates sizes
   branch-certificates dfpn-check [--complete] PUZZLE VISITS VERTICES PLY MOVE REPLY DUMP
   branch-certificates init --cert-dir DIR --puzzle USI_PUZZLE --upper-cert UPPER --checker CHECKER
-  branch-certificates all --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits [--only-last-reason R[,R...]] [OPTIONS] VISITS VERTICES
+  branch-certificates all --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits [--only-last-reason R[,R...] | --only-branches FILE] [OPTIONS] VISITS VERTICES
   branch-certificates bounded --cert-dir DIR --checker CHECKER --round N --exit timed --sharing exits --query QUERY --visits V --hash-mib M --rebuild-visits V [--memory-budget-mib M] [--only-last-reason R[,R...]]
   branch-certificates probe --cert-dir DIR --checker CHECKER --upto N --ply I --move MOVE [--exclude-dependents] [--witness-rule ply|line-reach] [--dump FILE] [OPTIONS] VISITS VERTICES
-  branch-certificates count-exits --cert-dir DIR --checker CHECKER
+  branch-certificates count-exits --cert-dir DIR --checker CHECKER [--witness-rule ply|line-reach]
 For branch-only diagnostics (not proofs of minimality), use diagnostic-init without --upper-cert,
 and diagnostic-all or diagnostic-bounded with their respective certificate options.
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
@@ -1040,6 +1040,7 @@ fn solve_observed<B: Board>(
     });
     let mut row = json!({
         "ply": branch.ply,
+        "witness_rule": verifier.witness_rule(),
         "generation_deadline_ply": deadline,
         "strategy": if strategy == Strategy::ProofNumbers { "pn" } else { "retro" },
         "exit": if options.exit == ExitMode::Timed { "timed" } else { "prefix" },

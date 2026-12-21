@@ -49,11 +49,7 @@ pub(crate) fn probe(args: &[OsString]) -> Result<()> {
             "--ply" => ply.replace(utf8(value)?.parse()?).is_some(),
             "--move" => departure.replace(crate::puzzle::csv_move(utf8(value)?)?).is_some(),
             "--dump" => dump_path.replace(Path::new(value)).is_some(),
-            "--witness-rule" => witness_rule.replace(match utf8(value)? {
-                "ply" => WitnessRule::Ply,
-                "line-reach" => WitnessRule::LineReach,
-                other => return Err(format!("unknown witness rule: {other}").into()),
-            }).is_some(),
+            "--witness-rule" => witness_rule.replace(utf8(value)?.parse()?).is_some(),
             _ => {
                 has_exit |= flag == "--exit";
                 has_sharing |= flag == "--sharing";
@@ -144,7 +140,6 @@ fn run_trial(
     row["vertex_limit"] = json!(vertices);
     row["memory_budget_bytes"] = json!(campaign.memory_budget);
     row["diagnostic"] = json!(diagnostic);
-    row["witness_rule"] = json!(request.witness_rule);
     row["excluded_certificates"] = json!(excluded);
     let checked = if let Some(proof) = solved.certificate {
         let (temp, file) = Temporary::create(dir)?;
@@ -161,12 +156,22 @@ pub(crate) fn count_exits(args: &[OsString]) -> Result<()> {
     let (pairs, rest) = args.as_chunks::<2>();
     if !rest.is_empty() { return Err("missing count-exits option value".into()); }
     let mut flags = Flags::default();
+    let mut rule = None;
     for [flag, value] in pairs {
         let flag = utf8(flag)?;
-        if !flags.argument(flag, value)? { return Err(format!("unknown count-exits option: {flag}").into()); }
+        if flag == "--witness-rule" {
+            if rule.replace(utf8(value)?.parse::<WitnessRule>()?).is_some() {
+                return Err("repeated --witness-rule".into());
+            }
+        } else if !flags.argument(flag, value)? {
+            return Err(format!("unknown count-exits option: {flag}").into());
+        }
     }
     let (dir, checker) = flags.comparison_paths()?;
-    let status = Command::new(checker).arg("count-exits").arg(dir).status()?;
+    let mut command = Command::new(checker);
+    command.arg("count-exits").arg(dir);
+    if let Some(rule) = rule { command.args(["--witness-rule", rule.code()]); }
+    let status = command.status()?;
     if status.success() { Ok(()) } else { Err(format!("exit-count checker exited with {status}").into()) }
 }
 

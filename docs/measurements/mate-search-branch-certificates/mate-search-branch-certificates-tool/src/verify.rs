@@ -156,9 +156,30 @@ pub enum Sharing {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WitnessRule {
+    // Old execution records without a rule and the default probe use Ply.
     #[default]
     Ply,
     LineReach,
+}
+
+impl WitnessRule {
+    pub const OFFICIAL: Self = Self::LineReach;
+
+    pub fn code(self) -> &'static str {
+        match self { Self::Ply => "ply", Self::LineReach => "line-reach" }
+    }
+}
+
+impl std::str::FromStr for WitnessRule {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "ply" => Ok(Self::Ply),
+            "line-reach" => Ok(Self::LineReach),
+            _ => Err("--witness-rule expects ply or line-reach"),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -201,8 +222,8 @@ pub struct Verifier<K> {
     reusable: usize,
     number: u64,
     rule: WitnessRule,
-    // Only comparison sessions maintain this table, indexed by certificate
-    // number minus one. It is not stored per vertex or persisted in any file.
+    // The checker computes the transitive line reach in certificate order.
+    // One entry per certificate number, including claims without witnesses.
     line_maxima: Option<Vec<LineReach>>,
 }
 
@@ -214,6 +235,7 @@ pub fn sizes<B: Board>() -> serde_json::Value {
     serde_json::json!({
         "shared_entry": size_of::<(Rc<B::Key>, Witnesses)>(),
         "witness": size_of::<Witness>(),
+        "line_reach_entry": size_of::<LineReach>(),
         "pending": size_of::<Pending<B>>(),
         "seen_entry": size_of::<(Rc<B::Key>, Ply)>(),
         "hint_entry": size_of::<((B::Move, B::Move), u64)>(),
@@ -223,33 +245,26 @@ pub fn sizes<B: Board>() -> serde_json::Value {
 impl<K: Eq + Hash> Verifier<K> {
     pub fn new(sharing: Sharing) -> Self {
         Self { sharing, accepted: HashMap::new(), additional: Vec::new(), reusable: 0, number: 0,
-            rule: WitnessRule::Ply, line_maxima: None }
+            rule: WitnessRule::OFFICIAL, line_maxima: (sharing == Sharing::Exits).then(Vec::new) }
     }
 
-    pub(crate) fn track_line_reach(&mut self) -> Result<(), Stop> {
-        if self.number != 0 || self.line_maxima.is_some() { return Err(Stop::RefereeState); }
-        self.line_maxima = Some(Vec::new());
-        Ok(())
-    }
+    pub fn witness_rule(&self) -> WitnessRule { self.rule }
 
-    pub(crate) fn use_witness_rule(&mut self, rule: WitnessRule) -> Result<(), Stop> {
-        if rule == WitnessRule::LineReach && self.line_maxima.is_none() { return Err(Stop::RefereeState); }
-        self.rule = rule;
-        Ok(())
-    }
+    pub(crate) fn use_witness_rule(&mut self, rule: WitnessRule) { self.rule = rule; }
 
     fn line_reach(&self, number: u64) -> Option<LineReach> {
         let index = usize::try_from(number.checked_sub(1)?).ok()?;
         self.line_maxima.as_ref()?.get(index).copied()
     }
 
-    // 手順の戦略を P_q から再開するとき、通算の手数が q 以上である
-    // ことを保つ。分岐する第 i 手から集合に入った後は通算 i 手以上
-    // なので、直接・間接の出口がすべて q < i の P_q ならこの条件を
-    // 保って手順の前半に戻れる。参照先にも到着手数の条件がなければ、
-    // 途中の合流で別の手数条件を破ることもない。集合から出ない
-    // 経路と証明書番号の順は従来どおり。この規則は、既存の条件を
-    // 満たさない後の分岐の証人だけを追加する。
+    // 共有の証人は、出所の分岐手数が現在の分岐手数以下で、
+    // 到着手数の条件も満たせば使える。後の分岐の証人には
+    // 次の条件を使う。手順の戦略を P_q から再開するとき、通算の
+    // 手数が q 以上であることを保つ。第 i 手で分岐した後は通算
+    // i 手以上なので、直接・間接の出口がすべて q < i の P_q なら
+    // この条件を保って手順の前半に戻れる。途中の合流で到着手数の
+    // 条件を破らないよう、証明書と参照先はすべて無条件とする。
+    // 参照できるのは番号の小さい検査済みの閉じた証明書だけである。
     fn line_reach_limit(&self, witness: Witness) -> Option<Ply> {
         if witness.earliest.is_some() { return None; }
         self.line_reach(witness.number).filter(|reach| !reach.conditional).map(|reach| reach.max_ply)

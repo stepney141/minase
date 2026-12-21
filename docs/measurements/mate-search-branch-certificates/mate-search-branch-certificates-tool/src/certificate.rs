@@ -18,6 +18,7 @@
 //! 実行番号、結果、理由)。早詰みの手数は別の王手を指した直後から数える。
 //! `runs` は実行順に並び、番号は先頭を1とする。各実行は生成部、検査器、
 //! `bounded` の場合は照会用の実行ファイルのSHA-256を記録する。
+//! `witness_rule` は実行で使った共有の規則であり、欄がなければ `ply` と読む。
 //! 目録の照合値は小文字の16進、着手は上の4数のCSV文字列。
 //! 目録の改名が確定点であり、一覧にないファイルは検査に使わない。
 //! 診断用のディレクトリでは `upper` が null になる。通常の検査はこれを拒む。
@@ -38,6 +39,7 @@ use sha2::{Digest, Sha256};
 
 use crate::graph::Ply;
 use crate::puzzle::{csv_move, decode_move, encode_move, format_move};
+use crate::verify::WitnessRule;
 
 pub const VERSION: u32 = 2;
 const UPPER_VERSION: u32 = 1;
@@ -247,6 +249,8 @@ pub struct Manifest {
 pub struct Execution {
     pub generator_sha256: String,
     pub checker_sha256: String,
+    #[serde(default)]
+    pub witness_rule: WitnessRule,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query_sha256: Option<String>,
 }

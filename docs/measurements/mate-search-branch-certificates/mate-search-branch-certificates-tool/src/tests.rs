@@ -720,15 +720,22 @@ fn registering_a_checked_key_does_not_count_the_transferred_allocation_twice() {
     let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Safe)])]);
     let before = entry();
     let sizes = crate::verify::sizes::<Tiny>();
-    // One queue of four entries and two four-bucket tables coexist just
-    // before registration. The single key moves from one table to the other.
+    // One queue of four entries, two four-bucket tables and the first
+    // allocation of four certificate summaries coexist at registration.
+    // The single position key moves between the tables without reallocating.
     let budget = 4 * sizes["pending"].as_u64().unwrap() as usize
         + 4 * (sizes["seen_entry"].as_u64().unwrap() as usize + 1) + 16
         + 4 * (sizes["shared_entry"].as_u64().unwrap() as usize + 1) + 16
+        + 4 * sizes["line_reach_entry"].as_u64().unwrap() as usize
         + 3 * size_of::<usize>();
-    let mut visits = Visits::new(100).with_memory_budget(Some(budget), 0);
     let mut verifier = Verifier::new(Sharing::Exits);
-    let checked = verifier.check(&graph, &branch(&before, |_| None), |_| Some(1), Claim::Closed, 20, &mut visits);
+    let branch = branch(&before, |_| None);
+    let mut short = Visits::new(100).with_memory_budget(Some(budget - 1), 0);
+    let rejected = verifier.check(&graph, &branch, |_| Some(1), Claim::Closed, 20, &mut short);
+    assert_eq!(rejected.result, Err(Rejection::Stopped(Stop::MemoryBudget)));
+    assert_eq!(verifier.earliest_exit(&1, 1), None);
+    let mut visits = Visits::new(100).with_memory_budget(Some(budget), 0);
+    let checked = verifier.check(&graph, &branch, |_| Some(1), Claim::Closed, 20, &mut visits);
     assert_eq!(checked.result, Ok(()));
     assert_eq!(verifier.earliest_exit(&1, 1), Some(0));
 }
@@ -1770,7 +1777,7 @@ fn checker_expands_every_check_and_rejects_an_omitted_reply() {
     );
 }
 
-// The earlier certificate proves D1 by a legal reply to a safe terminal.
+// The first certificate proves D1 by a legal reply to a safe terminal.
 // Another branch reaches the same D1 but carries no reply of its own.
 fn check_shared_exit(
     proved_at: Ply,
@@ -1826,11 +1833,8 @@ fn checker_accepts_shared_exits_verified_at_the_same_or_earlier_departure() {
 }
 
 #[test]
-fn checker_rejects_a_shared_exit_verified_at_a_later_departure() {
-    assert_eq!(
-        check_shared_exit(5, Claim::Closed, Some(1), 3),
-        Err(Rejection::MissingReply { ply: 3 })
-    );
+fn checker_accepts_a_later_witness_with_no_arrival_condition_or_line_exit() {
+    assert_eq!(check_shared_exit(5, Claim::Closed, Some(1), 3), Ok(()));
 }
 
 #[test]

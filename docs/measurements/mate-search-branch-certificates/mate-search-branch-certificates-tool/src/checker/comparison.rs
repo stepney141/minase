@@ -36,14 +36,12 @@ pub fn start_probe(
         return Err(Error::OwnProof(request.branch));
     }
     let mut session = Session::start(dir, manifest, manifest.upper.is_none())?;
-    if request.witness_rule == WitnessRule::LineReach {
-        session.verifier.track_line_reach().map_err(Rejection::from)?;
-    }
     let excluded = if request.exclude_dependents { exclusions(records, request.branch) } else { Vec::new() };
-    // Old proofs have a canonical visitation order under Ply, not under
-    // the rule under comparison. Only the new trial changes its rule.
+    // The committed prefix can include proofs made under the official rule.
+    // Each proof can use only its declared predecessors, so old proofs whose
+    // predecessors already qualify under Ply keep the same traversal.
     session.replay_records(dir, records, &excluded, observe)?;
-    session.verifier.use_witness_rule(request.witness_rule).map_err(Rejection::from)?;
+    session.verifier.use_witness_rule(request.witness_rule);
     Ok((session, excluded))
 }
 
@@ -59,9 +57,9 @@ pub struct ExitCounts {
     pub counts: Vec<[usize; 3]>,
 }
 
-pub fn count_exits(dir: &Path, manifest: &Manifest) -> Result<ExitCounts, Error> {
+pub fn count_exits(dir: &Path, manifest: &Manifest, replay_rule: WitnessRule) -> Result<ExitCounts, Error> {
     let mut session = Session::start(dir, manifest, manifest.upper.is_none())?;
-    session.verifier.track_line_reach().map_err(Rejection::from)?;
+    session.verifier.use_witness_rule(replay_rule);
     session.replay(dir, manifest, |_, _, _| Ok(()))?;
     let mut plies: Vec<_> = session.branches.iter().map(|branch| branch.ply).collect();
     plies.dedup();

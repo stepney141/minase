@@ -496,6 +496,7 @@ print(json.dumps({"ply": ply, "move": args["--move"], "mode": "fresh", "upper": 
         .current_dir(&work.0).env("PATH", path).output().unwrap();
     succeeded(&bounded);
     let row: Value = serde_json::from_str(std::str::from_utf8(&bounded.stdout).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!(row["witness_rule"], "line-reach");
     for key in ["arrays", "keys", "untried_replies", "pn_reply_order"] {
         assert_eq!(row.get(key), Some(&Value::Null), "bounded does not use graph options: {key}");
     }
@@ -509,6 +510,7 @@ print(json.dumps({"ply": ply, "move": args["--move"], "mode": "fresh", "upper": 
     assert_eq!(manifest.runs[0].query_sha256, None);
     assert_eq!(manifest.runs[1].checker_sha256, sha256_file(&checker).unwrap());
     assert_eq!(manifest.runs[1].query_sha256, Some(sha256_file(&query).unwrap()));
+    assert_eq!(manifest.runs[1].witness_rule, mate_search_branch_certificates_tool::verify::WitnessRule::LineReach);
     assert!(manifest.attempts.iter().any(|trial| trial.round.get() == 2 && trial.run.get() == 2));
     succeeded(&bounded_run(&dir, &query));
     let resumed = Manifest::read(&dir).unwrap();
@@ -561,6 +563,7 @@ fn probe_reconstructs_the_recorded_prefix_without_changing_any_file() {
         assert_eq!(replay[key], row[key], "{key}");
     }
     assert_eq!(replay["checker"]["ok"], true);
+    assert_eq!(replay["witness_rule"], "ply");
     assert_eq!(replay["excluded_certificates"], serde_json::json!([]));
     assert_eq!(replay["upto"], upto);
     assert_eq!(replay["manifest_certificate_count"], manifest.certificates.len());
@@ -655,6 +658,158 @@ fn probe_replays_checked_hints_that_change_the_first_pn_reply() {
         assert_eq!(reader.vertex().unwrap().unwrap().edges, 1);
         assert_eq!(reader.edge().unwrap().mv, csv_move(expected).unwrap(), "{mode}");
     }
+}
+
+#[test]
+fn official_rounds_reuse_a_later_witness_and_resume_the_selected_branches() {
+    use mate_search_branch_certificates_tool::certificate::BranchId;
+    use mate_search_branch_certificates_tool::puzzle::decode_move;
+    use mate_search_branch_certificates_tool::verify::WitnessRule;
+
+    let work = Dir::new();
+    let puzzle = work.0.join("confluence.usi");
+    let upper = work.0.join("confluence.cert");
+    // On the longest line Q2c-1c, K1a-2a changes both starting squares.
+    // Before that turn (ply 1), or on it (ply 3), Q-1b lets White take
+    // the queen on 1b. The resulting position is the same, and neither
+    // K4c nor B5c has a check on K1b. This is not a return to the line.
+    fs::write(&puzzle, concat!(
+        "11k/12/7BK1Q1/12/12/12/12/12/12/p11/12/12 b\n",
+        "2c1c 1a2a 1c3a 2a1b 3a3b 12j12k 3b1b\n",
+    )).unwrap();
+    let mv = |from, to| decode_move([from, to, 144, 0]).unwrap();
+    let attacks = [(14, 2), (2, 1), (2, 24), (24, 0), (24, 25), (50, 39), (50, 28),
+        (25, 12), (25, 13), (25, 14), (25, 1), (24, 13), (50, 24), (24, 25),
+        (24, 12), (2, 13), (2, 0)].map(|(from, to)| mv(from, to));
+    UpperHeader::write(&mut fs::File::create(&upper).unwrap(), 7, &attacks).unwrap();
+    let later = BranchId::new(3, mv(2, 1));
+    let earlier = BranchId::new(1, mv(14, 1));
+    let other = BranchId::new(1, mv(14, 12));
+    let late_list = work.0.join("late.csv");
+    let early_list = work.0.join("early.csv");
+    fs::write(&late_list, "ply,move\n3,\"2,1,144,0\"\n").unwrap();
+    // The list selects branches but does not change the manifest's order.
+    fs::write(&early_list, "ply,move\n1,\"14,12,144,0\"\n1,\"14,1,144,0\"\n").unwrap();
+    let options = ["--strategy", "pn", "--pn-reply-order", "closing", "--exit", "timed", "--sharing", "exits"];
+    let round = |dir: &Path, checker: &Path, number: &str, list: &Path| {
+        Command::new(GEN).args(["all", "--cert-dir"]).arg(dir).arg("--checker").arg(checker)
+            .args(["--round", number, "--only-branches"]).arg(list).args(options)
+            .args(["3000", "1000"]).output().unwrap()
+    };
+    let rows = |output: &Output| {
+        succeeded(output);
+        std::str::from_utf8(&output.stdout).unwrap().lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let prepare = |dir: &Path| {
+        succeeded(&init(dir, &puzzle, &upper));
+        let first = rows(&round(dir, Path::new(CHECKER), "1", &late_list));
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0]["witness_rule"], "line-reach");
+        let path = dir.join("manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        // This independent first proof could also have been made under Ply.
+        // Leave its execution record in the old format for the next round.
+        assert_eq!(manifest["runs"][0].as_object_mut().unwrap().remove("witness_rule"),
+            Some(serde_json::json!("line-reach")));
+        fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let legacy = Manifest::read(dir).unwrap();
+        assert_eq!(legacy.runs[0].witness_rule, WitnessRule::Ply);
+        assert_eq!(legacy.attempts.iter().map(|trial| trial.branch).collect::<Vec<_>>(), [later]);
+        let witness = &legacy.certificates[0];
+        assert_eq!((witness.branch, witness.kind, witness.vertices, witness.replies), (later, Kind::Closed, 2, 1));
+        assert!(witness.references.is_empty());
+    };
+
+    let complete = work.0.join("complete");
+    prepare(&complete);
+    let probe = Command::new(GEN).args(["probe", "--cert-dir"]).arg(&complete)
+        .args(["--checker", CHECKER, "--upto", "1", "--ply", "1", "--move", "14,1,144,0", "--witness-rule", "line-reach"])
+        .args(options).args(["3000", "1000"]).env("TMPDIR", &work.0).output().unwrap();
+    let probe = rows(&probe);
+    assert_eq!(probe.len(), 1);
+    assert_eq!(probe[0]["checker"]["ok"], true);
+    let official = rows(&round(&complete, Path::new(CHECKER), "2", &early_list));
+    assert_eq!(official.len(), 2);
+    for key in ["ply", "move", "witness_rule", "result", "reason", "vertices", "visits"] {
+        assert_eq!(official[0][key], probe[0][key], "{key}");
+    }
+    assert_eq!(official[0]["reason"], "closed_with_shared_exits");
+    let expected = Manifest::read(&complete).unwrap();
+    assert_eq!(expected.attempts.iter().map(|trial| trial.branch).collect::<Vec<_>>(), [later, earlier, other]);
+    assert_eq!(expected.certificates.iter().map(|proof| proof.branch).collect::<Vec<_>>(), [later, earlier, other]);
+    assert_eq!(expected.certificates[1].references, [1]);
+    assert!(expected.certificates[2].references.is_empty());
+    assert_eq!(expected.runs[1].witness_rule, WitnessRule::LineReach);
+
+    let (status, summary) = verify(&complete);
+    assert_eq!(status.status.code(), Some(2), "{summary}"); // The list intentionally left other branches uncovered.
+    assert_eq!(summary["certificate_count"], 3);
+    assert_eq!(summary["by_kind"], serde_json::json!([3, 0, 0]));
+    let count = |rule: &str| {
+        Command::new(GEN).args(["count-exits", "--cert-dir"]).arg(&complete)
+            .args(["--checker", CHECKER, "--witness-rule", rule]).output().unwrap()
+    };
+    let counted = count("line-reach");
+    succeeded(&counted);
+    let totals: Value = serde_json::from_str(std::str::from_utf8(&counted.stdout).unwrap().lines().last().unwrap()).unwrap();
+    assert_eq!(totals["added_exits"], 2);
+    let ply_only = count("ply");
+    assert!(!ply_only.status.success(), "{ply_only:?}");
+
+    let recovered = work.0.join("recovered");
+    prepare(&recovered);
+    let stopped = round(&recovered, &interrupted_checker(&work, 1), "2", &early_list);
+    assert!(!stopped.status.success(), "{stopped:?}");
+    assert!(String::from_utf8_lossy(&stopped.stderr).contains("closed its output"), "{stopped:?}");
+    let prefix = Manifest::read(&recovered).unwrap();
+    assert_eq!(prefix.certificates.as_slice(), &expected.certificates[..2]);
+    let resumed_rows = rows(&round(&recovered, Path::new(CHECKER), "2", &early_list));
+    assert_eq!(resumed_rows.len(), 1);
+    assert_eq!(resumed_rows[0]["move"], "14,12,144,0");
+    let resumed = Manifest::read(&recovered).unwrap();
+    assert_same_trials(&resumed, &expected);
+    assert_eq!(resumed.certificates, expected.certificates);
+    for proof in &expected.certificates {
+        assert_eq!(fs::read(recovered.join(&proof.file)).unwrap(), fs::read(complete.join(&proof.file)).unwrap(), "{}", proof.file);
+    }
+}
+
+#[test]
+fn only_branches_rejects_bad_lists_covered_branches_and_conflicting_filters() {
+    use mate_search_branch_certificates_tool::puzzle::format_move;
+
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("only-branches");
+    succeeded(&init(&dir, &puzzle, &upper));
+    succeeded(&run(&dir, Path::new(CHECKER)));
+    let manifest = fs::read(dir.join("manifest.json")).unwrap();
+    let proof = Manifest::read(&dir).unwrap().certificates[0].branch;
+    let entry = format!("{},\"{}\"\n", proof.ply, format_move(proof.departure.0));
+    let list = work.0.join("branches.csv");
+
+    for (contents, expected) in [
+        ("ply,other\n".to_owned(), "header ply,move"),
+        ("ply,move\n1,0,1,144,0\n".to_owned(), "line 2"),
+        ("ply,move\n999,\"0,1,144,0\"\n".to_owned(), "unknown branch"),
+        (format!("ply,move\n{entry}{entry}"), "duplicate branch"),
+        (format!("ply,move\n{entry}"), "already has a certificate"),
+    ] {
+        fs::write(&list, contents).unwrap();
+        let output = Command::new(GEN).args(["all", "--cert-dir"]).arg(&dir)
+            .args(["--checker", CHECKER, "--round", "2", "--exit", "timed", "--sharing", "exits", "--only-branches"])
+            .arg(&list).args(["100", "100"]).output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected), "{output:?}");
+    }
+    let conflict = Command::new(GEN).args(["all", "--cert-dir"]).arg(&dir)
+        .args(["--checker", CHECKER, "--round", "2", "--exit", "timed", "--sharing", "exits",
+            "--only-last-reason", "visit_limit", "--only-branches"])
+        .arg(&list).args(["100", "100"]).output().unwrap();
+    assert!(!conflict.status.success(), "{conflict:?}");
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("mutually exclusive"), "{conflict:?}");
+    assert_eq!(fs::read(dir.join("manifest.json")).unwrap(), manifest);
 }
 
 #[test]

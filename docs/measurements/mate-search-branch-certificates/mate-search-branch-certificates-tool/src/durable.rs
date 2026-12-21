@@ -27,7 +27,8 @@ use crate::checker::{CheckRequest, CheckResponse, Inspection, ProbeRequest, Sess
 use crate::graph::{Ply, Stop};
 use crate::hints::Hints;
 use crate::journal::Journal;
-use crate::puzzle::Puzzle;
+use crate::puzzle::{Puzzle, csv_move};
+use crate::verify::WitnessRule;
 use crate::{Attempt, Campaign, describe_branch, describe_generation_options, generation_resources, solve_with_proof, utf8, write_row};
 
 const GIB: u64 = 1 << 30;
@@ -58,6 +59,7 @@ pub(crate) struct Flags {
     checker: Option<PathBuf>,
     round: Option<NonZeroU64>,
     reasons: Option<HashSet<String>>,
+    only_branches: Option<PathBuf>,
 }
 
 impl Flags {
@@ -66,6 +68,7 @@ impl Flags {
             "--cert-dir" => self.dir.replace(PathBuf::from(value)).is_some(),
             "--checker" => self.checker.replace(PathBuf::from(value)).is_some(),
             "--round" => self.round.replace(utf8(value)?.parse()?).is_some(),
+            "--only-branches" => self.only_branches.replace(PathBuf::from(value)).is_some(),
             "--only-last-reason" => {
                 let mut reasons = HashSet::new();
                 for reason in utf8(value)?.split(',') {
@@ -78,16 +81,20 @@ impl Flags {
             _ => return Ok(false),
         };
         if duplicate { return Err(format!("repeated option: {flag}").into()); }
+        if self.only_branches.is_some() && self.reasons.is_some() {
+            return Err("--only-branches and --only-last-reason are mutually exclusive".into());
+        }
         Ok(true)
     }
 
     pub(crate) fn present(&self) -> bool {
         self.dir.is_some() || self.checker.is_some() || self.round.is_some() || self.reasons.is_some()
+            || self.only_branches.is_some()
     }
 
     pub(crate) fn comparison_paths(self) -> Result<(PathBuf, PathBuf)> {
-        if self.round.is_some() || self.reasons.is_some() {
-            return Err("comparison commands do not take a round or select by previous reason".into());
+        if self.round.is_some() || self.reasons.is_some() || self.only_branches.is_some() {
+            return Err("comparison commands do not take a round or a branch selection filter".into());
         }
         Ok((self.dir.ok_or("missing --cert-dir")?, executable_path(&self.checker.ok_or("missing --checker")?)?))
     }
@@ -152,13 +159,16 @@ pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
 }
 
 pub(crate) fn all(mut campaign: Campaign, visits: u64, vertices: usize, diagnostic: bool) -> Result<()> {
-    let Flags { dir, checker, round, reasons } = std::mem::take(&mut campaign.certificate);
+    let Flags { dir, checker, round, reasons, only_branches } = std::mem::take(&mut campaign.certificate);
     let dir = dir.ok_or("certificate generation requires --cert-dir")?;
     let checker = executable_path(&checker.ok_or("certificate generation requires --checker")?)?;
     let round = round.ok_or("certificate generation requires --round")?;
     require_space(&dir)?;
     let _writer = lock(&dir)?;
     let manifest = Manifest::read(&dir)?;
+    let covered = manifest.certificates.iter().map(|record| record.branch).collect();
+    let selected = only_branches.as_deref().map(read_branch_list).transpose()?;
+    let pending = pending(&manifest, &covered, round, reasons.as_ref(), selected.as_ref())?;
     let mut local = Session::start(&dir, &manifest, diagnostic)?;
     let external = External::serve(&checker, &dir, diagnostic)?;
     let options = campaign.options;
@@ -172,15 +182,14 @@ pub(crate) fn all(mut campaign: Campaign, visits: u64, vertices: usize, diagnost
     if options.reply_hints.line() {
         for (check, reply) in puzzle.line_replies() { hints.add(check, reply).map_err(Stop::code)?; }
     }
-    let covered: HashSet<_> = manifest.certificates.iter().map(|record| record.branch).collect();
-    let pending = pending(&manifest, &covered, round, reasons.as_ref())?;
     let deadline = puzzle.deadline();
     campaign.validate_checkpoint_branches(deadline, pending.iter().map(|id| id.ply))?;
     let mut output = io::stdout().lock();
     let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, None)?;
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
-            let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic});
+            let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round,
+                "diagnostic": diagnostic, "witness_rule": WitnessRule::OFFICIAL});
             describe_generation_options(&mut row, None);
             write_row(&mut output, row)?;
             break;
@@ -211,7 +220,8 @@ pub(crate) fn all(mut campaign: Campaign, visits: u64, vertices: usize, diagnost
 }
 
 pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
-    let (Flags { dir, checker, round, reasons }, settings) = Settings::parse(args)?;
+    let (Flags { dir, checker, round, reasons, only_branches }, settings) = Settings::parse(args)?;
+    if only_branches.is_some() { return Err("--only-branches requires all mode".into()); }
     let dir = dir.ok_or("bounded requires --cert-dir")?;
     let checker = executable_path(&checker.ok_or("bounded requires --checker")?)?;
     let round = round.ok_or("bounded requires --round")?;
@@ -224,7 +234,7 @@ pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
     let (puzzle, _) = local.into_generation();
     let external = External::serve(&checker, &dir, diagnostic)?;
     let covered = manifest.certificates.iter().map(|record| record.branch).collect();
-    let pending = pending(&manifest, &covered, round, reasons.as_ref())?;
+    let pending = pending(&manifest, &covered, round, reasons.as_ref(), None)?;
     let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, Some(settings.query_path()))?;
     if pending.is_empty() {
         return run.external.finish();
@@ -233,7 +243,8 @@ pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
     let mut output = io::stdout().lock();
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
-            let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round, "diagnostic": diagnostic});
+            let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round,
+                "diagnostic": diagnostic, "witness_rule": WitnessRule::OFFICIAL});
             describe_generation_options(&mut row, None);
             write_row(&mut output, row)?;
             break;
@@ -270,6 +281,7 @@ impl<'a> RunLog<'a> {
         let execution = Execution {
             generator_sha256: sha256_file(&std::env::current_exe()?)?,
             checker_sha256: sha256_file(checker)?,
+            witness_rule: WitnessRule::OFFICIAL,
             query_sha256: query.map(sha256_file).transpose()?,
         };
         let journal = Journal::resume(dir, &manifest.journal)?;
@@ -296,6 +308,7 @@ impl<'a> RunLog<'a> {
         row["round"] = json!(trial.round);
         row["run"] = json!(trial.run);
         row["diagnostic"] = json!(self.external.diagnostic);
+        row["witness_rule"] = json!(WitnessRule::OFFICIAL);
         row["prior_certificate"] = json!(prior);
         row["checker_vm_hwm_kib"] = json!(self.external.hwm);
         generation_resources::sample_process(&mut row["resources"])?;
@@ -314,23 +327,62 @@ impl<'a> RunLog<'a> {
     }
 }
 
-fn pending(manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64, reasons: Option<&HashSet<String>>) -> Result<Vec<BranchId>> {
+fn read_branch_list(path: &Path) -> Result<HashSet<BranchId>> {
+    let mut rows = BufReader::new(File::open(path)?).lines();
+    if rows.next().transpose()?.as_deref() != Some("ply,move") {
+        return Err("--only-branches expects the header ply,move".into());
+    }
+    let mut branches = HashSet::new();
+    for (index, row) in rows.enumerate() {
+        let row = row?;
+        let branch = (|| -> Result<BranchId> {
+            let (ply, mv) = row.split_once(',').ok_or("expected ply and move")?;
+            let ply = ply.parse::<NonZeroU64>()?.get();
+            let mv = mv.strip_prefix('"').and_then(|mv| mv.strip_suffix('"'))
+                .ok_or("the move must be double-quoted")?;
+            Ok(BranchId::new(ply, csv_move(mv)?))
+        })().map_err(|error| format!("invalid --only-branches line {}: {error}", index + 2))?;
+        if !branches.insert(branch) {
+            return Err(format!("duplicate branch in --only-branches at line {}", index + 2).into());
+        }
+    }
+    Ok(branches)
+}
+
+fn pending(
+    manifest: &Manifest, covered: &HashSet<BranchId>, round: NonZeroU64,
+    reasons: Option<&HashSet<String>>, selected: Option<&HashSet<BranchId>>,
+) -> Result<Vec<BranchId>> {
     let mut done = HashSet::new();
-    let mut verified = HashSet::new();
+    let mut verified = HashMap::new();
     let mut last = HashMap::new();
     for trial in &manifest.attempts {
         if trial.run.get() > manifest.runs.len() as u64
             || manifest.branches.binary_search_by_key(&trial.branch.order_key(), |id| id.order_key()).is_err()
-            || !done.insert((trial.branch, trial.round)) || verified.contains(&trial.branch)
+            || !done.insert((trial.branch, trial.round)) || verified.contains_key(&trial.branch)
         {
             return Err(format!("invalid completed attempt for {:?} in round {}", trial.branch, trial.round).into());
         }
-        if trial.result == TrialResult::Verified { verified.insert(trial.branch); }
+        if trial.result == TrialResult::Verified { verified.insert(trial.branch, trial.round); }
         last.insert(trial.branch, &trial.reason);
     }
-    if &verified != covered { return Err("completed attempts and approved certificates disagree".into()); }
+    if verified.len() != covered.len() || !verified.keys().all(|branch| covered.contains(branch)) {
+        return Err("completed attempts and approved certificates disagree".into());
+    }
+    if let Some(selected) = selected {
+        for branch in selected {
+            if manifest.branches.binary_search_by_key(&branch.order_key(), |id| id.order_key()).is_err() {
+                return Err(format!("unknown branch in --only-branches: {branch:?}").into());
+            }
+            // A proof produced by this round is completed work on restart.
+            if verified.get(branch).is_some_and(|&verified_round| verified_round != round) {
+                return Err(format!("branch in --only-branches already has a certificate: {branch:?}").into());
+            }
+        }
+    }
     Ok(manifest.branches.iter().copied().filter(|branch| {
         !covered.contains(branch) && !done.contains(&(*branch, round))
+            && selected.is_none_or(|wanted| wanted.contains(branch))
             && reasons.is_none_or(|wanted| last.get(branch).is_some_and(|reason| wanted.contains(*reason)))
     }).collect())
 }

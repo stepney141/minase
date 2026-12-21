@@ -132,6 +132,24 @@ fn repeated_departure_fixture() -> (Manifest, BranchId, BranchId, Move) {
 }
 
 #[test]
+fn a_session_accepts_a_later_unconditional_witness_without_a_line_dependency() {
+    let dir = Dir::new();
+    let (manifest, before, after, reply) = repeated_departure_fixture();
+    let mut session = Session::start(&dir.0, &manifest, true).unwrap();
+    let problem = session.problem_id();
+    let later = BranchHeader { number: 1, problem, branch: after, kind: Kind::Closed,
+        limit: 0, vertices: 1, replies: 1, references: vec![] };
+    later.write(&mut fs::File::create(dir.0.join(temporary_branch_name(1))).unwrap(), &[reply]).unwrap();
+    session.verify_temporary(&dir.0, 1).unwrap();
+
+    let earlier = BranchHeader { number: 2, problem, branch: before, kind: Kind::Closed,
+        limit: 0, vertices: 0, replies: 0, references: vec![1] };
+    earlier.write(&mut fs::File::create(dir.0.join(temporary_branch_name(2))).unwrap(), &[]).unwrap();
+    session.verify_temporary(&dir.0, 2).unwrap();
+    assert_eq!(session.summary(0.0).by_kind, [2, 0, 0]);
+}
+
+#[test]
 fn a_bounded_certificate_cannot_reference_a_closed_certificate() {
     let dir = Dir::new();
     let (manifest, before, after, reply) = repeated_departure_fixture();
