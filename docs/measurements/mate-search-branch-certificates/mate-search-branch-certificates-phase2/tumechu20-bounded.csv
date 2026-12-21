@@ -1,0 +1,3 @@
+ply,move,remaining,result,reason,fresh_outcome,fresh_reason,fresh_visits,history_outcome,rebuild_visits
+443,"10,22,144,0",11,verified,bounded_no_mate,no_mate,,2712,,953
+445,"23,15,144,0",9,verified,bounded_no_mate,no_mate,,342,,114

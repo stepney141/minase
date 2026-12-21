@@ -1,0 +1,3451 @@
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/Cargo.toml d84f0d7f-work/crates/minase/Cargo.toml
+--- d84f0d7f/crates/minase/Cargo.toml	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/Cargo.toml	2026-12-20 14:09:32.156508136 +0900
+@@ -1,5 +1,6 @@
+ [package]
+ name = "minase"
++default-run = "minase"
+ version = "3.7.0"
+ edition = "2024"
+ rust-version = "1.92"
+@@ -80,6 +81,21 @@
+ path = "src/bin/minase/main.rs"
+ required-features = ["native"]
+ 
++[[bin]]
++name = "mate-bounded-query"
++path = "src/bin/mate-bounded-query/main.rs"
++required-features = ["native"]
++
++[[bin]]
++name = "mate-root-tighten"
++path = "src/bin/mate-root-tighten/main.rs"
++required-features = ["native"]
++
++[[bin]]
++name = "mate-upper-certificate"
++path = "src/bin/mate-upper-certificate/main.rs"
++required-features = ["native"]
++
+ [[test]]
+ name = "debugging_tools"
+ required-features = ["native"]
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-bounded-query/main.rs d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/main.rs
+--- d84f0d7f/crates/minase/src/bin/mate-bounded-query/main.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/main.rs	2026-12-20 14:10:19.733825092 +0900
+@@ -0,0 +1,303 @@
++//! Measures one departure from a USI-format upper-bound line under JCSA rules.
++
++use std::error::Error;
++use std::fmt;
++use std::fs;
++use std::io::{self, Write};
++use std::num::NonZeroUsize;
++use std::path::PathBuf;
++use std::process::ExitCode;
++
++use clap::{Parser, ValueEnum};
++use minase::search::mate::measurement::input::{
++    CsvMove, LineError, is_check_or_royal_capture, parse_line_move, parse_root,
++    play_checking_line_move, require_attacker_win, split_puzzle,
++};
++use minase::search::mate::measurement::output::{PendingFile, format_line, reason_name, vm_hwm_kib};
++use minase::search::mate::measurement::{BoundedOutcome, ReplyLog, bounded_query};
++use minase_core::notation::usi;
++use minase_core::{Color, Game, GameError, GameResult, GameStatus, Move, MoveGenerator};
++use serde::Serialize;
++
++#[derive(Parser)]
++#[command(about = "Measure one bounded mate query after an alternative check")]
++struct Args {
++    #[arg(long)]
++    puzzle: PathBuf,
++    #[arg(long)]
++    ply: u32,
++    #[arg(long = "move", value_name = "FROM,TO,MID,PROMOTE")]
++    departure: CsvMove,
++    #[arg(long, value_enum)]
++    mode: Mode,
++    #[arg(long)]
++    visits: u64,
++    #[arg(long)]
++    hash_mib: NonZeroUsize,
++    #[arg(long)]
++    replies_out: Option<PathBuf>,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, ValueEnum, Serialize)]
++#[serde(rename_all = "snake_case")]
++enum Mode {
++    Fresh,
++    History,
++}
++
++#[derive(Debug)]
++enum BranchError {
++    Line(LineError),
++    Ply { ply: u32, upper: u32 },
++    DefenderTurn(u32),
++    SameMove(u32),
++    IllegalDeparture(GameError),
++    NotCheck,
++}
++
++impl From<LineError> for BranchError {
++    fn from(error: LineError) -> Self {
++        Self::Line(error)
++    }
++}
++
++impl fmt::Display for BranchError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Line(error) => error.fmt(f),
++            Self::Ply { ply, upper } => {
++                write!(f, "departure ply {ply} must be positive and below the upper bound {upper}")
++            }
++            Self::DefenderTurn(ply) => write!(f, "departure ply {ply} is a defending turn"),
++            Self::SameMove(ply) => write!(f, "departure is the upper-bound move at ply {ply}"),
++            Self::IllegalDeparture(error) => write!(f, "illegal departure: {error}"),
++            Self::NotCheck => {
++                f.write_str("departure neither gives check nor captures the last royals")
++            }
++        }
++    }
++}
++
++impl Error for BranchError {
++    fn source(&self) -> Option<&(dyn Error + 'static)> {
++        match self {
++            Self::Line(error) => Some(error),
++            Self::IllegalDeparture(error) => Some(error),
++            _ => None,
++        }
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Decision {
++    Query,
++    AttackerWinsByDeparture,
++    EndsWithoutAttackerWin,
++    ExcludedExhaustionGrace,
++}
++
++struct PreparedBranch {
++    attacker: Color,
++    upper: u32,
++    remaining: u32,
++    game: Game,
++    decision: Decision,
++}
++
++fn prepare_branch(
++    text: &str,
++    ply: u32,
++    departure: Move,
++    mode: Mode,
++) -> Result<PreparedBranch, BranchError> {
++    let (setup, moves, upper) = split_puzzle(text)?;
++    let invalid_ply = || BranchError::Ply { ply, upper };
++    let remaining = upper
++        .checked_sub(1)
++        .and_then(|deadline| deadline.checked_sub(ply))
++        .filter(|_| ply != 0)
++        .ok_or_else(invalid_ply)?;
++    let mut line = parse_root(setup)?;
++    let attacker = line.position().side_to_move();
++    let generator = MoveGenerator::new(line.rules().moves);
++    let mut branch = None;
++    for (line_ply, token) in (1..=upper).zip(moves) {
++        let mv = parse_line_move(&line, token, line_ply)?;
++        if line_ply == ply {
++            if line.position().side_to_move() != attacker {
++                return Err(BranchError::DefenderTurn(ply));
++            }
++            if departure == mv {
++                return Err(BranchError::SameMove(ply));
++            }
++            branch = Some(adjudicate_departure(&line, attacker, departure, mode)?);
++        }
++        // The history-free disproof argument requires every attacking turn to give check.
++        play_checking_line_move(&mut line, attacker, &generator, mv, line_ply)?;
++    }
++    require_attacker_win(&line, attacker)?;
++    let (game, decision) = branch.ok_or_else(invalid_ply)?;
++    Ok(PreparedBranch {
++        attacker,
++        upper,
++        remaining,
++        game,
++        decision,
++    })
++}
++
++fn adjudicate_departure(
++    before: &Game,
++    attacker: Color,
++    departure: Move,
++    mode: Mode,
++) -> Result<(Game, Decision), BranchError> {
++    let fresh = mode == Mode::Fresh;
++    let pending_grace = before.piece_exhaustion_grace_pending();
++    let mut after = if fresh && !pending_grace {
++        Game::from_position(before.rules(), before.position().clone())
++    } else {
++        before.clone()
++    };
++    let status = after.play(departure).map_err(BranchError::IllegalDeparture)?;
++    if !is_check_or_royal_capture(&after, &MoveGenerator::new(before.rules().moves)) {
++        return Err(BranchError::NotCheck);
++    }
++    let decision = if fresh && pending_grace {
++        Decision::ExcludedExhaustionGrace
++    } else {
++        match status {
++            GameStatus::Finished(GameResult::Win { winner, .. }) if winner == attacker => {
++                Decision::AttackerWinsByDeparture
++            }
++            GameStatus::Finished(_) => Decision::EndsWithoutAttackerWin,
++            GameStatus::Ongoing if fresh && after.piece_exhaustion_grace_pending() => {
++                Decision::ExcludedExhaustionGrace
++            }
++            GameStatus::Ongoing => {
++                if fresh {
++                    after = Game::from_position(after.rules(), after.position().clone());
++                }
++                Decision::Query
++            }
++        }
++    };
++    Ok((after, decision))
++}
++
++#[derive(Default, Serialize)]
++struct Details {
++    reason: Option<&'static str>,
++    mate_plies: Option<u32>,
++    mate_line: Vec<String>,
++    disproof_reply: Option<String>,
++    disproof_line: Vec<String>,
++    visits: u64,
++    expanded_nodes: u64,
++    verifier_positions: u64,
++    seconds: f64,
++}
++
++#[derive(Serialize)]
++struct Report {
++    ply: u32,
++    #[serde(rename = "move")]
++    departure: String,
++    mode: Mode,
++    upper: u32,
++    remaining: u32,
++    outcome: &'static str,
++    #[serde(flatten)]
++    details: Details,
++    visit_limit: u64,
++    hash_mib: usize,
++    vm_hwm_kib: u64,
++}
++
++fn run(args: Args) -> Result<(), Box<dyn Error>> {
++    let puzzle = fs::read_to_string(&args.puzzle)?;
++    let PreparedBranch {
++        attacker,
++        upper,
++        remaining,
++        game,
++        decision,
++    } = prepare_branch(&puzzle, args.ply, args.departure.0, args.mode)?;
++    let hash_mib = args.hash_mib.get();
++    let replies_out = args.replies_out.as_deref().map(PendingFile::new).transpose()?;
++    let mut replies = ReplyLog::default();
++    let mut details = Details::default();
++    let outcome = match decision {
++        Decision::AttackerWinsByDeparture => "attacker_wins_by_departure",
++        Decision::EndsWithoutAttackerWin => "ends_without_attacker_win",
++        Decision::ExcludedExhaustionGrace => "excluded_exhaustion_grace",
++        Decision::Query => {
++            let result = bounded_query(
++                &game,
++                attacker,
++                remaining,
++                args.visits,
++                hash_mib,
++                replies_out.as_ref().map(|_| &mut replies),
++            )?;
++            details.visits = result.stats.visits();
++            details.expanded_nodes = result.stats.expanded_nodes();
++            details.verifier_positions = result.stats.verifier_positions();
++            details.seconds = result.stats.total_duration().as_secs_f64();
++            match result.outcome {
++                BoundedOutcome::Mate { plies, line } => {
++                    details.mate_plies = Some(plies);
++                    details.mate_line = format_line(game, &line)?;
++                    "mate"
++                }
++                BoundedOutcome::NoMate { reply, line } => {
++                    let generator = MoveGenerator::new(game.rules().moves);
++                    details.disproof_reply = reply
++                        .map(|mv| usi::text(game.position(), mv, &generator))
++                        .transpose()?;
++                    details.disproof_line = format_line(game, &line)?;
++                    "no_mate"
++                }
++                BoundedOutcome::Unknown(reason) => {
++                    details.reason = Some(reason_name(reason));
++                    "unknown"
++                }
++            }
++        }
++    };
++    if let Some(mut output) = replies_out {
++        if outcome == "no_mate" {
++            replies.write(output.writer())?;
++        }
++        output.publish()?;
++    }
++    let report = Report {
++        ply: args.ply,
++        departure: args.departure.to_string(),
++        mode: args.mode,
++        upper,
++        remaining,
++        outcome,
++        details,
++        visit_limit: args.visits,
++        hash_mib,
++        vm_hwm_kib: vm_hwm_kib()?,
++    };
++    let mut out = io::stdout().lock();
++    serde_json::to_writer(&mut out, &report)?;
++    writeln!(out)?;
++    Ok(())
++}
++
++fn main() -> ExitCode {
++    match run(Args::parse()) {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(error) => {
++            eprintln!("mate-bounded-query: {error}");
++            ExitCode::FAILURE
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-bounded-query/tests.rs d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/tests.rs
+--- d84f0d7f/crates/minase/src/bin/mate-bounded-query/tests.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/bin/mate-bounded-query/tests.rs	2026-12-20 13:41:51.813619957 +0900
+@@ -0,0 +1,176 @@
++use minase_core::notation::sfen;
++use minase_core::{Rules, Square};
++
++use super::*;
++
++// ...Q2b is mate: the queen covers 1a, 2a, and the b rank, and R2e defends Q2b.
++const PUZZLE: &str = "11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b\n\
++2d2e\n1a1b\n3c3b\n1b1a\n3b2b\n";
++
++fn csv(text: &str) -> Move {
++    text.parse::<CsvMove>().unwrap().0
++}
++
++fn game(text: &str) -> Game {
++    Game::from_position(Rules::JCSA, sfen::parse_sfen(text).unwrap())
++}
++
++#[test]
++fn article_21_1_royal_capture_is_adjudicated_instead_of_queried() {
++    // Q3c can capture the white king on 1a instead of the first line move.
++    for mode in [Mode::Fresh, Mode::History] {
++        let prepared = prepare_branch(PUZZLE, 1, csv("26,0,144,0"), mode).unwrap();
++        assert_eq!(prepared.decision, Decision::AttackerWinsByDeparture);
++    }
++}
++
++#[test]
++fn article_22_5_starting_grace_is_excluded_only_in_fresh_mode() {
++    // R2b takes L1b, leaves White bare and in check, but K1a can take R1b.
++    let before = game("11k/10Rl/12/12/12/12/12/12/12/12/12/K11 b");
++    let departure = csv("13,1,144,0");
++    let (_, decision) =
++        adjudicate_departure(&before, Color::Black, departure, Mode::Fresh).unwrap();
++    assert_eq!(decision, Decision::ExcludedExhaustionGrace);
++    let (mut branch, decision) =
++        adjudicate_departure(&before, Color::Black, departure, Mode::History).unwrap();
++    assert_eq!(decision, Decision::Query);
++    let capture = usi::parse(branch.position(), "1a1b").unwrap();
++    assert_eq!(
++        branch.play(capture).unwrap(),
++        GameStatus::Finished(GameResult::Draw {
++            reason: minase_core::DrawReason::PieceExhaustion,
++        })
++    );
++}
++
++#[test]
++fn article_22_5_to_7_pending_grace_is_not_erased_from_a_historical_departure() {
++    // White's R4d takes Black's last non-royal, P4c. Bare K2b may capture k1a,
++    // but K2b-1b only checks and consumes the grace, so White wins by exhaustion.
++    let mut before = game("11k/10K1/8P3/8r3/12/12/12/12/12/12/12/12 w");
++    let capture = usi::parse(before.position(), "4d4c").unwrap();
++    assert_eq!(before.play(capture).unwrap(), GameStatus::Ongoing);
++    let departure = csv("13,1,144,0");
++    let (_, fresh) = adjudicate_departure(&before, Color::Black, departure, Mode::Fresh).unwrap();
++    let (_, history) =
++        adjudicate_departure(&before, Color::Black, departure, Mode::History).unwrap();
++    assert_eq!(fresh, Decision::ExcludedExhaustionGrace);
++    assert_eq!(history, Decision::EndsWithoutAttackerWin);
++}
++
++#[test]
++fn article_22_5_last_royal_capture_leaves_no_pending_grace() {
++    let mut before = game("11k/10K1/8P3/8r3/12/12/12/12/12/12/12/12 w");
++    let capture = usi::parse(before.position(), "4d4c").unwrap();
++    assert_eq!(before.play(capture).unwrap(), GameStatus::Ongoing);
++    assert!(before.piece_exhaustion_grace_pending());
++
++    let (after, decision) =
++        adjudicate_departure(&before, Color::Black, csv("13,0,144,0"), Mode::History).unwrap();
++    assert_eq!(decision, Decision::AttackerWinsByDeparture);
++    assert!(!after.piece_exhaustion_grace_pending());
++}
++
++#[test]
++fn ongoing_departure_uses_the_requested_history_and_ends_before_the_upper_bound() {
++    // After 2d2e 1a1b, Q3c-4b checks without mating. Ply 4 is the only ply
++    // left before the five-ply upper bound, regardless of the history mode.
++    let departure = csv("26,37,144,0");
++    let fresh = prepare_branch(PUZZLE, 3, departure, Mode::Fresh).unwrap();
++    let history = prepare_branch(PUZZLE, 3, departure, Mode::History).unwrap();
++    for branch in [&fresh, &history] {
++        assert_eq!(branch.decision, Decision::Query);
++        assert_eq!(branch.remaining, 1);
++        assert_eq!(branch.attacker, Color::Black);
++        assert_eq!(branch.game.position().side_to_move(), Color::White);
++    }
++    assert_eq!(fresh.game.repetition_key_history().len(), 1);
++    assert_eq!(history.game.repetition_key_history().len(), 4);
++    assert_eq!(fresh.game.position(), history.game.position());
++}
++
++#[test]
++fn white_attacking_turn_can_supply_the_departure_in_either_mode() {
++    // The queen's 3j-4k is the alternative check. The given line ends in a royal
++    // capture, which is allowed even though there is no king left in check.
++    let puzzle = "k11/12/12/12/12/12/12/12/10r1/9q2/12/11K w\n\
++2i2h\n1l1k\n3j3k\n1k2k\n3k2k\n";
++    let departure = csv("33,46,144,0");
++    for mode in [Mode::Fresh, Mode::History] {
++        let branch = prepare_branch(puzzle, 3, departure, mode).unwrap();
++        assert_eq!(branch.attacker, Color::White);
++        assert_eq!(branch.game.position().side_to_move(), Color::Black);
++        assert_eq!(branch.decision, Decision::Query);
++    }
++}
++
++#[test]
++fn article_8_upper_bound_line_rejects_a_legal_attackers_move_that_does_not_check() {
++    // Q3c-4d does not attack k1b. White may still walk into check on 1a,
++    // allowing the legal capture 4d1a and a win at the end of the line.
++    let puzzle = "11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b\n\
++2d2e\n1a1b\n3c4d\n1b1a\n4d1a\n";
++    for mode in [Mode::Fresh, Mode::History] {
++        assert!(matches!(
++            prepare_branch(puzzle, 1, csv("15,17,144,0"), mode),
++            Err(BranchError::Line(LineError::LineNotCheck(3)))
++        ));
++    }
++}
++
++#[test]
++fn invalid_departures_are_rejected_before_search() {
++    let alternative = csv("26,37,144,0");
++    for ply in [0, 5, 6] {
++        assert!(matches!(
++            prepare_branch(PUZZLE, ply, alternative, Mode::Fresh),
++            Err(BranchError::Ply { .. })
++        ));
++    }
++    assert!(matches!(
++        prepare_branch(PUZZLE, 2, alternative, Mode::Fresh),
++        Err(BranchError::DefenderTurn(2))
++    ));
++    assert!(matches!(
++        prepare_branch(PUZZLE, 3, csv("26,25,144,0"), Mode::Fresh),
++        Err(BranchError::SameMove(3))
++    ));
++    assert!(matches!(
++        prepare_branch(PUZZLE, 3, csv("27,37,144,0"), Mode::Fresh),
++        Err(BranchError::IllegalDeparture(_))
++    ));
++    assert!(matches!(
++        prepare_branch(PUZZLE, 3, csv("26,39,144,0"), Mode::Fresh),
++        Err(BranchError::NotCheck)
++    ));
++}
++
++#[test]
++fn csv_departure_preserves_board_coordinates_and_optional_fields() {
++    let ordinary = csv("15,17,144,0");
++    let initial = game("11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b");
++    assert_eq!(ordinary, usi::parse(initial.position(), "2d2f").unwrap());
++    let two_stage = csv("26,0,13,1");
++    assert_eq!(two_stage.from, Square::new(9, 9).unwrap()); // 3c
++    assert_eq!(two_stage.to, Square::new(11, 11).unwrap()); // 1a
++    assert_eq!(two_stage.mid, Square::new(10, 10)); // 2b
++    assert!(two_stage.promote);
++}
++
++#[test]
++fn csv_departure_rejects_malformed_and_out_of_range_fields() {
++    for text in [
++        "",
++        "13,12,144",
++        "13,12,144,0,0",
++        "13,あ,144,0",
++        "256,12,144,0",
++        "144,12,144,0",
++        "13,144,144,0",
++        "13,12,145,0",
++        "13,12,144,2",
++    ] {
++        assert!(text.parse::<CsvMove>().is_err(), "accepted {text:?}");
++    }
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-root-tighten/main.rs d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs
+--- d84f0d7f/crates/minase/src/bin/mate-root-tighten/main.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs	2026-12-20 16:39:09.511865382 +0900
+@@ -0,0 +1,211 @@
++//! Measures root mate tightening with and without information from early mates.
++
++use std::borrow::Cow;
++use std::error::Error;
++use std::fmt;
++use std::fs;
++use std::io::{self, Write};
++use std::num::NonZeroUsize;
++use std::path::PathBuf;
++use std::process::ExitCode;
++
++use clap::{Parser, ValueEnum};
++use minase::search::mate::measurement::input::{EarlyMateError, Puzzle};
++use minase::search::mate::measurement::output::{format_line, reason_name, vm_hwm_kib};
++use minase::search::mate::measurement::tighten::{
++    QueryOutcome, QueryReport, Stage, Stop, TightenMethod, tighten,
++};
++use serde::Serialize;
++
++#[derive(Parser)]
++#[command(about = "Measure ways to tighten a verified root mate bound")]
++struct Args {
++    #[arg(long)]
++    puzzle: PathBuf,
++    #[arg(long, value_enum)]
++    method: Method,
++    #[arg(long)]
++    visits: u64,
++    #[arg(long)]
++    hash_mib: NonZeroUsize,
++    #[arg(long, value_name = "PLY:FROM,TO,MID,PROMOTE:USI,USI,...")]
++    early_mate: Vec<String>,
++}
++
++#[derive(Clone, Copy, ValueEnum, Serialize)]
++#[serde(rename_all = "snake_case")]
++enum Method {
++    Control,
++    Hint,
++    Backward,
++}
++
++#[derive(Debug)]
++enum MethodError {
++    UnexpectedEarlyMate,
++    MissingEarlyMate,
++    EarlyMate {
++        ordinal: usize,
++        error: EarlyMateError,
++    },
++}
++
++impl fmt::Display for MethodError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::UnexpectedEarlyMate => f.write_str("control does not accept --early-mate"),
++            Self::MissingEarlyMate => {
++                f.write_str("hint and backward require at least one --early-mate")
++            }
++            Self::EarlyMate { ordinal, error } => write!(f, "--early-mate #{ordinal}: {error}"),
++        }
++    }
++}
++
++impl Error for MethodError {
++    fn source(&self) -> Option<&(dyn Error + 'static)> {
++        match self {
++            Self::EarlyMate { error, .. } => Some(error),
++            _ => None,
++        }
++    }
++}
++
++fn parse_method(
++    puzzle: &Puzzle,
++    method: Method,
++    entries: &[String],
++) -> Result<TightenMethod, MethodError> {
++    let make_method = match method {
++        Method::Control if entries.is_empty() => return Ok(TightenMethod::Control),
++        Method::Control => return Err(MethodError::UnexpectedEarlyMate),
++        Method::Hint => TightenMethod::Hint,
++        Method::Backward => TightenMethod::Backward,
++    };
++    if entries.is_empty() {
++        return Err(MethodError::MissingEarlyMate);
++    }
++    entries
++        .iter()
++        .enumerate()
++        .map(|(index, entry)| {
++            puzzle.early_mate(entry).map_err(|error| MethodError::EarlyMate {
++                ordinal: index + 1,
++                error,
++            })
++        })
++        .collect::<Result<_, _>>()
++        .map(make_method)
++}
++
++#[derive(Serialize)]
++struct QueryEvent {
++    event: &'static str,
++    method: Method,
++    stage: Stage,
++    early_mate_ply: Option<u32>,
++    position_ply: u32,
++    limit: u32,
++    outcome: &'static str,
++    reason: Option<&'static str>,
++    height: Option<u32>,
++    visits_total: u64,
++    seconds_total: f64,
++}
++
++#[derive(Serialize)]
++struct SummaryEvent {
++    event: &'static str,
++    method: Method,
++    initial_upper: u32,
++    final_upper: u32,
++    shortest_proved: bool,
++    no_mate_below_input_upper: bool,
++    visits_at_final_upper: u64,
++    visits_total: u64,
++    seconds_total: f64,
++    stop: Cow<'static, str>,
++    final_line: Vec<String>,
++    vm_hwm_kib: u64,
++}
++
++fn emit(writer: &mut impl Write, event: &impl Serialize) -> io::Result<()> {
++    serde_json::to_writer(&mut *writer, event).map_err(io::Error::other)?;
++    writeln!(writer)?;
++    writer.flush()
++}
++
++fn emit_query(writer: &mut impl Write, method: Method, report: QueryReport) -> io::Result<()> {
++    let (outcome, reason, height) = match report.outcome {
++        QueryOutcome::Mate(height) => ("mate", None, Some(height)),
++        QueryOutcome::NoMate => ("no_mate", None, None),
++        QueryOutcome::Unknown(reason) => ("unknown", Some(reason_name(reason)), None),
++    };
++    emit(
++        writer,
++        &QueryEvent {
++            event: "query",
++            method,
++            stage: report.stage,
++            early_mate_ply: report.early_mate_ply,
++            position_ply: report.position_ply,
++            limit: report.limit,
++            outcome,
++            reason,
++            height,
++            visits_total: report.visits_total,
++            seconds_total: report.elapsed.as_secs_f64(),
++        },
++    )
++}
++
++fn stop_label(stop: Stop) -> Cow<'static, str> {
++    match stop {
++        Stop::Proved => "proved".into(),
++        Stop::NoMateBelowInputUpper => "no_mate_below_input_upper".into(),
++        Stop::Unknown(reason) => format!("unknown:{}", reason_name(reason)).into(),
++    }
++}
++
++fn run(args: Args) -> Result<(), Box<dyn Error>> {
++    let puzzle = Puzzle::parse(&fs::read_to_string(&args.puzzle)?)?;
++    let method = parse_method(&puzzle, args.method, &args.early_mate)?;
++    let mut out = io::stdout().lock();
++    let result = tighten(
++        &puzzle,
++        method,
++        args.visits,
++        args.hash_mib.get(),
++        |query| emit_query(&mut out, args.method, query),
++    )?;
++    let final_line = format_line(puzzle.root().clone(), &result.final_line)?;
++    let summary = SummaryEvent {
++        event: "summary",
++        method: args.method,
++        initial_upper: puzzle.line().len() as u32,
++        final_upper: result.final_upper,
++        shortest_proved: result.stop == Stop::Proved,
++        no_mate_below_input_upper: result.stop == Stop::NoMateBelowInputUpper,
++        visits_at_final_upper: result.visits_at_final_upper,
++        visits_total: result.visits_total,
++        seconds_total: result.elapsed.as_secs_f64(),
++        stop: stop_label(result.stop),
++        final_line,
++        vm_hwm_kib: vm_hwm_kib()?,
++    };
++    emit(&mut out, &summary)?;
++    Ok(())
++}
++
++fn main() -> ExitCode {
++    match run(Args::parse()) {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(error) => {
++            eprintln!("mate-root-tighten: {error}");
++            ExitCode::FAILURE
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-root-tighten/tests.rs d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/tests.rs
+--- d84f0d7f/crates/minase/src/bin/mate-root-tighten/tests.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/tests.rs	2026-12-20 16:38:36.849777549 +0900
+@@ -0,0 +1,9 @@
++use super::{Stop, stop_label};
++
++#[test]
++fn a_lower_bound_without_a_verified_mate_has_its_own_stop_label() {
++    assert_eq!(
++        stop_label(Stop::NoMateBelowInputUpper),
++        "no_mate_below_input_upper"
++    );
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-upper-certificate/main.rs d84f0d7f-work/crates/minase/src/bin/mate-upper-certificate/main.rs
+--- d84f0d7f/crates/minase/src/bin/mate-upper-certificate/main.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/bin/mate-upper-certificate/main.rs	2026-12-20 14:09:56.786844806 +0900
+@@ -0,0 +1,103 @@
++//! Searches a problem diagram and exports the verifier's complete attacking strategy.
++
++use std::error::Error;
++use std::fs;
++use std::io::{self, Write};
++use std::num::NonZeroUsize;
++use std::path::PathBuf;
++use std::process::ExitCode;
++
++use clap::Parser;
++use minase::search::mate::measurement::input::parse_root;
++use minase::search::mate::measurement::output::{
++    PendingFile, format_line, format_position, measure, vm_hwm_kib,
++};
++use minase::search::mate::measurement::upper::upper_certificate;
++use serde::Serialize;
++
++#[derive(Parser)]
++#[command(about = "Find and export a verified upper bound on mate length")]
++struct Args {
++    #[arg(long)]
++    sfen_file: PathBuf,
++    #[arg(long)]
++    hash_mib: NonZeroUsize,
++    #[arg(long)]
++    visits: u64,
++    #[arg(long)]
++    fill_visits: u64,
++    #[arg(long)]
++    out_cert: PathBuf,
++    #[arg(long)]
++    out_puzzle: PathBuf,
++}
++
++#[derive(Serialize)]
++struct Report {
++    upper_from_search: u32,
++    shortest_proved: bool,
++    upper_of_certificate: usize,
++    attacks: usize,
++    memoized_positions: usize,
++    filled_positions: usize,
++    fill_visits: u64,
++    search_visits: u64,
++    search_seconds: f64,
++    export_seconds: f64,
++    vm_hwm_kib: u64,
++    record_count: usize,
++    record_bytes: usize,
++}
++
++fn run(args: Args) -> Result<(), Box<dyn Error>> {
++    let text = fs::read_to_string(args.sfen_file)?;
++    let mut lines = text.lines();
++    let setup = lines.next().filter(|_| lines.next().is_none()).ok_or_else(|| {
++        io::Error::new(io::ErrorKind::InvalidData, "expected exactly one line of SFEN")
++    })?;
++    let root = parse_root(setup)?;
++    let mut cert_file = PendingFile::new(&args.out_cert)?;
++    let mut puzzle_file = PendingFile::new(&args.out_puzzle)?;
++    let result = upper_certificate(&root, args.hash_mib.get(), args.visits, args.fill_visits)?;
++    let strategy = result.strategy;
++    let (written, write_time) = measure(|| -> Result<(), Box<dyn Error>> {
++        strategy.write(cert_file.writer())?;
++        writeln!(puzzle_file.writer(), "{}", format_position(root.position())?)?;
++        for mv in format_line(root, &strategy.line)? {
++            writeln!(puzzle_file.writer(), "{mv}")?;
++        }
++        puzzle_file.publish()?;
++        cert_file.publish()?;
++        Ok(())
++    });
++    written?;
++    let report = Report {
++        upper_from_search: result.upper_from_search,
++        shortest_proved: result.shortest_proved,
++        upper_of_certificate: strategy.line.len(),
++        attacks: strategy.attack_count(),
++        memoized_positions: strategy.memoized_positions,
++        filled_positions: strategy.filled_positions,
++        fill_visits: strategy.fill_visits,
++        search_visits: result.search_visits,
++        search_seconds: result.search_time.as_secs_f64(),
++        export_seconds: (strategy.export_time + write_time).as_secs_f64(),
++        vm_hwm_kib: vm_hwm_kib()?,
++        record_count: result.record_count,
++        record_bytes: result.record_bytes,
++    };
++    let mut out = io::stdout().lock();
++    serde_json::to_writer(&mut out, &report)?;
++    writeln!(out)?;
++    Ok(())
++}
++
++fn main() -> ExitCode {
++    match run(Args::parse()) {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(error) => {
++            eprintln!("mate-upper-certificate: {error}");
++            ExitCode::FAILURE
++        }
++    }
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/dfpn/tests.rs d84f0d7f-work/crates/minase/src/search/mate/dfpn/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/dfpn/tests.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/dfpn/tests.rs	2026-12-20 14:06:26.273965593 +0900
+@@ -114,6 +114,7 @@
+         clock: &ZeroClock,
+         on_poll: None,
+         on_progress: None,
++        recording: None,
+     }
+ }
+ 
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/dfpn.rs d84f0d7f-work/crates/minase/src/search/mate/dfpn.rs
+--- d84f0d7f/crates/minase/src/search/mate/dfpn.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/dfpn.rs	2026-12-20 14:06:26.253965320 +0900
+@@ -625,6 +625,8 @@
+     captures: Vec<Move>,
+     path: PathTable,
+     recent: [(u64, Numbers); RECENT_COUNT],
++    // Measurement only: (position key, preferred move) indexed by ply on the hint line.
++    pub(super) order_hint: Vec<(u64, Move)>,
+ }
+ 
+ impl<'a> Dfpn<'a> {
+@@ -638,6 +640,7 @@
+             captures: Vec::new(),
+             path: PathTable::default(),
+             recent: [(0, Numbers { pn: 0, dn: 0 }); RECENT_COUNT],
++            order_hint: Vec::new(),
+         }
+     }
+ 
+@@ -648,6 +651,11 @@
+         }
+     }
+ 
++    // A shortest search with an upper bound has already entered the bounded generation.
++    pub(super) fn resume_bounded_generation(&mut self) {
++        self.bounded = true;
++    }
++
+     pub(super) fn enter_bounded_with_verified(
+         &mut self,
+         game: &Game,
+@@ -750,7 +758,14 @@
+                     thresholds,
+                     key,
+                 ) {
+-                    Ok(frame) => {
++                    Ok(mut frame) => {
++                        if let Some(&(hint_key, mv)) = self.order_hint.get(ply as usize)
++                            && hint_key == key
++                            && let Some(index) =
++                                frame.children.iter().position(|child| child.mv == mv)
++                        {
++                            frame.children[..=index].rotate_right(1);
++                        }
+                         stack.push((frame, descent));
+                         None
+                     }
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/input.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/input.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/input.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/input.rs	2026-12-20 14:06:26.230631667 +0900
+@@ -0,0 +1,346 @@
++//! Input shared by the bounded-branch and root-tightening measurements.
++
++use std::error::Error;
++use std::fmt;
++use std::num::ParseIntError;
++use std::str::{FromStr, SplitWhitespace};
++
++use minase_core::notation::{sfen, usi};
++use minase_core::{
++    Color, Game, GameError, GameResult, GameStatus, Move, MoveGenerator, PositionError, Rules,
++    SfenError, Square, WinReason,
++};
++
++use super::MAX_PLY;
++
++#[derive(Clone, Copy)]
++pub struct CsvMove(pub Move);
++
++#[derive(Debug)]
++pub enum CsvError {
++    FieldCount,
++    Number(ParseIntError),
++    Square { field: &'static str, number: u8 },
++    Promotion(u8),
++}
++
++impl fmt::Display for CsvError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::FieldCount => f.write_str("expected four comma-separated integers"),
++            Self::Number(error) => error.fmt(f),
++            Self::Square { field, number } => write!(f, "invalid {field} square: {number}"),
++            Self::Promotion(number) => write!(f, "promotion must be 0 or 1, got {number}"),
++        }
++    }
++}
++
++impl Error for CsvError {
++    fn source(&self) -> Option<&(dyn Error + 'static)> {
++        match self {
++            Self::Number(error) => Some(error),
++            _ => None,
++        }
++    }
++}
++
++// The CSV squares count from 1a along each file; 144 marks an absent intermediate square.
++impl FromStr for CsvMove {
++    type Err = CsvError;
++
++    fn from_str(text: &str) -> Result<Self, CsvError> {
++        let mut fields = text.split(',');
++        let (Some(from), Some(to), Some(mid), Some(promote), None) = (
++            fields.next(),
++            fields.next(),
++            fields.next(),
++            fields.next(),
++            fields.next(),
++        ) else {
++            return Err(CsvError::FieldCount);
++        };
++        let number = |value: &str| value.parse::<u8>().map_err(CsvError::Number);
++        let square = |field, number: u8| {
++            11_u8
++                .checked_sub(number / 12)
++                .and_then(|file| Square::new(file, 11 - number % 12))
++                .ok_or(CsvError::Square { field, number })
++        };
++        Ok(Self(Move {
++            from: square("origin", number(from)?)?,
++            to: square("destination", number(to)?)?,
++            mid: match number(mid)? {
++                144 => None,
++                n => Some(square("intermediate", n)?),
++            },
++            promote: match number(promote)? {
++                0 => false,
++                1 => true,
++                n => return Err(CsvError::Promotion(n)),
++            },
++        }))
++    }
++}
++
++impl fmt::Display for CsvMove {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        let [from, to, mid, promote] = encode_move(self.0);
++        write!(f, "{from},{to},{mid},{promote}")
++    }
++}
++
++pub(super) fn encode_move(mv: Move) -> [u8; 4] {
++    let number = |square: Square| (11 - square.file()) * 12 + 11 - square.rank();
++    [
++        number(mv.from),
++        number(mv.to),
++        mv.mid.map_or(144, number),
++        u8::from(mv.promote),
++    ]
++}
++
++#[derive(Debug)]
++pub enum LineError {
++    MissingSfenAndMoves,
++    Sfen(SfenError),
++    Setup(PositionError),
++    UpperTooLong,
++    LineNotation { ply: u32, error: usi::UsiError },
++    LineMove { ply: u32, error: GameError },
++    LineNotCheck(u32),
++    UpperDoesNotWin(GameStatus),
++}
++
++impl fmt::Display for LineError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::MissingSfenAndMoves => f.write_str("expected an SFEN line followed by USI moves"),
++            Self::Sfen(error) => write!(f, "invalid problem SFEN: {error}"),
++            Self::Setup(error) => write!(f, "invalid problem setup: {error}"),
++            Self::UpperTooLong => f.write_str("the upper-bound line is too long"),
++            Self::LineNotation { ply, error } => write!(f, "line move {ply}: {error}"),
++            Self::LineMove { ply, error } => write!(f, "line move {ply}: {error}"),
++            Self::LineNotCheck(ply) => write!(
++                f,
++                "attacking line move {ply} neither gives check nor captures the last royals"
++            ),
++            Self::UpperDoesNotWin(status) => {
++                write!(f, "the upper-bound line does not end in an attacker win: {status:?}")
++            }
++        }
++    }
++}
++
++impl Error for LineError {
++    fn source(&self) -> Option<&(dyn Error + 'static)> {
++        match self {
++            Self::Sfen(error) => Some(error),
++            Self::Setup(error) => Some(error),
++            Self::LineNotation { error, .. } => Some(error),
++            Self::LineMove { error, .. } => Some(error),
++            _ => None,
++        }
++    }
++}
++
++pub fn split_puzzle(text: &str) -> Result<(&str, SplitWhitespace<'_>, u32), LineError> {
++    let (setup, moves) = text.split_once('\n').ok_or(LineError::MissingSfenAndMoves)?;
++    let moves = moves.split_whitespace();
++    let upper = u32::try_from(moves.clone().count()).map_err(|_| LineError::UpperTooLong)?;
++    Ok((setup, moves, upper))
++}
++
++pub fn parse_root(setup: &str) -> Result<Game, LineError> {
++    let rules = Rules::JCSA;
++    let position = if setup.split_whitespace().count() == 2 {
++        sfen::parse_sfen(setup).map_err(LineError::Sfen)?
++    } else {
++        sfen::parse_extended_sfen(setup, rules.moves)
++            .map_err(LineError::Sfen)?
++            .restore_position()
++            .map_err(LineError::Setup)?
++    };
++    Ok(Game::from_position(rules, position))
++}
++
++pub fn parse_line_move(game: &Game, token: &str, ply: u32) -> Result<Move, LineError> {
++    usi::parse(game.position(), token).map_err(|error| LineError::LineNotation { ply, error })
++}
++
++pub fn is_check_or_royal_capture(game: &Game, generator: &MoveGenerator) -> bool {
++    matches!(
++        game.result(),
++        Some(GameResult::Win {
++            reason: WinReason::RoyalCapture,
++            ..
++        })
++    ) || game.position().is_in_check(generator)
++}
++
++pub fn play_checking_line_move(
++    game: &mut Game,
++    attacker: Color,
++    generator: &MoveGenerator,
++    mv: Move,
++    ply: u32,
++) -> Result<(), LineError> {
++    let attacking = game.position().side_to_move() == attacker;
++    game.play(mv)
++        .map_err(|error| LineError::LineMove { ply, error })?;
++    if attacking && !is_check_or_royal_capture(game, generator) {
++        return Err(LineError::LineNotCheck(ply));
++    }
++    Ok(())
++}
++
++pub fn require_attacker_win(game: &Game, attacker: Color) -> Result<(), LineError> {
++    if matches!(game.result(), Some(GameResult::Win { winner, .. }) if winner == attacker) {
++        Ok(())
++    } else {
++        Err(LineError::UpperDoesNotWin(game.status()))
++    }
++}
++
++/// An externally supplied upper-bound line, replayed for legality and a winning finish.
++/// The file supplies the bound; replay is not a proof against all replies.
++pub struct Puzzle {
++    root: Game,
++    line: Vec<Move>,
++}
++
++impl Puzzle {
++    pub fn parse(text: &str) -> Result<Self, LineError> {
++        let (setup, tokens, upper) = split_puzzle(text)?;
++        if upper > MAX_PLY {
++            return Err(LineError::UpperTooLong);
++        }
++        let root = parse_root(setup)?;
++        let attacker = root.position().side_to_move();
++        let generator = MoveGenerator::new(root.rules().moves);
++        let mut game = root.clone();
++        let mut line = Vec::with_capacity(upper as usize);
++        for (ply, token) in (1..=upper).zip(tokens) {
++            let mv = parse_line_move(&game, token, ply)?;
++            play_checking_line_move(&mut game, attacker, &generator, mv, ply)?;
++            line.push(mv);
++        }
++        require_attacker_win(&game, attacker)?;
++        Ok(Self { root, line })
++    }
++
++    pub fn root(&self) -> &Game {
++        &self.root
++    }
++
++    pub fn line(&self) -> &[Move] {
++        &self.line
++    }
++
++    pub fn early_mate(&self, input: &str) -> Result<EarlyMate, EarlyMateError> {
++        let (ply, rest) = input.split_once(':').ok_or(EarlyMateError::Syntax)?;
++        let (departure, suffix) = rest.split_once(':').ok_or(EarlyMateError::Syntax)?;
++        let ply = ply.parse::<u32>().map_err(EarlyMateError::PlyNumber)?;
++        let upper = self.line.len() as u32;
++        if !(1..upper).contains(&ply) {
++            return Err(EarlyMateError::Ply { ply, upper });
++        }
++        let index = (ply - 1) as usize;
++        let (prefix, original) = self.line.split_at(index);
++        let mut game = self.root.clone();
++        for &mv in prefix {
++            game.play(mv).map_err(EarlyMateError::Play)?;
++        }
++        let attacker = self.root.position().side_to_move();
++        if game.position().side_to_move() != attacker {
++            return Err(EarlyMateError::DefenderTurn(ply));
++        }
++        let CsvMove(departure) = departure.parse().map_err(EarlyMateError::Csv)?;
++        if original.first() == Some(&departure) {
++            return Err(EarlyMateError::SameMove(ply));
++        }
++        let generator = MoveGenerator::new(game.rules().moves);
++        game.play(departure).map_err(EarlyMateError::Play)?;
++        if !is_check_or_royal_capture(&game, &generator) {
++            return Err(EarlyMateError::NotCheck);
++        }
++        let mut height = ply;
++        let mut line = Vec::new();
++        if !suffix.is_empty() {
++            for token in suffix.split(',') {
++                height = height.checked_add(1).ok_or(LineError::UpperTooLong)?;
++                let mv = parse_line_move(&game, token, height)?;
++                play_checking_line_move(&mut game, attacker, &generator, mv, height)?;
++                line.push(mv);
++            }
++        }
++        require_attacker_win(&game, attacker)?;
++        Ok(EarlyMate {
++            ply,
++            height,
++            departure,
++            line,
++        })
++    }
++}
++
++/// A legal line ending in an attacker win through an alternative check of a specific puzzle.
++pub struct EarlyMate {
++    pub(super) ply: u32,
++    pub(super) height: u32,
++    pub(super) departure: Move,
++    pub(super) line: Vec<Move>,
++}
++
++#[derive(Debug)]
++pub enum EarlyMateError {
++    Syntax,
++    PlyNumber(ParseIntError),
++    Ply { ply: u32, upper: u32 },
++    Csv(CsvError),
++    DefenderTurn(u32),
++    SameMove(u32),
++    Play(GameError),
++    NotCheck,
++    Line(LineError),
++}
++
++impl From<LineError> for EarlyMateError {
++    fn from(error: LineError) -> Self {
++        Self::Line(error)
++    }
++}
++
++impl fmt::Display for EarlyMateError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Syntax => f.write_str("expected PLY:FROM,TO,MID,PROMOTE:USI,USI,..."),
++            Self::PlyNumber(error) => error.fmt(f),
++            Self::Ply { ply, upper } => write!(
++                f,
++                "early mate ply {ply} must be positive and below upper bound {upper}"
++            ),
++            Self::Csv(error) => error.fmt(f),
++            Self::DefenderTurn(ply) => write!(f, "early mate ply {ply} is a defending turn"),
++            Self::SameMove(ply) => {
++                write!(f, "early mate departure is the upper-bound move at ply {ply}")
++            }
++            Self::Play(error) => error.fmt(f),
++            Self::NotCheck => {
++                f.write_str("early mate departure neither gives check nor captures the last royals")
++            }
++            Self::Line(error) => error.fmt(f),
++        }
++    }
++}
++
++impl Error for EarlyMateError {
++    fn source(&self) -> Option<&(dyn Error + 'static)> {
++        match self {
++            Self::PlyNumber(error) => Some(error),
++            Self::Csv(error) => Some(error),
++            Self::Play(error) => Some(error),
++            Self::Line(error) => Some(error),
++            _ => None,
++        }
++    }
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/output.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/output.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/output.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/output.rs	2026-12-20 14:17:02.739328082 +0900
+@@ -0,0 +1,130 @@
++//! Shared notation and diagnostics for the measurement executables.
++
++use std::ffi::OsString;
++use std::io::{BufWriter, Write};
++use std::path::{Path, PathBuf};
++use std::time::Duration;
++use std::{error::Error, fs, io};
++
++use minase_core::notation::{sfen, usi};
++use minase_core::{Game, Move, MoveGenerator, Position};
++
++use super::{MateReason, SearchClock, measurement_clock};
++
++pub fn reason_name(reason: MateReason) -> &'static str {
++    match reason {
++        MateReason::NodeBudget => "node_budget",
++        MateReason::Stopped => "stopped",
++        MateReason::MaxPly => "max_ply",
++        MateReason::NoWitness => "no_witness",
++        MateReason::ApproxImmediateWin => "approx_immediate_win",
++        MateReason::ApproxImmediateDraw => "approx_immediate_draw",
++        MateReason::ApproxRepetition => "approx_repetition",
++        MateReason::ApproxMaxPly => "approx_max_ply",
++        MateReason::Contradiction => "contradiction",
++    }
++}
++
++pub fn format_line(mut game: Game, moves: &[Move]) -> Result<Vec<String>, Box<dyn Error>> {
++    let generator = MoveGenerator::new(game.rules().moves);
++    moves
++        .iter()
++        .map(|&mv| {
++            let text = usi::text(game.position(), mv, &generator)?;
++            game.play(mv)?;
++            Ok(text)
++        })
++        .collect()
++}
++
++pub fn format_position(position: &Position) -> Result<String, sfen::SfenError> {
++    let setup = sfen::SetupPosition::new(position.clone(), position.lion_capture_square(), 1)?;
++    Ok(sfen::to_extended_sfen(&setup))
++}
++
++pub fn measure<T>(operation: impl FnOnce() -> T) -> (T, Duration) {
++    let clock = measurement_clock();
++    let result = operation();
++    (result, clock.elapsed())
++}
++
++/// Stages a complete file in the destination directory before making it visible.
++pub struct PendingFile {
++    destination: PathBuf,
++    temporary: PathBuf,
++    writer: BufWriter<fs::File>,
++}
++
++impl PendingFile {
++    pub fn new(path: &Path) -> io::Result<Self> {
++        let name = path.file_name().ok_or_else(|| {
++            io::Error::new(
++                io::ErrorKind::InvalidInput,
++                format!("expected a file name: {}", path.display()),
++            )
++        })?;
++        let parent = path
++            .parent()
++            .filter(|parent| !parent.as_os_str().is_empty())
++            .unwrap_or_else(|| Path::new("."));
++        let parent = parent.canonicalize()?;
++        let destination = parent.join(name);
++        match fs::symlink_metadata(&destination) {
++            Ok(_) => {
++                return Err(io::Error::new(
++                    io::ErrorKind::AlreadyExists,
++                    format!("output already exists: {}", path.display()),
++                ));
++            }
++            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
++            Err(error) => return Err(error),
++        }
++        let mut temporary_name = OsString::from(".");
++        temporary_name.push(name);
++        temporary_name.push(format!(".{}.tmp", std::process::id()));
++        let temporary = parent.join(temporary_name);
++        let file = fs::OpenOptions::new()
++            .write(true)
++            .create_new(true)
++            .open(&temporary)?;
++        Ok(Self {
++            destination,
++            temporary,
++            writer: BufWriter::new(file),
++        })
++    }
++
++    pub fn writer(&mut self) -> &mut impl Write {
++        &mut self.writer
++    }
++
++    pub fn publish(mut self) -> io::Result<()> {
++        self.writer.flush()?;
++        // Publish atomically without replacing a destination created during the search.
++        fs::hard_link(&self.temporary, &self.destination)
++    }
++}
++
++impl Drop for PendingFile {
++    fn drop(&mut self) {
++        let _ = fs::remove_file(&self.temporary);
++    }
++}
++
++pub fn vm_hwm_kib() -> io::Result<u64> {
++    let status = fs::read_to_string("/proc/self/status")?;
++    let number = status
++        .lines()
++        .find_map(|line| line.strip_prefix("VmHWM:"))
++        .and_then(|value| value.strip_suffix(" kB"))
++        .ok_or_else(|| {
++            io::Error::new(
++                io::ErrorKind::InvalidData,
++                "missing VmHWM in /proc/self/status",
++            )
++        })?;
++    number
++        .trim()
++        .parse()
++        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/records.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/records.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/records.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/records.rs	2026-12-20 14:17:02.739328082 +0900
+@@ -0,0 +1,155 @@
++//! Exact board records for the measurements. The verifier moves its packed keys here on completion.
++
++use std::collections::{HashMap, hash_map::Entry};
++use std::error::Error;
++use std::io::Write;
++
++use minase_core::notation::sfen;
++use minase_core::{Move, Position};
++
++use super::input::CsvMove;
++use crate::search::mate::packed::PackedPosition;
++use crate::search::mate::tt::search_key;
++
++pub(in crate::search::mate) enum Recording<'a> {
++    Upper(&'a mut UpperRecords),
++    Replies(&'a mut ReplyLog),
++}
++
++struct PositionEntry<V> {
++    position: PackedPosition,
++    value: V,
++    collision: Option<Box<Self>>,
++}
++
++pub(super) struct PositionMap<V> {
++    entries: HashMap<u64, PositionEntry<V>>,
++    len: usize,
++    piece_bytes: usize,
++}
++
++impl<V> Default for PositionMap<V> {
++    fn default() -> Self {
++        Self {
++            entries: HashMap::new(),
++            len: 0,
++            piece_bytes: 0,
++        }
++    }
++}
++
++impl<V> PositionMap<V> {
++    pub(super) fn get(&self, position: &Position) -> Option<&V> {
++        let mut entry = self.entries.get(&search_key(position));
++        while let Some(candidate) = entry {
++            if candidate.position.matches(position) {
++                return Some(&candidate.value);
++            }
++            entry = candidate.collision.as_deref();
++        }
++        None
++    }
++
++    pub(super) fn insert(
++        &mut self,
++        position: PackedPosition,
++        value: V,
++        update: impl FnOnce(&mut V, V),
++    ) {
++        let piece_bytes = position.piece_bytes();
++        let new = PositionEntry {
++            position,
++            value,
++            collision: None,
++        };
++        match self.entries.entry(new.position.key) {
++            Entry::Vacant(slot) => {
++                slot.insert(new);
++            }
++            Entry::Occupied(slot) => {
++                let mut entry = slot.into_mut();
++                loop {
++                    if entry.position.same_position(&new.position) {
++                        update(&mut entry.value, new.value);
++                        return;
++                    }
++                    match &mut entry.collision {
++                        Some(next) => entry = next,
++                        slot @ None => {
++                            *slot = Some(Box::new(new));
++                            break;
++                        }
++                    }
++                }
++            }
++        }
++        self.len += 1;
++        self.piece_bytes += piece_bytes;
++    }
++
++    pub(super) fn len(&self) -> usize {
++        self.len
++    }
++
++    // Key/value slots and owned piece arrays, not allocator overhead or control bytes.
++    fn bytes(&self) -> usize {
++        self.entries.capacity() * size_of::<(u64, PositionEntry<V>)>()
++            + (self.len - self.entries.len()) * size_of::<PositionEntry<V>>()
++            + self.piece_bytes
++    }
++}
++
++#[derive(Clone, Copy)]
++pub(super) struct Attack {
++    pub(super) mv: Move,
++    pub(super) height: u32,
++}
++
++#[derive(Default)]
++pub(in crate::search::mate) struct UpperRecords(PositionMap<Attack>);
++
++impl UpperRecords {
++    pub(in crate::search::mate) fn record(
++        &mut self,
++        position: PackedPosition,
++        mv: Move,
++        height: u32,
++    ) {
++        self.0.insert(position, Attack { mv, height }, |old, new| {
++            if new.height < old.height {
++                *old = new;
++            }
++        });
++    }
++
++    pub(super) fn get(&self, position: &Position) -> Option<Attack> {
++        self.0.get(position).copied()
++    }
++
++    pub(super) fn len(&self) -> usize {
++        self.0.len()
++    }
++
++    pub(super) fn bytes(&self) -> usize {
++        self.0.bytes()
++    }
++}
++
++/// A trace of verified defensive replies, in verification order.
++#[derive(Default)]
++pub struct ReplyLog(Vec<(PackedPosition, Move)>);
++
++impl ReplyLog {
++    pub(in crate::search::mate) fn record(&mut self, position: PackedPosition, reply: Move) {
++        self.0.push((position, reply));
++    }
++
++    /// Writes the extended SFEN with move number 1, followed by a tab and a CSV move.
++    pub fn write(&self, output: &mut impl Write) -> Result<(), Box<dyn Error>> {
++        for (position, reply) in &self.0 {
++            let setup = position.to_sfen_setup()?;
++            writeln!(output, "{}\t{}", sfen::to_extended_sfen(&setup), CsvMove(*reply))?;
++        }
++        Ok(())
++    }
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/tests.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/tests.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tests.rs	2026-12-20 14:10:19.730491712 +0900
+@@ -0,0 +1,154 @@
++use minase_core::notation::{sfen, usi};
++use minase_core::test_util::reflect_ranks_and_swap_colors;
++use minase_core::{GameResult, GameStatus, Rules};
++
++use super::super::{ZeroClock, reference};
++use super::input::CsvMove;
++use super::*;
++
++fn referee(sfen: &str) -> Game {
++    let rules =
++        Rules::from_codes(&minase_core::rules::parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
++    Game::from_position(rules, sfen::parse_sfen(sfen).unwrap())
++}
++
++fn play(game: &mut Game, text: &str) -> GameStatus {
++    let mv = usi::parse(game.position(), text).unwrap();
++    game.play(mv).unwrap()
++}
++
++#[test]
++fn articles_21_and_32_bounded_defender_root_agrees_with_full_width_at_the_deadline() {
++    // Under E1 the checked white king must actually be captured, after White's reply.
++    // White cannot capture Black's king in this position, nor force a win in two plies.
++    let captures_required = referee("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w");
++    assert!(!reference::mates_within(&captures_required, Color::White, 2));
++
++    let jcsa = jcsa_defender_root();
++    check_with_reference(
++        Color::Black,
++        &[
++            (&captures_required, 2, true),
++            (&captures_required, 1, false),
++            (&captures_required, 3, true),
++            (&jcsa, 2, true),
++            (&jcsa, 1, false),
++        ],
++    );
++}
++
++#[test]
++fn article_21_jcsa_bounded_defender_root_retains_white_as_attacker() {
++    let game = Game::from_position(
++        Rules::JCSA,
++        reflect_ranks_and_swap_colors(jcsa_defender_root().position()),
++    );
++    check_with_reference(Color::White, &[(&game, 2, true), (&game, 1, false)]);
++}
++
++fn jcsa_defender_root() -> Game {
++    // The queen mates on 2b or 2c after the king escapes to 1a or 1c.
++    // The rook on 2e protects either mating square.
++    Game::from_position(
++        Rules::JCSA,
++        sfen::parse_sfen("12/9Q1k/12/12/10R1/12/12/12/12/12/12/K11 w").unwrap(),
++    )
++}
++
++fn check_with_reference(attacker: Color, cases: &[(&Game, u32, bool)]) {
++    let mut checked = 0;
++    for &(game, remaining, expected_mate) in cases {
++        assert_eq!(game.repetition_key_history().len(), 1);
++        assert_eq!(game.position().side_to_move(), attacker.opposite());
++        assert_eq!(
++            reference::mates_within(game, attacker, remaining),
++            expected_mate
++        );
++        let result = bounded_query(game, attacker, remaining, 2_000, 1, None).unwrap();
++        match (expected_mate, result.outcome) {
++            (true, BoundedOutcome::Mate { plies, line }) => {
++                assert!(plies <= remaining, "{plies} exceeds {remaining}");
++                assert_eq!(plies as usize, line.len());
++                let mut replay = game.clone();
++                for mv in line {
++                    replay.play(mv).unwrap();
++                }
++                assert!(
++                    matches!(replay.result(), Some(GameResult::Win { winner, .. }) if winner == attacker)
++                );
++            }
++            (false, BoundedOutcome::NoMate { reply, line }) => {
++                let reply = reply.expect("an ongoing defending root has a verified reply");
++                assert_eq!(line.first(), Some(&reply));
++                let mut next = game.clone();
++                next.play(reply).unwrap();
++                assert!(!reference::mates_within(&next, attacker, remaining - 1));
++            }
++            (_, actual) => {
++                panic!("remaining={remaining}: expected mate={expected_mate}, got {actual:?}")
++            }
++        }
++        checked += 1;
++    }
++    assert!(checked > 0);
++}
++
++#[test]
++fn article_31_r1_bounded_cycle_keeps_lower_bounds_only_from_the_fresh_root() {
++    let mut history = referee("11k/12/12/9R2/12/12/12/12/12/12/12/K11 b");
++    assert_eq!(play(&mut history, "3d1d"), GameStatus::Ongoing);
++    let fresh = Game::from_position(history.rules(), history.position().clone());
++    let mut cycle = fresh.clone();
++    for text in ["1a2a", "1d2d", "2a1a", "2d1d"] {
++        assert_eq!(play(&mut cycle, text), GameStatus::Ongoing);
++    }
++    assert_eq!(cycle.position(), fresh.position());
++    assert_eq!(fresh.position().side_to_move(), Color::White);
++
++    // The bounded verifier can retain lower bounds below a fresh R1 root.
++    // Supplying the preceding check as history disables all registrations.
++    for (game, history_len, records) in [(&fresh, 1, true), (&history, 2, false)] {
++        assert_eq!(game.repetition_key_history().len(), history_len);
++        let mut solver = MateSolver::new(1).unwrap();
++        let result = run_bounded(&mut solver, game, Color::Black, 6, 20_000, &ZeroClock, None);
++        assert!(
++            matches!(result.outcome, BoundedOutcome::NoMate { .. }),
++            "{result:?}"
++        );
++        assert_eq!(!solver.lower_bound.is_empty_for_test(), records);
++    }
++}
++
++#[test]
++fn exhausted_visit_budget_cannot_report_a_verified_mate() {
++    let game = referee("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w");
++    let result = bounded_query(&game, Color::Black, 2, 0, 1, None).unwrap();
++    assert!(matches!(
++        result.outcome,
++        BoundedOutcome::Unknown(MateReason::NodeBudget)
++    ));
++    assert_eq!(result.stats.visits(), 0);
++}
++
++#[test]
++fn a_verified_bounded_disproof_records_legal_defender_replies_including_the_root() {
++    let game = referee("11k/12/12/11R/12/12/12/12/12/12/12/K11 w");
++    let mut log = ReplyLog::default();
++    let result = bounded_query(&game, Color::Black, 4, 2_000, 1, Some(&mut log)).unwrap();
++    assert!(matches!(result.outcome, BoundedOutcome::NoMate { .. }), "{result:?}");
++    let mut output = Vec::new();
++    log.write(&mut output).unwrap();
++    let mut root = false;
++    for row in std::str::from_utf8(&output).unwrap().lines() {
++        let (setup, reply) = row.split_once('\t').unwrap();
++        let setup = sfen::parse_extended_sfen(setup, game.rules().moves).unwrap();
++        assert_eq!(setup.next_move_number(), 1);
++        let position = setup.restore_position().unwrap();
++        assert_eq!(position.side_to_move(), Color::White);
++        root |= &position == game.position();
++        let CsvMove(reply) = reply.parse().unwrap();
++        let referee = Game::from_position(game.rules(), position);
++        assert!(referee.legal_moves().contains(&reply));
++    }
++    assert!(root, "the root defensive reply must be exported");
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/tighten/tests.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/tighten/tests.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten/tests.rs	2026-12-20 15:02:45.392737603 +0900
+@@ -0,0 +1,176 @@
++use minase_core::{GameResult, GameStatus};
++
++use super::*;
++use crate::search::mate::measurement::input::{EarlyMateError, LineError};
++use crate::search::mate::reference;
++
++const DETOUR: &str = "11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b\n\
++2d2e\n1a1b\n3c3b\n1b1a\n3b2b\n";
++const SLOW_REPLY: &str = "11k/12/12/8R1Q1/12/12/12/12/12/12/12/12 b\n\
++2d3c\n1a2b\n3c3b\n2b1b\n3b1b\n";
++const THIRD_PLY_MATE: &str = "3:26,13,144,0:";
++
++fn trial(puzzle: &Puzzle, method: TightenMethod, cap: u64) -> (TightenResult<'_>, Vec<QueryReport>) {
++    let mut queries = Vec::new();
++    let result = tighten(puzzle, method, cap, 1, |query| {
++        queries.push(query);
++        Ok(())
++    })
++    .unwrap();
++    (result, queries)
++}
++
++#[test]
++fn all_three_methods_prove_the_oracle_shortest_mate_from_a_longer_upper_bound() {
++    let puzzle = Puzzle::parse(DETOUR).unwrap();
++    let root = puzzle.root();
++    let attacker = root.position().side_to_move();
++    // Q3c can take k1a immediately, despite the supplied five-ply detour.
++    assert_eq!(reference::shortest_mate_plies(root, attacker, 5), Some(1));
++    let early = || {
++        vec![
++            puzzle.early_mate("1:26,0,144,0:").unwrap(),
++            puzzle.early_mate(THIRD_PLY_MATE).unwrap(),
++        ]
++    };
++    for (method, first_stage, first_ply) in [
++        (TightenMethod::Control, Stage::Root, None),
++        (TightenMethod::Hint(early()), Stage::Hint, Some(3)),
++        (TightenMethod::Backward(early()), Stage::Backward, Some(3)),
++    ] {
++        let (result, queries) = trial(&puzzle, method, 2_000);
++        assert_eq!(result.stop, Stop::Proved);
++        assert_eq!(result.final_upper, 1);
++        assert_eq!(result.final_line.len(), 1);
++        let mut replay = root.clone();
++        assert!(
++            matches!(replay.play(result.final_line[0]).unwrap(),
++                GameStatus::Finished(GameResult::Win { winner, .. }) if winner == attacker)
++        );
++        let first = queries.first().unwrap();
++        assert_eq!((first.stage, first.early_mate_ply), (first_stage, first_ply));
++        assert!(queries.iter().all(|query| query.early_mate_ply != Some(1)));
++        let certified = queries
++            .iter()
++            .find(|query| query.position_ply == 0 && query.outcome == QueryOutcome::Mate(1))
++            .unwrap();
++        assert_eq!(result.visits_at_final_upper, certified.visits_total);
++        assert_eq!(
++            certified.limit, 4,
++            "a branch result cannot reduce the root deadline"
++        );
++    }
++}
++
++#[test]
++fn backward_abandons_the_early_mate_when_a_different_reply_survives_the_deadline() {
++    let puzzle = Puzzle::parse(SLOW_REPLY).unwrap();
++    let root = puzzle.root();
++    let attacker = root.position().side_to_move();
++    let early = puzzle.early_mate(THIRD_PLY_MATE).unwrap();
++    // At ply 2, 1a2a escapes the check; the ensuing attacker turn still
++    // takes three plies to win. The alternative 1a2b instead permits the
++    // ply-3 royal capture reported as the early mate.
++    let mut escape = root.clone();
++    for text in ["2d3c", "1a2a"] {
++        let mv = minase_core::notation::usi::parse(escape.position(), text).unwrap();
++        assert_eq!(escape.play(mv).unwrap(), GameStatus::Ongoing);
++    }
++    assert_eq!(
++        reference::shortest_mate_plies(&escape, attacker, 3),
++        Some(3)
++    );
++    assert_eq!(reference::shortest_mate_plies(root, attacker, 5), Some(5));
++
++    let (result, queries) = trial(&puzzle, TightenMethod::Backward(vec![early]), 20_000);
++    let [backward, root] = queries.as_slice() else {
++        panic!("expected a stopped backward pass then an unhinted root query: {queries:?}")
++    };
++    assert_eq!(
++        (backward.stage, backward.early_mate_ply, backward.position_ply),
++        (Stage::Backward, Some(3), 1)
++    );
++    assert_eq!(backward.limit, 3);
++    assert_eq!(backward.outcome, QueryOutcome::NoMate);
++    assert_eq!(
++        (root.stage, root.early_mate_ply, root.position_ply),
++        (Stage::Root, None, 0)
++    );
++    assert_eq!(root.outcome, QueryOutcome::NoMate);
++    assert_eq!(result.stop, Stop::NoMateBelowInputUpper);
++    assert_eq!(result.final_upper, 5);
++    assert_eq!(result.visits_at_final_upper, 0);
++}
++
++#[test]
++fn a_legal_input_line_and_a_lower_bound_do_not_prove_shortest_mate() {
++    // The supplied line wins in three because White allows a royal capture.
++    // With the escape 1a2a, the shortest forced win from the root takes five.
++    let puzzle = Puzzle::parse(
++        "11k/12/12/8R1Q1/12/12/12/12/12/12/12/12 b\n2d3c\n1a2b\n3c2b\n",
++    )
++    .unwrap();
++    assert_eq!(
++        reference::shortest_mate_plies(puzzle.root(), Color::Black, 5),
++        Some(5)
++    );
++    let (result, queries) = trial(&puzzle, TightenMethod::Control, 2_000);
++    let [query] = queries.as_slice() else {
++        panic!("expected one root query: {queries:?}");
++    };
++    assert_eq!(query.limit, 2);
++    assert_eq!(query.outcome, QueryOutcome::NoMate);
++    assert_eq!(result.stop, Stop::NoMateBelowInputUpper);
++    assert_eq!(result.visits_at_final_upper, 0);
++}
++
++#[test]
++fn a_hint_can_choose_either_verified_one_ply_mate() {
++    // At k1b both Q3c-2b (protected by R2f) and the promoted rook on 2c
++    // cover or defend against all king replies.
++    let puzzle = Puzzle::parse(
++        "12/11k/9Q2/12/12/10R1/12/12/12/12/12/K11 b\n3c3b\n1b1a\n3b2b\n",
++    )
++    .unwrap();
++    let root = puzzle.root();
++    let attacker = root.position().side_to_move();
++    assert_eq!(reference::shortest_mate_plies(root, attacker, 3), Some(1));
++    for (input, text) in [("1:26,13,144,0:", "3c2b"), ("1:17,14,144,1:", "2f2c+")] {
++        let hint = puzzle.early_mate(input).unwrap();
++        let (result, _) = trial(&puzzle, TightenMethod::Hint(vec![hint]), 2_000);
++        let expected = minase_core::notation::usi::parse(root.position(), text).unwrap();
++        assert_eq!(result.stop, Stop::Proved);
++        assert_eq!(result.final_line.as_ref(), &[expected]);
++    }
++}
++
++#[test]
++fn legal_but_unfinished_hint_line_is_not_a_valid_early_mate() {
++    let puzzle = Puzzle::parse(DETOUR).unwrap();
++    // Q3c-4b gives check, but 1b1a escapes and the supplied line stops there.
++    assert!(matches!(
++        puzzle.early_mate("3:26,37,144,0:1b1a"),
++        Err(EarlyMateError::Line(LineError::UpperDoesNotWin(GameStatus::Ongoing)))
++    ));
++}
++
++#[test]
++fn shared_budget_can_finish_a_backward_query_but_not_certify_the_root() {
++    let puzzle = Puzzle::parse(DETOUR).unwrap();
++    let method = || TightenMethod::Backward(vec![puzzle.early_mate(THIRD_PLY_MATE).unwrap()]);
++    // Allow one more visit than it takes to finish the first query. That
++    // is enough to start the root core but not to check its winning move.
++    let (_, full_trace) = trial(&puzzle, method(), 2_000);
++    let cap = full_trace[0].visits_total + 1;
++    let (result, queries) = trial(&puzzle, method(), cap);
++    let [backward, root] = queries.as_slice() else {
++        panic!("expected the backward query and a budgeted root query: {queries:?}")
++    };
++    assert_eq!(backward.outcome, QueryOutcome::Mate(2));
++    assert_eq!(root.outcome, QueryOutcome::Unknown(MateReason::NodeBudget));
++    assert_eq!(result.stop, Stop::Unknown(MateReason::NodeBudget));
++    assert_eq!(result.visits_total, cap);
++    assert_eq!(result.final_upper, 5);
++    assert_eq!(result.final_line.as_ref(), puzzle.line());
++    assert_eq!(result.visits_at_final_upper, 0);
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/tighten.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/tighten.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten.rs	2026-12-20 15:08:46.590988423 +0900
+@@ -0,0 +1,297 @@
++//! Compare ways to tighten the root bound given certified early mates elsewhere on the line.
++
++use std::borrow::Cow;
++use std::fmt;
++use std::io;
++use std::sync::atomic::AtomicBool;
++use std::time::Duration;
++
++use minase_core::{Color, Game, GameError, Move};
++
++use super::input::{EarlyMate, Puzzle};
++use super::measurement_clock;
++use crate::search::mate::tt::search_key;
++use crate::search::mate::{
++    Dfpn, InternalAnswer, InternalQuery, LowerBoundTable, MateReason, MateSolver, MateSolverError,
++    MateStats, ReuseTable, SearchClock, VerifyTables, Work, query_bounded,
++};
++
++pub enum TightenMethod {
++    Control,
++    Hint(Vec<EarlyMate>),
++    Backward(Vec<EarlyMate>),
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum Stage {
++    Root,
++    Hint,
++    Backward,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum QueryOutcome {
++    Mate(u32),
++    NoMate,
++    Unknown(MateReason),
++}
++
++#[derive(Clone, Copy, Debug)]
++pub struct QueryReport {
++    pub stage: Stage,
++    pub early_mate_ply: Option<u32>,
++    pub position_ply: u32,
++    pub limit: u32,
++    pub outcome: QueryOutcome,
++    pub visits_total: u64,
++    pub elapsed: Duration,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Stop {
++    /// An upper bound verified at the root in this run was proved shortest.
++    Proved,
++    /// Only the exclusion of mates shorter than the supplied line was verified.
++    NoMateBelowInputUpper,
++    Unknown(MateReason),
++}
++
++pub struct TightenResult<'a> {
++    pub final_upper: u32,
++    pub final_line: Cow<'a, [Move]>,
++    pub visits_at_final_upper: u64,
++    pub visits_total: u64,
++    pub elapsed: Duration,
++    pub stop: Stop,
++}
++
++#[derive(Debug)]
++pub enum TightenError {
++    Table(MateSolverError),
++    Replay(GameError),
++    Report(io::Error),
++}
++
++impl fmt::Display for TightenError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Table(error) => error.fmt(f),
++            Self::Replay(error) => write!(f, "cannot replay puzzle: {error}"),
++            Self::Report(error) => write!(f, "cannot report query: {error}"),
++        }
++    }
++}
++
++impl std::error::Error for TightenError {
++    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
++        match self {
++            Self::Table(error) => Some(error),
++            Self::Replay(error) => Some(error),
++            Self::Report(error) => Some(error),
++        }
++    }
++}
++
++/// Tightens the supplied bound using one ledger and one set of tables.
++/// Any early mates in `method` must have been read for `puzzle`.
++#[doc(hidden)]
++pub fn tighten(
++    puzzle: &Puzzle,
++    method: TightenMethod,
++    visit_limit: u64,
++    hash_mib: usize,
++    mut report: impl FnMut(QueryReport) -> io::Result<()>,
++) -> Result<TightenResult<'_>, TightenError> {
++    let mut solver = MateSolver::new(hash_mib).map_err(TightenError::Table)?;
++    let clock = measurement_clock();
++    let attacker = puzzle.root().position().side_to_move();
++    let mut run = Run {
++        puzzle,
++        attacker,
++        adviser: Dfpn::new(&mut solver.table, attacker, puzzle.root().rules().moves),
++        reuse: &mut solver.reuse,
++        lower_bound: &mut solver.lower_bound,
++        work: Work {
++            limit: visit_limit,
++            stats: MateStats::EMPTY,
++            stop: &AtomicBool::new(false),
++            clock: &clock,
++            on_progress: None,
++            on_poll: None,
++            recording: None,
++        },
++        report: &mut report,
++        upper: puzzle.line().len() as u32,
++        line: None,
++        visits_at_upper: 0,
++    };
++    let stop = run.search(method)?;
++    Ok(TightenResult {
++        final_upper: run.upper,
++        final_line: match run.line {
++            Some(line) => Cow::Owned(line),
++            None => Cow::Borrowed(puzzle.line()),
++        },
++        visits_at_final_upper: run.visits_at_upper,
++        visits_total: run.work.stats.visits(),
++        elapsed: clock.elapsed(),
++        stop,
++    })
++}
++
++struct Run<'tables, 'run> {
++    puzzle: &'run Puzzle,
++    attacker: Color,
++    adviser: Dfpn<'tables>,
++    reuse: &'tables mut ReuseTable,
++    lower_bound: &'tables mut LowerBoundTable,
++    work: Work<'run, 'run, 'run>,
++    report: &'run mut dyn FnMut(QueryReport) -> io::Result<()>,
++    upper: u32,
++    line: Option<Vec<Move>>,
++    visits_at_upper: u64,
++}
++
++impl Run<'_, '_> {
++    fn search(&mut self, method: TightenMethod) -> Result<Stop, TightenError> {
++        let (hint, mut early) = match method {
++            TightenMethod::Control => (false, Vec::new()),
++            TightenMethod::Hint(early) => (true, early),
++            TightenMethod::Backward(early) => (false, early),
++        };
++        // With the same departure ply, preserve the order in which the caller supplied the lines.
++        early.sort_by_key(|mate| std::cmp::Reverse(mate.ply));
++        for mate in early {
++            if mate.height >= self.upper {
++                continue;
++            }
++            let stop = if hint {
++                self.install_hint(&mate)?;
++                let stop = self.root(Stage::Hint, Some(mate.ply))?;
++                self.adviser.order_hint.clear();
++                stop
++            } else {
++                self.backward(&mate)?
++            };
++            if let Some(stop) = stop {
++                return Ok(stop);
++            }
++        }
++        loop {
++            if let Some(stop) = self.root(Stage::Root, None)? {
++                return Ok(stop);
++            }
++        }
++    }
++
++    fn install_hint(&mut self, mate: &EarlyMate) -> Result<(), TightenError> {
++        let mut game = self.puzzle.root().clone();
++        let prefix = self.puzzle.line().iter().take((mate.ply - 1) as usize);
++        for &mv in prefix
++            .chain(std::iter::once(&mate.departure))
++            .chain(&mate.line)
++        {
++            self.adviser
++                .order_hint
++                .push((search_key(game.position()), mv));
++            game.play(mv).map_err(TightenError::Replay)?;
++        }
++        Ok(())
++    }
++
++    fn backward(&mut self, mate: &EarlyMate) -> Result<Option<Stop>, TightenError> {
++        // At the first defending turn, i-2 plies have been played. Undo two at
++        // a time so each preceding query sees the referee's actual root history.
++        let prefix = mate.ply.saturating_sub(2) as usize;
++        let mut game = self.puzzle.root().clone();
++        let mut undos = Vec::with_capacity(prefix);
++        for &mv in self.puzzle.line().iter().take(prefix) {
++            let (_, undo) = game.play_with_undo(mv).map_err(TightenError::Replay)?;
++            undos.push(undo);
++        }
++        while !undos.is_empty() {
++            let limit = self.upper - 1 - game.ply_count();
++            match self.query(&game, limit, Stage::Backward, Some(mate.ply))? {
++                InternalAnswer::Mate { .. } => {}
++                InternalAnswer::Unknown(MateReason::NodeBudget) => {
++                    return Ok(Some(Stop::Unknown(MateReason::NodeBudget)));
++                }
++                InternalAnswer::NoMate { .. } | InternalAnswer::Unknown(_) => return Ok(None),
++            }
++            if undos.len() == 1 {
++                break;
++            }
++            for undo in undos.drain(undos.len() - 2..).rev() {
++                game.unplay(undo);
++            }
++        }
++        self.root(Stage::Root, Some(mate.ply))
++    }
++
++    fn root(&mut self, stage: Stage, early: Option<u32>) -> Result<Option<Stop>, TightenError> {
++        match self.query(self.puzzle.root(), self.upper - 1, stage, early)? {
++            InternalAnswer::Mate {
++                upper_bound,
++                upper_bound_line,
++                ..
++            } => {
++                debug_assert!((1..self.upper).contains(&upper_bound));
++                self.upper = upper_bound;
++                self.line = Some(upper_bound_line);
++                self.visits_at_upper = self.work.stats.visits();
++                Ok(None)
++            }
++            InternalAnswer::NoMate { .. } => Ok(Some(if self.line.is_some() {
++                Stop::Proved
++            } else {
++                Stop::NoMateBelowInputUpper
++            })),
++            InternalAnswer::Unknown(reason) => Ok(Some(Stop::Unknown(reason))),
++        }
++    }
++
++    fn query(
++        &mut self,
++        game: &Game,
++        limit: u32,
++        stage: Stage,
++        early_mate_ply: Option<u32>,
++    ) -> Result<InternalAnswer, TightenError> {
++        let answer = query_bounded(
++            InternalQuery {
++                game,
++                attacker: self.attacker,
++                limit,
++                root_history_len: game.repetition_key_history().len(),
++                prefer_escaping_reply: false,
++                disproof_line: None,
++            },
++            VerifyTables {
++                reuse: &mut *self.reuse,
++                lower_bound: Some(&mut *self.lower_bound),
++            },
++            &mut self.work,
++            &mut self.adviser,
++        );
++        let outcome = match answer {
++            InternalAnswer::Mate { upper_bound, .. } => QueryOutcome::Mate(upper_bound),
++            InternalAnswer::NoMate { .. } => QueryOutcome::NoMate,
++            InternalAnswer::Unknown(reason) => QueryOutcome::Unknown(reason),
++        };
++        (self.report)(QueryReport {
++            stage,
++            early_mate_ply,
++            position_ply: game.ply_count(),
++            limit,
++            outcome,
++            visits_total: self.work.stats.visits(),
++            elapsed: self.work.clock.elapsed(),
++        })
++        .map_err(TightenError::Report)?;
++        Ok(answer)
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/upper/tests.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/upper/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/upper/tests.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/upper/tests.rs	2026-12-20 15:08:46.600988556 +0900
+@@ -0,0 +1,299 @@
++use minase_core::notation::{sfen, usi};
++use minase_core::{Position, Rules, Square, WinReason};
++
++use super::*;
++use crate::search::mate::reference;
++use crate::search::mate::verifier::{Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, verify};
++use crate::search::mate::ZeroClock;
++
++// After R3d-1d, both escapes 1a2a and 1a2b allow the same lion check on 3b.
++// Subsequent king moves from those squares converge on several of the same boards.
++const CONVERGENCE: &str = "11k/12/12/7N1R2/6B5/12/12/12/12/12/12/K11 b - 1";
++
++struct Convergence;
++
++impl Advice for Convergence {
++    fn lookup(&mut self, position: &mut Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
++        [("3d1d", 1), ("5d3b", 3)].into_iter().find_map(|(text, height)| {
++            (usi::parse(position, text).ok() == Some(mv)).then_some((Claim::Proof, height))
++        })
++    }
++
++    fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<(Claim, Option<Move>, bool)> {
++        None
++    }
++}
++
++fn verified_convergence() -> (Game, MateSolver, UpperRecords, u32) {
++    let rules = Rules::from_codes(&minase_core::rules::parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
++    let setup = sfen::parse_extended_sfen(CONVERGENCE, rules.moves).unwrap();
++    let game = Game::from_position(rules, setup.restore_position().unwrap());
++    let mut solver = MateSolver::new(1).unwrap();
++    solver.table.advance();
++    let mut records = UpperRecords::default();
++    let mut work = Work {
++        limit: 2_000,
++        stats: MateStats::EMPTY,
++        stop: &AtomicBool::new(false),
++        clock: &ZeroClock,
++        on_progress: None,
++        on_poll: None,
++        recording: Some(Recording::Upper(&mut records)),
++    };
++    let result = verify(
++        &mut solver.reuse,
++        VerifyRequest {
++            game: &game,
++            attacker: Color::Black,
++            claim: VerifyClaim::UnboundedProof,
++            max_ply: 5,
++            used_max_ply_cutoff: false,
++            root_history_len: 1,
++            prefer_escaping_reply: false,
++            root_witness: Some(usi::parse(game.position(), "3d1d").unwrap()),
++            disproof_line: None,
++        },
++        &mut work,
++        &mut Convergence,
++    );
++    let Verification::Passed(verified) = result else { panic!("{result:?}") };
++    assert!(work.stats.reuses() > 0, "the verifier must skip a converging subtree");
++    (game, solver, records, verified.height)
++}
++
++// Independent, recursive reference reader. It scans complete Positions and
++// identifies each attack by comparing the four protocol bytes to legal moves.
++fn bytes(mv: Move) -> [u8; 4] {
++    let number = |square: Square| (11 - square.file()) * 12 + (11 - square.rank());
++    [number(mv.from), number(mv.to), mv.mid.map_or(144, number), u8::from(mv.promote)]
++}
++
++struct Replay<'a> {
++    bytes: &'a [[u8; 4]],
++    attacker: Color,
++    completed: Vec<(Position, Vec<Move>)>,
++    active: Vec<Position>,
++    joins: usize,
++}
++
++impl Replay<'_> {
++    fn read(&mut self, game: &Game) -> Option<Vec<Move>> {
++        if let Some(result) = game.result() {
++            return match result {
++                GameResult::Win { winner, .. } if winner == self.attacker => Some(Vec::new()),
++                _ => None,
++            };
++        }
++        let pos = game.position();
++        if self.active.contains(pos) {
++            return None;
++        }
++        if !game.piece_exhaustion_grace_pending()
++            && let Some((_, line)) = self.completed.iter().find(|(seen, _)| seen == pos)
++        {
++            self.joins += 1;
++            return Some(line.clone());
++        }
++        self.active.push(pos.clone());
++        let attacking = pos.side_to_move() == self.attacker;
++        let mut moves = game.legal_moves();
++        if attacking {
++            let (expected, rest) = self.bytes.split_first()?;
++            self.bytes = rest;
++            moves.retain(|&mv| bytes(mv) == *expected);
++        } else {
++            moves.sort_by_key(|&mv| bytes(mv));
++        }
++        let mut best = None;
++        for mv in moves {
++            let mut child = game.clone();
++            child.play(mv).ok()?;
++            if attacking
++                && !matches!(child.result(), Some(GameResult::Win { reason: WinReason::RoyalCapture, .. }))
++                && !child.position().is_in_check(&MoveGenerator::new(game.rules().moves))
++            {
++                return None;
++            }
++            let suffix = self.read(&child)?;
++            // Check the chosen continuation with the referee rather than using
++            // the exporter's cached classification of a royal capture.
++            let escaped = if attacking {
++                false
++            } else if let Some(&next) = suffix.first() {
++                !matches!(
++                    child.play(next).ok()?,
++                    GameStatus::Finished(GameResult::Win {
++                        reason: WinReason::RoyalCapture,
++                        ..
++                    })
++                )
++            } else {
++                true
++            };
++            if best
++                .as_ref()
++                .is_none_or(|(line, was_escape): &(Vec<Move>, bool)| {
++                    (suffix.len() + 1, escaped) > (line.len(), *was_escape)
++                })
++            {
++                best = Some((std::iter::once(mv).chain(suffix).collect(), escaped));
++            }
++        }
++        let (longest, _) = best?;
++        self.active.pop();
++        if !game.piece_exhaustion_grace_pending() {
++            self.completed.push((pos.clone(), longest.clone()));
++        }
++        Some(longest)
++    }
++}
++
++fn replay(game: &Game, attacks: &[[u8; 4]]) -> Option<(Vec<Move>, usize)> {
++    let mut replay = Replay {
++        bytes: attacks,
++        attacker: game.position().side_to_move(),
++        completed: Vec::new(),
++        active: Vec::new(),
++        joins: 0,
++    };
++    let line = replay.read(game)?;
++    replay.bytes.is_empty().then_some((line, replay.joins))
++}
++
++#[test]
++fn certificate_replays_all_replies_in_order_and_omits_converging_subtrees() {
++    let (root, mut solver, mut records, upper) = verified_convergence();
++    let certificate = export(&root, upper, &mut solver, &mut records, 10_000).unwrap();
++    let mut output = Vec::new();
++    certificate.write(&mut output).unwrap();
++    assert_eq!(&output[..12], b"MSBCUPPR\x01\0\0\0");
++    let height = u64::from_le_bytes(output[12..20].try_into().unwrap());
++    let count = u64::from_le_bytes(output[20..28].try_into().unwrap());
++    assert_eq!(output.len(), 28 + 4 * count as usize);
++    let attacks: Vec<_> = output[28..]
++        .chunks_exact(4)
++        .map(|mv| <[u8; 4]>::try_from(mv).unwrap())
++        .collect();
++    let (line, joins) = replay(&root, &attacks).expect("independent reader rejected certificate");
++    assert_eq!(height as usize, line.len());
++    assert!(joins > 0, "fixture must exercise a reused position");
++    assert_eq!(certificate.line, line);
++    let shortest = reference::shortest_mate_plies(&root, Color::Black, upper).unwrap();
++    assert!((shortest..=upper).contains(&(line.len() as u32)));
++
++    let mut corrupted = attacks.clone();
++    // Moving the distant black king is legal but does not check the white king.
++    corrupted[0] = bytes(usi::parse(root.position(), "12l11l").unwrap());
++    assert!(replay(&root, &corrupted).is_none());
++    assert!(replay(&root, &attacks[..attacks.len() - 1]).is_none());
++}
++
++#[test]
++fn missing_attack_records_are_filled_under_a_separate_visit_limit() {
++    let (root, mut solver, full, upper) = verified_convergence();
++    let mut partial = UpperRecords::default();
++    let root_move = full.get(root.position()).expect("root attack must be recorded");
++    partial.record(PackedPosition::new(root.position()), root_move.mv, root_move.height);
++    assert!(matches!(export(&root, upper, &mut solver, &mut partial, 0), Err(UpperError::Fill { .. })));
++    let filled = export(&root, upper, &mut solver, &mut partial, 10_000).unwrap();
++    assert!(filled.filled_positions > 0);
++    assert!(filled.fill_visits > 0 && filled.fill_visits <= 10_000);
++    let (line, _) = replay(&root, &filled.attacks).unwrap();
++    assert_eq!(filled.line, line);
++    assert!(line.len() <= upper as usize);
++}
++
++fn jcsa(text: &str) -> Game {
++    Game::from_position(Rules::JCSA, sfen::parse_sfen(text).unwrap())
++}
++
++fn fresh_fill_solver() -> MateSolver {
++    let mut solver = MateSolver::new(1).unwrap();
++    solver.table.advance();
++    solver
++}
++
++fn move_in(game: &Game, text: &str) -> Move {
++    usi::parse(game.position(), text).unwrap()
++}
++
++#[test]
++fn an_attack_record_from_a_longer_bound_is_refilled_at_the_current_deadline() {
++    let root = jcsa("11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b");
++    let first = move_in(&root, "2d2e");
++    let mut after_escape = root.clone();
++    assert_eq!(after_escape.play(first).unwrap(), GameStatus::Ongoing);
++    let escape = move_in(&after_escape, "1a1b");
++    assert_eq!(after_escape.play(escape).unwrap(), GameStatus::Ongoing);
++    // After 1a1b, Q-3b still checks but lets the king escape to 1a.
++    // Q-2b is protected by R2e and mates instead within the one remaining ply.
++    let detour = move_in(&after_escape, "3c3b");
++    let mut delayed = after_escape.clone();
++    assert_eq!(delayed.play(detour).unwrap(), GameStatus::Ongoing);
++    assert_eq!(
++        reference::shortest_mate_plies(&after_escape, Color::Black, 1),
++        Some(1)
++    );
++
++    let mut records = UpperRecords::default();
++    records.record(PackedPosition::new(root.position()), first, 3);
++    records.record(PackedPosition::new(after_escape.position()), detour, 3);
++    let certificate = export(&root, 3, &mut fresh_fill_solver(), &mut records, 2_000).unwrap();
++    let filled = records.get(after_escape.position()).unwrap();
++    assert_eq!(filled.height, 1);
++    assert_ne!(filled.mv, detour);
++    assert!(certificate.filled_positions > 0);
++    let (line, _) = replay(&root, &certificate.attacks).expect("refilled strategy must replay");
++    assert_eq!(line.len(), 3);
++    assert_eq!(certificate.line, line);
++}
++
++#[test]
++fn the_last_budgeted_visit_can_finish_verifying_a_fill() {
++    let root = jcsa("11k/11R/12/12/12/12/12/12/12/12/12/K11 b");
++    // Black wins by R1b-1a. The core finds the capture in one visit
++    // and the verifier charges one visit to play it with the referee.
++    let incomplete = export(&root, 1, &mut fresh_fill_solver(), &mut UpperRecords::default(), 1);
++    assert!(matches!(
++        incomplete,
++        Err(UpperError::Fill {
++            reason: Some(MateReason::NodeBudget),
++            ..
++        })
++    ));
++    let certificate =
++        export(&root, 1, &mut fresh_fill_solver(), &mut UpperRecords::default(), 2).unwrap();
++    assert_eq!(certificate.filled_positions, 1);
++    assert_eq!(certificate.fill_visits, 2);
++    assert_eq!(certificate.line, [move_in(&root, "1b1a")]);
++}
++
++#[test]
++fn longest_line_prefers_escape_to_an_equal_royal_capture_without_reordering_certificate() {
++    let root = jcsa("11k/8R3/9Q2/12/12/12/12/12/12/12/12/K11 b");
++    let first = move_in(&root, "4b3b");
++    let mut checked = root.clone();
++    assert_eq!(checked.play(first).unwrap(), GameStatus::Ongoing);
++    let ignore = move_in(&checked, "1a1b");
++    let escape = move_in(&checked, "1a2a");
++    assert!(bytes(ignore) < bytes(escape));
++    let mut ignored = checked.clone();
++    assert_eq!(ignored.play(ignore).unwrap(), GameStatus::Ongoing);
++    let mut escaped = checked;
++    assert_eq!(escaped.play(escape).unwrap(), GameStatus::Ongoing);
++    assert!(ignored.can_capture_last_royal());
++    assert!(!escaped.can_capture_last_royal());
++    for game in [&ignored, &escaped] {
++        assert_eq!(
++            reference::shortest_mate_plies(game, Color::Black, 1),
++            Some(1)
++        );
++    }
++
++    let mut records = UpperRecords::default();
++    records.record(PackedPosition::new(root.position()), first, 3);
++    let certificate = export(&root, 3, &mut fresh_fill_solver(), &mut records, 2_000).unwrap();
++    assert_eq!(certificate.attacks[1], bytes(move_in(&ignored, "3b1b")));
++    assert_eq!(certificate.line.len(), 3);
++    assert_eq!(certificate.line[1], escape);
++}
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/upper.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/upper.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement/upper.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/upper.rs	2026-12-20 15:08:46.597655177 +0900
+@@ -0,0 +1,472 @@
++//! Extract the verifier's strategy, replaying every defence in certificate order.
++
++use std::collections::HashMap;
++use std::fmt;
++use std::io::{self, Write};
++use std::num::NonZeroU32;
++use std::sync::atomic::AtomicBool;
++use std::time::Duration;
++
++use minase_core::{
++    Color, Game, GameError, GameResult, GameStatus, GameUndo, Move, MoveGenerator, WinReason,
++};
++
++use super::input::{encode_move, is_check_or_royal_capture};
++use super::measurement_clock;
++use super::records::{PositionMap, Recording, UpperRecords};
++use crate::search::mate::packed::PackedPosition;
++use crate::search::mate::tt::search_key;
++use crate::search::mate::{
++    Dfpn, InternalAnswer, InternalQuery, LowerBoundTable, MAX_PLY, MateGoal, MateReason,
++    MateShortest, MateSolveError, MateSolver, MateSolverError, MateStats, ReuseTable,
++    SearchClock, VerifyTables, Work, query_bounded,
++};
++
++#[derive(Debug)]
++pub enum UpperError {
++    Table(MateSolverError),
++    Input(MateSolveError),
++    NoUpper(Option<MateReason>),
++    IllegalMove { ply: u32, error: GameError },
++    NotCheck { ply: u32, mv: Move },
++    WrongWinner { ply: u32, result: GameResult },
++    Cycle { ply: u32 },
++    ExceedsUpper { ply: u32, upper: u32 },
++    Fill {
++        ply: u32,
++        remaining: u32,
++        reason: Option<MateReason>,
++    },
++}
++
++impl fmt::Display for UpperError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Table(error) => error.fmt(f),
++            Self::Input(error) => error.fmt(f),
++            Self::NoUpper(reason) => write!(f, "search did not verify an upper bound: {reason:?}"),
++            Self::IllegalMove { ply, error } => {
++                write!(f, "illegal strategy move at ply {ply}: {error}")
++            }
++            Self::NotCheck { ply, mv } => write!(
++                f, "strategy move at ply {ply} is not a check or royal capture: {mv:?}"
++            ),
++            Self::WrongWinner { ply, result } => {
++                write!(f, "branch ends without an attacker win at ply {ply}: {result:?}")
++            }
++            Self::Cycle { ply } => write!(f, "strategy returns to an active position at ply {ply}"),
++            Self::ExceedsUpper { ply, upper } => {
++                write!(f, "strategy exceeds the search upper bound {upper} at ply {ply}")
++            }
++            Self::Fill { ply, remaining, reason } => {
++                write!(f, "no verified fill at ply {ply} within {remaining} plies: {reason:?}")
++            }
++        }
++    }
++}
++
++impl std::error::Error for UpperError {
++    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
++        match self {
++            Self::Table(error) => Some(error),
++            Self::Input(error) => Some(error),
++            Self::IllegalMove { error, .. } => Some(error),
++            _ => None,
++        }
++    }
++}
++
++pub struct UpperCertificate {
++    pub upper_from_search: u32,
++    pub shortest_proved: bool,
++    pub search_visits: u64,
++    pub search_time: Duration,
++    pub record_count: usize,
++    pub record_bytes: usize,
++    pub strategy: Strategy,
++}
++
++pub struct Strategy {
++    pub line: Vec<Move>,
++    pub memoized_positions: usize,
++    pub filled_positions: usize,
++    pub fill_visits: u64,
++    pub export_time: Duration,
++    attacks: Vec<[u8; 4]>,
++}
++
++impl Strategy {
++    pub fn attack_count(&self) -> usize {
++        self.attacks.len()
++    }
++
++    pub fn write(&self, output: &mut impl Write) -> io::Result<()> {
++        output.write_all(b"MSBCUPPR")?;
++        output.write_all(&1_u32.to_le_bytes())?;
++        output.write_all(&(self.line.len() as u64).to_le_bytes())?;
++        output.write_all(&(self.attacks.len() as u64).to_le_bytes())?;
++        for attack in &self.attacks {
++            output.write_all(attack)?;
++        }
++        Ok(())
++    }
++}
++
++/// Runs the product's shortest-mate search and exports its verified strategy.
++/// The fill work has its own visit ledger but uses the same solver tables.
++pub fn upper_certificate(
++    root: &Game,
++    hash_mib: usize,
++    search_visits: u64,
++    fill_visits: u64,
++) -> Result<UpperCertificate, UpperError> {
++    let mut solver = MateSolver::new(hash_mib).map_err(UpperError::Table)?;
++    let mut records = UpperRecords::default();
++    let clock = measurement_clock();
++    let result = solver.solve_recording(
++        root,
++        MateGoal::Shortest,
++        search_visits,
++        const { NonZeroU32::new(MAX_PLY).unwrap() },
++        &AtomicBool::new(false),
++        &clock,
++        None,
++        None,
++        Some(Recording::Upper(&mut records)),
++    )
++    .map_err(UpperError::Input)?;
++    let upper = result
++        .upper_bound()
++        .ok_or_else(|| UpperError::NoUpper(result.reason()))?;
++    let strategy = export(root, upper, &mut solver, &mut records, fill_visits)?;
++    Ok(UpperCertificate {
++        upper_from_search: upper,
++        shortest_proved: matches!(result.shortest(), MateShortest::Exact(_)),
++        search_visits: result.stats().visits(),
++        search_time: result.stats().total_duration(),
++        record_count: records.len(),
++        record_bytes: records.bytes(),
++        strategy,
++    })
++}
++
++fn export(
++    root: &Game,
++    upper: u32,
++    solver: &mut MateSolver,
++    records: &mut UpperRecords,
++    limit: u64,
++) -> Result<Strategy, UpperError> {
++    let clock = measurement_clock();
++    let attacker = root.position().side_to_move();
++    let mut adviser = Dfpn::new(&mut solver.table, attacker, root.rules().moves);
++    adviser.resume_bounded_generation();
++    let mut walk = Walk {
++        attacker,
++        upper,
++        generator: MoveGenerator::new(root.rules().moves),
++        fill: Fill {
++            adviser,
++            reuse: &mut solver.reuse,
++            lower_bound: &mut solver.lower_bound,
++            work: Work {
++                limit,
++                stats: MateStats::EMPTY,
++                stop: &AtomicBool::new(false),
++                clock: &clock,
++                on_poll: None,
++                on_progress: None,
++                recording: Some(Recording::Upper(records)),
++            },
++            positions: 0,
++        },
++        stack: Vec::new(),
++        active: HashMap::new(),
++        memo: PositionMap::default(),
++        attacks: Vec::new(),
++        links: Vec::new(),
++    };
++    let tail = walk.replay(root.clone())?;
++    let mut next = tail.next;
++    let mut line = Vec::with_capacity(tail.height as usize);
++    for _ in 0..tail.height {
++        let link = &walk.links[next];
++        line.push(link.mv);
++        next = link.next;
++    }
++    Ok(Strategy {
++        line,
++        memoized_positions: walk.memo.len(),
++        filled_positions: walk.fill.positions,
++        fill_visits: walk.fill.work.stats.visits(),
++        export_time: clock.elapsed(),
++        attacks: walk.attacks,
++    })
++}
++
++struct Fill<'tables, 'run> {
++    adviser: Dfpn<'tables>,
++    reuse: &'tables mut ReuseTable,
++    lower_bound: &'tables mut LowerBoundTable,
++    work: Work<'run, 'run, 'run>,
++    positions: usize,
++}
++
++impl Fill<'_, '_> {
++    fn attack(
++        &mut self,
++        game: &Game,
++        attacker: Color,
++        remaining: u32,
++        ply: u32,
++    ) -> Result<Move, UpperError> {
++        if let Some(Recording::Upper(records)) = &self.work.recording
++            && let Some(attack) = records.get(game.position())
++            && attack.height <= remaining
++        {
++            return Ok(attack.mv);
++        }
++        match query_bounded(
++            InternalQuery {
++                game,
++                attacker,
++                limit: remaining,
++                root_history_len: game.repetition_key_history().len(),
++                prefer_escaping_reply: false,
++                disproof_line: None,
++            },
++            VerifyTables {
++                reuse: &mut *self.reuse,
++                lower_bound: Some(&mut *self.lower_bound),
++            },
++            &mut self.work,
++            &mut self.adviser,
++        ) {
++            InternalAnswer::Mate { first_move: Some(mv), .. } => {
++                // The proof passed through the same recorder, including at its root.
++                self.positions += 1;
++                Ok(mv)
++            }
++            answer => Err(UpperError::Fill {
++                ply,
++                remaining,
++                reason: match answer {
++                    InternalAnswer::Unknown(reason) => Some(reason),
++                    _ => None,
++                },
++            }),
++        }
++    }
++}
++
++#[derive(Clone, Copy)]
++struct Tail {
++    height: u32,
++    // Ignored at a terminal leaf. Otherwise a link in the longest branch.
++    next: usize,
++    wins_by_capture: bool,
++}
++
++impl Tail {
++    const LEAF: Self = Self {
++        height: 0,
++        next: 0,
++        wins_by_capture: false,
++    };
++
++    // Match the verifier: at equal height prefer a reply after which the
++    // selected attack does not win by immediate royal capture.
++    fn rank(self) -> (u32, bool) {
++        (self.height, !self.wins_by_capture)
++    }
++}
++
++struct Link {
++    mv: Move,
++    next: usize,
++}
++
++struct Incoming {
++    mv: Move,
++    undo: GameUndo,
++}
++
++struct BestMove {
++    mv: Move,
++    suffix: Tail,
++    wins_by_capture: bool,
++}
++
++enum Choices {
++    Attack(Option<Move>),
++    Defend(std::vec::IntoIter<Move>),
++}
++
++impl Choices {
++    fn next(&mut self) -> Option<Move> {
++        match self {
++            Self::Attack(mv) => mv.take(),
++            Self::Defend(moves) => moves.next(),
++        }
++    }
++}
++
++struct Frame {
++    position: PackedPosition,
++    previous_same_key: Option<usize>,
++    incoming: Option<Incoming>,
++    grace: bool,
++    choices: Choices,
++    best: Option<BestMove>,
++}
++
++struct Walk<'tables, 'run> {
++    attacker: Color,
++    upper: u32,
++    generator: MoveGenerator,
++    fill: Fill<'tables, 'run>,
++    stack: Vec<Frame>,
++    // Each frame links to the preceding live frame with the same hash.
++    active: HashMap<u64, usize>,
++    memo: PositionMap<Tail>,
++    attacks: Vec<[u8; 4]>,
++    links: Vec<Link>,
++}
++
++impl Walk<'_, '_> {
++    fn replay(&mut self, mut game: Game) -> Result<Tail, UpperError> {
++        self.open(&mut game, None)?;
++        loop {
++            let ply = self.stack.len() as u32;
++            let next = self.stack.last_mut().expect("an open frame").choices.next();
++            if let Some(mv) = next {
++                let attacking = game.position().side_to_move() == self.attacker;
++                let (status, undo) = game
++                    .play_with_undo(mv)
++                    .map_err(|error| UpperError::IllegalMove { ply, error })?;
++                if attacking && !is_check_or_royal_capture(&game, &self.generator) {
++                    return Err(UpperError::NotCheck { ply, mv });
++                }
++                let incoming = Incoming { mv, undo };
++                match status {
++                    GameStatus::Ongoing => self.open(&mut game, Some(incoming))?,
++                    GameStatus::Finished(GameResult::Win { winner, .. })
++                        if winner == self.attacker =>
++                    {
++                        self.return_to_parent(&mut game, incoming, Tail::LEAF);
++                    }
++                    GameStatus::Finished(result) => {
++                        return Err(UpperError::WrongWinner { ply, result });
++                    }
++                }
++            } else if let Some(tail) = self.finish(&mut game) {
++                return Ok(tail);
++            }
++        }
++    }
++
++    fn open(&mut self, game: &mut Game, incoming: Option<Incoming>) -> Result<(), UpperError> {
++        let position = game.position();
++        let key = search_key(position);
++        let ply = self.stack.len() as u32;
++        let previous_same_key = self.active.get(&key).copied();
++        let mut probe = previous_same_key;
++        while let Some(index) = probe {
++            let frame = &self.stack[index];
++            if frame.position.matches(position) {
++                return Err(UpperError::Cycle { ply });
++            }
++            probe = frame.previous_same_key;
++        }
++        let remaining = self.upper - ply;
++        let grace = game.piece_exhaustion_grace_pending();
++        if !grace && let Some(&tail) = self.memo.get(position) {
++            if tail.height > remaining {
++                return Err(UpperError::ExceedsUpper { ply, upper: self.upper });
++            }
++            self.return_to_parent(
++                game,
++                incoming.expect("only descendants can be memoized"),
++                tail,
++            );
++            return Ok(());
++        }
++        if remaining == 0 {
++            return Err(UpperError::ExceedsUpper { ply, upper: self.upper });
++        }
++        let choices = if position.side_to_move() == self.attacker {
++            let mv = self.fill.attack(game, self.attacker, remaining, ply)?;
++            self.attacks.push(encode_move(mv));
++            Choices::Attack(Some(mv))
++        } else {
++            let mut moves = game.legal_moves();
++            moves.sort_unstable_by_key(|&mv| encode_move(mv));
++            Choices::Defend(moves.into_iter())
++        };
++        self.active.insert(key, self.stack.len());
++        self.stack.push(Frame {
++            position: PackedPosition::new(position),
++            previous_same_key,
++            incoming,
++            grace,
++            choices,
++            best: None,
++        });
++        Ok(())
++    }
++
++    fn finish(&mut self, game: &mut Game) -> Option<Tail> {
++        let frame = self.stack.pop().expect("an open frame");
++        let key = frame.position.key;
++        if let Some(previous) = frame.previous_same_key {
++            self.active.insert(key, previous);
++        } else {
++            self.active.remove(&key);
++        }
++        let best = frame.best.expect("a nonterminal position has a move");
++        let tail = Tail {
++            height: best.suffix.height + 1,
++            next: self.links.len(),
++            wins_by_capture: best.wins_by_capture,
++        };
++        self.links.push(Link {
++            mv: best.mv,
++            next: best.suffix.next,
++        });
++        if !frame.grace {
++            self.memo.insert(frame.position, tail, |_, _| {});
++        }
++        if let Some(incoming) = frame.incoming {
++            self.return_to_parent(game, incoming, tail);
++            None
++        } else {
++            Some(tail)
++        }
++    }
++
++    fn return_to_parent(&mut self, game: &mut Game, incoming: Incoming, tail: Tail) {
++        let parent = self.stack.last_mut().expect("an incoming move has a parent");
++        if parent
++            .best
++            .as_ref()
++            .is_none_or(|old| tail.rank() > old.suffix.rank())
++        {
++            let wins_by_capture = matches!(
++                game.result(),
++                Some(GameResult::Win {
++                    reason: WinReason::RoyalCapture,
++                    ..
++                })
++            );
++            parent.best = Some(BestMove {
++                mv: incoming.mv,
++                suffix: tail,
++                wins_by_capture,
++            });
++        }
++        game.unplay(incoming.undo);
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement.rs d84f0d7f-work/crates/minase/src/search/mate/measurement.rs
+--- d84f0d7f/crates/minase/src/search/mate/measurement.rs	1970-01-01 09:00:00.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement.rs	2026-12-20 14:06:26.233965046 +0900
+@@ -0,0 +1,171 @@
++//! Measurement-only access to the verified bounded mate query used for cook searches.
++
++use std::fmt;
++use std::sync::atomic::AtomicBool;
++
++use minase_core::{Color, Game, Move};
++
++use super::{
++    Dfpn, DisproofLine, InternalAnswer, InternalQuery, MAX_PLY, MateReason, MateSolveError,
++    MateSolver, MateSolverError, MateStats, SearchClock, VerifyTables, Work, query_bounded,
++};
++use crate::search::MonotonicClock;
++
++pub mod input;
++pub mod output;
++pub(super) mod records;
++pub mod tighten;
++pub mod upper;
++
++pub use records::ReplyLog;
++use records::Recording;
++
++/// The referee-verified result of a bounded query, or the reason it could not be verified.
++#[derive(Debug)]
++pub enum BoundedOutcome {
++    /// A forced mate within the requested bound, with a verified longest branch.
++    Mate {
++        plies: u32,
++        line: Vec<Move>,
++    },
++    /// The attacker cannot force mate within the requested bound.
++    /// The line is a verified prefix, not the full defending strategy.
++    NoMate {
++        reply: Option<Move>,
++        line: Vec<Move>,
++    },
++    /// No verified conclusion was obtained.
++    Unknown(MateReason),
++}
++
++/// The result and the shared work ledger for this query.
++#[derive(Debug)]
++pub struct BoundedResult {
++    pub outcome: BoundedOutcome,
++    pub stats: MateStats,
++}
++
++/// Invalid query input or a failure to prepare its tables.
++#[derive(Debug)]
++pub enum BoundedQueryError {
++    Input(MateSolveError),
++    Table(MateSolverError),
++}
++
++impl fmt::Display for BoundedQueryError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Input(error) => error.fmt(f),
++            Self::Table(error) => error.fmt(f),
++        }
++    }
++}
++
++impl std::error::Error for BoundedQueryError {
++    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
++        match self {
++            Self::Input(error) => Some(error),
++            Self::Table(error) => Some(error),
++        }
++    }
++}
++
++/// Verifies whether `attacker` can force mate within `remaining` plies from `game`.
++/// The attacker's color need not be the side to move. Timing excludes table allocation.
++#[doc(hidden)]
++pub fn bounded_query(
++    game: &Game,
++    attacker: Color,
++    remaining: u32,
++    visit_limit: u64,
++    hash_mib: usize,
++    replies: Option<&mut ReplyLog>,
++) -> Result<BoundedResult, BoundedQueryError> {
++    if remaining > MAX_PLY {
++        return Err(BoundedQueryError::Input(MateSolveError::MaxPlyExceeded {
++            max_ply: remaining,
++        }));
++    }
++    let defenders = game.position().royal_pieces(attacker.opposite()).popcount();
++    if game.result().is_none() && !matches!(defenders, 1 | 2) {
++        return Err(BoundedQueryError::Input(
++            MateSolveError::InvalidDefenderRoyals { count: defenders },
++        ));
++    }
++    let mut solver = MateSolver::new(hash_mib).map_err(BoundedQueryError::Table)?;
++    Ok(run_bounded(
++        &mut solver,
++        game,
++        attacker,
++        remaining,
++        visit_limit,
++        &measurement_clock(),
++        replies,
++    ))
++}
++
++#[expect(clippy::disallowed_methods, reason = "measure elapsed time for a mate-search experiment")]
++fn measurement_clock() -> MonotonicClock {
++    MonotonicClock::new()
++}
++
++fn run_bounded(
++    solver: &mut MateSolver,
++    game: &Game,
++    attacker: Color,
++    remaining: u32,
++    visit_limit: u64,
++    clock: &dyn SearchClock,
++    replies: Option<&mut ReplyLog>,
++) -> BoundedResult {
++    let started = clock.elapsed();
++    let mut work = Work {
++        limit: visit_limit,
++        stats: MateStats::EMPTY,
++        stop: &AtomicBool::new(false),
++        clock,
++        on_progress: None,
++        on_poll: None,
++        recording: replies.map(Recording::Replies),
++    };
++    let mut adviser = Dfpn::new(&mut solver.table, attacker, game.rules().moves);
++    let answer = query_bounded(
++        InternalQuery {
++            game,
++            attacker,
++            limit: remaining,
++            root_history_len: game.repetition_key_history().len(),
++            prefer_escaping_reply: false,
++            disproof_line: Some(DisproofLine {
++                root_attacker_move: None,
++                upper_bound_line: None,
++            }),
++        },
++        VerifyTables {
++            reuse: &mut solver.reuse,
++            lower_bound: Some(&mut solver.lower_bound),
++        },
++        &mut work,
++        &mut adviser,
++    );
++    work.stats.total_duration = clock.elapsed().saturating_sub(started);
++    let outcome = match answer {
++        InternalAnswer::Mate {
++            upper_bound,
++            upper_bound_line,
++            ..
++        } => BoundedOutcome::Mate {
++            plies: upper_bound,
++            line: upper_bound_line,
++        },
++        InternalAnswer::NoMate { reply, line } => BoundedOutcome::NoMate { reply, line },
++        InternalAnswer::Unknown(reason) => BoundedOutcome::Unknown(reason),
++    };
++    BoundedResult {
++        outcome,
++        stats: work.stats,
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/mod.rs d84f0d7f-work/crates/minase/src/search/mate/mod.rs
+--- d84f0d7f/crates/minase/src/search/mate/mod.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/mod.rs	2026-12-20 14:06:26.247298561 +0900
+@@ -114,6 +114,8 @@
+ mod dfpn;
+ mod error;
+ mod lower_bound;
++#[doc(hidden)]
++pub mod measurement;
+ mod packed;
+ mod reuse;
+ mod tt;
+@@ -133,6 +135,7 @@
+ use super::SearchClock;
+ use dfpn::Dfpn;
+ use lower_bound::LowerBoundTable;
++use measurement::records::Recording;
+ use reuse::ReuseTable;
+ use tt::{Entry, Table};
+ use verifier::{
+@@ -784,6 +787,32 @@
+         on_progress: Option<&mut dyn FnMut(MateProgress)>,
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
++        self.solve_recording(
++            game,
++            goal,
++            node_budget,
++            max_ply,
++            stop,
++            clock,
++            on_progress,
++            on_poll,
++            None,
++        )
++    }
++
++    #[expect(clippy::too_many_arguments, reason = "Uses the solver entry with an optional measurement recorder.")]
++    fn solve_recording(
++        &mut self,
++        game: &Game,
++        goal: MateGoal,
++        node_budget: u64,
++        max_ply: NonZeroU32,
++        stop: &AtomicBool,
++        clock: &dyn SearchClock,
++        on_progress: Option<&mut dyn FnMut(MateProgress)>,
++        on_poll: Option<&mut dyn FnMut(u32)>,
++        recording: Option<Recording<'_>>,
++    ) -> Result<MateResult, MateSolveError> {
+         let started = clock.elapsed();
+         validate_root(game, max_ply)?;
+         self.table.advance();
+@@ -794,6 +823,7 @@
+             clock,
+             on_progress,
+             on_poll,
++            recording,
+         };
+         let attacker = game.position().side_to_move();
+         let root_history_len = game.repetition_key_history().len();
+@@ -1247,7 +1277,7 @@
+                         disproof_line: None,
+                         ..query
+                     };
+-                    match query_bounded(child, reuse, work, adviser) {
++                    match query_bounded(child, &mut *reuse, work, adviser) {
+                         InternalAnswer::NoMate { .. } => None,
+                         InternalAnswer::Unknown(
+                             reason @ (MateReason::Stopped | MateReason::NodeBudget),
+@@ -1333,7 +1363,7 @@
+                 disproof_line: None,
+                 ..query
+             },
+-            reuse,
++            &mut *reuse,
+             work,
+             adviser,
+         ) {
+@@ -1378,13 +1408,13 @@
+     }
+ }
+ 
+-fn query_bounded(
++fn query_bounded<'a>(
+     query: InternalQuery<'_>,
+-    reuse: &mut ReuseTable,
++    tables: impl Into<VerifyTables<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> InternalAnswer {
+-    query_internal(query, reuse, work, adviser, propose_bounded)
++    query_internal(query, tables, work, adviser, propose_bounded)
+ }
+ 
+ fn propose_bounded(
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/packed.rs d84f0d7f-work/crates/minase/src/search/mate/packed.rs
+--- d84f0d7f/crates/minase/src/search/mate/packed.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/packed.rs	2026-12-20 14:06:26.223964909 +0900
+@@ -1,8 +1,10 @@
+-use minase_core::{Bitboard, Color, PieceCode, Position, Square};
++use minase_core::notation::sfen::{SetupPosition, SfenError};
++use minase_core::{Bitboard, Color, PieceCode, Position, PositionBuilder, Square};
+ 
+ use super::tt::search_key;
+ 
+ // The remaining fields of Position are derived from these fields.
++#[derive(PartialEq, Eq)]
+ pub(super) struct PositionIdentity {
+     occupied: Bitboard,
+     side: Color,
+@@ -70,6 +72,28 @@
+         self.identity
+             .matches(position, |offset| self.pieces[offset])
+     }
++
++    pub(super) fn same_position(&self, other: &Self) -> bool {
++        self.identity == other.identity && self.pieces == other.pieces
++    }
++
++    pub(super) fn piece_bytes(&self) -> usize {
++        self.pieces.len() * size_of::<PieceCode>()
++    }
++
++    pub(super) fn to_sfen_setup(&self) -> Result<SetupPosition, SfenError> {
++        let mut builder = PositionBuilder::new(self.identity.side);
++        for (square, &piece) in self.identity.occupied.into_iter().zip(&*self.pieces) {
++            builder.put(square, piece).map_err(SfenError::PositionBuild)?;
++        }
++        for square in self.identity.deferred {
++            builder
++                .mark_promotion_deferred(square)
++                .map_err(SfenError::PositionBuild)?;
++        }
++        let position = builder.finish().map_err(SfenError::PositionBuild)?;
++        SetupPosition::new(position, self.identity.lion_capture, 1)
++    }
+ }
+ 
+ #[cfg(test)]
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/tests/rules.rs d84f0d7f-work/crates/minase/src/search/mate/tests/rules.rs
+--- d84f0d7f/crates/minase/src/search/mate/tests/rules.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/tests/rules.rs	2026-12-20 14:06:26.267298836 +0900
+@@ -84,6 +84,7 @@
+         clock: &ZeroClock,
+         on_poll: None,
+         on_progress: None,
++        recording: None,
+     }
+ }
+ 
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/tests.rs d84f0d7f-work/crates/minase/src/search/mate/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/tests.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/tests.rs	2026-12-20 14:06:26.257298699 +0900
+@@ -57,6 +57,7 @@
+         clock: &ZeroClock,
+         on_poll: None,
+         on_progress: None,
++        recording: None,
+     }
+ }
+ 
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/verifier/tests.rs d84f0d7f-work/crates/minase/src/search/mate/verifier/tests.rs
+--- d84f0d7f/crates/minase/src/search/mate/verifier/tests.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/verifier/tests.rs	2026-12-20 14:06:26.283965730 +0900
+@@ -150,6 +150,7 @@
+         clock: &ZeroClock,
+         on_poll: None,
+         on_progress: None,
++        recording: None,
+     }
+ }
+ 
+@@ -3698,6 +3699,31 @@
+ }
+ 
+ #[test]
++fn article_31_r1_bounded_defender_root_closes_the_return_without_a_stored_bound() {
++    let before = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
++    let history = played(before, &["3d1d"]);
++    let fresh = Game::from_position(history.rules(), history.position().clone());
++    let reply = mv(&fresh, "1a2a");
++
++    // Each turn of the rook has two checks. Sliding to rank a lets the
++    // king take the rook, and changing files continues the four-ply cycle.
++    // The fresh verifier visits four moves on the cycle and two moves on
++    // each capture branch. With prior history it must also replay the king
++    // move and both rook checks through ply six: 8 + 3 visits.
++    for (game, expected_visits) in [(&fresh, 8), (&history, 11)] {
++        // The table cannot store any bounds, so a saved bound cannot close a branch.
++        let mut table = LowerBoundTable::with_budget(0).unwrap();
++        let (result, stats) = verify_bounded_disproof(
++            bounded_request(game, Color::Black, VerifyClaim::BoundedDisproof, 6),
++            Some(&mut table),
++            &mut Script(CYCLE_REPLIES, Claim::Disproof),
++        );
++        assert_eq!(passed(&result).root_move, Some(reply));
++        assert_eq!(stats.verifier_positions(), expected_visits);
++    }
++}
++
++#[test]
+ fn article_31_r1_bounded_disproof_registers_the_cycle_start_not_its_interior() {
+     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
+     let start = played(root.clone(), &["3d1d"]);
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/verifier.rs d84f0d7f-work/crates/minase/src/search/mate/verifier.rs
+--- d84f0d7f/crates/minase/src/search/mate/verifier.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase/src/search/mate/verifier.rs	2026-12-20 14:17:02.732661324 +0900
+@@ -8,6 +8,7 @@
+ };
+ 
+ use super::lower_bound::{Guarantee, LowerBoundTable};
++use super::measurement::records::Recording;
+ use super::packed::PackedPosition;
+ use super::reuse::{Lookup, ReuseTable};
+ use super::tt::search_key;
+@@ -63,6 +64,7 @@
+     pub(super) clock: &'a dyn SearchClock,
+     pub(super) on_poll: Option<&'a mut (dyn FnMut(u32) + 'poll)>,
+     pub(super) on_progress: Option<&'a mut (dyn FnMut(MateProgress) + 'progress)>,
++    pub(super) recording: Option<Recording<'a>>,
+ }
+ 
+ impl Work<'_, '_, '_> {
+@@ -1226,6 +1228,7 @@
+             break completed.expect("the root frame produced a verdict before it was removed");
+         };
+         let mut won_by_capture = false;
++        let mut verified_reply = None;
+         let observed = completed.take().and_then(|child| {
+             if matches!(child.outcome, Outcome::Passed) {
+                 let candidate = frame
+@@ -1234,6 +1237,12 @@
+                     .and_then(|tried| tried.last())
+                     .expect("the child completed after trying a candidate");
+                 let mv = candidate.mv;
++                if matches!(&work.recording, Some(Recording::Replies(_)))
++                    && !proof
++                    && frame.one_suffices
++                {
++                    verified_reply = Some(mv);
++                }
+                 won_by_capture = proof && frame.one_suffices && candidate.capture;
+                 let escaped = proof && !frame.one_suffices && !child.won_by_capture;
+                 if reuse_enabled {
+@@ -1284,17 +1293,35 @@
+             } else {
+                 None
+             };
++            let upper_bound = std::mem::take(&mut frame.upper_bound);
++            if let Some(undo) = frame.undo.take() {
++                game.unplay(undo);
++            }
++            if let Some(frame) = stack.pop()
++                && frame.one_suffices
++                && matches!(verdict, Outcome::Passed)
++            {
++                match &mut work.recording {
++                    Some(Recording::Upper(records)) if proof => {
++                        if let Some(&mv) = upper_bound.reversed_prefix.last() {
++                            records.record(frame.position, mv, upper_bound.height);
++                        }
++                    }
++                    Some(Recording::Replies(replies)) => {
++                        if let Some(mv) = verified_reply {
++                            replies.record(frame.position, mv);
++                        }
++                    }
++                    _ => {}
++                }
++            }
+             completed = Some(Completion {
+                 outcome: verdict,
+                 record: pass,
+                 bounded_pass,
+-                upper_bound: std::mem::take(&mut frame.upper_bound),
++                upper_bound,
+                 won_by_capture,
+             });
+-            if let Some(undo) = frame.undo.take() {
+-                game.unplay(undo);
+-            }
+-            stack.pop();
+             continue;
+         }
+         if let Some(reason) = work.interruption() {
+diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase-core/src/game/referee.rs d84f0d7f-work/crates/minase-core/src/game/referee.rs
+--- d84f0d7f/crates/minase-core/src/game/referee.rs	2026-12-20 11:26:20.000000000 +0900
++++ d84f0d7f-work/crates/minase-core/src/game/referee.rs	2026-12-20 12:24:00.314539508 +0900
+@@ -248,6 +248,12 @@
+         &self.position
+     }
+ 
++    /// Returns whether an ongoing game is in its one-ply piece-exhaustion grace period.
++    #[doc(hidden)]
++    pub const fn piece_exhaustion_grace_pending(&self) -> bool {
++        self.result.is_none() && self.adjudication.piece_exhaustion_grace()
++    }
++
+     // 根拠: chu-shogi.md 第24条第1項、第31条R2・R3の補充規定。
+     /// Returns the sequence of repetition keys from the initial position through the current
+     /// position.

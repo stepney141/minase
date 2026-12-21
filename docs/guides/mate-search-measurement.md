@@ -105,6 +105,26 @@ compute taskset -c <コア> python3 -B alternate.py <条件> --core <コア> --i
 診断用のビルドは速度を歪めるので、時間の比較には使わない。
 `diag.patch`は作った時点のソースを前提にしているので、探索核を変えた後は、変更後のコードに合わせて差分を直してから当てる。
 
+## 最短手数の証明を証明書に残す
+
+製品の詰み探索が最短手数を確定できない長編では、[分岐ごとの証明書の道具](../measurements/mate-search-branch-certificates/mate-search-branch-certificates-tool/)を使って、最短手数の証明を証明書のファイルに残し、独立した検査器で検査し直せる。
+この道具は製品に含まれず、測定記録と一緒に凍結してある（[製品に入れない決定](../adr/keep-per-branch-shortest-mate-certificates-in-a-tool-outside-the-product.md)）。
+証明は、根からの攻めの戦略を示す上界の証明書と、検証済みの詰みの手順から攻め方が外れる王手（別の王手）ごとに下界を示す分岐の証明書からなる。
+用語、形式、および検査の規則は[フェーズ2の記録](../measurements/mate-search-branch-certificates/mate-search-branch-certificates-phase2.md)にある。
+
+手順は次のとおりである。
+
+1. 製品のソースをリポジトリの外へ展開し、道具の`product/prepare.sh`（使い方はスクリプトの冒頭にある）で測定専用の差分を当てて、展開先でビルドする。上界の証明書を作る`mate-upper-certificate`と、手順5が使う`mate-bounded-query`ができる。
+2. `mate-upper-certificate`に問題図のSFENを渡し、上界の手順と上界の証明書を作る。
+3. `branch-certificates init`で、検査器に上界の証明書を検査させ、分岐の一覧を持つ目録を作る。
+4. `branch-certificates all --round <番号>`を、番号を1から増やし、引数の訪問数と頂点数の上限を上げながら繰り返す。合格した分岐の証明書は巡回のたびに確定し、後の巡回は未解決の分岐だけを試す。
+5. 未解決の分岐が残ったら、`branch-certificates bounded`を実行する。`mate-bounded-query`が返した履歴なしの上限つきdf-pnの不詰を、検査器が検査できる証明書に作り直す。
+6. `branch-certificate-checker verify`を実行する。出力の`complete`が`true`のときだけ、上界が最短手数であることが証明されている。
+
+生成部と検査器は、同じコミットからビルドしたものをそろえて使う。
+巡回（手順4と手順5）を途中で止めた場合は、同じコマンドをもう一度実行すると、確定済みの証明書を検査し直してから続きを試す。
+頂点数の上限を大きくした巡回はメモリを14 GiB近くまで使うので、`compute`を通し、ほかの測定と同時に動かさない。
+
 ## 記録する
 
 結果は[測定記録の規約](../plans/README.md#測定記録)に従って`docs/measurements/<設計書名>/`へ書く。
