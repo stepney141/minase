@@ -30,7 +30,7 @@ lishogiのBot接続に使うLishogi-Botは、上流の版では中将棋の先�
 予想手の出力率は97%だったので、予想手の補完は追加していない。
 採否の測定は、[STC](../../measurements/ponder/ponder-stc.md)が208ペアで`H1`（LLR 2.95）、[LTC](../../measurements/ponder/ponder-ltc.md)が215ペアで`H1`（LLR 2.95）であり、どちらもエンジン異常、時間切れ、拒否着手、および候補の不合法な予想手が0件だった。
 LTCの的中率は52.0%であり、候補のCPU時間の合計は基準の約2.0倍だった。
-採用にあわせて、[外部対局接続](engine-connectivity.md)、[探索部](search.md)、[Lazy SMP](lazy-smp.md)、[lishogi Bot接続](../lishogi-bot.md)、および[docs/guides/sprt.md](../../guides/sprt.md)を現行の実装へ合わせて改訂した。
+採用にあわせて、[外部対局接続](engine-connectivity.md)、[探索部](search.md)、[Lazy SMP](lazy-smp.md)、[lishogi Bot接続](lishogi-bot.md)、および[docs/guides/sprt.md](../../guides/sprt.md)を現行の実装へ合わせて改訂した。
 
 lishogiでの有効化（フェーズ5）は、利用者が2026年9月19日に本マイルストーンの範囲へ含めると決めた。
 フェーズ5が前提とする先読みの局面と的中の判定の修正は、利用者が同日にフォークstepney141/lishogi-botへ入れ、`minase-lishogi-bot`の固定版をそのコミットへ切り替えたので、本書の工程には含めない。
@@ -96,7 +96,7 @@ lishogiでの有効化（フェーズ5）は、利用者が2026年9月19日に�
 
 USI層の状態機械、`go`のライフサイクル契約、および`go infinite`の`bestmove`保留は[外部対局接続](engine-connectivity.md)が、探索の呼び出し境界は[探索部](search.md)が、ワーカーと置換表の寿命は[Lazy SMP](lazy-smp.md)が定める。
 時間予算の式と反復開始の判定は[棋力向上段階6](strength-stage6.md)と[持ち時間の効率的な使用](time-management-efficiency.md)が定め、本書は式を変えずに起点だけを変える。
-測定手順は[docs/guides/sprt.md](../../guides/sprt.md)に、Lishogi-Botの配備は[lishogi Bot接続](../lishogi-bot.md)に従う。
+測定手順は[docs/guides/sprt.md](../../guides/sprt.md)に、Lishogi-Botの配備は[lishogi Bot接続](lishogi-bot.md)に従う。
 本書が前提とするのは完了済みのマイルストーンだけであり、未完了の段階8から段階10までのどれにも依存しないので、いつ着手してもよい。
 基準は着手時のmasterの先頭とし、`crates/minase/src/search/`を同時に変える他のマイルストーンが進行中なら、測定の前に基準をそのマイルストーンの採用版へ付け替える。
 従う教訓は、[予算の機構を変えたら総思考時間と使い残しを現行と比べる](../../lessons/compare-total-time-usage-before-sprt.md)、[採否の判定条件は候補の式にも事前に当てて試算する](../../lessons/simulate-acceptance-criteria-on-the-candidate.md)、[手数に比例する固定費は超長手数の対局で時間切れを起こす](../../lessons/per-move-overhead-grows-with-game-length.md)、[打ち切り上限は残り時間の割合でも抑える](../../lessons/cap-hard-limit-by-remaining-fraction.md)、[採否測定の条件で改良が発動することを実装前に確認する](../../lessons/measure-feature-activation-before-sprt.md)、[並行処理の回帰テストは連続実行で確認する](../../lessons/repeat-concurrency-regression-tests.md)、および[ブリッジ経由のエンジン起動は設定どおりに起動されることを実際に確かめる](../../lessons/verify-bridge-launch-path.md)である。
@@ -284,7 +284,7 @@ minaseのhardの上限は「残り時間の27%と秒読みの8割の和」なの
 - 先読みの契約がspec-firstのマトリクス、台帳、およびテストで固定され、`cargo test`、`cargo clippy`、`cargo fmt --check`が通っている。
 - 先読みでない探索のbenchの総ノード数が基準と一致している。
 - 煙試験の判定項目を満たし、測定記録が`docs/measurements/`にあり、採否が確定している。採用はLTCが`H1`かつ異常0件の場合だけであり、STCでの棄却またはLTCの`H0`による不採用も、その結論と測定記録をもって完了とする。
-- 採用時に、[外部対局接続](engine-connectivity.md)の適用範囲と「探索とbestmove」、[探索部](search.md)の呼び出し境界、[Lazy SMP](lazy-smp.md)の適用範囲、[lishogi Bot接続](../lishogi-bot.md)の設定表、および[docs/guides/sprt.md](../../guides/sprt.md)（`--ponder`、同時対局数の式、校正用の指標の注意）が現行の実装と一致するよう改訂されている。
+- 採用時に、[外部対局接続](engine-connectivity.md)の適用範囲と「探索とbestmove」、[探索部](search.md)の呼び出し境界、[Lazy SMP](lazy-smp.md)の適用範囲、[lishogi Bot接続](lishogi-bot.md)の設定表、および[docs/guides/sprt.md](../../guides/sprt.md)（`--ponder`、同時対局数の式、校正用の指標の注意）が現行の実装と一致するよう改訂されている。
 - 採用の場合は、フェーズ5の完了条件を満たしている。
 - ROADMAPの状態表と現在地、および本書の状態が更新されている。
 
@@ -300,4 +300,4 @@ minaseのhardの上限は「残り時間の27%と秒読みの8割の和」なの
 - HaChu（RULES.mdの［E5］と同じDebian収録版）の`hachu.c`。予想手がPVの2手目であること（2835行）、的中時に探索を続けること（2883行から2888行）、的中の時点で進行中の反復を当て直すこと（2887行）、先読みの時間を残り時間へ足し戻すこと（2886行）、および外れたときの1手戻し（2941行）を確認し、ビルドした実行ファイルで挙動を確かめた。
 - H. G. Muller「Chess-Engine Communication Protocol v2」（<http://hgm.nubati.net/CECP.html>）。CECPでは予想手の選択と的中の判定がエンジンの責任であることを定める。
 - cutechess（コミット5e84232）の`projects/lib/src/uciengine.cpp`。先読みの対局進行、不合法な予想手と終局する予想手の扱い、および的中数の集計を確認した。fishtestのissue #503「pondering」とfastchessのissue #513「Add ponder option」は、どちらも未実装のままである。
-- 設計書：[engine-connectivity.md](engine-connectivity.md)、[search.md](search.md)、[lazy-smp.md](lazy-smp.md)、[strength-stage6.md](strength-stage6.md)、[time-management-efficiency.md](time-management-efficiency.md)、[match-harness.md](match-harness.md)、[lishogi-bot.md](../lishogi-bot.md)
+- 設計書：[engine-connectivity.md](engine-connectivity.md)、[search.md](search.md)、[lazy-smp.md](lazy-smp.md)、[strength-stage6.md](strength-stage6.md)、[time-management-efficiency.md](time-management-efficiency.md)、[match-harness.md](match-harness.md)、[lishogi-bot.md](lishogi-bot.md)

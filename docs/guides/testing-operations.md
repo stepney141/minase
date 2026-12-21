@@ -116,10 +116,11 @@ cargo-nextestはdoctestを実行しないので、`cargo test --workspace --doc`
 構成ごとの成否を最後にまとめて表示し、1つでも失敗があれば0でない終了コードで終わる。
 CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
 
-`scripts/ci/check_workflow_tests.py`は、次の4点を検査する。
+`scripts/ci/check_workflow_tests.py`は、次の5点を検査する。
 
 - CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`と`release.yml`）の全ジョブに時間の上限`timeout-minutes`があること。
 - 両方のワークフローがワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること。
+- `ci.yml`が、オンライン対局サイトlishogiのBot用ブリッジ（`tools/lishogi-bot/`）のユニットテスト（`python3 tools/lishogi-bot/tests/strict_run.py unit`）と、実際の`minase`を起動する統合テスト（`python3 tools/lishogi-bot/tests/strict_run.py integration`）を実行していること。
 - ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと。
 - `.config/nextest.toml`の上限が60秒と120秒であること。
 
@@ -141,6 +142,7 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 | `scripts/lishogi/select_validation_games.py` | `python3 scripts/lishogi/test_select_validation_games.py` |
 | `scripts/release/release_checks.py` | `python3 scripts/release/test_release_checks.py` |
 | `scripts/ci/check_doc_links.py`または`.githooks/pre-push` | `python3 scripts/ci/test_check_doc_links.py` |
+| `tools/lishogi-bot/`（lishogiのBot用ブリッジ）または`crates/minase/src/protocol/usi.rs` | `python3 tools/lishogi-bot/tests/strict_run.py unit`を実行し、`cargo build --locked -p minase --bin minase`の後に`MINASE_BIN="$PWD/target/debug/minase" MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" python3 tools/lishogi-bot/tests/strict_run.py integration`を実行する。 |
 | `tools/train/progress/series_progress.py`（学習系列の進捗図の道具） | `(cd tools/train/progress && uv run --frozen python -m unittest test_series_progress)`。独立のPython環境を持つため、未導入なら先に`uv sync --frozen --project tools/train/progress`を実行する。 |
 | `tools/train/zero`、または下記の影響ファイル | [開発用のコンテナ](dev-container.md)内で`(cd tools/train/zero && uv run --frozen python -m tests.strict_run)`を実行する。GPU環境では`tests.cuda_encoding`も名指しで実行する。 |
 
@@ -262,7 +264,7 @@ GPUやファイルがないときに早期に`return`して成功させる書き
 棚卸しでは、次の項目もあわせて確かめる。
 
 - **除外と省略の照合**：`#[ignore]`の一覧と、「別の層で担保する」を理由に省いたテストについて、除外の理由が今も事実か、その層のテストが実在するかを照合する。
-- **未テスト領域の列挙**：テストを持たないモジュールとcrateを列挙する。数えるときは`target/`、`data/`のworktree、およびシンボリックリンク（minase-gui、minase-lishogi-bot）を除外する。
+- **未テスト領域の列挙**：テストを持たないモジュールとcrateを列挙する。数えるときは`target/`、`data/`のworktree、および別リポジトリを指すシンボリックリンク（`minase-gui`、`minase-chushogi-wasm`、`minase-chushogi-ui`）を除外する。
 - **未テスト領域の順位づけ**：見つけた未テストの領域は、誤ったときの影響（対局の結果、測定の結果、学習の結果）で順位を付けて記録し、直さないと決めた領域もその理由とともに記録する。
 - **層の配分の点検**：層ごとのテストの本数と所要時間を数え、層2で済む検証が層3以降に回っていないかを確かめる。
 - **実装結合の兆候**：差し替え用の型や呼び出しの記録を検証するテストが増えていないかを数える。増えていれば、実装の詳細への結合が進んでいる兆候である。

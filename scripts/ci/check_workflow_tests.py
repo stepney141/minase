@@ -34,7 +34,7 @@ def skip_heredoc(text: str, start: int, delimiter: str, strip_tabs: bool) -> int
     raise ValueError(f"unterminated here-document: {delimiter}")
 
 
-def shell_commands(text: str) -> Iterator[list[str]]:
+def _shell_commands_with_env(text: str) -> Iterator[tuple[dict[str, str], list[str]]]:
     words = []
     heredocs = []
     heredoc_operator = None
@@ -46,7 +46,7 @@ def shell_commands(text: str) -> Iterator[list[str]]:
         start = token.end()
         kind = token.lastgroup
         if kind in {"newline", "separator"}:
-            yield from shell_command(words)
+            yield from shell_command_with_env(words)
             words.clear()
             if kind == "newline":
                 for delimiter, strip_tabs in heredocs:
@@ -61,27 +61,51 @@ def shell_commands(text: str) -> Iterator[list[str]]:
                     heredoc_operator = None
                 else:
                     words.append(word)
-    yield from shell_command(words)
+    yield from shell_command_with_env(words)
+
+
+def shell_commands(text: str) -> Iterator[list[str]]:
+    for _, cmd in _shell_commands_with_env(text):
+        yield cmd
+
+
+def shell_command_with_env(words: list[str]) -> Iterator[tuple[dict[str, str], list[str]]]:
+    start = 0
+    env_vars: dict[str, str] = {}
+    while start < len(words):
+        word = words[start]
+        if word in {"if", "then", "elif", "else", "do", "!", "command", "exec"}:
+            start += 1
+        elif re.match(r"\w+=", word):
+            k, _, v = word.partition("=")
+            env_vars[k] = v
+            start += 1
+        else:
+            break
+    if start < len(words):
+        yield env_vars, words[start:]
 
 
 def shell_command(words: list[str]) -> Iterator[list[str]]:
-    start = 0
-    while start < len(words) and (
-        words[start] in {"if", "then", "elif", "else", "do", "!", "command", "exec"}
-        or re.match(r"\w+=", words[start])
-    ):
-        start += 1
-    if start < len(words):
-        yield words[start:]
+    for _, cmd in shell_command_with_env(words):
+        yield cmd
 
 
 def check_commands(scripts: Iterator[str]) -> tuple[set[str], list[str]]:
     runners = set()
     errors = []
+    saw_minase_bin_build = False
     for script in scripts:
-        for command in shell_commands(script):
+        for env_vars, command in _shell_commands_with_env(script):
             if command[0] in {"scripts/ci/run_feature_only_tests.sh", "./scripts/ci/run_feature_only_tests.sh"}:
                 runners.add("scripts/ci/run_feature_only_tests.sh")
+            if command[:3] == ["python3", "tools/lishogi-bot/tests/strict_run.py", "unit"]:
+                runners.add("python3 tools/lishogi-bot/tests/strict_run.py unit")
+            if command == ["cargo", "build", "--locked", "-p", "minase", "--bin", "minase"]:
+                saw_minase_bin_build = True
+            if command[:3] == ["python3", "tools/lishogi-bot/tests/strict_run.py", "integration"]:
+                if saw_minase_bin_build and "MINASE_BIN" in env_vars and "MINASE_TEST_NET" in env_vars:
+                    runners.add("python3 tools/lishogi-bot/tests/strict_run.py integration")
             if command[0] != "cargo":
                 continue
             args = command[1:]
@@ -130,7 +154,7 @@ def run_steps(lines: list[str]) -> Iterator[str]:
                     yield value
 
 
-def check_workflow(text: str) -> list[str]:
+def check_workflow(text: str, *, require_lishogi_bot_tests: bool = False) -> list[str]:
     # The workflows use block mappings and a block sequence of steps.
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     jobs = next((block for key, _, block in fields(lines) if key == "jobs"), [])
@@ -145,7 +169,16 @@ def check_workflow(text: str) -> list[str]:
             job_runners, violations = check_commands(run_steps(properties["steps"][1]))
             runners.update(job_runners)
             errors.extend(violations)
-    for required in ("cargo nextest run --workspace", "scripts/ci/run_feature_only_tests.sh"):
+    required_runners = [
+        "cargo nextest run --workspace",
+        "scripts/ci/run_feature_only_tests.sh",
+    ]
+    if require_lishogi_bot_tests:
+        required_runners.extend((
+            "python3 tools/lishogi-bot/tests/strict_run.py unit",
+            "python3 tools/lishogi-bot/tests/strict_run.py integration",
+        ))
+    for required in required_runners:
         if required not in runners:
             errors.append(f"no step runs {required}")
     return errors
@@ -179,7 +212,10 @@ def main() -> int:
     ci = root / "scripts/ci"
     feature_runner = ci / "run_feature_only_tests.sh"
     checks = [
-        (root / ".github/workflows/ci.yml", check_workflow),
+        (
+            root / ".github/workflows/ci.yml",
+            lambda text: check_workflow(text, require_lishogi_bot_tests=True),
+        ),
         (root / ".github/workflows/release.yml", check_workflow),
         (root / ".config/nextest.toml", check_nextest_config),
     ]

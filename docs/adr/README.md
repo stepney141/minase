@@ -65,6 +65,7 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年8月22日 [Zobristハッシュを64ビットに保つ](keep-zobrist-keys-at-64-bits.md)
 - 2026年8月22日 [`try_make_move`は全合法手との照合で検査する](check-try-make-move-against-all-legal-moves.md)
 - 2026年8月25日 [規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分ける](represent-rule-sets-as-algebraic-data-types.md)
+- 2026年9月12日 [規則コードR1の反復の前提条件を審判層でscalashogiに合わせ、USI層での吸収とGSPRTを行わない](align-r1-repetition-with-scalashogi-twelve-reversible-ply-prerequisite.md)
 - 2026年9月17日 [効果が測定の幅に収まった、または数%以下と見込まれた生成とSEEの高速化を実装しない](archive/skip-low-yield-movegen-and-see-speedups.md)（置き換え済み）
 - 2026年9月18日 [直前局面は逆向きに構成した候補を順方向の合法手生成器で検証して求める](verify-predecessor-candidates-with-forward-movegen.md)
 - 2026年10月28日 [審判層は獅子でない駒の捕獲可能性を利きの逆引きで判定し、合法手なしと詰みを駒ごとの生成で最初の逃れる手で打ち切る](judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)
@@ -181,6 +182,7 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年10月23日 [先読みが的中したら同じ探索を続けて時間予算を的中の時点から測り、秒読みのない時計では、先読みの探索を始めた後の、先読みでない探索の目安時間を25%増やす](measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md)
 - 2026年10月25日 [時計と併用しない固定時間の探索も締切まで反復を始め、締切で打ち切った反復の途中結果で指す](search-movetime-only-limits-to-the-deadline-and-play-partial-results.md)
 - 2026年12月19日 [未成の龍馬の補正量を全升でそろえた重みに合わせて時間配分の係数17項目をv2.6.0の値に戻す](use-the-v260-clock-settings-with-the-uniform-horse-adjustment.md)
+- 2026年12月21日 [lishogiの停止中の時計から秒読み段階を追跡してUSIの`go`の時間引数を組み立てる](track-lishogi-byoyomi-phase-from-stopped-clocks-for-usi-time-conversion.md)
 
 ### 詰み探索
 
@@ -467,6 +469,7 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年11月17日 [`bench`は起動した探索の方式で固定局面を探索し、PV-MCTSでは文字列のハッシュで方策と価値を決める評価器で固定回数だけ探索して、2つのコミットの出力の一致で回帰を検出する](run-bench-with-the-launched-search-and-detect-pv-mcts-regressions-with-a-hash-evaluator.md)
 - 2026年11月17日 [上位N手の読み筋を出すUSIオプション`MultiPV`は、USIの層が宣言して保持し、値が2以上のときだけ`info`行に順位を付ける](declare-multipv-in-the-usi-layer-and-rank-info-lines-only-when-it-is-two-or-more.md)
 - 2026年11月17日 [エンジンの実装を検証する診断はUSIの独自コマンドにして準備済みのセッションで実行し、実験の管理とデータの生産はサブコマンドに残す](run-engine-diagnostics-as-usi-commands-on-the-prepared-session.md)
+- 2026年12月21日 [ストリーム切断時に進行中の探索を直ちに無効化し、成否不明のPOSTを`gameFull`で照合する](revoke-bot-searches-on-stream-disconnect-and-reconcile-uncertain-posts-via-gamefull.md)
 
 ### クレート構成、テスト、ビルド、および運用
 
@@ -507,3 +510,4 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年12月9日 [終わらないテストは、CIのジョブの時間の上限と、cargo-nextestによるテスト1件ごとの時間の上限で止める](stop-hung-tests-with-job-limits-and-per-test-limits-under-cargo-nextest.md)
 - 2026年12月9日 [棋力測定で選ぶ方策の式と係数は数値例のテストで固定せず、どの式でも成り立つ契約と、ADRが固定の値として定める境界だけをテストする](do-not-pin-policy-formulas-and-coefficients-with-numeric-example-tests.md)
 - 2026年12月10日 [`test`を条件に含む`cfg`をテスト用の子モジュールの宣言だけに限る規則は、ソースを読む検査のスクリプトで強制する](enforce-the-test-only-code-rule-with-a-source-check.md)
+- 2026年12月21日 [lishogiのBot用ブリッジをPython標準ライブラリで新規実装し、`tools/lishogi-bot/`へ統合する](implement-an-in-tree-python-bridge-for-lishogi-bot.md)

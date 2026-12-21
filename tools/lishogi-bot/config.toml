@@ -1,0 +1,40 @@
+url = "https://lishogi.org/"
+
+[engine]
+path = "/opt/minase/minase"
+eval_file = "/opt/minase/eval.nnue"
+rule_set = "lishogi"
+threads = 6
+usi_hash_mib = 2048
+byoyomi_margin_ms = 3000
+draw_value_black = -1
+draw_value_white = -1
+
+[realtime]
+ponder = true
+first_move_ms = 1000
+move_overhead_ms = 1900
+abort_time_seconds = 30
+
+[correspondence]
+move_time_seconds = 600
+checkin_seconds = 600
+disconnect_seconds = 150
+
+[challenge]
+concurrency = 4
+accept_bot = true
+only_bot = false
+variants = ["chushogi"]
+time_controls = ["blitz", "rapid", "classical", "correspondence"]
+modes = ["casual", "rated"]
+min_base_seconds = 180
+max_base_seconds = 10800
+min_increment_seconds = 0
+max_increment_seconds = 60
+min_byoyomi_seconds = 0
+max_byoyomi_seconds = 180
+
+[greeting]
+hello = "Hi! I'm {me}, running minase, a chu shogi engine under development (https://github.com/stepney141/minase). Good luck!"
+goodbye = "Good game!"

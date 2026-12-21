@@ -5,7 +5,7 @@
 本マイルストーンは、minaseをオンライン対局サイトlishogiへBotアカウントとして接続し、人間および他のBotと中将棋を公開対局できるようにする。
 接続には、lishogiのBot API（lichess由来の、Botアカウントが対局イベントを受け取り着手を送るためのHTTPインターフェース）とUSIエンジンを仲介するPython製ブリッジLishogi-Botをそのまま使い、minase側にはブリッジ専用のコードを書かない。
 配備は、固定した版のLishogi-Botとminaseのmasterの最新コミットを1つのDockerイメージにまとめ、運用機ではそのイメージを認証トークンだけを与えて起動する形にし、その一式は別リポジトリ`minase-lishogi-bot`に置いてminase本体にlishogi接続の知識を持ち込まない。
-minaseは[外部対局接続](archived/engine-connectivity.md)でLishogi-Botの送信系列に対応済みなので、本マイルストーンの主な作業は、実接続で初めて問題になる3点の解消である。
+minaseは[外部対局接続](engine-connectivity.md)でLishogi-Botの送信系列に対応済みなので、本マイルストーンの主な作業は、実接続で初めて問題になる3点の解消である。
 第1に、lishogiの反復裁定（同一局面の繰り返しによる終局の判定、chu-shogi.md第24条と第31条）は「対局開始または直前の不可逆手の直後から、可逆手が12手以上続いている」ことを前提条件にする。不可逆手とは、元の局面へ戻れなくなる着手であり、中将棋では捕獲、成り、歩兵または香車の着手を指す。それ以外の着手を可逆手という。同じ局面が4回現れた時点で裁定する現行のminaseは、この前提条件を持たないためlishogiより先に対局を終局と判断し、次に届く`position`を拒否して着手不能になり得る。この差を規則R1の定義と実装の訂正で解消する。
 第2に、Lishogi-Botは自分の残り時間から固定の余裕、受信からの経過時間、加算、および秒読みを引いた値を`btime`または`wtime`として送り、秒読みの回数は送らない。この換算の下でminaseの時間管理が安全側に働くことと、着手がサーバへ届くまでの遅延を含めて時間切れが起きないことを確かめる。
 第3に、Botアカウントの作成、認証トークンの管理、公開の範囲（非レート対局から始めてレート対局へ広げる順序）を運用手順として定める。
@@ -13,12 +13,13 @@ minaseは[外部対局接続](archived/engine-connectivity.md)でLishogi-Botの�
 
 ## 状態
 
-進行中。
-2026年9月4日に起案し、2026年9月12日に着手した。
-フェーズ1（反復裁定の整合）とフェーズ2の配備物の作成は完了し、Botは公開運用中である。
-配備は、別リポジトリ`minase-lishogi-bot`のDockerfileがcrates.ioのminase 2.6.0を固定してビルドしており、本書の本文にある「masterの最新コミットをイメージ内でビルドする」方式とは異なる。
-完了条件のうち、対局20局の事後照合、途中局面からの挑戦の確認、および調査メモへの追記がどこまで済んでいるかは、本書に記録がない。
-次の一手は、これらの完了条件の達成状況を確かめ、本文の配備方式の記述を実態に合わせることである。
+本書は中断の時点で凍結した記録であり、以後の変更を反映しない。
+現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は中断である。
+2026年9月4日に起案し、2026年9月12日に着手して、2026年12月21日に利用者の決定で中断した。
+フェーズ1の反復規則R1の整合（可逆手12手連続の前提条件の取り込みと実対局棋譜のリプレイ照合）および公開Botアカウントの立ち上げは完了した。
+しかし、上流`TheYoBots/Lishogi-Bot`のフォークと別リポジトリ`minase-lishogi-bot`に分かれた構成では中将棋の時計換算、再接続、および先読み制御の不具合が繰り返し生じたため、専用ブリッジを本リポジトリの`tools/lishogi-bot/`に新規実装する後継計画[lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合](lishogi-bot-bridge.md)へ置き換えて閉じた。
+本書で確定した反復規則R1の仕様は[chu-shogi.md](../../rules/chu-shogi.md)第31条および`crates/minase-core/src/game/repetition/r1.rs`が引き継ぎ、審判層での整合と自己対局の逐次検定（GSPRT）の対象外とする判断は[R1反復前提条件のADR](../../adr/align-r1-repetition-with-scalashogi-twelve-reversible-ply-prerequisite.md)へ、後継ブリッジによる定常運用と事後照合の手順は[lishogi Botの運用手引き](../../guides/lishogi-bot.md)へ移した。
 
 ## 目的
 
@@ -38,21 +39,21 @@ minaseを、lishogiのBotアカウントとして人間および他のBotと対�
 
 次の項目は対象外とする。
 
-- ponder。導入と有効化は[USI先読み](archived/ponder.md)が扱い、2026年9月21日に有効にした。
+- ponder。導入と有効化は[USI先読み](ponder.md)が扱い、2026年9月21日に有効にした。
 - 通信対局（correspondence）。Lishogi-Botの設定で受け付けない。
 - 自前のブリッジの実装、Lishogi-Botの改変、およびminaseへのBot API対応の組み込み。
 - 探索、評価、時間管理の予算式の変更。時間管理に欠陥が見つかった場合は、本マイルストーンを待機中にして段階計画側で修正する。
 - 定跡と引き分け提案。
 - チャットへの応答機能の拡張。Lishogi-Botの既定の挨拶文を設定するにとどめる。
 
-評価値による任意投了のUSI層の契約と、`bestmove resign`を対局APIの投了へ写すブリッジの改修は、[USI投了](archived/usi-resignation.md)が定める。
+評価値による任意投了のUSI層の契約と、`bestmove resign`を対局APIの投了へ写すブリッジの改修は、[USI投了](usi-resignation.md)が定める。
 
 ## 依存関係
 
-- [外部対局接続](archived/engine-connectivity.md)は完了済みであり、Lishogi-Botの送信系列への対応、`--rules lishogi`の前提、および`position`失敗後の探索禁止をそのまま使う。
-- [プロトコル層](archived/protocol-layer.md)の拡張SFEN、指し手表記、規則セット名`lishogi`、およびリプレイ照合`crates/minase-core/tests/lishogi_replay.rs`をそのまま使う。
-- [棋力向上段階2](archived/strength-stage2.md)の時間管理（秒読みを含む予算式）を前提とする。本マイルストーンはこれを変更しない。
-- [ローカルルール13コードの実装](archived/local-rules.md)が所有するR1の実装を、本マイルストーンのフェーズ1で改める。改めた後のR1の正は本設計書ではなくchu-shogi.md第31条である。
+- [外部対局接続](engine-connectivity.md)は完了済みであり、Lishogi-Botの送信系列への対応、`--rules lishogi`の前提、および`position`失敗後の探索禁止をそのまま使う。
+- [プロトコル層](protocol-layer.md)の拡張SFEN、指し手表記、規則セット名`lishogi`、およびリプレイ照合`crates/minase-core/tests/lishogi_replay.rs`をそのまま使う。
+- [棋力向上段階2](strength-stage2.md)の時間管理（秒読みを含む予算式）を前提とする。本マイルストーンはこれを変更しない。
+- [ローカルルール13コードの実装](local-rules.md)が所有するR1の実装を、本マイルストーンのフェーズ1で改める。改めた後のR1の正は本設計書ではなくchu-shogi.md第31条である。
 - 棋力向上の段階計画とは独立に進められる。運用に使うエンジンはビルド時点のmasterのバイナリであり、段階計画の進行による差し替えは運用上の更新であって本設計書の変更を要しない。
 
 ## 設計判断
@@ -61,14 +62,14 @@ minaseを、lishogiのBotアカウントとして人間および他のBotと対�
 |---|---|
 | ブリッジ | TheYoBots/Lishogi-Botを固定した版（コミット17c16bc、2024年10月26日）でそのまま使う。Rustで自前のブリッジを書く案は、Bot APIのイベントストリーム、対局の受諾、時計の換算、切断からの再接続を再実装する費用に対して、minase側に得られる利点がないため棄却した。Lishogi-Botの改変も、上流の更新へ追従する費用が増えるため行わない。 |
 | 配備 | Lishogi-Botとminaseを1つのDockerイメージにまとめ、compose定義で起動する。配備一式はminaseとは別のリポジトリ`minase-lishogi-bot`に置く。minaseはUSIエンジンとして呼ばれる側であり、本リポジトリにlishogi接続の設定や手順を置く理由がないためである。Lishogi-Botが固定する依存パッケージはPython 3.11で検証されているので、イメージの基底をpython:3.11に固定し、運用機のPython版に依存しない。運用機にPythonの仮想環境とRustのツールチェーンを置いてリポジトリの外でLishogi-Botを動かす案は、運用機ごとに環境が変わり、エンジンと設定の組合せを再現できないため棄却した。 |
-| エンジンの指定 | `--protocol usi --rules lishogi`を必須とする。他の規則セットでの公開対局は、lishogiの裁定との互換性を保証しないため行わない。Lishogi-Botの`engine_options`は使えない。`engine_options`を与えるとLishogi-Botは起動コマンドを引数つきのリストのまま`shell=True`で`Popen`に渡すので、引数はシェルの位置引数になってエンジンへ届かず、`--protocol`を欠いたminaseは直ちに終了する（engine_wrapper.py `create_engine`、engine_ctrl/usi.py `open_process`。イメージ内で再現を確認した。[ブリッジ経由のエンジン起動は設定どおりに起動されることを実際に確かめる](../lessons/verify-bridge-launch-path.md)）。このため、引数を固定したシェルスクリプト`minase-lishogi`（`minase-lishogi-bot`リポジトリ）をイメージへ入れ、`engine.name`にそれを指定する。 |
+| エンジンの指定 | `--protocol usi --rules lishogi`を必須とする。他の規則セットでの公開対局は、lishogiの裁定との互換性を保証しないため行わない。Lishogi-Botの`engine_options`は使えない。`engine_options`を与えるとLishogi-Botは起動コマンドを引数つきのリストのまま`shell=True`で`Popen`に渡すので、引数はシェルの位置引数になってエンジンへ届かず、`--protocol`を欠いたminaseは直ちに終了する（engine_wrapper.py `create_engine`、engine_ctrl/usi.py `open_process`。イメージ内で再現を確認した。[ブリッジ経由のエンジン起動は設定どおりに起動されることを実際に確かめる](../../lessons/verify-bridge-launch-path.md)）。このため、引数を固定したシェルスクリプト`minase-lishogi`（`minase-lishogi-bot`リポジトリ）をイメージへ入れ、`engine.name`にそれを指定する。 |
 | エンジンバイナリ | `minase-lishogi-bot`のcompose定義がminase-guiと同じ方式でGitHubの`minase.git`を名前付きビルド文脈として渡し、ビルド時にデフォルトブランチ（master）の最新コミットを取得してイメージ内でビルドする。masterは棋力向上の段階が完了した状態を表すので、これで公開運用のエンジンは段階の完了時点に固定される。ビルド時点のコミットは`git ls-remote`で確かめて運用記録に残す。作業ツリーをビルド文脈にすると開発中の変更が公開対局へ混入するため、ローカルのディレクトリをビルド文脈にしない。 |
 | 反復裁定の差 | R1の定義と実装をscalashogiに合わせて訂正する仕様変更を行う。差をUSI層で吸収する案（終局後の`position`を許容する）は、規則の曖昧さをコード側で補わないchu-shogi.mdの方針と、暗黙のフォールバックを置かない方針に反するため棄却した。差を放置する案は、minaseが先に終局と判断した対局で`bestmove`を返せず時間切れ負けになるため棄却した。詳細は「反復裁定の整合」の節に記す。 |
 | R1訂正の採否判定 | SPRTの対象外とし、利用者の裁定で採用する。理由は「反復裁定の整合」の節に記す。 |
 | 公開の順序 | 非レート対局だけを受け付ける段階を先に置き、異常0件を確認してからレート対局を有効にする。Lishogi-Botには挑戦者を限定する設定がないため、非レート段階でも不特定の相手と対局する。 |
 | 認証トークン | 環境変数`LISHOGI_BOT_TOKEN`で渡し、設定ファイルにもリポジトリにも書かない。 |
 | 同時対局数 | 1とする。複数対局は探索スレッドと置換表を対局間で奪い合い、時間切れの原因になるためである。 |
-| ponder | 有効にする。minaseはponder（相手の手番中に先読みする機能）を実装しており、`bestmove`に予想手を付け、`go ponder`と`ponderhit`に対応する。`USI_Ponder`は宣言せず、Lishogi-Botも送らない。ブリッジは、中将棋の先読みの局面と的中の判定、および秒読みの消化中の`go ponder`の時計引数を直したフォークstepney141/lishogi-botを固定して使う。先読みの間も`Threads`の数だけCPUを使うので、コンテナのCPU数は「`Threads`×同時対局数」を下回らないようにする。固定コミット、minase、または設定を変えたときは、`minase-lishogi-bot`の`ponder_check.py`をイメージの中で実行して通信を確かめる。設計と測定は[USI先読み](archived/ponder.md)が所有する。 |
+| ponder | 有効にする。minaseはponder（相手の手番中に先読みする機能）を実装しており、`bestmove`に予想手を付け、`go ponder`と`ponderhit`に対応する。`USI_Ponder`は宣言せず、Lishogi-Botも送らない。ブリッジは、中将棋の先読みの局面と的中の判定、および秒読みの消化中の`go ponder`の時計引数を直したフォークstepney141/lishogi-botを固定して使う。先読みの間も`Threads`の数だけCPUを使うので、コンテナのCPU数は「`Threads`×同時対局数」を下回らないようにする。固定コミット、minase、または設定を変えたときは、`minase-lishogi-bot`の`ponder_check.py`をイメージの中で実行して通信を確かめる。設計と測定は[USI先読み](ponder.md)が所有する。 |
 | 秒読みの回数 | 秒読みつきの対局を受け付け、minaseは秒読みを1回として扱う。Lishogi-Botは秒読みの回数を挑戦の受諾判定にもUSIにも使わないため、minaseは回数を知り得ない。回数が実際には複数あっても、1回と仮定した予算は実際の上限を超えないので、安全側に働く。 |
 | 時間制御の受付範囲 | 超早指し（ultraBullet、bullet）と通信対局は受け付けない。持ち時間が短い対局では、Lishogi-Botが引く固定の余裕と通信遅延が1手あたりの思考時間を上回り、実力と無関係な時間切れが増えるためである。受け付ける下限と秒読みの上限は運用パラメータであり、設定ファイルで変える。 |
 
@@ -93,7 +94,7 @@ lishogiの全棋譜との照合（2026年8月26日、GitHub issue #5）で現存
 したがってlishogiの裁定条件を満たす局面は必ずminaseの裁定条件も満たし、lishogiが裁定する局面ではminaseも同じ手か、それ以前の手で必ず裁定している。
 逆に、lishogiが裁定しないままminaseだけが先に裁定する場合があり、この場合だけが問題になる。
 minaseが先に終局と判断すると、`Engine`は`Finished`になり、lishogiが対局を続けて次に送る`position`は終局後の着手を含むため拒否される。
-拒否後の`go`は[外部対局接続](archived/engine-connectivity.md)の契約どおり`bestmove`を返さず、Lishogi-Botは`bestmove`を待ち続けて時間切れになる。
+拒否後の`go`は[外部対局接続](engine-connectivity.md)の契約どおり`bestmove`を返さず、Lishogi-Botは`bestmove`を待ち続けて時間切れになる。
 
 ### 取り込み方
 
@@ -140,8 +141,8 @@ lishogiへの配備一式は、別リポジトリ`minase-lishogi-bot`（本リ�
 minase本体はUSIエンジンとして呼ばれる側であり、lishogi接続の知識を持たない。
 本設計書がminase側に求めるのは、`--protocol usi --rules lishogi`で起動されたときにLishogi-Botの送信系列で対局を進められることと、lishogiの裁定と一致することだけである。
 
-`minase-lishogi-bot`のcompose定義は、GitHubのminaseのmasterをビルド文脈にするので、作業ツリーの未コミットの変更はイメージへ入らない（[長時間の生成は生成コミットを固定したworktreeで実行する](../lessons/pin-generation-binary-to-worktree.md)と同じ趣旨）。
-ラッパーが必要なのは、Lishogi-Botの`engine_options`が起動引数をエンジンへ届けないためである（「設計判断」の節、[ブリッジ経由のエンジン起動は設定どおりに起動されることを実際に確かめる](../lessons/verify-bridge-launch-path.md)）。
+`minase-lishogi-bot`のcompose定義は、GitHubのminaseのmasterをビルド文脈にするので、作業ツリーの未コミットの変更はイメージへ入らない（[長時間の生成は生成コミットを固定したworktreeで実行する](../../lessons/pin-generation-binary-to-worktree.md)と同じ趣旨）。
+ラッパーが必要なのは、Lishogi-Botの`engine_options`が起動引数をエンジンへ届けないためである（「設計判断」の節、[ブリッジ経由のエンジン起動は設定どおりに起動されることを実際に確かめる](../../lessons/verify-bridge-launch-path.md)）。
 
 ### 対局進行
 
@@ -164,7 +165,7 @@ lishogiの秒読みは複数回（periods）を持ち得るが、Lishogi-Botは�
 
 サーバの時間切れ判定は、minaseが`bestmove`を出してからLishogi-Botが着手をHTTPで送り、サーバが受け取るまでの遅延を含む。
 そのため、エンジン内部の予算が受信した残り時間の内側に収まることだけでは不十分であり、対局イベントの受信からサーバの着手受理までを端到端で測り、最小の余裕を記録する。
-測定は、Lishogi-Botの詳細ログから`go`の引数、`bestmove`の時刻、および着手送信の時刻を取り出し、lishogi側の時計と突き合わせて行う（[時間管理を変える前に保存記録から時計を再構成する](../lessons/reconstruct-clock-from-match-records.md)）。
+測定は、Lishogi-Botの詳細ログから`go`の引数、`bestmove`の時刻、および着手送信の時刻を取り出し、lishogi側の時計と突き合わせて行う（[時間管理を変える前に保存記録から時計を再構成する](../../lessons/reconstruct-clock-from-match-records.md)）。
 余裕が不足して時間切れが起こる場合は、`move_overhead`を増やして対処せず、本マイルストーンを待機中にして時間管理側を修正する。
 
 ### 開始局面
@@ -228,5 +229,5 @@ chu-shogi.md第31条のR1へ前提条件を追記し、`crates/minase-core/src/g
 - TheYoBots/Lishogi-Bot（lishogi Bot APIとUSIエンジンのブリッジ、コミット17c16bc、2024年10月26日）。設定の雛形`config.yml.default`、認証トークンの環境変数による上書き`config.py`、エンジンの起動引数の組み立て`engine_wrapper.py`、時計の換算`lishogi-bot.py`の`adjust_game_time`と`play_midgame_move`、`go`の組み立て`engine_ctrl/usi.py`、エンジンの起動と終了`play_game`、変種通知`set_variant_options`、途中局面の手番判定`model.py`を参照した。<https://github.com/TheYoBots/Lishogi-Bot>
 - WandererXII/scalashogi（lishogiサーバの規則ライブラリ、コミット9a1c2c3、2026年3月18日）。反復裁定の前提条件`History.scala`の`isRepetition`、履歴の更新`Situation.scala`、および不可逆手の定義`variant/Chushogi.scala`の`isIrreversible`を参照した。<https://github.com/WandererXII/scalashogi>
 - GitHub issue #5。lishogiの全棋譜をminaseで再生して差異を確認した記録。反復裁定の前提条件の差と実例3局はここで判明した。
-- [docs/research/protocols/usi-lishogi.md](../research/protocols/usi-lishogi.md)。USIの仕様、lishogi系の表記、およびLishogi-Botの接続経路の調査記録。
-- [外部対局接続](archived/engine-connectivity.md)。Lishogi-Bot経路の対局進行の契約。
+- [docs/research/protocols/usi-lishogi.md](../../research/protocols/usi-lishogi.md)。USIの仕様、lishogi系の表記、およびLishogi-Botの接続経路の調査記録。
+- [外部対局接続](engine-connectivity.md)。Lishogi-Bot経路の対局進行の契約。

@@ -84,7 +84,7 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 | 共通UI部品 | `stepney141/minase-chushogi-ui`（公開） | 盤、棋譜、評価値グラフ、探索情報などのフレームワーク非依存TypeScript部品、CSS、および駒SVG |
 | ブラウザ対局アプリ | `stepney141/minase-chushogi-wasm`（公開） | インストール不要の入門用・モバイル用WebAssembly対局アプリ |
 | 開発用Webランチャー | `stepney141/minase-gui`（非公開） | Dockerおよび手元開発確認用のブラウザGUI。一般向け公開の対象外 |
-| オンラインBot配備 | `stepney141/minase-lishogi-bot`（別管理） | lishogi上のBotアカウント運用一式 |
+| オンラインBot配備 | `stepney141/minase`（`tools/lishogi-bot/`、公開） | lishogi上のBotアカウント専用ブリッジとDocker配備一式 |
 
 ### 共通の用語
 

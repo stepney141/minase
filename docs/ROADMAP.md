@@ -35,7 +35,7 @@
 | 棋力向上段階1 | [plans/archived/strength-stage1.md](plans/archived/strength-stage1.md) | 完了（一部不採用） | 2026年9月2日 |
 | 棋力向上段階2 | [plans/archived/strength-stage2.md](plans/archived/strength-stage2.md) | 完了（採用） | 2026年9月4日 |
 | 棋力測定の所要時間削減 | [plans/archived/match-cost-reduction.md](plans/archived/match-cost-reduction.md) | 完了（採用） | 2026年9月4日 |
-| lishogi Bot接続 | [plans/lishogi-bot.md](plans/lishogi-bot.md) | 進行中 | ― |
+| lishogi Bot接続 | [plans/archived/lishogi-bot.md](plans/archived/lishogi-bot.md) | 中断 | 2026年12月21日 |
 | 棋力向上段階3 | [plans/archived/strength-stage3.md](plans/archived/strength-stage3.md) | 完了（一部不採用） | 2026年9月5日 |
 | 棋力向上段階4 | [plans/archived/strength-stage4.md](plans/archived/strength-stage4.md) | 完了（一部不採用） | 2026年9月6日 |
 | 棋力向上段階5 | [plans/archived/strength-stage5.md](plans/archived/strength-stage5.md) | 完了（一部不採用） | 2026年9月7日 |
@@ -195,7 +195,7 @@
 | AlphaZero型探索のネットの学習に短期の価値とソフト方策の補助ヘッドを足して比べる | [plans/zero-short-term-value-head.md](plans/zero-short-term-value-head.md) | 起案 | |
 | AlphaZero型探索のネットの学習に残り手数ヘッドを補助目標として足して比べる | [plans/zero-moves-left-head.md](plans/zero-moves-left-head.md) | 起案 | |
 | 対局用MCTSで、ネットが予測した価値の誤差に応じて葉の評価に重みを付ける | [plans/mcts-uncertainty-weighting.md](plans/mcts-uncertainty-weighting.md) | 起案 | |
-| lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合 | [plans/lishogi-bot-bridge.md](plans/lishogi-bot-bridge.md) | 起案 | |
+| lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合 | [plans/archived/lishogi-bot-bridge.md](plans/archived/lishogi-bot-bridge.md) | 完了（採用） | 2026年12月21日 |
 
 ## 現在地
 
@@ -299,8 +299,6 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 
 ### 配備
 
-- [lishogi Bot接続](plans/lishogi-bot.md)は進行中であり、反復規則R1の整合と配備物の作成を終えて公開運用に入っている。公開運用機`ryzen0`のBotはcrates.ioのminase 3.7.0とHugging Face Hubから取得するA型と直接出力を組み合わせたネット`546d2085`（[駒位置表の補正量の再推定](plans/archived/nnue-fit-correction.md)）で稼働しており、開発用GUIはminase 3.6.0と世代反復の第3世代であるA型ネット`41502087`を使う。ネットだけを替えるときはエンジンの[リリース](guides/release.md)を要さず、配備一式での指定だけを差し替える。別リポジトリと上流ブリッジを前提とする残りの作業は、後継の[lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合](plans/lishogi-bot-bridge.md)への切り替え完了時に達成状況を整理したうえで、中断として閉じて設計書を凍結する。
-- [lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合](plans/lishogi-bot-bridge.md)は2026年12月21日に起案した段階であり、利用者の着手指示を待っている。別リポジトリで管理していた上流Lishogi-Botのフォークと配備用リポジトリを廃止し、lishogiの中将棋対局ストリームの中継とUSIプロセス制御に必要な最小限の専用ブリッジをPython 3.11の標準ライブラリだけで新規実装して、Docker配備一式および自動テストごと本リポジトリの`tools/lishogi-bot/`へ統合する（2026年12月21日の利用者の決定）。相手の手番中に減算が止まるサーバ通知に基づく秒読みの時計段階の追跡とフィッシャー加算の換算、自分の着手が反映された通知に基づく先読みと探索停止時の応答回収を待つ直列制御、評価値による投了の中継、および予定時刻を優先する通信対局の定期再接続を、仕様から期待値を先に定めるテストと実対局のストリーム記録の再生で検証してCIへ組み込む。そのうえで`ryzen0`の本番コンテナを切り替え、公開対局での異常0件を確認した後に[lishogi Bot接続](plans/lishogi-bot.md)を中断として凍結する。着手の前提になる未完了の計画はない。
 - [XBoardでの人間対局に向けたCECP機能追加と文書整備](plans/cecp-xboard-human-play.md)は起案の段階であり、利用者の着手指示を待っている。Chess Engine Communication Protocol（CECP）アダプターの状態機械と駆動部を分離したうえで、2段階移動の1行`move`送信、`feature highlight=1`と同一升1レグ表記による「じっと」のマウス入力、開始局面と着手列の再生による手戻し（`undo`と`remove`）、および`post`と`nopost`による思考出力を実装し、操作手引き`docs/guides/cecp-xboard.md`を新設する。着手の前提になる作業はない。
 - [中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](plans/desktop-distribution.md)および配下の6トラックは2026年12月18日に起案した段階であり、利用者の承認と着手指示を待っている。内訳は、[トラック0：技術構成の確定と事前検証](plans/desktop-architecture-verification.md)、[トラック1：クロスプラットフォーム配布バイナリ整備](plans/cross-platform-binary-release.md)、[トラック2：デスクトップアプリ基盤と最初の公開版](plans/desktop-app-mvp.md)、[トラック3：棋譜編集・検討・解析・対局操作の充実](plans/desktop-app-study-and-play.md)、[トラック4：エンジン管理・連続対局・カスタマイズ](plans/desktop-app-engines-and-customization.md)、および[トラック5：定跡と外部棋譜連携](plans/desktop-app-book-and-interchange.md)である。一般向けデスクトップアプリは、Rust＋WebView基盤のTauri v2と共通UI部品`minase-chushogi-ui`を用い、本リポジトリ内の`apps/desktop/`（ルートCargoワークスペースから分離した単一リポジトリ構成）に構築する。開発用の`minase-gui`は非公開のまま残す。エンジン単体バイナリは、やねうら王のリリース構成を参考にWindows、macOS、およびLinux向けの汎用64ビット、拡張命令AVX2、およびARM64を含む計9系統を自動生成して下書きリリースへ添付し、確認後に手動公開する手順を整備する。一方、アプリへ同梱する`minase`の組み込み方式（単一バイナリ内包か、外部実行ファイル同梱のTauri sidecarか）は、トラック0の実機検証とCI検証で確定する。トラック0とトラック1には着手の前提になる未完了の計画がない。
 

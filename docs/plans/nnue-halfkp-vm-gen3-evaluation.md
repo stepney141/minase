@@ -86,7 +86,7 @@ A型のPSQTと第1層は王駒の升と他駒の升の相対関係を入力に�
 - 診断の基準にする固定重み`crates/minase/nets/pst.bin`（MNPT版3のPSTとFM）および静的回帰の固定局面集合`data/audits/gen3-network-against-v2-6-0-2026-12-06/`を使用する。
 
 第2に、作業機（Intel Core Ultra 7 265KFの20物理コア・物理メモリ30.9 GiB・NVIDIA GeForce RTX 3060 Ti 8 GiB・内蔵NVMe SSD）の資源制約と常駐負荷に留意する必要がある。
-作業機ではオンライン対局用ボット`minase-lishogi-bot`が探索スレッド4・置換表`USI_Hash = 2048 MB`・最大同時対局数2で稼働しており、置換表だけで約4 GiB、実行ファイル等を含めると約4.5 GiBのメモリと最大8スレッドを消費する（[`minase-lishogi-bot/config.yml`](../../minase-lishogi-bot/config.yml)）。
+作業機ではオンライン対局用ボット`minase-lishogi-bot`が探索スレッド4・置換表`USI_Hash = 2048 MB`・最大同時対局数2で稼働しており、置換表だけで約4 GiB、実行ファイル等を含めると約4.5 GiBのメモリと最大8スレッドを消費する（数値は起案時の旧配備設定`minase-lishogi-bot/config.yml`によるものであり、単一リポジトリへの統合後の配備設定は[`tools/lishogi-bot/config.toml`](../../tools/lishogi-bot/config.toml)にある）。
 そのため、[重い計算の前の負荷確認教訓](../lessons/check-running-measurements-before-cpu-load.md)と[メモリ上限制約の教訓](../lessons/cap-memory-of-work-beside-a-running-match.md)に従い、学習には`systemd-run --user --scope`で`MemoryMax`と`MemorySwapMax=0`を課し、物理コア数20と実メモリ30.9 GiBからBot分を除いた余裕の範囲へスレッド数と同時対局数を収める。
 具体的には、学習時は空き物理コア数12に合わせた`--threads 12`およびBot分と合わせて約22.5 GiBとなる`MemoryMax=18G`を基準にする。
 対局時は、過去の[動作確認記録](../measurements/nnue-tatara-framework-and-halfkp-vm/nnue-tatara-framework-and-halfkp-vm-halfkp-vm-check.md)が示したとおり、HalfKP_vmのSimpleネットを読むプロセスは`USI_Hash = 256 MB`で最大常駐メモリ（以下、RSS）約1.42 GiBに達する見込みである。

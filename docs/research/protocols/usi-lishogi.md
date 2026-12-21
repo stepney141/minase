@@ -169,6 +169,16 @@ Lishogi-Botは`usinewgame`を送信しない（engine_ctrl/usi.pyに当該コマ
 
 `go`の時間引数（`btime`、`wtime`、`byoyomi`など）はブリッジが対局条件から生成し、`config.yml`の`go_commands`節で`nodes`、`depth`、`movetime`の上書きもできる［B1: config.yml.default］。
 
+### 本リポジトリ内の専用ブリッジへの移行（2026年12月21日追記）
+
+2026年12月21日の設計判断記録（ADR）である[専用ブリッジ統合のADR](../../adr/implement-an-in-tree-python-bridge-for-lishogi-bot.md)により、`minase`の公開Bot運用は`TheYoBots/Lishogi-Bot`のフォークから本リポジトリ内の`tools/lishogi-bot/`に置いたPython 3.11標準ライブラリ製の専用ブリッジへ移行した。
+専用ブリッジの仕様は`tools/lishogi-bot/lishogi_bot/`の各モジュールのdocコメントが定め、上の`Lishogi-Bot`の挙動とは次の点で異なる。
+
+- `subprocess.Popen`へ`shell=False`で引数リスト`[engine_path, "--protocol", "usi"]`を直接渡して起動するため、引数を固定するシェルスクリプトの起動ラッパーを使わない。
+- ハンドシェイクの完了後に対局開始通知`usinewgame`を1回送り、評価ネットのSHA-256を通知する`info string network_sha256`と`readyok`の両方を検証してから対局に入る。
+- 相手の手番中に停止している自分の時計（またはBot APIの秒読み欄`byo`を上回る自分の残り時間）からメイン持ち時間段階か秒読み段階かを追跡し、メイン持ち時間段階では`byo`や`move_overhead`を差し引かずにイベント受信後の経過時間だけを控除して残り時間と`byoyomi`を分離したまま`minase`へ渡す（[秒読み段階追跡のADR](../../adr/track-lishogi-byoyomi-phase-from-stopped-clocks-for-usi-time-conversion.md)）。
+- 対局ストリームの切断時には進行中の探索を直ちに無効化して`stop`で`bestmove`を回収し、通信失敗やHTTP 5xx/429で成否不明になった着手のHTTP POSTは、再接続直後の対局全体の通知イベント`gameFull`で未反映を確認したときに限り1回まで再送する（[切断時失効とPOST照合のADR](../../adr/revoke-bot-searches-on-stream-disconnect-and-reconcile-uncertain-posts-via-gamefull.md)）。
+
 ## minase現行parse_sfenとの照合
 
 ### 一致している点

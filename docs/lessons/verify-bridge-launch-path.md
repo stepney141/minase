@@ -18,4 +18,4 @@ Dockerイメージの中でブリッジの`create_engine`を呼ぶと、minase�
 
 ## 出典
 
-[lishogi Bot接続](../plans/lishogi-bot.md)のフェーズ2で、Dockerイメージの起動確認中に発見した（2026年9月12日）。
+[lishogi Bot接続](../plans/archived/lishogi-bot.md)のフェーズ2で、Dockerイメージの起動確認中に発見した（2026年9月12日）。
