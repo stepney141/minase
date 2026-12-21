@@ -18,7 +18,7 @@ use crate::graph::{Ply, Stage, Stop, Visits};
 use crate::puzzle::{Puzzle, parse_position};
 use crate::resources::Memory;
 use crate::upper;
-use crate::verify::{Claim, Rejection, Sharing, Verifier, WalkOptions};
+use crate::verify::{Claim, Rejection, Sharing, Verifier, WalkOptions, WitnessRule};
 
 mod comparison;
 pub use comparison::{ExitCounts, ProbeRequest, count_exits, start_probe};
@@ -329,6 +329,8 @@ impl Session {
 
     pub fn problem_id(&self) -> ProblemDigest { self.problem_id }
 
+    pub fn witness_rule(&self) -> WitnessRule { self.verifier.witness_rule() }
+
     // The bounded generator does not need the graph witnesses. It still
     // checks the binding independently from the checker that replays them.
     pub fn check_problem_headers(&self, dir: &Path, manifest: &Manifest) -> Result<(), Error> {
@@ -362,6 +364,7 @@ pub struct CheckRequest { pub number: u64 }
 pub struct CheckResponse {
     pub ok: bool,
     pub diagnostic: bool,
+    pub witness_rule: WitnessRule,
     pub vm_hwm_kib: u64,
     pub error: Option<String>,
 }

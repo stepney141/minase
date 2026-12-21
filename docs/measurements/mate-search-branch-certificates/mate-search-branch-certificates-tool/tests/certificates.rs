@@ -450,6 +450,35 @@ fn ordinary_bounded_does_not_treat_a_missing_upper_record_as_diagnostics() {
 }
 
 #[test]
+fn durable_runs_reject_missing_or_wrong_checker_witness_rule_without_advancing_the_manifest() {
+    let work = Dir::new();
+    let (puzzle, upper) = scenario(&work, false);
+    let dir = work.0.join("checker-rules");
+    succeeded(&init(&dir, &puzzle, &upper));
+    let path = dir.join("manifest.json");
+    let before = fs::read(&path).unwrap();
+    let checker = work.0.join("incompatible-checker");
+    for (rule, error) in [
+        (None, "missing field `witness_rule`"),
+        (Some("ply"), "checker witness rule mismatch: expected line-reach, got ply"),
+    ] {
+        let mut reply = serde_json::json!({"ok":true,"diagnostic":false,"vm_hwm_kib":1,"error":null});
+        if let Some(rule) = rule { reply["witness_rule"] = serde_json::json!(rule); }
+        fs::write(&checker, format!("#!/bin/sh\ntest \"$1\" = serve || exit 2\nprintf '%s\\n' '{reply}'\n")).unwrap();
+        fs::set_permissions(&checker, fs::Permissions::from_mode(0o700)).unwrap();
+        // For bounded, the query path can exist without being a working query:
+        // neither generator should begin a trial with this checker.
+        for mode in ["all", "bounded"] {
+            let result = if mode == "all" { run(&dir, &checker) }
+                else { bounded_command(&dir, &checker, &checker).output().unwrap() };
+            assert_eq!(fs::read(&path).unwrap(), before, "{mode}, {rule:?}: {result:?}");
+            assert!(!result.status.success(), "{mode}, {rule:?}: {result:?}");
+            assert!(String::from_utf8_lossy(&result.stderr).contains(error), "{mode}, {rule:?}: {result:?}");
+        }
+    }
+}
+
+#[test]
 fn bounded_completes_an_incomplete_graph_round_and_keeps_its_query_provenance() {
     let work = Dir::new();
     let (puzzle, upper) = scenario(&work, false);
@@ -544,19 +573,20 @@ fn probe_reconstructs_the_recorded_prefix_without_changing_any_file() {
     let own = manifest.certificates.iter().find(|cert| {
         cert.branch.ply == ply && cert.branch.departure.0 == mate_search_branch_certificates_tool::puzzle::csv_move(mv).unwrap()
     }).unwrap().number;
-    let attempt = |cutoff: u64| {
+    let attempt = |cutoff: u64, rule: Option<&str>| {
         let mut command = Command::new(GEN);
         command.args(["probe", "--cert-dir"]).arg(&dir).args(["--checker", CHECKER,
             "--upto", &cutoff.to_string(), "--ply", &ply.to_string(), "--move", mv]);
+        if let Some(rule) = rule { command.args(["--witness-rule", rule]); }
         command.env("TMPDIR", &work.0).args(["--strategy", "pn", "--exit", "timed", "--sharing", "exits",
             "--reply-hints", "line-and-checked", "--finite-window", "12", "100000", "10000"]).output().unwrap()
     };
     // Its own proof is present, but it was not part of the original prefix.
     assert!(own > upto);
-    let own_in_prefix = attempt(own);
+    let own_in_prefix = attempt(own, None);
     assert!(!own_in_prefix.status.success(), "{own_in_prefix:?}");
     assert!(String::from_utf8_lossy(&own_in_prefix.stderr).contains("OwnProof"), "{own_in_prefix:?}");
-    let output = attempt(upto);
+    let output = attempt(upto, None);
     succeeded(&output);
     let replay: Value = serde_json::from_slice(&output.stdout).unwrap();
     for key in ["ply", "move", "result", "reason", "vertices", "visits"] {
@@ -569,6 +599,18 @@ fn probe_reconstructs_the_recorded_prefix_without_changing_any_file() {
     assert_eq!(replay["manifest_certificate_count"], manifest.certificates.len());
     assert_eq!(replay["problem_sha256"], manifest.problem_sha256);
     assert_eq!(replay.get("pn_reply_order"), Some(&Value::Null), "this probe runs retro");
+
+    // The finite prefix and trial give the same result and checked keys.
+    // Ply does not use line-reach summaries after replay, so it must not
+    // retain their allocation in the trial budget.
+    let with_reach = attempt(upto, Some("line-reach"));
+    succeeded(&with_reach);
+    let with_reach: Value = serde_json::from_slice(&with_reach.stdout).unwrap();
+    for key in ["result", "vertices", "visits"] {
+        assert_eq!(replay[key], with_reach[key], "{key}");
+    }
+    let bytes = |row: &Value| row["resources"]["verifier_bytes"].as_u64().unwrap();
+    assert!(bytes(&replay) < bytes(&with_reach), "ply={} line-reach={}", bytes(&replay), bytes(&with_reach));
     assert_eq!(contents(), before);
 }
 
@@ -586,7 +628,7 @@ fn probe_fails_if_its_independent_checker_rejects_the_candidate() {
     fs::write(&reject, r#"#!/bin/sh
 test "$1" = probe && test -s "$3" || exit 2
 cat >/dev/null
-printf '%s\n' '{"ok":false,"diagnostic":false,"vm_hwm_kib":1,"error":"rejected test certificate"}'
+printf '%s\n' '{"ok":false,"diagnostic":false,"witness_rule":"ply","vm_hwm_kib":1,"error":"rejected test certificate"}'
 exit 1
 "#).unwrap();
     fs::set_permissions(&reject, fs::Permissions::from_mode(0o700)).unwrap();
@@ -597,7 +639,9 @@ exit 1
             "--exclude-dependents", "--strategy", "pn", "--finite-window", "12", "100000", "10000"])
         .env("TMPDIR", &work.0).output().unwrap();
     assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("rejected test certificate"), "{output:?}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("independent checker rejected internally checked comparison certificate"), "{output:?}");
+    assert!(error.contains("rejected test certificate"), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
 }
 

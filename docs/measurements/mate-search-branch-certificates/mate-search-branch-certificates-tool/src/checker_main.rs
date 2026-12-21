@@ -57,7 +57,7 @@ fn run(args: &[std::ffi::OsString], out: &mut impl Write) -> Result<ExitCode, Bo
             let manifest = Manifest::read(dir)?;
             let (mut session, _) = checker::start_probe(dir, &manifest, request, |_, _, _| Ok(()))?;
             let error = session.verify_trial(Path::new(candidate), request.branch).err().map(|error| error.to_string());
-            let response = response(manifest.upper.is_none(), error)?;
+            let response = response(manifest.upper.is_none(), session.witness_rule(), error)?;
             send(out, &response)?;
             return Ok(if response.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
@@ -103,12 +103,13 @@ fn run(args: &[std::ffi::OsString], out: &mut impl Write) -> Result<ExitCode, Bo
             session.replay(dir, &manifest, |_, _, _| Ok(()))?;
             drop(manifest);
             if serve {
-                send(out, &response(diagnostic, None)?)?;
+                let rule = session.witness_rule();
+                send(out, &response(diagnostic, rule, None)?)?;
                 for line in input.lines() {
                     let result = serde_json::from_str::<CheckRequest>(&line?)
                         .map_err(|error| error.to_string())
                         .and_then(|request| session.verify_temporary(dir, request.number).map_err(|error| error.to_string()));
-                    send(out, &response(diagnostic, result.err())?)?;
+                    send(out, &response(diagnostic, rule, result.err())?)?;
                 }
             } else {
                 let summary = session.summary(elapsed(start));
@@ -121,8 +122,8 @@ fn run(args: &[std::ffi::OsString], out: &mut impl Write) -> Result<ExitCode, Bo
     Ok(ExitCode::SUCCESS)
 }
 
-fn response(diagnostic: bool, error: Option<String>) -> io::Result<CheckResponse> {
-    Ok(CheckResponse { ok: error.is_none(), diagnostic, error,
+fn response(diagnostic: bool, witness_rule: WitnessRule, error: Option<String>) -> io::Result<CheckResponse> {
+    Ok(CheckResponse { ok: error.is_none(), diagnostic, witness_rule, error,
         vm_hwm_kib: process_kib(&std::fs::read_to_string("/proc/self/status")?, "VmHWM:")? })
 }
 

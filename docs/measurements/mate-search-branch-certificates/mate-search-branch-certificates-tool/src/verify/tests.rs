@@ -53,11 +53,22 @@ fn walk(
     refs: &[u64],
     replies: impl FnMut(&u8) -> Option<u8>,
 ) -> Check<u8, Rejection> {
-    let mut replies = replies;
+    walk_with_references(verifier, graph, ply, exit, claim, Some(refs), replies)
+}
+
+fn walk_with_references(
+    verifier: &Verifier<u8>,
+    graph: &Small,
+    ply: Ply,
+    exit: impl Fn(&u8) -> Option<Ply>,
+    claim: Claim,
+    refs: Option<&[u64]>,
+    mut replies: impl FnMut(&u8) -> Option<u8>,
+) -> Check<u8, Rejection> {
     verifier.walk(
         graph,
         &Branch { before: &graph.state(&0), departure: 0, ply, exit },
-        WalkOptions { references: Some(refs), record_references: true, ..WalkOptions::new(claim, 50) },
+        WalkOptions { references: refs, record_references: true, ..WalkOptions::new(claim, 50) },
         &mut Visits::new(100),
         |key| Ok(replies(key)),
         |_, _, _| Ok(()),
@@ -217,24 +228,28 @@ fn line_reach_adds_only_later_unconditional_witnesses_with_strictly_earlier_targ
 }
 
 #[test]
-fn line_reach_inherits_late_line_targets_across_references() {
-    let mut verifier = checked_line_exit(9, 5);
+fn line_reach_inherits_the_maximum_of_used_references_in_generation_and_replay() {
     let middle = Small(&[
         (Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]),
         (Defend, &[(3, To(4))]), (Attack, &[(4, To(1))]),
     ]);
-    let checked = walk(&verifier, &middle, 11, |_| None, Claim::Closed, &[1], |_| Some(3));
-    assert_eq!(checked.stats.references, [1]);
-    assert!(checked.stats.exit_targets.is_empty(), "P5 occurs only in the dependency");
-    assert_eq!(verifier.publish(checked.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
-    verifier.use_witness_rule(WitnessRule::LineReach);
+    let target = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]), (Defend, &[(3, Win)])]);
+    // Certificate 2 reaches P5 only through certificate 1. In generation
+    // its reference is discovered by taking the shared exit, not supplied.
+    for refs in [None, Some(&[1][..])] {
+        let mut verifier = checked_line_exit(9, 5);
+        verifier.use_witness_rule(WitnessRule::OFFICIAL);
+        let checked = walk_with_references(&verifier, &middle, 11, |_| None, Claim::Closed, refs, |_| Some(3));
+        assert_eq!(checked.stats.references, [1]);
+        assert!(checked.stats.exit_targets.is_empty(), "P5 occurs only in the dependency");
+        assert_eq!(verifier.publish(checked.result.unwrap(), 0, |_| Ok(())).1, Ok(()));
 
-    let new = Small(&[(Attack, &[(0, To(3))]), (Defend, &[]), (Attack, &[]), (Defend, &[(3, Win)])]);
-    let too_soon = walk(&verifier, &new, 5, |_| None, Claim::Closed, &[2], |_| None);
-    assert_eq!(too_soon.result.err(), Some(Rejection::MissingReply { ply: 5 }));
-    let later = walk(&verifier, &new, 6, |_| None, Claim::Closed, &[2], |_| None);
-    assert_eq!(later.result.map(|_| ()), Ok(()));
-    assert_eq!(later.stats.references, [2]);
+        let too_soon = walk(&verifier, &target, 5, |_| None, Claim::Closed, &[2], |_| None);
+        assert_eq!(too_soon.result.err(), Some(Rejection::MissingReply { ply: 5 }), "{refs:?}");
+        let later = walk(&verifier, &target, 7, |_| None, Claim::Closed, &[2], |_| None);
+        assert_eq!(later.result.map(|_| ()), Ok(()), "{refs:?}");
+        assert_eq!(later.stats.references, [2]);
+    }
 }
 
 #[test]
@@ -253,6 +268,16 @@ fn line_reach_preserves_an_ordinary_witness_with_a_timed_dependency() {
     // The proof's only line target is P5 through its share, but the
     // dependence on its earliest arrival prevents extending it to ply 7.
     assert_eq!(verifier.earliest_exit(&3, 7), None);
+    // At ply 7 a four-edge detour reaches D3 at ply 11. Its arrival is
+    // late enough, but a conditional witness from branch 11 cannot close it.
+    let detour = Small(&[
+        (Attack, &[(0, To(5))]), (Defend, &[]), (Attack, &[]), (Defend, &[]), (Attack, &[]),
+        (Defend, &[(5, To(6))]), (Attack, &[(6, To(7))]),
+        (Defend, &[(7, To(8))]), (Attack, &[(8, To(3))]),
+    ]);
+    let too_soon = walk(&verifier, &detour, 7, |_| None, Claim::Closed, &[2],
+        |&key| matches!(key, 5 | 7).then_some(key));
+    assert_eq!(too_soon.result.err(), Some(Rejection::MissingReply { ply: 11 }));
     assert_eq!(verifier.earliest_exit(&3, 11), Some(11));
     let at_original_ply = walk(&verifier, &graph, 11, |_| None, Claim::Closed, &[2], |_| None);
     assert_eq!(at_original_ply.result.map(|_| ()), Ok(()));
@@ -278,6 +303,31 @@ fn a_later_unconditional_witness_cannot_hide_a_conditional_reference() {
     let ordinary = walk(&verifier, &target, 11, |_| None, Claim::Closed, &[2], |_| None);
     assert_eq!(ordinary.result.map(|_| ()), Ok(()));
     assert_eq!(ordinary.stats.references, [2]);
+}
+
+#[test]
+fn line_reach_keeps_witness_numbers_aligned_after_witnessless_certificates() {
+    let mut verifier = Verifier::new(Sharing::Exits);
+    // A finite proof and an unused certificate number (a bounded proof or
+    // an excluded record) cannot supply witnesses, but still own their numbers.
+    let timed = Small(&[(Attack, &[(0, Safe)])]);
+    let proof = walk(&verifier, &timed, 1, |_| None, Claim::Through(6), &[], |_| None).result.unwrap();
+    assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    verifier.advance_without_witness().unwrap();
+    let to_five = Small(&[(Attack, &[(0, To(1))]), (Defend, &[(1, To(3))]),
+        (Defend, &[]), (Attack, &[])]);
+    let to_three = Small(&[(Attack, &[(0, To(2))]), (Defend, &[]),
+        (Defend, &[(1, To(3))]), (Attack, &[])]);
+    for (branch, graph, max) in [(9, &to_five, 5), (11, &to_three, 3)] {
+        let proof = walk(&verifier, graph, branch, |&key| (key == 3).then_some(max),
+            Claim::Closed, &[], |_| Some(1)).result.unwrap();
+        assert_eq!(verifier.publish(proof, 0, |_| Ok(())).1, Ok(()));
+    }
+    let rejected = walk(&verifier, &to_five, 4, |_| None, Claim::Closed, &[3], |_| None);
+    assert_eq!(rejected.result.err(), Some(Rejection::MissingReply { ply: 4 }));
+    let accepted = walk(&verifier, &to_three, 4, |_| None, Claim::Closed, &[4], |_| None);
+    assert_eq!(accepted.result.map(|_| ()), Ok(()));
+    assert_eq!(accepted.stats.references, [4]);
 }
 
 #[test]

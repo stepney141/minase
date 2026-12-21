@@ -252,6 +252,15 @@ impl<K: Eq + Hash> Verifier<K> {
 
     pub(crate) fn use_witness_rule(&mut self, rule: WitnessRule) { self.rule = rule; }
 
+    pub(crate) fn finish_probe_replay(&mut self, rule: WitnessRule) {
+        // The prefix must be checked with the official rule. Once only Ply
+        // will be used, no line-reach summaries are needed for the probe.
+        self.use_witness_rule(rule);
+        if rule == WitnessRule::Ply {
+            self.line_maxima = None;
+        }
+    }
+
     fn line_reach(&self, number: u64) -> Option<LineReach> {
         let index = usize::try_from(number.checked_sub(1)?).ok()?;
         self.line_maxima.as_ref()?.get(index).copied()

@@ -170,7 +170,6 @@ pub(crate) fn all(mut campaign: Campaign, visits: u64, vertices: usize, diagnost
     let selected = only_branches.as_deref().map(read_branch_list).transpose()?;
     let pending = pending(&manifest, &covered, round, reasons.as_ref(), selected.as_ref())?;
     let mut local = Session::start(&dir, &manifest, diagnostic)?;
-    let external = External::serve(&checker, &dir, diagnostic)?;
     let options = campaign.options;
     let mut hints = Hints::new();
     local.replay(&dir, &manifest, |previous, reply, _| {
@@ -185,7 +184,7 @@ pub(crate) fn all(mut campaign: Campaign, visits: u64, vertices: usize, diagnost
     let deadline = puzzle.deadline();
     campaign.validate_checkpoint_branches(deadline, pending.iter().map(|id| id.ply))?;
     let mut output = io::stdout().lock();
-    let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, None)?;
+    let mut run = RunLog::start(&dir, manifest, problem_id, &checker, diagnostic, None)?;
     for branch_id in pending {
         if reached_disk_limit(directory_bytes(&dir)?) {
             let mut row = json!({"result": "stopped", "reason": "disk_limit", "round": round,
@@ -232,10 +231,9 @@ pub(crate) fn bounded(args: &[OsString], diagnostic: bool) -> Result<()> {
     local.check_problem_headers(&dir, &manifest)?;
     let problem_id = local.problem_id();
     let (puzzle, _) = local.into_generation();
-    let external = External::serve(&checker, &dir, diagnostic)?;
     let covered = manifest.certificates.iter().map(|record| record.branch).collect();
     let pending = pending(&manifest, &covered, round, reasons.as_ref(), None)?;
-    let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, Some(settings.query_path()))?;
+    let mut run = RunLog::start(&dir, manifest, problem_id, &checker, diagnostic, Some(settings.query_path()))?;
     if pending.is_empty() {
         return run.external.finish();
     }
@@ -273,11 +271,12 @@ impl<'a> RunLog<'a> {
     fn start(
         dir: &'a Path,
         mut manifest: Manifest,
-        external: External,
         problem: ProblemDigest,
         checker: &Path,
+        diagnostic: bool,
         query: Option<&Path>,
     ) -> Result<Self> {
+        let external = External::serve(checker, dir, diagnostic)?;
         let execution = Execution {
             generator_sha256: sha256_file(&std::env::current_exe()?)?,
             checker_sha256: sha256_file(checker)?,
@@ -449,7 +448,7 @@ pub(crate) fn check_trial(
     let status = external.child.wait()?;
     let response: CheckResponse = serde_json::from_str(&line)
         .map_err(|error| format!("invalid comparison checker response ({error}): {line}"))?;
-    if status.success() != response.ok || response.diagnostic != diagnostic {
+    if status.success() != response.ok || response.diagnostic != diagnostic || response.witness_rule != request.witness_rule {
         return Err(format!("inconsistent comparison checker response ({status}): {line}").into());
     }
     if !response.ok {
@@ -508,6 +507,10 @@ impl External {
         let answer: CheckResponse = serde_json::from_str(&line).map_err(|error| format!("invalid checker response ({error}): {line}"))?;
         if !answer.ok || self.diagnostic != answer.diagnostic {
             return Err(format!("checker rejected proof or returned the wrong mode: {line}").into());
+        }
+        if answer.witness_rule != WitnessRule::OFFICIAL {
+            return Err(format!("checker witness rule mismatch: expected {}, got {}",
+                WitnessRule::OFFICIAL.code(), answer.witness_rule.code()).into());
         }
         self.hwm = answer.vm_hwm_kib;
         Ok(())

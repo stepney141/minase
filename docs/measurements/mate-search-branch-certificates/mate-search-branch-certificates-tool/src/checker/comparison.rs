@@ -2,7 +2,6 @@
 //! intact, including the gaps left by removing dependents.
 
 use super::*;
-use crate::verify::WitnessRule;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -41,7 +40,7 @@ pub fn start_probe(
     // Each proof can use only its declared predecessors, so old proofs whose
     // predecessors already qualify under Ply keep the same traversal.
     session.replay_records(dir, records, &excluded, observe)?;
-    session.verifier.use_witness_rule(request.witness_rule);
+    session.verifier.finish_probe_replay(request.witness_rule);
     Ok((session, excluded))
 }
 
