@@ -23,8 +23,8 @@ from lishogi_bot.http_client import (
     HttpClientError, LishogiHttpClient, _StreamStop, compute_backoff_seconds, redact_secrets,
 )
 from lishogi_bot.types import (
-    AccountInfo, ChallengeCanceledEvent, ChallengeEvent, GameFullEvent, GameStateEvent,
-    parse_account, parse_game_stream_event, parse_stream_event,
+    AccountInfo, ChallengeCanceledEvent, ChallengeEvent, GameFinishEvent, GameFullEvent,
+    GameStartEvent, GameStateEvent, parse_account, parse_game_stream_event, parse_stream_event,
 )
 from lishogi_bot.usi_process import UsiLineEvent, UsiProcess
 
@@ -427,7 +427,17 @@ def _run_bot(config, token, log_dir, log):
                     event = None if data is None else parse_stream_event(data)
                     if event is not None:
                         stream.attempt = 0
-                        log(f"connection_id={generation} event={type(event).__name__}")
+                        if isinstance(event, GameStartEvent):
+                            log(
+                                f"connection_id={generation} event=GameStartEvent game_id={event.game_id} "
+                                f"has_moved={event.has_moved} is_my_turn={event.is_my_turn} seconds_left={event.seconds_left}"
+                            )
+                        elif isinstance(event, GameFinishEvent):
+                            log(f"connection_id={generation} event=GameFinishEvent game_id={event.game_id}")
+                        elif isinstance(event, (ChallengeEvent, ChallengeCanceledEvent)):
+                            log(f"connection_id={generation} event={type(event).__name__} challenge_id={event.challenge_id}")
+                        else:
+                            log(f"connection_id={generation} event={type(event).__name__}")
                         if challenge_wait is not None and isinstance(event, ChallengeEvent):
                             deferred_challenge_events.append(event)
                         elif challenge_wait is not None and isinstance(event, ChallengeCanceledEvent):
@@ -470,6 +480,7 @@ def _run_bot(config, token, log_dir, log):
 
             for action in actions:
                 if isinstance(action, SpawnWorkerAction):
+                    log(f"spawn game_id={action.game_id} mode={action.mode.value}")
                     events = queue.Queue()
                     workers[action.game_id] = (_start(worker, action, events), events)
                 elif isinstance(action, (AcceptChallengeAction, DeclineChallengeAction)):
