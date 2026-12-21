@@ -98,6 +98,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年9月12日 [置換表の記録手がないノードを1だけ浅く読む](archive/reduce-depth-by-one-without-tt-move.md)（置き換え済み）
 - 2026年9月12日 [置換表を1スロット1エントリの直接マップのまま保つ](keep-transposition-table-direct-mapped.md)
 - 2026年9月12日 [静的評価を置換表に保存しない](archive/do-not-store-static-eval-in-tt.md)（置き換え済み）
+- 2026年9月12日 [規則コードR1の反復の前提条件を審判層でscalashogiに合わせ、USI層での吸収とGSPRTを行わない](align-r1-repetition-with-scalashogi-twelve-reversible-ply-prerequisite.md)
 - 2026年9月14日 [学習する評価関数の出力Kを初期値の重みファイルの値に固定し、データから推定し直さない](archive/fix-the-output-k-of-trained-weights.md)（置き換え済み）
 - 2026年9月14日 [教師データの自己対局の手数上限を4,000手にする](cap-teacher-games-at-4000-plies.md)
 - 2026年9月14日 [駒除去差分の符号を保たせる片側絶対値の補助損失を学習に加える](penalize-wrong-signed-piece-removal-differences.md)
@@ -460,3 +461,6 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月20日 [詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)
 - 2026年12月20日 [最短の詰み手数の下界を、別の王手ごとの逃れの集合では証明しない](do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)
 - 2026年12月20日 [詰み探索は、王駒を取れる駒の根拠を応手のあいだで使い回し、局面と審判を進めて戻し、記録表は圧縮しない](reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)
+- 2026年12月21日 [lishogiのBot用ブリッジをPython標準ライブラリで新規実装し、`tools/lishogi-bot/`へ統合する](implement-an-in-tree-python-bridge-for-lishogi-bot.md)
+- 2026年12月21日 [lishogiの停止中の時計から秒読み段階を追跡してUSIの`go`の時間引数を組み立てる](track-lishogi-byoyomi-phase-from-stopped-clocks-for-usi-time-conversion.md)
+- 2026年12月21日 [ストリーム切断時に進行中の探索を直ちに無効化し、成否不明のPOSTを`gameFull`で照合する](revoke-bot-searches-on-stream-disconnect-and-reconcile-uncertain-posts-via-gamefull.md)

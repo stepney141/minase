@@ -38,14 +38,14 @@ minaseの探索は反復深化（深さ1から1ずつ読みを深める外殻）
 - 現行の時間管理の機構（反復継続の判断、hardの式、秒読み局面の予測規則、中断した反復の破棄）。これらを変える再構成は不採用となった（「棄却した再構成の各段階」）。
 - 評価関数、根以外の探索の手順（枝刈り、延長、手順前後）、およびLazy SMP（複数のワーカーが1つの置換表を共有して並列に反復深化を行う方式。[Lazy SMP](lazy-smp.md)）のワーカー構成。
 - 時計の規則。本書は、持ち時間が残る間は思考時間の全額を持ち時間から引き、尽きた手から秒読みを与える時計（lishogiと対局ハーネスの規則）を前提とし、秒読みを先に消費する方式には対応しない。
-- Lishogi-Botの`move_overhead`と受け付ける時間制御の範囲（[lishogi Bot接続](../lishogi-bot.md)の運用パラメータ）。
+- Lishogi-Botの`move_overhead`と受け付ける時間制御の範囲（[lishogi Bot接続](lishogi-bot.md)の運用パラメータ）。
 - 秒読みの安全余裕（`0.8·byoyomi`と30 ms）の引き上げ、YaneuraOuの秒単位の切り上げ（lishogiの時計はミリ秒単位なので不要）、秒読みの複数回（periods）の扱い、および対局ハーネスの保存記録の形式。
 
 ## 依存関係
 
 - [探索部](search.md)の「時間管理」節が現行の予算式の正であり、係数と残り手数の見積りの根拠もそこにある。本書の完了時に、同節へ秒読みの項の序盤の係数を追記した。
 - [棋力向上段階6](strength-stage6.md)の最善手安定時の早期終了（直近4反復の最善手が同じなら、経過時間に当時の固定比2.5を掛けた次の反復の予測完了時刻がsoft以下の場合に限って次の反復を始める規則）は、本マイルストーンでは維持した。
-- [lishogi Bot接続](../lishogi-bot.md)は時間管理の変更を本書へ委ね、本書の完了後に端到端の時計の実測を行う。
+- [lishogi Bot接続](lishogi-bot.md)は時間管理の変更を本書へ委ね、本書の完了後に端到端の時計の実測を行う。
 - 序盤の係数の根拠は[秒読みつき時間制御における既存エンジンの持ち時間配分](../../research/time-management-byoyomi-survey.md)にある。
 - 採否測定は[docs/guides/sprt.md](../../guides/sprt.md)の段階ゲートに従う。
 
@@ -203,7 +203,7 @@ issueの条件の先手60手自己対局と`time=9000+0,byoyomi=300`の10ペア�
 - [秒読みつき時間制御における既存エンジンの持ち時間配分](../../research/time-management-byoyomi-survey.md)（YaneuraOu、Apery、技巧、dlshogi、Stockfish、KataGo、Leela Zeroの予算式と序盤の扱い）
 - [探索部](search.md)の「時間管理」節
 - [棋力向上段階6](strength-stage6.md)の「fail-lowによる延長」「最善手交替時の延長」「最善手安定時の早期終了」
-- [lishogi Bot接続](../lishogi-bot.md)の時計の換算
+- [lishogi Bot接続](lishogi-bot.md)の時計の換算
 - Stockfish `src/search.cpp`（`iterative_deepening`の`totalTime`、`increaseDepth`、`searchAgainCounter`、根の`stable_sort`）と`src/timeman.cpp`（`optimumTime`、`maximumTime`）、2026年9月16日参照
 - YaneuraOu `source/timeman.cpp`（`remain_estimate`、`max_ratio`、秒読み1.2倍の規則、`round_up`）と`source/engine/yaneuraou-engine/yaneuraou-search.cpp`、2026年9月16日参照
 - [docs/guides/sprt.md](../../guides/sprt.md)

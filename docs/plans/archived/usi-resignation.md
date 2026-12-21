@@ -36,7 +36,7 @@ minaseが、USIの`bestmove resign`によって自ら投了できるようにす
 - `crates/minase/src/harness/engine/process.rs`のUSIエンジンの起動手順に`setoption name ResignValue value 99999`を加え、棋力測定の対局を規則上の終局まで指させる。[docs/guides/sprt.md](../../guides/sprt.md)にこの条件を記す。
 - 保存済み対局記録へ仮想的な投了条件を当てる診断スクリプト`scripts/resign_diagnosis.py`を置き、結果を[調査メモ](../../audits/usi-resignation-diagnosis-2026-09-23.md)に残して`ResignValue`の既定値を確定する。
 - 挙動とその典拠を先に定めてからテストを書く方式（spec-first、[設計書](spec-first-tests.md)）のマトリクス[D6-USI](spec-first-tests/matrices/d6-protocol.md)へ投了の挙動を追加し、台帳を改訂する。
-- [外部対局接続](engine-connectivity.md)の「`bestmove resign`を送出する経路は本マイルストーンには存在せず」の段落と、[lishogi Bot接続](../lishogi-bot.md)の対象外の項目「評価値による任意投了」を、採用時に本書への参照へ書き換える。
+- [外部対局接続](engine-connectivity.md)の「`bestmove resign`を送出する経路は本マイルストーンには存在せず」の段落と、[lishogi Bot接続](lishogi-bot.md)の対象外の項目「評価値による任意投了」を、採用時に本書への参照へ書き換える。
 - フォークstepney141/lishogi-botに`bestmove resign`を対局APIの投了へ写す改修を入れ、`minase-lishogi-bot`の配備環境で投了の通信を確かめる。
 
 次の項目は対象外とする。
@@ -61,7 +61,7 @@ minaseが、USIの`bestmove resign`によって自ら投了できるようにす
 - [USI先読み](ponder.md)の`bestmove`の保留と解放の契約を前提とし、投了判定はその解放の時点に置く。
 - [対局ハーネスのバイナリ対戦化](match-harness.md)の投了の扱い（`bestmove resign`を当該局の負けとして算入し、反則には数えない）をそのまま使い、投了を敗北として受け取る裁定は変更しない。
 - [棋力測定ハーネス基盤の効率化](match-harness-efficiency.md)が保存する対局記録（各着手の評価値、視点、深さ、上下界の種別、思考時間、および終局理由）を診断の入力にする。
-- [lishogi Bot接続](../lishogi-bot.md)の配備一式（別リポジトリ`minase-lishogi-bot`）とフォークstepney141/lishogi-botを、最終フェーズで改修する。
+- [lishogi Bot接続](lishogi-bot.md)の配備一式（別リポジトリ`minase-lishogi-bot`）とフォークstepney141/lishogi-botを、最終フェーズで改修する。
 
 ## 設計判断
 
@@ -79,7 +79,7 @@ minaseが、USIの`bestmove resign`によって自ら投了できるようにす
 | 診断の対象記録 | `data/matches/`配下の全実行ディレクトリの保存記録を使い、時間切れ、エンジン異常、および手数上限で終わった局を除く。既定値の根拠には、候補と基準の両方が2026年9月8日（序中盤と終盤を補間するPSTを採用し、評価尺度が現行の系統になった日）以降のコミットで、時間制御、規則`engine-default`の現行構成群を使う。この群にも重みの異なる評価モデルの対局が混在するが、閾値に対する誤投了の形は全記録の表と一致するので、モデルごとには分けない。評価尺度が異なる過去の評価関数、固定深さ、および外部エンジンとの対局を含む全記録の表は、この形の確認に使う。 |
 | 誤投了の判定 | 発火した側が実際の対局で勝った局と、引き分けた局を誤投了に数える。発火した側が指し続けた後に相手が投了して勝った局も、仮想的な投了で失う勝ちなので誤投了に含める。相手の時間切れや異常で勝った局は、その局ごと除外する。放棄する得点の割合は（勝ち＋0.5×引き分け）÷対象局数とする。この割合は先に発火した側が放棄する得点を局単位で数えた値であり、片側だけが投了を導入したときの得点差ではない。 |
 | 棋力測定での無効化 | `match_runner`は、USIエンジンの起動時に`USI_Hash`と同じ手順で`setoption name ResignValue value 99999`を候補と基準の両方へ送る。無条件かつ両側同一の対局条件であり、機能比較のスイッチではない。投了が測定に入ると、基準が先に投了した局で候補が勝ち切れたかどうかを観測できず、勝ち切りの退行が隠れる。また保存記録が完走した対局でなくなり、本書の診断のような事後の分析ができなくなる。オプションを持たない旧コミットは、USIの慣例どおり未知のオプション名を黙って無視するので、コミット対コミットの対称性は保たれる。CECPエンジンには送らない。 |
-| lishogiのブリッジ | フォークstepney141/lishogi-botに、採用した結果を着手として送る箇所（`li.make_move`の直前）で`bestmove resign`を分岐し、既存の`li.resign`を呼んで先読みを始めない変更を入れる。外れた先読みの結果はブリッジが既に捨てているので、その経路の`bestmove resign`は投了にならない。上流のlishogi-botは`bestmove`の2語目をそのまま着手として送るので、改修なしでは投了が着手の送信失敗になる。[lishogi Bot接続](../lishogi-bot.md)はブリッジの改変を避ける方針だが、[USI先読み](ponder.md)で既にフォークを固定して改修しており、同じ運用に従う。 |
+| lishogiのブリッジ | フォークstepney141/lishogi-botに、採用した結果を着手として送る箇所（`li.make_move`の直前）で`bestmove resign`を分岐し、既存の`li.resign`を呼んで先読みを始めない変更を入れる。外れた先読みの結果はブリッジが既に捨てているので、その経路の`bestmove resign`は投了にならない。上流のlishogi-botは`bestmove`の2語目をそのまま着手として送るので、改修なしでは投了が着手の送信失敗になる。[lishogi Bot接続](lishogi-bot.md)はブリッジの改変を避ける方針だが、[USI先読み](ponder.md)で既にフォークを固定して改修しており、同じ運用に従う。 |
 
 ## USI層の契約
 

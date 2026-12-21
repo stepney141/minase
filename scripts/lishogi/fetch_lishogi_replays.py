@@ -19,7 +19,7 @@ from pathlib import Path
 # 上位8プレイヤー695局の観測)。
 # 末尾の3局は、反復裁定の前提条件(chu-shogi.md第31条R1、直前の不可逆手から
 # 可逆手が12手以上続いていること)で裁定が分かれる対局である
-# (docs/plans/lishogi-bot.md「反復裁定の整合」)。
+# (docs/plans/archived/lishogi-bot.md「反復裁定の整合」)。
 GAME_IDS = [
     "SNjoPiHz",  # royalsLost 後手勝ち 22手(経由升が空の獅子2段移動を含む)
     "Lqyj1bLC",  # royalsLost 先手勝ち 81手

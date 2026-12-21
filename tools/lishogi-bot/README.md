@@ -37,5 +37,6 @@ docker run --rm --network none minase-lishogi-bot-bridge:latest --self-check --l
 docker compose run --rm --no-deps --entrypoint python3 -e LISHOGI_BOT_TOKEN= bot -m lishogi_bot --self-check --expected-net-sha256 546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7
 ```
 
-既存のコンテナから切り替える場合は、進行中のリアルタイム対局および未完了の通信対局探索やPOSTがないことを確認して旧コンテナを停止してから、`docker compose up -d --no-build`で常駐コンテナを起動する。
+既存のコンテナから切り替える場合は、進行中のリアルタイム対局、ならびに通信対局における未完了の探索や着手のHTTP POST送信がないことを確認して旧コンテナを停止してから、`docker compose up -d --no-build`で常駐コンテナを起動する。
 全体ログは`logs/lishogi-bot.log`に、対局ごとの詳細ログは`logs/games/<対局ID>.log`に出力される。
+更新時の事前記録、異常検知時の切り戻し、および公開対局の事後照合の手順については、[lishogi Botの運用手引き](../../docs/guides/lishogi-bot.md)を参照する。

@@ -55,7 +55,7 @@ lishogiのBotは、`ByoyomiMargin`を3,000 msにした後、秒読みつきの�
 - [持ち時間の効率的な使用](time-management-efficiency.md)が現行の予算式、序盤の係数、および9月の再構成の棄却理由の正である。
 - [探索部](search.md)の「時間管理」節と[棋力向上段階6](strength-stage6.md)の「最善手安定時の早期終了」が、反復の開始判定の正である。
 - [Lazy SMP](lazy-smp.md)がワーカー間の結果の選択の正である。
-- [lishogi Bot接続](../lishogi-bot.md)とLishogi-Botの設定が、Botの時計の換算の正である。
+- [lishogi Bot接続](lishogi-bot.md)とLishogi-Botの設定が、Botの時計の換算の正である。
 - 採否測定は[棋力測定の手引き](../../guides/sprt.md)のGSPRTの統計契約に従う。時間制御だけを本書で定める。
 
 ## 設計判断

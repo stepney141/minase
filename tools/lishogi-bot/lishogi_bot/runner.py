@@ -497,6 +497,7 @@ def _run_bot(config, token, log_dir, log):
                     if (isinstance(action, AcceptChallengeAction)
                             and action.challenge_id not in coordinator.reserved_game_ids):
                         continue
+                    log(f"challenge dispatch action={action!r}")
                     stop = _StreamStop()
                     challenge_threads.append((_start(challenge, action, stop), stop))
                 pending_challenges.clear()

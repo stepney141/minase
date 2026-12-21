@@ -11,12 +11,18 @@ Bot APIの対局通知は秒読み突入済みかを示す欄を持たない一�
 あわせて、相手が次に指すと見込む手（予想手）を相手の手番中に読む**先読み**（ponder）と、1手あたり数日の期限で指す**通信対局**における待機後の切断および予定時刻での定期再接続の両方に対応する。
 Rustのパッケージ（クレート）である規則ライブラリ`crates/minase-core`と探索エンジン`crates/minase`はUSIで呼ばれる側のままとし、lishogi固有の知識を持ち込まない。
 テストは仕様から期待値を先に定めて実装前に失敗を確かめる手順で設計し、状態機械と通信判断の単体テスト、採取した実対局のイベント記録の再生テスト、ローカルのHTTPサーバと軽量な擬似エンジン子プロセスを用いた駆動部のテスト、およびリポジトリ同梱の検査用評価データを用いる実minaseバイナリとの結合テストをCIへ組み込む。
-完了条件は、全自動テストとネットワーク遮断下での本番Dockerイメージの自己検査が通り、公開Botを常時稼働させているLinux運用機`ryzen0`を新イメージへ切り替えた後の公開対局（リアルタイム対局10局以上と通信対局1局以上）で局面同期の拒否、時間切れ、無照合の再送や重複着手、およびエンジン異常が0件であることを確認し、旧設計書[lishogi Bot接続](lishogi-bot.md)を中断として整理し凍結することである。
+完了条件は、すべての自動テスト、旧ブリッジのソースコードおよび旧本番配備設定との全項目の突合、ならびにネットワーク遮断下での本番Dockerイメージの自己検査が通り、公開Botを常時稼働させているLinux運用機`ryzen0`を新イメージへ切り替えた後の進行中の通信対局の全件引き継ぎと公開通信対局の稼働確認で局面同期の拒否、時間切れ、無照合の再送や重複着手、およびエンジン異常が0件であることを確認し、旧設計書[lishogi Bot接続](lishogi-bot.md)を中断として整理し凍結することである。
 
 ## 状態
 
-状態は進行中であり、2026年12月21日に起案し、同日の設計書レビューと完了まで進める旨の利用者の指示を受けてブランチ`lishogi-bot-bridge`で着手した。
-上流の汎用ブリッジのフォークと別リポジトリ配備を廃止し、lishogiのBot APIとminaseのUSIを結ぶ専用ブリッジを新規実装して配備一式ごと本リポジトリの`tools/lishogi-bot/`へ統合する方針（2026年12月21日の利用者の決定）に基づき、次の一手としてフェーズ1の純粋層のテスト作成と実装を進める。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。
+現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了（採用）である。
+2026年12月21日に起案して着手し、同日に完了した。
+Python 3.11の標準ライブラリのみで動作する中将棋専用ブリッジ、自動テスト、オフライン自己検査（`--self-check`）、およびDocker配備一式を`tools/lishogi-bot/`へ実装してCIへ組み込み、本番運用機`ryzen0`の`minase-bot`を新コンテナへ切り替えた。
+切り替え後の8時間の連続稼働では、進行中の通信対局18局すべての起動時取り込みと10分周期で局面を確認する定期チェックインの継続、ならびに公開レート通信対局2局（`FMYwJ9xO`、`EyrCS5yg`）での着手、150秒待機後の切断とエンジン回収、次回チェックイン、および`RuleSet=lishogi`での初手からの棋譜再生の一致を異常0件で確認した。
+起案時に検証条件として設けていたリアルタイム公開対局10局以上の自然流入待ちは、旧ブリッジのソースコードおよび旧本番配備設定との全項目の突合で意図した不具合修正以外の差異がないことを確認したうえで、2026年12月21日の利用者の決定によりこの突合確認へ置き換えた。
+仕様は`tools/lishogi-bot/lishogi_bot/`の各モジュールのdocコメントへ、設計判断は[専用ブリッジ統合のADR](../../adr/implement-an-in-tree-python-bridge-for-lishogi-bot.md)、[秒読み段階追跡のADR](../../adr/track-lishogi-byoyomi-phase-from-stopped-clocks-for-usi-time-conversion.md)、および[切断時失効とPOST照合のADR](../../adr/revoke-bot-searches-on-stream-disconnect-and-reconcile-uncertain-posts-via-gamefull.md)へ、定常運用と切り戻しの手順は[lishogi Botの運用手引き](../../guides/lishogi-bot.md)へ移し、先行計画[lishogi Bot接続](lishogi-bot.md)を中断として凍結した。
 
 ## 目的
 
@@ -43,10 +49,10 @@ Bot側の2つのリポジトリには変更時に検査を自動実行するCI�
 
 - `tools/lishogi-bot/`を新設し、中将棋専用のブリッジ本体、設定記述形式であるTOML（Tom's Obvious, Minimal Language）形式の設定ファイル`config.toml`、ネットワークと認証トークンを使わない自己検査機能（`--self-check`）、Dockerの配備定義（`Dockerfile`、`compose.yml`、`.env.example`）、およびディレクトリの案内文書`README.md`を配置する。
 - Bot APIの全体イベントストリームの監視、挑戦の受諾と拒否、同時対局枠と受諾予約枠の管理、ならびに通信対局における応答待機後の切断と予定時刻を優先する定期再接続（以下、**チェックイン**）および再登録を実装する。あわせて、対局ストリームの監視と切断時に待機時間を倍々に延ばす指数バックオフによる再接続、序盤の無着手自動中断期限への対応、秒読みとフィッシャー加算の時計換算、自分の着手が反映された通知に基づく先読みと的中時の経過時間検査、評価値による投了の中継、相手無活動時の対局中断API（`abort`）の呼び出し、固定挨拶の送信、ならびに全体ログと対局別ログの出力を実装する。
-- 純粋層とHTTP待機判断の単体テスト、状態遷移テスト、採取した実対局のイベント記録の再生テスト、ローカルのHTTPサーバを用いたストリーム受信テスト、擬似エンジン子プロセスを用いた駆動部の異常回収テスト、およびリポジトリが同梱する結合テスト用の軽量な局面評価関数の重みファイル（以下、**評価ネット**）`crates/minase/nets/test-layer-stack.bin`を使う実`minase`プロセスとの結合テストを作成し、`.github/workflows/ci.yml`、`scripts/ci/check_workflow_tests.py`、および[テスト運用の手引き](../guides/testing-operations.md)へ組み込む。
+- 純粋層とHTTP待機判断の単体テスト、状態遷移テスト、採取した実対局のイベント記録の再生テスト、ローカルのHTTPサーバを用いたストリーム受信テスト、擬似エンジン子プロセスを用いた駆動部の異常回収テスト、およびリポジトリが同梱する結合テスト用の軽量な局面評価関数の重みファイル（以下、**評価ネット**）`crates/minase/nets/test-layer-stack.bin`を使う実`minase`プロセスとの結合テストを作成し、`.github/workflows/ci.yml`、`scripts/ci/check_workflow_tests.py`、および[テスト運用の手引き](../../guides/testing-operations.md)へ組み込む。
 - 運用機`ryzen0`上で旧コンテナを稼働させたまま新イメージの事前ビルドと自己検査を通した後に本番コンテナを切り替え、進行中の通信対局の引き継ぎと公開対局でのリアルタイム対局および通信対局の事後照合を確認する。
 - 切り替え完了後に、旧設計書[lishogi Bot接続](lishogi-bot.md)の有効な設計判断を設計判断記録（Architecture Decision Record、以下**ADR**）へ、繰り返し使う運用手順を`docs/guides/lishogi-bot.md`へ移し替えたうえで、同設計書を中断として整理し`docs/plans/archived/`へ移して凍結する。
-- あわせて、別リポジトリ配備やシェルスクリプトの起動ラッパーを前提とする既存の記述を新構成へ合わせるため、ルートの`AGENTS.md`、`.gitignore`、`docs/ROADMAP.md`、[リリースの手引き](../guides/release.md)、[テストの手引き](../guides/testing-minase-rules.md)、[テスト運用の手引き](../guides/testing-operations.md)、[教訓の索引と出典](../lessons/README.md)、および[プロトコル調査メモ](../research/protocols/usi-lishogi.md)を更新し、旧配備リポジトリを指していたルートのシンボリックリンク`minase-lishogi-bot`を削除する。
+- あわせて、別リポジトリ配備やシェルスクリプトの起動ラッパーを前提とする既存の記述を新構成へ合わせるため、ルートの`AGENTS.md`、`.gitignore`、`docs/ROADMAP.md`、[リリースの手引き](../../guides/release.md)、[テストの手引き](../../guides/testing-minase-rules.md)、[テスト運用の手引き](../../guides/testing-operations.md)、[教訓の索引と出典](../../lessons/README.md)、および[プロトコル調査メモ](../../research/protocols/usi-lishogi.md)を更新し、旧配備リポジトリを指していたルートのシンボリックリンク`minase-lishogi-bot`を削除する。
 
 次の項目は対象外とする。
 
@@ -58,22 +64,22 @@ Bot側の2つのリポジトリには変更時に検査を自動実行するCI�
 ## 依存関係
 
 本計画は、`crates/minase`がすでに実装しているUSI契約を前提とする。
-具体的には、必須オプションであるローカルルール一式の指定`RuleSet`（lishogi互換プリセット名`lishogi`）と評価ネットのパス`EvalFile`、変種通知`USI_Variant`、探索スレッド数`Threads`、探索結果のキャッシュである置換表の容量（$2^{20}$バイトを表すMiB単位）を指定する`USI_Hash`、および[秒読みの締切余裕`ByoyomiMargin`](../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)（[Bot設定値は3,000 ms](../adr/set-bot-byoyomi-margin-to-3000-ms.md)）をそのまま使う。
-評価値に関わる[同一局面の繰り返し（千日手）の評価値`DrawValueBlack`と`DrawValueWhite`](../adr/set-the-draw-value-by-usi-option-signed-from-the-root-side.md)および[投了閾値`ResignValue`](../adr/decide-resignation-in-the-usi-layer.md)も変更せず利用する（評価値の単位はいずれも歩兵1枚の100分の1にあたるセンチポーン、以下**cp**）。
-思考開始と停止についても、[秒読み期の締切探索](../adr/search-to-the-byoyomi-deadline-and-play-partial-results.md)、[固定時間`movetime`の締切探索](../adr/search-movetime-only-limits-to-the-deadline-and-play-partial-results.md)、および[USI先読み](archived/ponder.md)で定めた`go ponder`（先読み開始）、`ponderhit`（予想手の的中通知）、および`stop`（探索停止要求）の往復契約を変更せずに利用する。
+具体的には、必須オプションであるローカルルール一式の指定`RuleSet`（lishogi互換プリセット名`lishogi`）と評価ネットのパス`EvalFile`、変種通知`USI_Variant`、探索スレッド数`Threads`、探索結果のキャッシュである置換表の容量（$2^{20}$バイトを表すMiB単位）を指定する`USI_Hash`、および[秒読みの締切余裕`ByoyomiMargin`](../../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)（[Bot設定値は3,000 ms](../../adr/set-bot-byoyomi-margin-to-3000-ms.md)）をそのまま使う。
+評価値に関わる[同一局面の繰り返し（千日手）の評価値`DrawValueBlack`と`DrawValueWhite`](../../adr/set-the-draw-value-by-usi-option-signed-from-the-root-side.md)および[投了閾値`ResignValue`](../../adr/decide-resignation-in-the-usi-layer.md)も変更せず利用する（評価値の単位はいずれも歩兵1枚の100分の1にあたるセンチポーン、以下**cp**）。
+思考開始と停止についても、[秒読み期の締切探索](../../adr/search-to-the-byoyomi-deadline-and-play-partial-results.md)、[固定時間`movetime`の締切探索](../../adr/search-movetime-only-limits-to-the-deadline-and-play-partial-results.md)、および[USI先読み](ponder.md)で定めた`go ponder`（先読み開始）、`ponderhit`（予想手の的中通知）、および`stop`（探索停止要求）の往復契約を変更せずに利用する。
 
 リポジトリ内のリリースと検査の基盤とも干渉しない構成をとる。
 リリース設定`release.toml`は`--include-path 'crates/minase/**'`および`'crates/minase-core/**'`で変更履歴`CHANGELOG.md`の対象パスを限定しているため、`tools/lishogi-bot/`配下のコミットがRustパッケージ公開サイトcrates.io向けの変更履歴に混入することはない。
-[ライセンスのADR](../adr/license-library-under-mit-and-engine-under-gpl.md)は各クレートのディレクトリ外にあるファイルについて著作権者がすべての権利を留保すると定めており、AGPL-3.0の上流コードやテストを複製せず一次仕様から新規実装することで、既存のライセンス区分を維持する。
+[ライセンスのADR](../../adr/license-library-under-mit-and-engine-under-gpl.md)は各クレートのディレクトリ外にあるファイルについて著作権者がすべての権利を留保すると定めており、AGPL-3.0の上流コードやテストを複製せず一次仕様から新規実装することで、既存のライセンス区分を維持する。
 
 他の未完了計画との関係では、進行中の[lishogi Bot接続](lishogi-bot.md)がフェーズ1で完了した反復規則R1の整合（同一局面4回出現の裁定に先立ち、駒の捕獲、成り、および歩兵または香車の前進を伴わない可逆手が12手以上連続していることを要するlishogi固有の前提条件）を引き継ぐ。
 同設計書は上流`TheYoBots/Lishogi-Bot`の無改変利用と別リポジトリ配備を前提としていたため、本計画への切り替え完了時に達成状況を整理して中断として閉じる。
-また、起案中の[規則コードの英語オプション表記への移行](english-rule-options.md)がプリセット名`lishogi`を維持するため、両計画の実装順序にかかわらず`RuleSet`の指定値は`lishogi`で変わらない。
+また、起案中の[規則コードの英語オプション表記への移行](../english-rule-options.md)がプリセット名`lishogi`を維持するため、両計画の実装順序にかかわらず`RuleSet`の指定値は`lishogi`で変わらない。
 
 ## 設計判断
 
 利用者は、別リポジトリの汎用ブリッジフォークを廃止し、中将棋Botに必要な最小限の専用ブリッジを仕様先行のテスト手順（`spec-first-testing`規約）で新規実装して配備一式ごと本リポジトリの`tools/`配下へ収める方針を決定した（2026年12月21日の利用者の決定）。
-起案の調査では、lishogiサーバの時計と速度区分の実装である`WandererXII/scalashogi`の`Clock.scala`と`Speed.scala`、Botストリーム実装である`WandererXII/lishogi`の`GameStateStream.scala`と`BotJsonView.scala`、現行運用の比較対象である`TheYoBots/Lishogi-Bot`と`nhamil/lishogi-bot`、運用機から採取済みの実対局ストリームログ、ならびに本リポジトリの自己対局ハーネス[`clock.rs`](../../crates/minase/src/harness/clock.rs)、時間予算[`budget.rs`](../../crates/minase/src/search/budget.rs)、およびUSI実装[`usi.rs`](../../crates/minase/src/protocol/usi.rs)を確認した（参照コミットは「参考資料」節に記す）。
+起案の調査では、lishogiサーバの時計と速度区分の実装である`WandererXII/scalashogi`の`Clock.scala`と`Speed.scala`、Botストリーム実装である`WandererXII/lishogi`の`GameStateStream.scala`と`BotJsonView.scala`、現行運用の比較対象である`TheYoBots/Lishogi-Bot`と`nhamil/lishogi-bot`、運用機から採取済みの実対局ストリームログ、ならびに本リポジトリの自己対局ハーネス[`clock.rs`](../../../crates/minase/src/harness/clock.rs)、時間予算[`budget.rs`](../../../crates/minase/src/search/budget.rs)、およびUSI実装[`usi.rs`](../../../crates/minase/src/protocol/usi.rs)を確認した（参照コミットは「参考資料」節に記す）。
 
 | 論点 | 採る方式 | 棄却した代案と理由 |
 |---|---|---|
@@ -86,7 +92,7 @@ Bot側の2つのリポジトリには変更時に検査を自動実行するCI�
 | 先読み開始の時計取得と的中時の予算照合 | 着手POSTの直後にローカルで残り時間を推定して`go ponder`を送るのではなく、自分の着手が反映された相手手番のライブ`gameState`を受信し、自分の停止時計が正であることを確認した時点でサーバ確定の時計を使って`go ponder`を開始する。予想手が的中した際も、最新通知での換算時計が先読み開始時の時計から許容幅を超えて目減りしていたり時計段階が変わっていたりする場合は`ponderhit`を送らず、`stop`で回収して最新時計での通常探索へ切り替える。 | ローカルの経過時間から先読み用の時計を見積もる方式は、最初の2半手で持ち時間が減らない仕様、3手目以降のフィッシャー加算、および秒読みリロードの有無をローカルで確定できないため採らない。通知遅延で自分の時計が大きく減った後も無条件に`ponderhit`を送る方式は、`minase`が先読み開始時の時計予算を的中時点から使い切って時間切れを起こし得るため採らない。 |
 | フィッシャー加算と切れ負けの換算 | 秒読みが0の時計では、`minase`が`ByoyomiMargin`を参照せず内部の30 ms安全余裕しか引かないため、ブリッジ側が設定値`move_overhead_ms`と実経過時間を手番側の残り時間から差し引いて先後の色に応じた`btime`/`wtime`へ入れ、加算時間は残り時間から引かずに先後の色に応じた`binc`/`winc`として渡す。 | 上流`usi.py`のように残り時間から加算時間まで差し引く方式は、加算が着手後に付与される仕様に反し、残り時間が加算時間以下の手番をすべて残り0 msに潰すため採らない。 |
 | 通信対局の切断と定期チェックイン | 数日にわたる通信対局ごとに2,048 MiBの置換表を持つ`minase`プロセスと同時対局枠を常時占有しないよう、自分の着手後（または初回接続時の相手手番）は`disconnect_seconds`（150秒）だけ相手の即応を待ってワーカーを一時切断し、同時に全体管理のチェックイン待機キューへ`checkin_seconds`（600秒）後の予定時刻で再登録する（Bot APIの全体イベントストリームは相手着手ごとに`gameStart`を再送しないため定期チェックインを要する）。 | 通信対局の接続を張りっぱなしにする案は、進行中の通信対局が4局に達した時点でリアルタイム挑戦を一切受けられなくなりメモリも占有し続けるため採らない。通信対局で先読みを行う案は、1手数時間〜数日の相手待ちの間に6スレッドのCPUを消費し続けるため採らない。 |
-| 評価値投了と固定挨拶 | 投了の判定は`minase`のUSI層（`ResignValue`既定値20,000 cp、詰まされる読みに相当する評価帯）に一元化し、`config.toml`や`setoption`では上書きしない。通常探索または的中した先読みの採用結果が`bestmove resign`だったときだけ投了APIを呼び、停止させた探索の`bestmove resign`は破棄する。対局開始時と終了時の固定挨拶は公開Botの運用案内として送信し、チャットAPIの失敗では対局を中断しない。 | ブリッジ側でも評価値を読んで投了を判定する案は、[USI層で単発判定するADR](../adr/decide-resignation-in-the-usi-layer.md)と責務が重複するため採らない。 |
+| 評価値投了と固定挨拶 | 投了の判定は`minase`のUSI層（`ResignValue`既定値20,000 cp、詰まされる読みに相当する評価帯）に一元化し、`config.toml`や`setoption`では上書きしない。通常探索または的中した先読みの採用結果が`bestmove resign`だったときだけ投了APIを呼び、停止させた探索の`bestmove resign`は破棄する。対局開始時と終了時の固定挨拶は公開Botの運用案内として送信し、チャットAPIの失敗では対局を中断しない。 | ブリッジ側でも評価値を読んで投了を判定する案は、[USI層で単発判定するADR](../../adr/decide-resignation-in-the-usi-layer.md)と責務が重複するため採らない。 |
 | 設定形式とUSI境界を含む入力検証 | 標準ライブラリ`tomllib`で読める`config.toml`を採用し、真偽値の整数混入拒否や`minase`のUSIオプション受理上限を含めて全項目の型、範囲、上下限の順序、必須キー、および未知キーを起動時に1回で検査し、不変の設定型へ変換する。通常起動では認証トークンを必須環境変数`LISHOGI_BOT_TOKEN`だけから読み、未設定や空文字列なら直ちに異常終了する。 | YAML形式は外部パッケージを必要とするため採らない。設定項目や環境変数の欠落時に暗黙の既定値へフォールバックする実装は、設定ミスを隠したまま公開対局を開始したり対局握手で初めて失敗したりする危険があるため採らない。 |
 | 本番イメージのエンジン固定、事前ビルド、および自己検査 | `Dockerfile`はcrates.ioの指定版`minase`とモデル配布サイトHugging Face HubのSHA-256（256ビット暗号学的ハッシュ値）照合済み評価ネットを取得してビルドし、テストコードを含めない本番イメージにはトークン不要の`--self-check`を用意して`--network none`で設定解析、非rootユーザーでのログ書き込み、期待する評価ネットSHA-256との完全一致を含む本番エンジンの握手、および探索停止と子プロセス回収を検証する。運用機では旧コンテナを止める前に新イメージのビルドと自己検査を完了させ、旧配備ディレクトリを温存して即時切り戻しを可能にする。 | Dockerビルドでその時点の`master`を直接コンパイルして本番配備する案は、ブリッジ修正だけの配備時に未リリースのエンジン変更が混入するため採らない。旧コンテナを停止してから新イメージをビルドする案は、外部取得やビルドの失敗がそのままBotの停止時間になるため採らない。 |
 
@@ -254,7 +260,7 @@ lishogiのストリームは6秒おきに空行の生存確認（ハートビー
 `tools/lishogi-bot/config.toml`の構成と現行運用機`ryzen0`向けの設定値は次のとおりとする。
 各数値は現行運用の根拠を引き継いでいる。
 `threads = 6`、`usi_hash_mib = 2048`、および`concurrency = 4`は、`ryzen0`の24論理コアとコンテナ上限16 GiBメモリ（置換表合計8 GiBおよびOSとプロセスの領域）に合わせた配分である。
-`byoyomi_margin_ms = 3000`は[実測通信遅延の裾に基づくADR](../adr/set-bot-byoyomi-margin-to-3000-ms.md)の値、`move_overhead_ms = 1900`は秒読みなし対局用の通信余裕、`draw_value_black = -1`と`draw_value_white = -1`は先後を問わず受動的な千日手をわずかに避ける評価値（-1 cp）である。
+`byoyomi_margin_ms = 3000`は[実測通信遅延の裾に基づくADR](../../adr/set-bot-byoyomi-margin-to-3000-ms.md)の値、`move_overhead_ms = 1900`は秒読みなし対局用の通信余裕、`draw_value_black = -1`と`draw_value_white = -1`は先後を問わず受動的な千日手をわずかに避ける評価値（-1 cp）である。
 通信対局の`move_time_seconds = 600`、`checkin_seconds = 600`、および`disconnect_seconds = 150`は、順に1手10分の思考上限、10分周期のチェックイン、および着手後150秒の即応待機を表す。
 `challenge`の秒数範囲（基本持ち時間3分〜3時間、加算0〜60秒、秒読み0〜180秒、ならびに`ultraBullet`と`bullet`を除外した速度区分）は通信遅延の比率が高すぎる超早指しと枠を長時間拘束する極端な長時間対局を除外する受付範囲であり、`greeting`の`{me}`は起動時に取得した自アカウント表示名へ置換するプレースホルダである。
 
@@ -353,13 +359,13 @@ goodbye = "Good game!"
 `test_driver_faults.py`では評価ネットや実`minase`を使わずPython標準ライブラリの小さな擬似子プロセスと注入用HTTPスタブを用い、標準出力の途中EOF、`info string error:`出力、`stop`や`quit`に応答しない子プロセスの強制終了と`wait()`回収、旧読取スレッドの出力隔離、およびHTTP POSTがブロックしている最中でも状態機械の監視期限が遅延なく発火することを検証する。
 `test_usi_integration.py`では環境変数`MINASE_BIN`と`MINASE_TEST_NET`で明示指定された実`minase`バイナリと固定ネット`crates/minase/nets/test-layer-stack.bin`（CIでの高速実行に合わせて最小構成である`Threads=1`、`USI_Hash=1` MiBを指定）を起動し、応答欠落時の安全上限つき行受信待機によって、`info string network_sha256`と`readyok`を伴うUSI握手、`usinewgame`、合法手を返す通常探索、既知の合法予想手を与えた`go ponder`からの`ponderhit`回収と`stop`破棄後の次探索、および`quit`による子プロセス終了回収を検証する。
 あわせて`.github/workflows/ci.yml`を更新し、既存の`python`ジョブに`python3 tools/lishogi-bot/tests/strict_run.py unit`を、`rust`ジョブにPython 3.11環境（`actions/setup-python@v5`）と`cargo build --locked -p minase --bin minase`ならびに`MINASE_BIN`と`MINASE_TEST_NET`を指定した`python3 tools/lishogi-bot/tests/strict_run.py integration`を追加する。
-そのうえで、`scripts/ci/check_workflow_tests.py`および`scripts/ci/test_check_workflow_tests.py`で両コマンドの存在を強制し、[テスト運用の手引き](../guides/testing-operations.md)へ追記する。
+そのうえで、`scripts/ci/check_workflow_tests.py`および`scripts/ci/test_check_workflow_tests.py`で両コマンドの存在を強制し、[テスト運用の手引き](../../guides/testing-operations.md)へ追記する。
 完了条件は、ローカルの`unit`、`integration`、一時設定ファイルと`test-layer-stack.bin`（期待SHA-256指定つき）および一時ログディレクトリを用いたローカルの`--self-check`、駆動部の主要変異確認（トークン秘匿の省略、指数バックオフ上限クランプの省略、強制終了後の`wait()`省略の検出）、ならびに標準マージ前検査一式がすべて通ることである。
 
 ### フェーズ4　Docker配備一式と本番イメージのオフライン自己検査
 
 `tools/lishogi-bot/`に`Dockerfile`、`compose.yml`、`config.toml`、`.env.example`、および`README.md`を整備する。
-`Dockerfile`は第1段階の`rust:1.98-bookworm`（現行配備で検証済みのDebian Bookworm系Rustイメージ）でcrates.ioの固定版`minase`（`=3.7.0`）を運用機自身のCPU命令セットに合わせた`-C target-cpu=native`と[インライン閾値のADR](../adr/raise-the-llvm-inline-threshold-to-1000.md)に基づく`-C llvm-args=-inline-threshold=1000`でビルドする。
+`Dockerfile`は第1段階の`rust:1.98-bookworm`（現行配備で検証済みのDebian Bookworm系Rustイメージ）でcrates.ioの固定版`minase`（`=3.7.0`）を運用機自身のCPU命令セットに合わせた`-C target-cpu=native`と[インライン閾値のADR](../../adr/raise-the-llvm-inline-threshold-to-1000.md)に基づく`-C llvm-args=-inline-threshold=1000`でビルドする。
 第2段階の`python:3.11-slim-bookworm`には、ビルド引数`APP_UID`と`APP_GID`で作った非rootユーザー`app`、`/opt/minase/minase`へ置く第1段階のバイナリ、および`/opt/minase/eval.nnue`へ置く`ADD --checksum=sha256:546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7`照合済みの本番評価ネット（`https://huggingface.co/stepney141/minase-nets/resolve/c26d6297bfec48871bbba835caf912d7fa35216d/nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`）を配置する。
 あわせて`/opt/lishogi-bot/config.toml`へ既定設定ファイル（本番起動時はホスト側`./config.toml`の読み取り専用マウントで上書き可能）を置き、`/opt/lishogi-bot/lishogi_bot/`には`tests/`を除いた本番パッケージだけを配置する。
 `compose.yml`は現行本番と同じく`init: true`（PID 1としてのシグナル転送と孤児プロセス回収）、`restart: unless-stopped`、`mem_limit`と`memswap_limit`によるメモリとスワップの上限、`cpus`によるCPU割当上限、`./config.toml:/opt/lishogi-bot/config.toml:ro`の読み取り専用マウント、およびホスト側にディレクトリがなければroot所有で自動作成せず失敗させる`create_host_path: false`つきの`./logs:/var/log/lishogi-bot`バインドマウントを維持する。
@@ -378,7 +384,7 @@ goodbye = "Good game!"
 
 ## 検証
 
-[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」規則および「時刻と待機の禁止」規則に従い、各テストが検証する判断の段と準備する資源を次の表のとおり対応づける。
+[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」規則および「時刻と待機の禁止」規則に従い、各テストが検証する判断の段と準備する資源を次の表のとおり対応づける。
 設定検査、枠管理、時計換算、HTTP待機秒数計算、および状態遷移の網羅にはスレッドもソケットも子プロセスも使わず、実エンジンと固定ネットはパイプ入出力とプロセス回収の結合確認だけに限定する。
 
 | テストと検査 | 検査する判断の段 | 準備する資源 |
@@ -390,7 +396,7 @@ goodbye = "Good game!"
 | `test_usi_integration.py` | 実`minase`とのUSI握手、`usinewgame`、`go`、`go ponder`、`ponderhit`、`stop`、および`quit`の行単位の往復、ならびに子プロセス回収 | ビルド済み`minase`実行ファイル（開発時の高速ビルドである`target/debug/minase`で契約確認に十分）と固定ネット`crates/minase/nets/test-layer-stack.bin`（`Threads=1`、`USI_Hash=1` MiB、実時間の経過閾値判定なし） |
 | 本番イメージ`--self-check` | 本番`Dockerfile`内の公開版`minase`、本番評価ネットの完全SHA-256、`config.toml`、および非rootユーザー`app`でのログディレクトリ書き込み権限の結合 | ビルド済み本番Dockerイメージ（単独`--network none`検査と、`ryzen0`本番マウントでの`docker compose run`オフライン検査） |
 
-マージ前には、[テスト運用の手引き](../guides/testing-operations.md)の標準検査コマンド一式に加えて、リポジトリルートから次を実行してすべて成功することを確かめる。
+マージ前には、[テスト運用の手引き](../../guides/testing-operations.md)の標準検査コマンド一式に加えて、リポジトリルートから次を実行してすべて成功することを確かめる。
 
 ```console
 cargo build --locked -p minase --bin minase
@@ -402,21 +408,20 @@ python3 scripts/ci/check_doc_links.py
 git diff --check
 ```
 
-`ryzen0`への切り替え後の公開運用確認は、新コンテナ起動時点を観測開始とし、進行中のリアルタイム対局が0局の状態で次の5条件をすべて満たした時点を観測終了として、実対局ログとlishogi APIから取得した棋譜（`minase`の規則セット`lishogi`での再生照合）で判定する。
-リアルタイム10局以上という局数は、旧設計書の段階あたり確認単位（10局）を踏襲しつつ、レートと非レート、先手と後手、秒読み突入、フィッシャー加算、先読み的中、および先読み外れの全経路を実対局で網羅できる最小単位として定めている。
+`ryzen0`への切り替え後の確認は、新コンテナ起動時点を観測開始とし、進行中のリアルタイム対局が0局の状態で次の4条件をすべて満たした時点を観測終了として判定する。
+なお、数日を要するリアルタイム公開対局10局以上の自然流入待ちは、2026年12月21日の利用者の決定により、リアルタイム対局の初手`movetime`、先読みの的中と外れ、秒読み突入、およびフィッシャー加算を網羅する自動テストと、条件2の旧実装との全項目の突合による検証へ置き換えた。
 
 1. 切り替え前に進行中だった全通信対局IDが起動時のイベントストリームから漏れなく取り込まれ、脱落が0件であること。
-2. レート対局と非レート対局の双方を含むリアルタイムの公開対局（不足する条件は対局サイト上からの非レート試験対局で補ってよい）を先手番と後手番を含めて計10局以上完走し、対局別ログ上で初手`movetime`、`ponderhit`による先読みの的中1回以上、および`stop`破棄後に通常探索へ移る先読みの外れ1回以上が正常に記録されていること。
-3. 上記10局以上のうちに、秒読みつきのリアルタイム対局で実際に持ち時間を使い切って秒読み期間へ入った対局（初期持ち時間が正の状態から始まり、$p \ge 2$ で1手の消費時間が直前の残り持ち時間以上となって停止時計が`byo`へリロードされたことが時計履歴で確認できる対局）を1局以上、およびフィッシャー加算つきのリアルタイム対局を1局以上含むこと。あわせて、各手（$p \ge 2$）のストリーム受信からPOST応答までの実測時間が直前の利用可能時間（秒読みありなら $R + B$ 、秒読みなしなら $R$ ）を下回り、時間切れが0件であること。
-4. 通信対局で、着手後の`disconnect_seconds`待機満了による一時切断とチェックイン待機キューへの再登録、定期チェックインによる再接続、相手手番時の即時切断、および相手応手後の着手が1サイクル以上正常に完了すること。
-5. 観測期間中に新コンテナが受諾または引き継いだ全対局（観測終了時点で未終局の通信対局については観測終了時点までの全手番）を母数として、`position`の拒否、`bestmove`の欠落、無照合の再送およびサーバ上での重複着手エラー、エンジンプロセスの異常終了と残存、ならびに`minase-bot`側の時間切れ負けがいずれも0件であること。あわせて完走対局について、`minase`の規則セット`lishogi`で初手から最終手まで全着手が合法手として受理され、盤上規則による終局（詰み、ステイルメイト、王駒捕獲、反復、駒枯れ、裸玉）では`minase`独自の局面裁定照会コマンド`state`の出力がサーバ終局状態と一致し、投了終局で`minase-bot`が負け側の対局では当該手番の採用結果が`bestmove resign`であることを確認する。
+2. 旧ブリッジのソースコードおよび旧本番配備定義との突合を行い、本設計書が意図した不具合修正以外の差異が0件であること。突合の対象は、ソースコード側がHTTPエンドポイント、認証ヘッダ、チャット送信形式、挨拶文の`{me}`展開、挑戦受諾の時間制御境界と推定対局時間の式、およびUSIオプションの送信値であり、配備定義側がエンジン版数、評価ネットのSHA-256、スレッド数、置換表容量、メモリとCPUの上限、および非root実行のUID/GIDである。
+3. 通信対局で、着手後の`disconnect_seconds`待機満了による一時切断とチェックイン待機キューへの再登録、定期チェックインによる再接続、相手手番時の即時切断、および相手応手後の着手が1サイクル以上正常に完了すること。
+4. 観測期間中に新コンテナが受諾または引き継いだ全対局（観測終了時点で未終局の通信対局については観測終了時点までの全手番）を母数として、`position`の拒否、`bestmove`の欠落、無照合の再送およびサーバ上での重複着手エラー、エンジンプロセスの異常終了と残存、ならびに`minase-bot`側の時間切れ負けがいずれも0件であること。あわせて観測期間中に着手が成立した対局について、`minase`の規則セット`lishogi`で初手から最新手まで全着手が合法手として受理され、盤上の規則による終局では`minase`独自の照会コマンド`state`の出力がサーバの終局状態と一致し、投了による終局で`minase-bot`が敗者の対局では当該手番の採用結果が`bestmove resign`であることを確認する。
 
 ## 完了条件
 
 - `tools/lishogi-bot/`にPython 3.11標準ライブラリのみで動作する専用ブリッジ、設定ファイル、`--self-check`によるオフライン自己検査、Docker配備一式、および案内文書が揃い、AGPL-3.0の上流コードへの依存がない。
 - `strict_run.py`による単体テスト（フェーズ1の6件、フェーズ2の6件、およびフェーズ3の駆動部変異の個別検出を確認済み）、擬似子プロセスによる異常回収テスト、および固定ネットを用いた実`minase`結合テストが揃い、`.github/workflows/ci.yml`の`python`ジョブと`rust`ジョブで自動実行され、`scripts/ci/check_workflow_tests.py`で実行ステップの存在が検査されてスキップ0件ですべて成功する。
 - 本番`Dockerfile`でビルドしたイメージが、`--network none`かつ認証トークン未設定での単独`--self-check`（本番評価ネットSHA-256の完全一致検証を含む）および`ryzen0`本番マウントでのオフライン`--self-check`を終了コード0で通過する。
-- 運用機`ryzen0`の`minase-bot`が新イメージへ切り替わり、「検証」節に定めた公開運用確認の5条件をすべて満たす。
+- 運用機`ryzen0`の`minase-bot`が新イメージへ切り替わり、「検証」節に定めた切り替え後の確認の4条件（旧実装との全項目の突合を含む）をすべて満たす。
 - 旧設計書[lishogi Bot接続](lishogi-bot.md)と本設計書の有効な仕様がコードのdocコメントへ、設計判断がADRへ、定常運用と切り戻し手順が`docs/guides/lishogi-bot.md`へ移し替えられたうえで、旧設計書が中断として`docs/plans/archived/lishogi-bot.md`へ、本設計書が完了（採用）として`docs/plans/archived/lishogi-bot-bridge.md`へ移され凍結されている。あわせて、`AGENTS.md`、`.gitignore`、`docs/ROADMAP.md`、`docs/guides/release.md`、`docs/guides/testing-minase-rules.md`、`docs/guides/testing-operations.md`、`docs/lessons/`の関連リンク、および`docs/research/protocols/usi-lishogi.md`が新構成に合わせて更新され、ルートのシンボリックリンク`minase-lishogi-bot`が削除されて、マージ前の標準検査一式と`python3 scripts/ci/check_doc_links.py`がすべて成功する。
 
 ## 参考資料
@@ -424,6 +429,6 @@ git diff --check
 - **`WandererXII/scalashogi`**（lishogiサーバの規則と時計のライブラリ、コミット`9a1c2c3ae9167da60f47366e922b2f84c8bcda4e`および速度区分参照コミット`0cad44c`、MITライセンス）では、`src/main/scala/Clock.scala`の`currentClockFor`、`step`、`reloadByoyomi`、`estimateTotalSeconds`および`Speed.scala`の`Speed.byTime`により、停止時計と進行中時計の扱い、秒読みリロード、フィッシャー加算の適用時点、および速度区分の境界を確認した。<https://github.com/WandererXII/scalashogi/tree/9a1c2c3ae9167da60f47366e922b2f84c8bcda4e>
 - **`WandererXII/lishogi`**（lishogiサーバ本体、挑戦JSONから`speed`を削除した2025年11月7日のコミット`ee46131`以降、GPL-3.0ライセンス）では、`modules/bot/src/main/GameStateStream.scala`、`modules/bot/src/main/BotJsonView.scala`、`modules/challenge/src/main/JsonView.scala`、`modules/game/src/main/GameRepo.scala`、および`app/controllers/Account.scala`と、運用ログから採取した実対局のストリーム記録（`atUyB0E8`、`Y1Eow088`、`cvhZnb5v`、`50YypZq3`、`0Ohthg7U`）により、`gameFull`の`sente`/`gote`欄と自分の着手が反映された`gameState`の送出、6秒間隔のハートビート、終局時のストリーム閉鎖、挑戦JSONと拒否理由キーの形式、およびイベントストリーム接続時における進行中の対局の再送仕様を確認した。<https://github.com/WandererXII/lishogi>
 - **`TheYoBots/Lishogi-Bot`および`nhamil/lishogi-bot`**（順にコミット`17c16bc73b22fa6d56e0a412174c7c44993e619d`とコミット`db18bd2`、いずれもAGPL-3.0ライセンス）は、現行運用で発生した不具合の原因調査と優先度スコアや機能範囲の比較対象としてのみ参照した。本計画の実装ではコードもテストも複製しない。<https://github.com/TheYoBots/Lishogi-Bot>
-- **[docs/research/protocols/usi-lishogi.md](../research/protocols/usi-lishogi.md)**は、USI仕様、lishogi系拡張表記、およびBot API接続経路の調査メモとして参照した。
-- **[lishogi Bot接続](lishogi-bot.md)および[USI先読み](archived/ponder.md)**は、反復規則R1の整合、先読みの往復契約、および公開運用の事後照合基準を引き継ぐ先行設計書である。
-- **秒読み、固定時間、投了、ビルド最適化、およびライセンスに関するADR群**として、[ByoyomiMarginの導入](../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)、[BotのByoyomiMargin 3,000 ms](../adr/set-bot-byoyomi-margin-to-3000-ms.md)、[秒読み期の締切と途中結果](../adr/search-to-the-byoyomi-deadline-and-play-partial-results.md)、[movetimeの締切と途中結果](../adr/search-movetime-only-limits-to-the-deadline-and-play-partial-results.md)、[先読み的中時点からの予算計測](../adr/measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md)、[USI層の投了判定](../adr/decide-resignation-in-the-usi-layer.md)、[LLVMインライン閾値1000](../adr/raise-the-llvm-inline-threshold-to-1000.md)、および[クレートのライセンス区分](../adr/license-library-under-mit-and-engine-under-gpl.md)を前提契約として参照した。
+- **[docs/research/protocols/usi-lishogi.md](../../research/protocols/usi-lishogi.md)**は、USI仕様、lishogi系拡張表記、およびBot API接続経路の調査メモとして参照した。
+- **[lishogi Bot接続](lishogi-bot.md)および[USI先読み](ponder.md)**は、反復規則R1の整合、先読みの往復契約、および公開運用の事後照合基準を引き継ぐ先行設計書である。
+- **秒読み、固定時間、投了、ビルド最適化、およびライセンスに関するADR群**として、[ByoyomiMarginの導入](../../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)、[BotのByoyomiMargin 3,000 ms](../../adr/set-bot-byoyomi-margin-to-3000-ms.md)、[秒読み期の締切と途中結果](../../adr/search-to-the-byoyomi-deadline-and-play-partial-results.md)、[movetimeの締切と途中結果](../../adr/search-movetime-only-limits-to-the-deadline-and-play-partial-results.md)、[先読み的中時点からの予算計測](../../adr/measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md)、[USI層の投了判定](../../adr/decide-resignation-in-the-usi-layer.md)、[LLVMインライン閾値1000](../../adr/raise-the-llvm-inline-threshold-to-1000.md)、および[クレートのライセンス区分](../../adr/license-library-under-mit-and-engine-under-gpl.md)を前提契約として参照した。

@@ -17,7 +17,7 @@
 
 状態は起案であり、2026年12月12日に起案した。
 着手していない。
-規則オプションの文法（コロン区切りの`キー:値`とプラス区切りの連結）、旧`L4`の排他3択への統合、全19要素の英語名、`hachu`プリセットの追加、ならびにRust公開API、競技規則書、MNSD二進形式の版4化と既存教師データの変換手段、および関連4リポジトリの追従計画を対象に含める方針は、2026年12月12日に利用者が決定した。
+規則オプションの文法（コロン区切りの`キー:値`とプラス区切りの連結）、旧`L4`の排他3択への統合、全19要素の英語名、`hachu`プリセットの追加、ならびにRust公開API、競技規則書、MNSD二進形式の版4化と既存教師データの変換手段、および関連3リポジトリと本リポジトリ内のBot配備一式の追従計画を対象に含める方針は、2026年12月12日に利用者が決定した。
 いま詰まっている点はない。
 次の一手は、利用者の着手指示とあわせて、起案中の他計画（過去の版`v2.6.0`との非プリセット規則での対局診断を含む評価関数HalfKP_vmの評価計画、第2回強化学習の教師データを参照する第3回強化学習計画、およびXBoard人間対局計画）との実施順序、ならびに作業機とNAS（ネットワーク接続ストレージ）上の既存教師データの変換実施時期を確定することである。
 
@@ -28,7 +28,7 @@
 - 通信プロトコル、コマンドライン引数、出力ログ、Rustの公開型とフィールド名、および競技規則書から`L0`や`E0`のような番号つきの規則コードをなくし、規則の働きを直接読み取れる英語の識別子に統一する。
 - 旧`L4`（足条件つきの先獅子制限を獅子以外の駒による捕獲に限る修飾）を獅子規則の排他3択へ統合し、群をまたぐ特別な併用禁止検査をなくして、すべての競合エラーを「同じ排他群の複数指定」に単純化する。
 - 32バイトの文字列長制限を持つ二進保存形式（学習データ形式MNSDおよび駒位置評価形式MNPT）を、ヘッダ全長を変えずに検証済みの規則型`Rules`を5バイトで直接符号化する版4へ移行し、既存の学習データ資産を破壊せずに別パスへ変換できる手段を整える。
-- 関連する4つの別リポジトリ（共通画面部品`minase-chushogi-ui`、ブラウザ対局アプリ`minase-chushogi-wasm`、開発用GUI`minase-gui`、およびオンライン対局サイト接続用の配備リポジトリ`minase-lishogi-bot`）について、正式リリース前のリリース候補による動作確認と、正式リリース後に依存する版を固定する手順を確定する。
+- 関連する3つの別リポジトリ（共通画面部品`minase-chushogi-ui`、ブラウザ対局アプリ`minase-chushogi-wasm`、および開発用GUI`minase-gui`）ならびに本リポジトリ内のオンライン対局Bot配備一式`tools/lishogi-bot/`について、正式リリース前のリリース候補による動作確認と、正式リリース後に依存する版を固定する手順を確定する。
 
 本マイルストーンは規則の表現、解析、および保存形式だけを変更し、各規則の下での合法手生成、終局裁定、評価値、および探索木の挙動は変えない。
 したがって、自己対局の逐次確率比検定（SPRT）による棋力測定は行わない。
@@ -55,7 +55,7 @@
 - 凍結済みの過去の設計書（`docs/plans/archived/`）、測定記録（`docs/measurements/`）、学習系列の過去ログ（`docs/training/`）、監査報告（`docs/audits/`）、および変更履歴（`CHANGELOG.md`、`crates/minase-core/CHANGELOG.md`）に当時の事実として記録されている旧規則コードの書き換え。
 - 置き換え対象でない承認済みADRの本文中に現れる旧規則コードの一括書き換え。承認済みADRは本文を不変とし、`docs/adr/README.md`の用語節と関係するADRのステータス行注記で対応を示す。
 - リポジトリ外（`data/pst-fm-joint-training/`など）に残る過去のPST/FM実験用のMNPT版3ファイル、旧規則文字列を記録した既存の学習器較正JSONファイル、完了済み自己対局ディレクトリの`config.json`、および移行前に保存されたNNUE学習チェックポイント`latest.npz`の変換。現行の探索評価は先行の将棋評価関数実装tataraに倣った形式のNNUEを使っており、過去のMNPT実験資産を再利用する予定はない。また進行中の学習とチェックポイントを用いた実数診断は、いずれも移行前または移行後のどちらか一方の版だけで完結させるためである。
-- 関連4リポジトリ（`minase-chushogi-ui`、`minase-chushogi-wasm`、`minase-gui`、`minase-lishogi-bot`）への本マイルストーン内での直接コミット。`minase-chushogi-wasm`および`minase-gui`はcrates.ioの公開版を参照しているため、実際のコミットは本マイルストーンの`master`マージに伴うリリース工程で「関連リポジトリの追従計画」節の手順に従って実施する。
+- 関連3リポジトリ（`minase-chushogi-ui`、`minase-chushogi-wasm`、`minase-gui`）への本マイルストーン内での直接コミット。`minase-chushogi-wasm`および`minase-gui`はcrates.ioの公開版を参照しているため、実際のコミットは本マイルストーンの`master`マージに伴うリリース工程で「関連リポジトリの追従計画」節の手順に従って実施する。
 
 ## 依存関係
 
@@ -307,10 +307,10 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 
 1. **正式公開前の追従実装とリリース候補確認**
    - **`minase-chushogi-ui`**：`src/rules.ts`の`RuleSelection`型を`lion: "protected" | "protected-non-lion" | "unconditional-non-lion"`、`promotion: "standard" | "one-move-recovery" | "zone-with-entry-delay"`、`repetition: "fourfold-draw" | "forbid-any" | "forbid-fourth"`、`exhaustion: "standard" | "none" | "immediate-bare-king"`、`extras: readonly RuleExtra[]`（7種の修飾フラグ名）へ変更し、`PRESETS`と`serializeRuleSet`の出力をRust側の`Display for Rules`と完全一致する`+`区切り正準文字列へ更新する。`parseRuleSet`は3プリセットと`+`区切りオプション列をASCIIの大小文字を区別せずに解析し、大小文字変換の前に空白と非ASCII文字を拒否する（Unicodeの`ſ`や`K`がASCIIへ畳み込まれるのを防ぐため）。あわせてコンマ分割や`+`から`,`への置換を直接行っている`src/rule-settings-view.ts`を`+`区切りへ書き換え、URLクエリ文字列を扱う箇所ではWHATWG URL仕様でクエリ内の生の`+`が空白へ復号されるのを防ぐため必ず`URLSearchParams`を通して`%2B`と`%3A`へ符号化する。全単体テストを更新してコミットSHAを確定する。
-   - **`minase-gui`と`minase-lishogi-bot`での公開前手動確認**：`minase`の`master`マージ後にリリース候補（またはローカルの`[patch.crates-io]`と対象バイナリ）を用意し、`minase-gui`（`src/main.rs`の`parse::<Rules>()`化、`minase-chushogi-ui`新SHA取り込み、Webテストと`web/e2e/launcher.test.ts`更新）から候補バイナリをUSI起動して`state rules`照合と1局以上の対局進行を確認し、`minase-lishogi-bot`コンテナ内でも`RuleSet: lishogi`による握手（接続直後の初期通信）と`EvalFile`読込が通ることを確認する。
+   - **`minase-gui`と`tools/lishogi-bot/`での公開前手動確認**：`minase`の`master`マージ後にリリース候補またはローカルの`[patch.crates-io]`と対象バイナリを用意し、`minase-gui`（`src/main.rs`の`parse::<Rules>()`化、`minase-chushogi-ui`の新SHA取り込み、Webテストと`web/e2e/launcher.test.ts`の更新）から候補バイナリをUSIで起動して、`state rules`の照合と1局以上の対局進行を確認する。あわせて、`tools/lishogi-bot/`の統合テストおよびコンテナ内の`--self-check`でも、`RuleSet`に`lishogi`を指定した握手（接続直後の初期通信）と`EvalFile`の読み込みが通ることを確認する。
 
 2. **crates.io正式公開後の依存版固定と配備反映**
-   - `minase-core 0.5.0`と`minase 4.0.0`をcrates.ioへ公開した後、`minase-chushogi-wasm`（`Cargo.toml`の`minase = "=4.0.0"`と`minase-core = "=0.5.0"`、`package.json`の`minase-chushogi-ui`新SHA、`crates/rules/src/queries.rs`の`rules.parse::<Rules>()`化、`site/`と`site/public/deep/*.usi`更新、およびRustの`Display for Rules`とTypeScriptの`serializeRuleSet`の全組み合わせ一致テスト追加）、`minase-gui`（`Cargo.toml`の`minase-core = "0.5"`と`Dockerfile`の`ARG MINASE_VERSION=v4.0.0`更新）、および`minase-lishogi-bot`（`Dockerfile`で取得するエンジンの版数、ならびに`README.md`とテストの旧コード説明の更新）を順次コミットする。
+   - `minase-core 0.5.0`と`minase 4.0.0`をcrates.ioへ公開した後、`minase-chushogi-wasm`（`Cargo.toml`の`minase = "=4.0.0"`と`minase-core = "=0.5.0"`、`package.json`の`minase-chushogi-ui`新SHA、`crates/rules/src/queries.rs`の`rules.parse::<Rules>()`化、`site/`と`site/public/deep/*.usi`更新、およびRustの`Display for Rules`とTypeScriptの`serializeRuleSet`の全組み合わせ一致テスト追加）、`minase-gui`（`Cargo.toml`の`minase-core = "0.5"`と`Dockerfile`の`ARG MINASE_VERSION=v4.0.0`更新）、および本リポジトリの`tools/lishogi-bot/`（`Dockerfile`で取得するエンジン版数の更新）への変更を順次コミットする。
 
 ## 実装フェーズ
 
