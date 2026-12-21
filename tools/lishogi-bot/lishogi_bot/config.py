@@ -1,3 +1,11 @@
+"""Configuration schema and strict boundary parser for the lishogi Bot bridge.
+
+Parses config.toml with Python 3.11 tomllib and validates all required sections,
+types (rejecting bool in integer fields), USI option limits matching crates/minase/src/protocol/usi.rs
+(Threads 1..=256, USI_Hash 1..=65536 MiB, ByoyomiMargin 0..=60000 ms, DrawValueBlack/White -28999..=28999),
+and LISHOGI_BOT_TOKEN presence without ever logging or echoing token contents.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

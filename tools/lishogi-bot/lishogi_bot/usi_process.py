@@ -1,4 +1,9 @@
-"""USI transport over a child process."""
+"""Non-blocking USI child process wrapper with search-ID output tagging and deterministic reaping.
+
+Spawns [engine_path, "--protocol", "usi"] directly with shell=False, isolates stdin writes on a
+dedicated writer queue so full pipes never stall watchdog timers, force-kills and reaps children that
+close stdout without exiting, and guarantees quit -> wait -> SIGKILL -> wait cleanup on close.
+"""
 
 from __future__ import annotations
 

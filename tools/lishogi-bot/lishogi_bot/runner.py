@@ -1,4 +1,10 @@
-"""Drive the coordinator and game sessions from transport events and deadlines."""
+"""Non-blocking event-queue drivers for Coordinator, per-game GameSession workers, and offline --self-check.
+
+Runs HTTP stream readers and single-attempt POSTs on helper threads while owning Coordinator and
+GameSession state exclusively on single monotonic-clock event-queue loops, writes token-redacted
+global (<log_dir>/lishogi-bot.log) and per-game (<log_dir>/games/<game_id>.log) audit logs, and
+executes token-free offline --self-check verifying network_sha256, search, ponder stop, and reaping.
+"""
 
 from __future__ import annotations
 

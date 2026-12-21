@@ -1,4 +1,13 @@
-"""Pure state machine for one Lishogi game."""
+"""Pure per-game state machine for USI engine serialization, pondering, POST reconciliation, and timers.
+
+Separates engine process state (UNSTARTED, HANDSHAKING, IDLE, SEARCHING, PONDERING, STOPPING, CLOSED)
+from stream connection generation and move POST state (UNSENT, IN_FLIGHT, UNCERTAIN, CONFIRMED).
+Immediately revokes search adoption on stream disconnect, suppresses duplicate stop commands while
+reclaiming discarded bestmove in STOPPING, starts pondering only after server gameState reflects the
+bot's move with positive stopped clock, reconciles retryable POST failures via fresh gameFull (at most
+attempt=2, honoring HTTP 429 Retry-After), and yields opponent-turn correspondence check-ins before
+spawning minase.
+"""
 
 from __future__ import annotations
 

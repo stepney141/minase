@@ -1,3 +1,10 @@
+"""Global concurrency slot reservation, correspondence check-in queue, and fault-restart coordinator.
+
+Counts used slots as the set union len(active | reserved | restarting) so challenge.id == gameStart.game.id
+never double-counts a game, prioritizes due correspondence check-ins (with is_my_turn=True first) ahead of
+new challenge acceptances, and caps unexpected worker fault restarts at 3 attempts (2s, 4s, 8s backoff).
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

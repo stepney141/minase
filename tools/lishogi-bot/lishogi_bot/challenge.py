@@ -1,3 +1,10 @@
+"""Challenge acceptance, scalashogi speed classification, decline reasons, and priority scoring.
+
+Implements scalashogi Clock.estimateTotalSeconds (limit + 60 * increment + 25 * max(periods, 1) * byoyomi)
+and Speed.byTime thresholds (<60 ultraBullet, <300 bullet, <600 blitz, <1500 rapid, >=1500 classical),
+producing valid lishogi /api/challenge/{id}/decline reason keys.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

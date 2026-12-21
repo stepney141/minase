@@ -1,3 +1,12 @@
+"""Clock phase tracking (MainTime vs ByoyomiOrUncertain) and USI go / ponderhit conversion.
+
+Tracks lishogi's stopped clock on opponent turns (R > 0 and R != B confirms MainTime at ply p_stop)
+so low remaining main time is never collapsed to 0 by subtracting byoyomi, applies move_overhead_ms
+only on clocks without byoyomi (leaving ByoyomiMargin to minase when byo > 0), caps opening plies 0..1
+to first_move_ms within abort_time_seconds without extending on reconnect, and guards ponderhit against
+>250 ms clock erosion or phase change.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

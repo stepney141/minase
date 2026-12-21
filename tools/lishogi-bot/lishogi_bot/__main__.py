@@ -1,4 +1,4 @@
-"""Command-line entry point for the Lishogi bot bridge."""
+"""Command-line entry point for the Lishogi bot bridge (--config, --log-dir, --self-check, --expected-net-sha256)."""
 
 from __future__ import annotations
 

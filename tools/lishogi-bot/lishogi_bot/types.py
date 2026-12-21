@@ -1,3 +1,10 @@
+"""Bot API JSON event parsers and chu-shogi SFEN / USI move syntax boundary types.
+
+Reads player colors exclusively from gameFull.sente and gameFull.gote (ignoring reversed
+lichess-legacy white/black fields), validates 21 chu-shogi SFEN piece letters (disallowing '+'
+on non-promotable k/n/q) and move numbers 1..=9999, and formats USI position commands.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence

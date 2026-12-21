@@ -1,4 +1,10 @@
-"""HTTP transport for the Lishogi Bot API."""
+"""HTTP/HTTPS transport, NDJSON line reader, backoff policy, and token redaction for the Lishogi Bot API.
+
+Uses http.client with 10s connect and 30s read timeouts, reconstructs newline-delimited JSON across
+arbitrary chunk boundaries while emitting None for blank heartbeat lines, classifies single-attempt
+POST responses without internal retries, computes 1s..60s exponential backoff and HTTP 429 Retry-After
+delays, and strips LISHOGI_BOT_TOKEN and Authorization headers from all exceptions and logs.
+"""
 
 from __future__ import annotations
 
