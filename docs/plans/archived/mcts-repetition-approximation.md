@@ -4,7 +4,7 @@
 
 本設計書は、対局用および自己対局用のモンテカルロ木探索であるMCTSで、同一局面の2回目の出現を勝敗確定の証明として扱う現在の挙動を改め、対局で弱くならないかを確かめて採否を決める計画を定める。
 MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端の局面を「葉」、ある局面の別の候補手を「兄弟手」と呼び、一手ごとに手番が代わるため子から見た勝ちは親から見た負けになる。
-中将棋では、駒の捕獲や成りを含まない可逆手が12手以上続き、同じ局面が4回出現したとき、一方だけが連続して王手や駒への攻撃を続けていればその側を負けとする反復規則R1がある（[中将棋規則書の第31条](../rules/chu-shogi.md)）。
+中将棋では、駒の捕獲や成りを含まない可逆手が12手以上続き、同じ局面が4回出現したとき、一方だけが連続して王手や駒への攻撃を続けていればその側を負けとする反復規則R1がある（[中将棋規則書の第31条](../../rules/chu-shogi.md)）。
 現在のminaseは探索の循環を防ぐため2回目の出現で探索を打ち切る近似を使うが、審判が規則どおりに確定した勝敗と同じ「証明」の印を付けるため、確定していない負け筋として兄弟手を除外したり根の探索を途中で止めたりしている。
 本案では、2回目の出現で探索を打ち切って勝ち、負け、および引き分けの固定勝率を親へ戻す処理は保ちつつ、その葉を未確定の反復近似の葉として区別し、審判の裁定と、1手先で最後の王駒である玉将や太子を捕獲できる局面だけを厳密な証明として扱う。
 あわせて、未確定の平均勝率を評価値へ換算する処理では、確定した詰みや反復の勝敗に予約された大きい数値の範囲へ入らないように通常評価値の上限と下限で丸める。
@@ -14,20 +14,25 @@ MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端�
 
 ## 状態
 
-本設計書は進行中であり、2026年12月10日に起案し、2026年12月21日に利用者の指示を受けて着手した。
-完了したフェーズはなく、作業上の障害もない。
-次の一手は、ブランチ`mcts-repetition-approximation`の作業用ディレクトリで、フェーズ1として探索木と葉分類を変更し、単体テストと不変条件テストを実装することである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+2026年12月10日に起案して2026年12月21日に着手し、2026年12月22日に完了（採用）とした。
+2回目の出現で反復規則R1の一方だけの連続攻撃を検出した葉を未確定の状態`ApproximateRepetition(Outcome)`へ分離し、未確定の勝率を評価値へ換算する`probability_to_score`の出力を`±28,999`で丸めた。
+あわせて、根の候補手の統計出力`VerboseMoveStats`では根の直接の子が反復の近似による勝敗に達したときだけ手数の距離を付けずに表示する変更と、葉の分類から統計出力までの全5段のユニットテストおよび不変条件の検査を実装した。
+着手前の`master`を基準とする4ペア8局の[スモークテスト](../../measurements/mcts-repetition-approximation/mcts-repetition-approximation-smoke.md)と994ペア1,988局の[STCの非劣性検定](../../measurements/mcts-repetition-approximation/mcts-repetition-approximation-stc.md)では、クラッシュ、応答タイムアウト、不正着手、および拒否着手がすべて0件であった。
+有効989ペア時点の対数尤度比は`+0.018`（作業機の一時的な負荷で双方に生じた時間切れを含む17ペアを除いた有効972ペアでは`-0.155`）であり、明らかな棋力低下や資源消費の異常も認められなかった。
+このため、2026年12月22日の利用者の決定により残りのSTCとLTCを省略して本変更を採用し、設計判断の記録を[ADR](../../adr/adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)へ移した。
 
 ## 目的
 
 本設計書の目的は、MCTSが2回目の出現による反復の近似の勝敗を厳密な証明と誤認し、探索木を歪める問題を解消することである。
 規則R1では、捕獲や成りのような盤面の駒組みを不可逆に戻せない指し手を「不可逆手」、戻せる指し手を「可逆手」と呼ぶ。
 審判層は不可逆手から数えて可逆手が12手以上連続し、かつ同一局面が4回出現したうえで最初の出現から一方だけが連続攻撃していたときに限り、その側の負けと裁定する。
-これに対し葉を分類する`Driver::repetition`は、探索経路上の2回目の出現、または根より前の対局履歴と合わせて通算2回目となる一致をもって反復とみなし、12手の条件を課さず直近の出現からの連続攻撃の有無だけで勝敗を返す（[葉の分類処理](../../crates/minase/src/search/mcts/driver.rs)）。
+これに対し葉を分類する`Driver::repetition`は、探索経路上の2回目の出現、または根より前の対局履歴と合わせて通算2回目となる一致をもって反復とみなし、12手の条件を課さず直近の出現からの連続攻撃の有無だけで勝敗を返す（[葉の分類処理](../../../crates/minase/src/search/mcts/driver.rs)）。
 ゲーム木では親と子で手番が反転するため、従来の実装がこの近似結果に厳密な証明の構造体`Proof`を付けると、子の1つでも「子から見て負け」と近似されただけで親は勝ちと確定し、すべての応手が「子から見て勝ち」と近似されれば親は負けと確定していた。
 
 事前の再生診断は、この誤った証明の伝播が対局用の探索で実際に指し手を変えている実態を示した。
-[反復近似の診断](../measurements/adhoc/mcts-repetition-approximation-20261205.md)によると、1回目の強化学習のサイクル32と従来の先読み探索であるαβ探索の対局データから取り出した組65第2局では、ここで「組」とは同じ開始局面で先手と後手を入れ替えた2局の対を指すが、対局開始の最初の指し手`2b2a`が乱数生成された開始手順の中に含まれていた既出局面へ合流したことで根が近似による証明とみなされ、わずか22ミリ秒で探索を終えた。
+[反復近似の診断](../../measurements/adhoc/mcts-repetition-approximation-20261205.md)によると、1回目の強化学習のサイクル32と従来の先読み探索であるαβ探索の対局データから取り出した組65第2局では、ここで「組」とは同じ開始局面で先手と後手を入れ替えた2局の対を指すが、対局開始の最初の指し手`2b2a`が乱数生成された開始手順の中に含まれていた既出局面へ合流したことで根が近似による証明とみなされ、わずか22ミリ秒で探索を終えた。
 さらに保存棋譜を使った再生実験では、実戦形式の方策温度1.4のもとで対局用の選択式であるPUCTを3つの棋譜条件（4,024局面、471局面、および2,423局面の計6,918局面）で調べたところ、近似を証明として扱う場合と扱わない場合とで合計74局面において最終の選択手が変化した。
 変化率にして0.41〜3.18%に及ぶこの74局面は、すべて根自身は近似確定していなかったため、根の早期終了を止めるだけでは不十分であり、根以外の節点へ伝わる証明の印と枝刈りが原因であることが裏付けられた。
 
@@ -40,9 +45,9 @@ MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端�
 
 本計画が変更する対象は、MCTS探索木、葉分類の駆動部、探索終了時の統計出力、統計の仕様手引き、関連するテスト、および完了時の設計判断記録である。
 実装ファイルとしては、`crates/minase/src/search/mcts/tree.rs`、`crates/minase/src/search/mcts/tree/validate.rs`、`crates/minase/src/search/mcts/driver.rs`、および`crates/minase/src/search/mcts/move_stats.rs`を改める。
-`Proof`、`NodeState`、および`Child`はクレート外にも公開されている型であるため、型定義の変更を含むフェーズ1のコミットには[CONTRIBUTING.md](../../CONTRIBUTING.md)に従い破壊的変更の記号と注記を付ける。
+`Proof`、`NodeState`、および`Child`はクレート外にも公開されている型であるため、型定義の変更を含むフェーズ1のコミットには[CONTRIBUTING.md](../../../CONTRIBUTING.md)に従い破壊的変更の記号と注記を付ける。
 手選択を担う`puct.rs`や`gumbel.rs`、探索制御の`engine.rs`、通信規約の`protocol/usi.rs`、および自己対局の`zero_selfplay/game.rs`には新たな例外分岐を加えず、既存の処理のままテストの追加と期待値の更新によって変更後の振る舞いを確かめる。
-統計書式については、将棋系の汎用通信規約USIの独自拡張をまとめた[USI拡張の手引き](../guides/usi-extensions.md)の記述を改め、採用時には設計判断の記録であるADRを更新する。
+統計書式については、将棋系の汎用通信規約USIの独自拡張をまとめた[USI拡張の手引き](../../guides/usi-extensions.md)の記述を改め、採用時には設計判断の記録であるADRを更新する。
 
 対象外とする項目もここで明確にする。
 第1に、αβ探索における反復の扱いと置換表の保護は変更しない。
@@ -52,27 +57,27 @@ MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端�
 
 ## 依存関係
 
-本計画は、[3回目の強化学習の設計書](alphazero-rl-3.md)を実行に移す前に完了させる計画として位置づける。
+本計画は、[3回目の強化学習の設計書](../alphazero-rl-3.md)を実行に移す前に完了させる計画として位置づける。
 過去の学習で得た自己対局データや重みを書き換えることはなく、既存の学習系列から独立して着手し採否を判定できる。
 利用者が2026年12月10日に3回目の学習前の検討を選んだため、同計画の着手より先に本計画の測定と採否を終える。
 
 設計の基準と参照資料には次の内部文書がある。
-現行の葉の裁定と証明の仕様は、[審判層による裁定を反復の近似より先に行うADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)および[最後の王駒を捕獲できる節点を証明するADR](../adr/prove-mcts-nodes-whose-side-to-move-can-capture-the-last-royal.md)にある。
-対局の順位付け、統計出力、および自己対局の投了判定は、複数の読み筋を扱う[MultiPVの順位規則のADR](../adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md)、根の統計を出力する[VerboseMoveStatsのADR](../adr/print-pv-mcts-root-move-statistics-once-at-the-end-of-search-through-verbosemovestats.md)、および[自己対局の投了閾値とGumbel選択値のADR](../adr/calibrate-the-zero-self-play-resignation-threshold-as-aobazero-does-and-record-the-gumbel-choice-value.md)に基づく。
-棋力検定の基準と例外の扱いは、逐次確率比検定である[SPRTの対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)、[棋力測定の手引き](../guides/sprt.md)、および[隣接シードで対局が重複する教訓](../lessons/derive-seed-adjacent-collision.md)を参照する。
-テスト設計と先行実装の調査根拠は、[テストの手引き](../guides/testing-minase-rules.md)、[lc0の探索調査メモ](../research/lc0-transfer/search.md)、[反復の先行実装調査メモ](../research/search-repetition-prior-art.md)、および[GPU高速化のスモークテスト記録](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)による。
+現行の葉の裁定と証明の仕様は、[審判層による裁定を反復の近似より先に行うADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)および[最後の王駒を捕獲できる節点を証明するADR](../../adr/prove-mcts-nodes-whose-side-to-move-can-capture-the-last-royal.md)にある。
+対局の順位付け、統計出力、および自己対局の投了判定は、複数の読み筋を扱う[MultiPVの順位規則のADR](../../adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md)、根の統計を出力する[VerboseMoveStatsのADR](../../adr/print-pv-mcts-root-move-statistics-once-at-the-end-of-search-through-verbosemovestats.md)、および[自己対局の投了閾値とGumbel選択値のADR](../../adr/calibrate-the-zero-self-play-resignation-threshold-as-aobazero-does-and-record-the-gumbel-choice-value.md)に基づく。
+棋力検定の基準と例外の扱いは、逐次確率比検定である[SPRTの対立仮説を10 Eloに置くADR](../../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)、[棋力測定の手引き](../../guides/sprt.md)、および[隣接シードで対局が重複する教訓](../../lessons/derive-seed-adjacent-collision.md)を参照する。
+テスト設計と先行実装の調査根拠は、[テストの手引き](../../guides/testing-minase-rules.md)、[lc0の探索調査メモ](../../research/lc0-transfer/search.md)、[反復の先行実装調査メモ](../../research/search-repetition-prior-art.md)、および[GPU高速化のスモークテスト記録](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)による。
 
 ## 設計判断
 
 本計画では、2026年12月10日の利用者の決定として次の3点を先に確定した。
 第1に、MCTSの反復の近似による勝敗を証明として扱わない変更を、3回目の強化学習を始める前に実装して検証する。
-第2に、採用の判定には[対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)が定める標準仮説（帰無仮説0 Elo、対立仮説プラス10 Elo）への今回限りの明示的な例外として、帰無仮説`H0`をマイナス10 Elo、対立仮説`H1`を0 EloとするペンタノミアルGSPRTの非劣性検定を用いる。
+第2に、採用の判定には[対立仮説を10 Eloに置くADR](../../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)が定める標準仮説（帰無仮説0 Elo、対立仮説プラス10 Elo）への今回限りの明示的な例外として、帰無仮説`H0`をマイナス10 Elo、対立仮説`H1`を0 EloとするペンタノミアルGSPRTの非劣性検定を用いる。
 ペンタノミアルGSPRTとは、2局1組の勝ち・勝ち分け・引き分け・負け分け・負けという5値の組から対数尤度比を計算し、所定の閾値へ達した時点で打ち切る逐次検定である。
 標準仮説ではプラス10 Eloの優位を示す必要があり、選択手の変化率が0.41〜3.18%にとどまる本変更では現実的な時間内に差が出にくいうえ、誤った確定を除く変更で棋力が下がらないことを確かめられれば十分であるためである。
 この統計契約に従い、LTCで`H1`が得られた場合の結論は「許容差10 Eloの非劣性が認められた」こととして記録し、基準より強いとはみなさない。
 第3に、短時間対局および長時間対局の測定は、双方ともMCTSとし、1回目の強化学習のサイクル32のネット`data/nets/rl1-cycle-0032-u8f16.onnx`、勝率尺度の定数`NnCpPerLogit`を1072.6529541015625、バッチ幅16、規則コードJCSA、および同時対局数2で行う。
 このネットは旧形式の重みを現行のuint8入力と半精度FP16方策出力の形式へ無損失で変換したものである。
-なお、より強く均衡が保たれやすい2回目の強化学習のサイクル100のネットどうしや、獅子の捕獲制限などを持つ規則セットである`lishogi`ではSTCの対局が反復の引き分けに偏って検定が決着しないことが[GPU高速化のスモークテスト記録](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)と[STCの実行記録](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)で確かめられている。
+なお、より強く均衡が保たれやすい2回目の強化学習のサイクル100のネットどうしや、獅子の捕獲制限などを持つ規則セットである`lishogi`ではSTCの対局が反復の引き分けに偏って検定が決着しないことが[GPU高速化のスモークテスト記録](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)と[STCの実行記録](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)で確かめられている。
 ここで`NnCpPerLogit`はネットが出す勝率の対数オッズ比を評価値へ換算するときに乗じる定数であり、1072.6529541015625は同一ネットの先行測定で用いた値である。
 `JCSA`と`lishogi`は獅子に関する捕獲制限などの規則は異なるものの、本変更の対象である反復規則R1の定義は同一であるため、JCSAでの測定はR1の挙動変化を過不足なく検証できる。
 
@@ -92,8 +97,8 @@ MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端�
 ### 近似葉の型と証明の分離
 
 2回目の出現で反復規則R1における一方だけの連続攻撃を検出した葉は、新しい状態`ApproximateRepetition(Outcome)`で表し、`Proof`から`approximate`の欄を取り除く。
-チェスのMCTSであるLeela Chess Zeroの実装は、通常対局で2回目の出現を引き分けの終端にしても上下界や確定値としては扱わず、自己対局では設定`TwoFoldDraws`を偽にして2回目の打ち切り自体を無効化する（[lc0の探索調査メモ](../research/lc0-transfer/search.md)）。
-将棋のdlshogiの実装は、直近16手の再現による連続王手の勝敗を辺の証明としてAND/OR伝播に乗せるが、R1の連続攻撃は連続王手より長い経路の依存があり誤確定の範囲が広い（[反復の先行実装調査メモ](../research/search-repetition-prior-art.md)）。
+チェスのMCTSであるLeela Chess Zeroの実装は、通常対局で2回目の出現を引き分けの終端にしても上下界や確定値としては扱わず、自己対局では設定`TwoFoldDraws`を偽にして2回目の打ち切り自体を無効化する（[lc0の探索調査メモ](../../research/lc0-transfer/search.md)）。
+将棋のdlshogiの実装は、直近16手の再現による連続王手の勝敗を辺の証明としてAND/OR伝播に乗せるが、R1の連続攻撃は連続王手より長い経路の依存があり誤確定の範囲が広い（[反復の先行実装調査メモ](../../research/search-repetition-prior-art.md)）。
 なお、先行実装調査で確認したαβ探索のエンジンであるやねうら王、Stockfish、およびFairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツールcutechess-cliとfastchessには、MCTSの探索木上で反復の近似をAND/ORの証明として伝播するかどうかの先例は存在しない。
 自己対局で2回目の打ち切り自体を廃止すると循環する枝の評価が増えるため採らず、根の停止だけを止める案も診断で確認された全74件の選択手の変化を防げないため棄却した。
 `Draw`状態へ負けを表す`0.0`や勝ちを表す`1.0`の勝率を入れる案は、統計表示や不変条件検査で本来の引き分けとR1の勝敗を区別できなくなるため採らない。
@@ -103,7 +108,7 @@ MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端�
 
 MCTSの対局探索では、各葉の勝率を親の辺ごとの平均勝率`Q`へ集計し、最善手の平均勝率、未訪問時の根のネット評価値、およびMultiPVの2本目以降の訪問済み未確定辺の評価値を出力する段では、`probability_to_score`が値を歩1枚の約100分の1に相当するcentipawn単位である`cp`へ変換する。
 この換算関数`probability_to_score`の戻り値を、`±EVALUATION_LIMIT`であるマイナス28,999〜28,999の範囲に丸める。
-minaseの評価値空間は、通常の静的評価値を`EVALUATION_LIMIT`である`±28,999`以下に置き、経路依存の反復勝敗を`REPETITION_BAND_START`である29,487から`MATE_THRESHOLD`である29,744未満までの反復帯に、詰みの評価値を`MATE_THRESHOLD`以上の詰み帯に割り当てて区別する（[探索定数の定義](../../crates/minase/src/search/mod.rs)）。
+minaseの評価値空間は、通常の静的評価値を`EVALUATION_LIMIT`である`±28,999`以下に置き、経路依存の反復勝敗を`REPETITION_BAND_START`である29,487から`MATE_THRESHOLD`である29,744未満までの反復帯に、詰みの評価値を`MATE_THRESHOLD`以上の詰み帯に割り当てて区別する（[探索定数の定義](../../../crates/minase/src/search/mod.rs)）。
 `probability_to_score`は入力された平均勝率`value`を内部で`p`として`0.001`から`0.999`の範囲に丸めたうえで`NnCpPerLogit * ln(p / (1 - p))`を計算する。
 しかし現在は`NnCpPerLogit`に任意の正の実数を受け付けるため、近似葉の勝率`1.0`や`0.0`が`0.999`や`0.001`に丸められた後でも尺度が5,000のように大きいと変換値が34,534 cpに達し、未確定なのにUSIへ詰み表示`mate +0`や反復帯の値を返してしまう。
 これまでは近似勝敗の葉が`Proven`として扱われて反復帯の専用値を返していたため、通常評価の`probability_to_score`は通らなかったが、証明扱いの廃止により近似勝敗が通常評価経路へ合流し`Q`が`0.0`や`1.0`へ張り付きやすくなることでこの上限逸脱が顕在化する。
@@ -125,7 +130,7 @@ minaseの評価値空間は、通常の静的評価値を`EVALUATION_LIMIT`で�
 根の統計出力である`VerboseMoveStats`と固定局面診断の`dev bench`が出す`result`欄は、従来、未確定なら`none`、引き分けなら`draw`、確定勝敗なら`win distance <手数>`または`loss distance <手数>`を出し、反復由来なら`repetition`を、さらに近似由来なら`approximate`を後ろに付けていた。
 本変更後は、根の候補手の直接の子が`ApproximateRepetition`である場合に限り、子の勝敗を1回反転して距離の記述を省いた`win repetition approximate`または`loss repetition approximate`を出力する。
 直接の子の局面はネットを通していないためネット評価値欄は`value -`のままとし、展開済みの子を通った2手目以降にだけ近似葉がある場合は`result none`を出力して距離の偽造や状態の曖昧さを避ける。
-この出力書式の変更に合わせて[USI拡張の手引き](../guides/usi-extensions.md)の記述も更新する。
+この出力書式の変更に合わせて[USI拡張の手引き](../../guides/usi-extensions.md)の記述も更新する。
 
 探索木の持ち越しを行う`Driver::reuse`は、前の手番で育てた探索木のうち実際に指された着手列の先にある部分木を次の手番へ引き継ぐ処理である。
 この処理は展開済みの`Expanded`な子孫だけを新しい根にする制約を保つため、近似葉へ直接手が進んだ場合は木を作り直す（なお、公開APIの`Tree::reroot`自体は`Unexpanded`な節も根として受理する仕様である）。
@@ -184,7 +189,7 @@ MCTSの探索木は、局面と子への辺一覧を持つ節点`Node`、着手�
 
 フェーズ1の成果物とブランチ作成前の`master`を基準として、1回目のサイクル32ネット、規則JCSA、バッチ幅16、および同時対局数2で対局測定を行う。
 最初に測定名`mcts-repetition-approximation-smoke`、STCと同じ持ち時間10秒と1手0.1秒加算、完走ペア数4、`elo --pairs 4`、およびSTC以降と少なくとも4以上離した未使用シードでスモーク対局を実行する。
-このスモーク対局でエンジンの異常、審判が合法とした手をエンジンが拒否する反則である拒否着手、ルール上の反則である不正着手、および時間切れが0件であることを確認し、直ちに[測定記録の形式](README.md#測定記録)に沿って記録を保存する。
+このスモーク対局でエンジンの異常、審判が合法とした手をエンジンが拒否する反則である拒否着手、ルール上の反則である不正着手、および時間切れが0件であることを確認し、直ちに[測定記録の形式](../README.md#測定記録)に沿って記録を保存する。
 いずれかの対局段階やスモークテストで異常、拒否着手、不正着手、または時間切れが発生した場合は原因を調査し、本変更に起因する不具合であれば修正して計測をやり直し、解消できなければ計測中止とする。
 続いて、持ち時間10秒と1手0.1秒加算の短時間対局であるSTCを最大3,000ペアまで実行して記録する。
 判定が`H1`または上限の3,000ペア到達時の対数尤度比であるLLRが0以上の保留状態`pending`であれば、持ち時間60秒と1手0.2秒加算の長時間対局であるLTCへ進む。
@@ -196,14 +201,14 @@ LTCが保留状態`pending`で終わった場合は、同じ実行ディレク�
 ### フェーズ3: 仕様の移し替えと凍結または棄却時の巻き戻し
 
 LTCの非劣性検定が帰無仮説`H0`ではなく`H1`で決着し、かつ異常件数、時間切れ、不正着手、および拒否着手が0件であれば許容差10 Eloの非劣性を根拠に採用とする。
-採用時は、変更後の仕様を英語の公開文書コメントであるrustdocと内部コメントへ整え、[審判による裁定を優先するADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)と必要に応じて[VerboseMoveStatsのADR](../adr/print-pv-mcts-root-move-statistics-once-at-the-end-of-search-through-verbosemovestats.md)を新しいADRで置き換えたうえで、本設計書を完了（採用）として`docs/plans/archived/`へ移して凍結する。
-一方、STCまたはLTCで帰無仮説`H0`により棄却されたか、STCの3,000ペア到達時のLLRが負となった場合は、[不採用の候補を戻す教訓](../lessons/revert-rejected-candidates-before-merge.md)に従ってコード、テスト、および[USI拡張の手引き](../guides/usi-extensions.md)の変更をすべて巻き戻し、測定記録だけを残して本設計書を完了（不採用）として凍結する。
+採用時は、変更後の仕様を英語の公開文書コメントであるrustdocと内部コメントへ整え、[審判による裁定を優先するADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)と必要に応じて[VerboseMoveStatsのADR](../../adr/print-pv-mcts-root-move-statistics-once-at-the-end-of-search-through-verbosemovestats.md)を新しいADRで置き換えたうえで、本設計書を完了（採用）として`docs/plans/archived/`へ移して凍結する。
+一方、STCまたはLTCで帰無仮説`H0`により棄却されたか、STCの3,000ペア到達時のLLRが負となった場合は、[不採用の候補を戻す教訓](../../lessons/revert-rejected-candidates-before-merge.md)に従ってコード、テスト、および[USI拡張の手引き](../../guides/usi-extensions.md)の変更をすべて巻き戻し、測定記録だけを残して本設計書を完了（不採用）として凍結する。
 なお、スモークテストや対局中に解消不能な不具合が生じて計測を中止した場合は中断として凍結する。
 いずれの結末でも、`master`へのマージは利用者の明示の承認を得てから行う。
 
 ## 検証
 
-単体テストは[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」方針に従い、実ネットファイルや外部プロセスを使わない層1のユニットテストとして判断のある次の5つの段に配置する。
+単体テストは[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」方針に従い、実ネットファイルや外部プロセスを使わない層1のユニットテストとして判断のある次の5つの段に配置する。
 
 1. 葉を分類する`Driver`の段は`driver/tests.rs`で検証する。ここでは、探索経路上の2回目の出現と`history_before_root`との一致で`ApproximateRepetition(Win)`および同`Loss`が返ること、双方が攻撃するか攻撃しないときは`Draw { approximate: true }`になること、R1の厳密裁定における可逆手11手と12手の境界で11手目が近似となり4回出現後の12手目では一方だけの連続攻撃なら`Proven`に、双方非攻撃なら厳密な`Draw { approximate: false }`になることを確かめる。さらに、深さ上限未満では1手先の王駒捕獲の証明が反復近似より優先されること、作成と再訪のいずれもネット評価要求を出さず訪問回数だけが1増えること、および反復帯の期待値を持っていた既存テストの期待値を更新することを検証する。
 2. 探索木の証明伝播と整合検査の段は`tree/tests.rs`および`mcts/tests.rs`で検証する。ここでは、すべての子のうち1手が近似勝敗で残りが子側から見た厳密な勝ち、すなわち親から見れば負けである場合に親が負けと証明されていた従来の期待値を反転させ、未確定に留まることを確かめ、別の兄弟手に子側からの厳密な負けがあれば近似の兄弟があっても親が厳密な勝ちになること、`has_approximate_result()`が選ばれなかった兄弟側の近似でも真になることを確かめる。また、近似葉が未完了経路に載り仮想損失を伴う探索途中での`Tree::validate`の成功正例に加え、不正な親の証明、子辺や評価値を持つ近似葉、および符号誤りの逆伝播を`Tree::validate`がすべて拒否することを検証する。
@@ -211,7 +216,7 @@ LTCの非劣性検定が帰無仮説`H0`ではなく`H1`で決着し、かつ異
 4. 自己対局の探索予算、教師値、および投了抑止の段は`bin/minase/zero_selfplay/game/tests.rs`で検証する。Gumbelの最終手選択、`selected_value`、および投了抑止は小さな木を直接組んで検査し、予算`B`を与えた探索で直接の子が近似葉でも訪問数の和が`B`まで進み切る検査だけ最小の評価器を使う。あわせて、近似負けの訪問済み辺が除外されなくなることによる既存の未訪問選択テスト、近似証明の非投了テスト、および近似確定による古い価値上書きテストの3件を新しい契約へ更新し、近似の孫を持つ展開済みの子で`Edge::q()`が保たれることと未選択の枝の近似葉で投了が抑止されることを検証する。
 5. 統計出力の契約の段は`move_stats/tests.rs`で検証する。共有関数である`move_stats::lines`を直接呼び出し、直接の子が`ApproximateRepetition(Loss)`なら`win repetition approximate`、同`Win`なら`loss repetition approximate`となりどちらも`value -`を保つこと、未確定の根や孫にだけ近似を含む展開済みの子は`none`となること、既存の近似引き分けが`draw approximate`を保つこと、および厳密な`Proven`から`approximate`の語が落ちることを検証する。
 
-実装の各段階およびマージの前には、[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)が定める全検査（`invariants`無効の`--workspace --lib --bins`を含む各フィーチャ構成でのClippy、全テスト、rustdocの警告検査、およびMSRV検査）を実行する。
+実装の各段階およびマージの前には、[テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)が定める全検査（`invariants`無効の`--workspace --lib --bins`を含む各フィーチャ構成でのClippy、全テスト、rustdocの警告検査、およびMSRV検査）を実行する。
 
 ```console
 cargo fmt --all -- --check
@@ -236,7 +241,7 @@ scripts/ci/check_msrv.sh minase
 python3 scripts/ci/check_doc_links.py
 ```
 
-棋力測定は[棋力測定の手引き](../guides/sprt.md)と[測定の実行スクリプト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc/run-gate.sh)に沿い、STCとLTCを次の引数構成で実行する。
+棋力測定は[棋力測定の手引き](../../guides/sprt.md)と[測定の実行スクリプト](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc/run-gate.sh)に沿い、STCとLTCを次の引数構成で実行する。
 
 ```console
 cargo run --release --bin minase -- match run \
@@ -261,24 +266,24 @@ LTCのコマンドでは、`--run-dir`を`data/matches/mcts-repetition-approxima
 
 1. 採用時の完了時点、および不採用で巻き戻す前の候補コミットにおいて、探索木、葉分類、評価値換算の上限処理、および統計表示の実装が完了し、定めた全5段のユニットテストに加え「検証」節に列挙したマージ前検査と`check_doc_links.py`がすべて通っている。
 2. 実施した段階ごとに、スモークテストおよびSTC、さらにLTCへ進んだ場合はLTCの測定記録が`docs/measurements/mcts-repetition-approximation/`に保存されている。
-3. 採用時はLTCの非劣性GSPRTで`decision: H1`かつ異常、時間切れ、不正着手、および拒否着手が0件であることを確かめ、不採用時は棄却条件への到達をもってコード、テスト、および[USI拡張の手引き](../guides/usi-extensions.md)の変更を巻き戻している。
-4. 採用時に限り変更後の仕様を英語rustdoc、コードコメント、手引き、および置換ADRへ移し終え、いずれの結末でも本設計書を凍結して`docs/plans/archived/`へ移動し、[ROADMAP.md](../ROADMAP.md)と関連提案の状態表を更新している。
+3. 採用時はLTCの非劣性GSPRTで`decision: H1`かつ異常、時間切れ、不正着手、および拒否着手が0件であることを確かめ、不採用時は棄却条件への到達をもってコード、テスト、および[USI拡張の手引き](../../guides/usi-extensions.md)の変更を巻き戻している。
+4. 採用時に限り変更後の仕様を英語rustdoc、コードコメント、手引き、および置換ADRへ移し終え、いずれの結末でも本設計書を凍結して`docs/plans/archived/`へ移動し、[ROADMAP.md](../../ROADMAP.md)と関連提案の状態表を更新している。
 
 ## 参考資料
 
-- [中将棋統合競技規則案（第31条 R1）](../rules/chu-shogi.md)
-- [Leela Chess Zeroから移せる工夫の提案](../proposals/lc0-transfer-candidates.md)
-- [AlphaZero型探索の棋力差の提案](../proposals/alphazero-strength-gap.md)
-- [3回目の強化学習の設計書](alphazero-rl-3.md)
-- [MCTS反復近似の出現頻度と探索木への影響の診断（2026年12月5日）](../measurements/adhoc/mcts-repetition-approximation-20261205.md)
-- [GPU高速化のスモークテスト記録](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)
-- [GPU高速化のSTC測定記録](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)
-- [lc0の探索調査メモ](../research/lc0-transfer/search.md)（[LeelaChessZero/lc0](https://github.com/LeelaChessZero/lc0)のコミット`bf15d558e178aa6415e40ab476bd1a3617828f1f`、DeepLearningShogiのコミット`a9e7e5f69a29be090578f786629c2a18e3bd7b8f`）
-- [探索内の反復の扱いに関する既存実装の調査メモ](../research/search-repetition-prior-art.md)（dlshogiのコミット`24b2065`、Pikafishのコミット`6a59ee2`、ElephantEyeのコミット`a3e6890`）
-- [審判層による裁定を反復の近似より先に行うADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)
-- [GSPRTの対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)
-- [棋力測定の手引き](../guides/sprt.md)
-- [テストの手引き](../guides/testing-minase-rules.md)
-- [USI拡張の手引き](../guides/usi-extensions.md)
-- [隣接シードで対局が重複する教訓](../lessons/derive-seed-adjacent-collision.md)
-- [不採用の比較候補はマージの前に戻し、採用候補との差分を確かめる教訓](../lessons/revert-rejected-candidates-before-merge.md)
+- [中将棋統合競技規則案（第31条 R1）](../../rules/chu-shogi.md)
+- [Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)
+- [AlphaZero型探索の棋力差の提案](../../proposals/alphazero-strength-gap.md)
+- [3回目の強化学習の設計書](../alphazero-rl-3.md)
+- [MCTS反復近似の出現頻度と探索木への影響の診断（2026年12月5日）](../../measurements/adhoc/mcts-repetition-approximation-20261205.md)
+- [GPU高速化のスモークテスト記録](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)
+- [GPU高速化のSTC測定記録](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)
+- [lc0の探索調査メモ](../../research/lc0-transfer/search.md)（[LeelaChessZero/lc0](https://github.com/LeelaChessZero/lc0)のコミット`bf15d558e178aa6415e40ab476bd1a3617828f1f`、DeepLearningShogiのコミット`a9e7e5f69a29be090578f786629c2a18e3bd7b8f`）
+- [探索内の反復の扱いに関する既存実装の調査メモ](../../research/search-repetition-prior-art.md)（dlshogiのコミット`24b2065`、Pikafishのコミット`6a59ee2`、ElephantEyeのコミット`a3e6890`）
+- [審判層による裁定を反復の近似より先に行うADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)
+- [GSPRTの対立仮説を10 Eloに置くADR](../../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)
+- [棋力測定の手引き](../../guides/sprt.md)
+- [テストの手引き](../../guides/testing-minase-rules.md)
+- [USI拡張の手引き](../../guides/usi-extensions.md)
+- [隣接シードで対局が重複する教訓](../../lessons/derive-seed-adjacent-collision.md)
+- [不採用の比較候補はマージの前に戻し、採用候補との差分を確かめる教訓](../../lessons/revert-rejected-candidates-before-merge.md)

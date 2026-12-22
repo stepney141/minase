@@ -336,6 +336,8 @@ impl Driver {
     ///
     /// 各キーに一致する辺が、未展開の辺も含めて1本だけで、その辺に子がある場合に限る。
     /// 同じ局面に至る別の手ではR1の攻撃側が異なり得るため、キーだけで経路を選ばない。
+    /// 展開済みの節点だけを新しい根にし、深さ上限に達した既存の`Unexpanded`葉や反復近似の葉は
+    /// 持ち越しで根へ近づいても再分類せず固定値のまま保つ。
     pub(super) fn reuse(
         &mut self,
         snapshot: &SearchSnapshot,
@@ -413,7 +415,8 @@ impl Driver {
         Ok(true)
     }
 
-    // Game::playの終局裁定を優先し、継続時だけ1手の勝ちと反復の近似を調べる。
+    // Game::playの終局裁定を優先し、継続時だけ1手先の王駒捕獲と反復の近似を順に調べる。
+    // 設計判断は`docs/adr/adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md`にある。
     fn classify_child(&self, path: &[usize]) -> Result<(Position, Vec<Move>, NodeState), Error> {
         let mut game = self
             .snapshot
@@ -501,6 +504,8 @@ impl Driver {
         &history[..history.len().saturating_sub(1)]
     }
 
+    // 探索経路上または根より前の履歴との2回目の出現で打ち切り、規則R1（`docs/rules/chu-shogi.md`第31条）で
+    // 直近の出現から一方だけが連続攻撃していれば未確定の`ApproximateRepetition`を返す。
     fn repetition(&self, position: &Position, keys: &[u64], moves: &[Move]) -> Option<NodeState> {
         let key = repetition_key(self.snapshot.repetition().rule(), position);
         let path_match = keys.iter().rposition(|&past| past == key);

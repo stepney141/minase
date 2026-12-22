@@ -279,7 +279,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年10月27日 [AlphaZero型探索の学習器は、価値を対局結果と根の価値の混合で、方策を全出力の交差エントロピーで学習し、対局結果だけに対する検証損失を監視する](archive/train-the-zero-value-on-mixed-results-and-root-values.md)（置き換え済み）
 - 2026年10月27日 [AlphaZero型探索の学習は、シードで固定した順列と完了した更新の回数で再開し、チェックポイント、ONNX、および集計を原子的に確定させる](archive/resume-zero-training-from-the-update-count-over-a-seeded-permutation.md)（置き換え済み）
 - 2026年10月28日 [AlphaZero型探索のネットのTensorRTのFP16の出力は、logitではなく合法手の確率と価値で照合する](archive/compare-fp16-zero-network-outputs-on-legal-move-probabilities.md)（置き換え済み）
-- 2026年10月28日 [MCTSは新しい節点を審判層の裁定で終局させてから反復の近似を適用し、引き分けの勝率を由来を問わず同じ値にする](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)
+- 2026年10月28日 [MCTSは新しい節点を審判層の裁定で終局させてから反復の近似を適用し、引き分けの勝率を由来を問わず同じ値にする](archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)（置き換え済み）
 - 2026年10月28日 [AlphaZero型探索の学習器は、常に不可能な方策のラベルを損失の正規化から除き、価値を対局結果と根の価値の混合で学び、最終の重みで訓練集合の標本と検証集合を同じ条件で診断する](mask-impossible-policy-labels-and-diagnose-the-zero-trainer-on-final-weights.md)
 - 2026年10月28日 [対局ハーネスは候補と基準のUSIオプションを`--candidate-option`と`--baseline-option`で受け取り、エンジンの宣言と照合して実行条件に記録する](pass-usi-options-to-match-engines-and-record-them-in-the-manifest.md)
 - 2026年10月28日 [審判層は獅子でない駒の捕獲可能性を利きの逆引きで判定し、合法手なしと詰みを駒ごとの生成で最初の逃れる手で打ち切る](judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)
@@ -460,3 +460,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月20日 [詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)
 - 2026年12月20日 [最短の詰み手数の下界を、別の王手ごとの逃れの集合では証明しない](do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)
 - 2026年12月20日 [詰み探索は、王駒を取れる駒の根拠を応手のあいだで使い回し、局面と審判を進めて戻し、記録表は圧縮しない](reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)
+- 2026年12月22日 [MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)

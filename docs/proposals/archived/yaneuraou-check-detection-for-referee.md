@@ -127,7 +127,7 @@ minaseの`Game::play`（[referee.rs](../../../crates/minase-core/src/game/refere
 着手を逆算して前局面の候補を作る`predecessor/reverse.rs`（75行から89行）は、既にこの一致に依存している。
 
 これは、やねうら王が`MoveList<LEGAL>.contains()`を`pseudo_legal_s<true>(m) && legal(m)`へ置き換えた変更（`yaneuraou-search.cpp` 5898行から5900行）と同じ方針である。
-合法性の検査自体は省かないので、[MCTSの葉を審判層で裁定するADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が条件付きで先送りした「合法性の検査を省く軽いAPI」には当たらない。
+合法性の検査自体は省かないので、[MCTSの葉を審判層で裁定するADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が条件付きで先送りした「合法性の検査を省く軽いAPI」には当たらない。
 生成する駒は最大46枚から1枚になるので、設計書の内訳で8.8%を占める合法性検査の生成の費用は、ごくわずかになる。
 `is_legal_move`と`generate_moves`の一致を確かめる試験は`crates/minase-core`にないので、置き換えるなら参照試験として加える。
 
@@ -230,5 +230,5 @@ R2とR3の禁止手の除外、候補手ごとの即時の裁定、および試�
 - やねうら王（コミット`c1b80eaa`）：`source/position.h`、`source/position.cpp`、`source/movegen.h`、`source/movegen.cpp`、`source/movepick.cpp`、`source/thread.cpp`、`source/config.h`、`source/extra/long_effect.h`、`source/extra/long_effect.cpp`、`source/mate/mate1ply_without_effect.cpp`、`source/engine/yaneuraou-engine/yaneuraou-search.cpp`（GPL-3.0）。[GitHubのリポジトリ](https://github.com/yaneurao/YaneuraOu/tree/c1b80eaa09fe13d5f12b1599d1ae4d53c224de30)。
 - [審判層の裁定が繰り返す合法手生成の削減の設計書](../../plans/archived/referee-adjudication-movegen.md)：本書の反映先。
 - [既存エンジンとminaseのビットボードの比較](../../research/bitboard-comparison.md)：王手とピンの派生構造を持たない理由。
-- [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：合法性の検査を省く軽いAPIを先送りした条件。
+- [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：合法性の検査を省く軽いAPIを先送りした条件。
 - [探索木の終局判定共有に伴う費用の測定記録](../../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)：設計書が起点とする測定。

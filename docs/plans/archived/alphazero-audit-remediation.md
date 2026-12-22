@@ -52,7 +52,7 @@ RLは数か月に及び、長期の実行の後に探索や学習器の欠陥が
 ## 依存関係
 
 探索木と駆動部は[探索方式の共存とMCTS](alphazero-mcts.md)、審判層は[対局管理層と審判層](game-referee.md)と[審判ロジック再編とR0撤去](adjudication-refactor.md)が作った。
-反復の扱いは[MCTSの反復のADR](../../adr/archive/score-repetition-in-mcts-by-the-alpha-beta-rules.md)が、学習器の損失は[教師と損失のADR](../../adr/archive/train-the-zero-value-on-mixed-results-and-root-values.md)が定めていたので、本書はこれらを[MCTSの終局判定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)と[学習器の定数マスクと診断のADR](../../adr/mask-impossible-policy-labels-and-diagnose-the-zero-trainer-on-final-weights.md)で置き換える。
+反復の扱いは[MCTSの反復のADR](../../adr/archive/score-repetition-in-mcts-by-the-alpha-beta-rules.md)が、学習器の損失は[教師と損失のADR](../../adr/archive/train-the-zero-value-on-mixed-results-and-root-values.md)が定めていたので、本書はこれらを[MCTSの終局判定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)と[学習器の定数マスクと診断のADR](../../adr/mask-impossible-policy-labels-and-diagnose-the-zero-trainer-on-final-weights.md)で置き換える。
 [対局履歴を局面と合法手生成器から分離するADR](../../adr/keep-game-history-out-of-position-and-movegen.md)と`Game`のdocコメントは、探索木の各節点で`Game::play`を呼ばないと記しており、本書はMCTSに限ってこの前提を改め、αβ探索の方式は維持する。
 方策のラベルの定義は[方策のADR](../../adr/encode-the-zero-policy-as-249-planes-per-from-square.md)に従う。
 対局ハーネスの起動引数の記録は[探索方式の共存とMCTS](alphazero-mcts.md)の「ハーネスの起動引数の拡張」の節に従う。

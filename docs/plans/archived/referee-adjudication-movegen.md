@@ -77,7 +77,7 @@
 
 次の項目は対象外とする。
 
-- 経路の再生で着手の合法性検査を省く軽いAPIは、[ADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が「GPUの試走で1サイクルの時間が予算に収まらず、再生の費用が主因だと確かめられた場合に限り検討する」と定めているので、本書では扱わない。本書の合法性検査の変更は検査を省かず、生成する駒を減らすだけである。
+- 経路の再生で着手の合法性検査を省く軽いAPIは、[ADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が「GPUの試走で1サイクルの時間が予算に収まらず、再生の費用が主因だと確かめられた場合に限り検討する」と定めているので、本書では扱わない。本書の合法性検査の変更は検査を省かず、生成する駒を減らすだけである。
 - `Game`に合法手列を保持して`legal_moves()`に使う案は、効果が探索の約3%で、状態を増やす割に小さいので扱わない。
 - `generate_moves`の内部（着手ごとの成りの選択肢の決定、獅子の捕獲制限の検査、および`captured_squares`を着手ごとに2回計算していること）は、αβ探索にも効く汎用の高速化として別の設計書で扱う。
 - やねうら王の`checkersBB`のように王駒への利きを局面に付随させて差分更新する方式は、`attackers_to_by`の費用が測定で問題になるまで扱わない。
@@ -295,7 +295,7 @@ ADRを追加し、ROADMAPの状態表と現在地を更新する。
 
 - [AlphaZero型探索の監査対応](alphazero-audit-remediation.md)と[終局判定の費用の測定記録](../../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)：本書の起点。
 - [やねうら王の王手判定と合法手生成の使い分けを審判層の裁定へ応用する調査](../../proposals/archived/yaneuraou-check-detection-for-referee.md)：升ごとの補題の適用範囲、1駒の生成への置き換え、および駒ごとの生成で打ち切る方式の根拠。
-- [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：軽いAPIの先送りの条件。
+- [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：軽いAPIの先送りの条件。
 - [探索木の終局判定は審判層の裁定を共有する](../../lessons/share-terminal-adjudication-with-the-referee.md)：裁定の規則を探索側に書き直さない理由。
 - `Position::gives_check`（[crates/minase-core/src/movegen/gives_check.rs](../../../crates/minase-core/src/movegen/gives_check.rs)）と[その試験](../../../crates/minase-core/src/movegen/tests/gives_check.rs)：王駒1枚の補題と参照実装との突き合わせの型。
 - Stockfish、コミット5c4cef0b（2026年10月13日）、`src/position.cpp` 502行：王手の有無を合法手生成ではなく王の升への利き`attackers_to`で求める（`st->checkersBB = attackers_to(square<KING>(sideToMove)) & pieces(~sideToMove)`）。利きによる王手判定の実装例としてだけ引く。チェスでは王を取る着手自体がFIDEの規則第1.4.1条で禁じられ、合法に動けない駒の利きも王手に数える（第3.1.3条）ので、本書の補題の根拠にはならない。

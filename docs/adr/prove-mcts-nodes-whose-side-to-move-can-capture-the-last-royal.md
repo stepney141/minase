@@ -7,7 +7,7 @@
 ## コンテキスト
 
 中将棋では、自分の王駒を取られる状態に置く手も合法である（[chu-shogi.md](../rules/chu-shogi.md)第8条）。
-MCTSの駆動部は、新しい節点を作るとき、審判層の`Game::play`で経路を再生して終局を確定し、終局でなければ反復の近似と深さの上限を順に判定してから、ネットに評価させていた（[葉の裁定のADR](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
+MCTSの駆動部は、新しい節点を作るとき、審判層の`Game::play`で経路を再生して終局を確定し、終局でなければ反復の近似と深さの上限を順に判定してから、ネットに評価させていた（[葉の裁定のADR](archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
 このため、王駒を取られる手の先の局面、つまり手番側が相手の最後の王駒を次の1手で取れる局面は、ネットの評価に回っていた。
 
 その局面は、ネットの学習データにほとんど含まれない入力である。

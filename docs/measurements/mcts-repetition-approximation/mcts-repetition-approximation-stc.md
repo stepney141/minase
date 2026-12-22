@@ -2,7 +2,7 @@
 
 ## 目的
 
-[設計書](../../plans/mcts-repetition-approximation.md)の実装コミットを着手前の`master`と短時間対局（short time control、以下STC）で対局させ、帰無仮説`H0`を`-10 Elo`、対立仮説`H1`を`0 Elo`とする非劣性のペンタノミアルの一般化逐次確率比検定であるGSPRTによって異常の有無と棋力への影響を確かめる。
+[設計書](../../plans/archived/mcts-repetition-approximation.md)の実装コミットを着手前の`master`と短時間対局（short time control、以下STC）で対局させ、帰無仮説`H0`を`-10 Elo`、対立仮説`H1`を`0 Elo`とする非劣性のペンタノミアルの一般化逐次確率比検定であるGSPRTによって異常の有無と棋力への影響を確かめる。
 
 ## コマンドライン
 

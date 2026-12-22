@@ -89,7 +89,7 @@ MCTSの推論には、`tools/train/zero/setup.sh`で導入した実行環境を�
 駆動部の`classify_child`は、新しい節点を作るとき、根の対局の状態（`Game`）を複製し、根からその節点までの着手を`Game::play`で順に指し直す。
 本書ではこれを経路の再生と呼ぶ。
 審判層が再生の途中で終局と裁定すれば、その節点は勝敗が確定した節点になる。
-終局しなければ、反復の近似と深さの上限を順に判定し、どちらにも当たらなければネットに評価させる（[葉の裁定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
+終局しなければ、反復の近似と深さの上限を順に判定し、どちらにも当たらなければネットに評価させる（[葉の裁定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
 反復の近似とは、同じ局面の繰り返しを、探索木の中では直近の出現から1周した時点で打ち切って判定する近似である。
 深さの上限は、根から数えて256手（`MAX_PLY`）である。
 

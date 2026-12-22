@@ -11,7 +11,7 @@ minaseは、中将棋の規則の流儀の違いを規則コードとして実�
 規則セットは、1局に使う規則コードの組であり、成りの規則は、P0、P1、およびP2のどれか1つに、P5などの修飾する規則を足して選ぶ。
 P1、P2、およびP5は、成れる着手で成らなかった駒が後で成れるかどうかを追跡する規則である（第30条）。どの駒が成らなかったかという状態を、本書では成りの保留と呼ぶ。コードでは`Position::promotion_deferred`がこの状態を持つ。
 拒否の理由は、MCTSが局面の評価に使うニューラルネットワーク（以下、ネット）の入力が、成りの保留を持たないことであった。入力は、盤と同じ大きさの平面を159枚重ねたものであり、以下では159面と書く（[入力のADR](encode-zero-network-inputs-as-159-planes-with-pseudo-control-from-the-side-to-move.md)）。
-[MCTSの節点を審判層の裁定で終局させる決定](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)も、MCTSの対局エンジンは、成りの規則としてP0だけを受け付け、P5を足した規則セットも受け付けないと記していた。
+[MCTSの節点を審判層の裁定で終局させる決定](archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)も、MCTSの対局エンジンは、成りの規則としてP0だけを受け付け、P5を足した規則セットも受け付けないと記していた。
 拒否は3か所にあった。探索の入口と探索木の再利用で行う規則の検査、入力の符号化`encode`、およびネットの出力を診断する経路である。
 
 この拒否のために、MCTSは中将棋の外部エンジンHaChuと対局できなかった。

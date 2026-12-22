@@ -2,19 +2,19 @@
 
 ## ステータス
 
-承認済み。決定日は2026年10月28日。MCTSが成り規則P0（P5なし）だけを受け付けるという記述は、2026年11月13日の[全部の規則コードで探索する決定](search-all-rule-codes-in-mcts-without-encoding-deferred-promotion.md)が改めた。
+置き換え済み。決定日は2026年10月28日。[MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](../adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)によって置き換えられた。
 
 ## コンテキスト
 
-[MCTSの反復の扱いを定めた決定](archive/score-repetition-in-mcts-by-the-alpha-beta-rules.md)は、探索木の中の反復をαβ探索と同じ規則で近似し、引き分けの値をR1の反復に限ってcpから勝率へ換算すると定めていた。
+[MCTSの反復の扱いを定めた決定](score-repetition-in-mcts-by-the-alpha-beta-rules.md)は、探索木の中の反復をαβ探索と同じ規則で近似し、引き分けの値をR1の反復に限ってcpから勝率へ換算すると定めていた。
 この決定の下で、探索木の駆動部`crates/minase/src/search/mcts/driver.rs`は、新しい節点について相手の最後の王駒の捕獲と合法手なしだけを終局とし、審判層`crates/minase-core/src/game/adjudication/`が裁定する詰み（chu-shogi.md第21条第2項）、駒枯れ（第22条）、裸玉（E3）、および正確なR1の4回目の出現を判定していなかった。
-2026年10月28日の[監査](../audits/alphazero-rl-readiness-2026-10-28.md)は、駒枯れの勝ちと引き分け、および詰みの3例で、審判層が終局とする局面を探索木がネットに評価させ、確定した結果と異なるQを返すことを再現した。
+2026年10月28日の[監査](../../audits/alphazero-rl-readiness-2026-10-28.md)は、駒枯れの勝ちと引き分け、および詰みの3例で、審判層が終局とする局面を探索木がネットに評価させ、確定した結果と異なるQを返すことを再現した。
 自己対局の価値の教師は選んだ手のQであり、方策の目標も同じ探索木から作るので、この不一致は終局の近くの教師を歪め、1手32回の探索では規則上の詰みを見逃す。
-αβ探索は[探索木の中では駒枯れ、裸玉、および詰みの裁定を近似する決定](approximate-exhaustion-and-mate-inside-search-tree.md)に従い、詰みは1手深く読んで王駒の捕獲として得るが、探索回数の少ないMCTSではその代用が働かない。
-[局面と合法手生成器を対局の履歴から独立させる決定](keep-game-history-out-of-position-and-movegen.md)は、探索は`Game`を経由しないと記しており、本決定はMCTSに限ってその例外を設ける。
+αβ探索は[探索木の中では駒枯れ、裸玉、および詰みの裁定を近似する決定](../approximate-exhaustion-and-mate-inside-search-tree.md)に従い、詰みは1手深く読んで王駒の捕獲として得るが、探索回数の少ないMCTSではその代用が働かない。
+[局面と合法手生成器を対局の履歴から独立させる決定](../keep-game-history-out-of-position-and-movegen.md)は、探索は`Game`を経由しないと記しており、本決定はMCTSに限ってその例外を設ける。
 AlphaZeroは探索中の終局と得点をゲームの規則で決め（Silver et al., arXiv:1712.01815、補足資料Domain Knowledge）、lc0は葉の終局をネットの評価より先に確定する（`src/search/classic/search.cc`、コミット1227b4c）。
 Gumbel dlshogiは、手数の上限に達した対局を除くだけでは入玉宣言の退化が止まらず、3手詰めの判定を自己対局に入れて解消した（山岡忠夫「Gumbel dlshogiを作る」[その8](https://tadaoyamaoka.hatenablog.com/entry/2025/07/19/085509)、[その9](https://tadaoyamaoka.hatenablog.com/entry/2025/07/19/140913)）。
-エンジンの開発者は、[監査対応の設計書](../plans/archived/alphazero-audit-remediation.md)でこの決定を下した。
+エンジンの開発者は、[監査対応の設計書](../../plans/archived/alphazero-audit-remediation.md)でこの決定を下した。
 
 ## 決定
 
@@ -51,8 +51,8 @@ MCTSの対局エンジンは引き続き成り規則P0（P5なし）だけを受
 探索木の終局は審判層と一致し、終局の葉にネットの評価を要求しない。
 経路の再生は節点を作るたびに合法性の検査と裁定を繰り返すので、探索木のCPUの費用が増える。
 監査の補助測定では、1本の乱数対局の経路の再生に1手で約6 µs、8手で37〜53 µsかかった。
-本番の駆動部を一様評価器で駆動した109局面の測定では、根の探索時間の中央値が、Gumbelの32回の探索で0.094 msから0.555 msへ、PUCTの800回の探索で2.09 msから19.1 msへ増え、完了したシミュレーション1回あたりでは約3 µsから約40 µsになった（[測定記録](../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)）。
-自己対局の生成はGPUの推論が律速である見込みのまま変わらないが、GPUの推論を含む1サイクルの時間は[強化学習の実行](../plans/archived/alphazero-rl.md)の試走で確かめる。
-MCTSは[局面と合法手生成器を対局の履歴から独立させる決定](keep-game-history-out-of-position-and-movegen.md)が定める「探索は`Game`を経由しない」という原則の例外になるが、`Position`と`MoveGenerator`が履歴を持たないという決定自体は変わらない。
+本番の駆動部を一様評価器で駆動した109局面の測定では、根の探索時間の中央値が、Gumbelの32回の探索で0.094 msから0.555 msへ、PUCTの800回の探索で2.09 msから19.1 msへ増え、完了したシミュレーション1回あたりでは約3 µsから約40 µsになった（[測定記録](../../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)）。
+自己対局の生成はGPUの推論が律速である見込みのまま変わらないが、GPUの推論を含む1サイクルの時間は[強化学習の実行](../../plans/archived/alphazero-rl.md)の試走で確かめる。
+MCTSは[局面と合法手生成器を対局の履歴から独立させる決定](../keep-game-history-out-of-position-and-movegen.md)が定める「探索は`Game`を経由しない」という原則の例外になるが、`Position`と`MoveGenerator`が履歴を持たないという決定自体は変わらない。
 同じ局面に至る別の手順を合流させる探索グラフ（DAG）を検討するときは、経路の再生で状態を求める前提を見直す必要がある。
 実装は`crates/minase/src/search/snapshot.rs`と`crates/minase/src/search/mcts/driver.rs`にある。

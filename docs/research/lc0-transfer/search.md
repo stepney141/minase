@@ -500,7 +500,7 @@ lc0にこの処理の効果の数値はない。
 minaseの`driver.rs`の`classify_child`は、根の対局の状態を複製し、経路の全部の手を審判つきの`Game::play`で再生する。
 裁定を入れたとき、完了した探索1回あたりの駆動部の時間は約3 µsから約38 µsになった（[駆動部の費用の測定](../../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)）。
 
-lc0の「途中の手では裁定しない」作りは、審判の裁定を優先する[葉の裁定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)と衝突するので移さない。
+lc0の「途中の手では裁定しない」作りは、審判の裁定を優先する[葉の裁定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)と衝突するので移さない。
 裁定を変えずに、共通の経路の状態を使い回す形なら、中将棋に合わせた変更で移せる。
 変更は対局と自己対局が共有する駆動部であり、費用は中、再学習は要らない。
 

@@ -79,7 +79,7 @@
 PyTorch、ONNX RuntimeのCPU、およびTensorRTのFP16の3者の出力の照合の手順は、[ネットの出力の照合の手引き](../../guides/alphazero-network-check.md)が定める。
 進捗測定の固定局数とEloの読み方は、[docs/guides/sprt.md](../../guides/sprt.md)の進捗記録の固定局数Eloに従う。
 探索木の終局判定、学習器の定数マスクと診断、およびハーネスのUSIオプションの指定は[監査対応](alphazero-audit-remediation.md)が実装し、終局判定の計算時間は[審判層の合法手生成の削減](referee-adjudication-movegen.md)が減らした。
-この2つのADR（[MCTSの終局判定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)、[審判層の判定のADR](../../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)）は、経路の再生にかかる時間をさらに減らすかどうかを、本書の試走の結果で判断すると定めている。
+この2つのADR（[MCTSの終局判定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)、[審判層の判定のADR](../../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)）は、経路の再生にかかる時間をさらに減らすかどうかを、本書の試走の結果で判断すると定めている。
 
 ## 設計判断
 
@@ -133,7 +133,7 @@ Colab機では、各サイクルを始める前に、[借りる機械の操作�
 
 1サイクルが終了期限に収まらない見込みになったら、まず律速を確かめる。
 GPUの使用率が低いままCPUの使用率が上限に達し、CPUの探索、特に探索木の経路の再生が主因であれば、[審判層の判定のADR](../../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)の結果の節が定めるとおり、`Game`に合法手列を保持する案から削減を検討する。
-合法性の検査を省く軽いAPIは、その後に[MCTSの終局判定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)の条件で検討する。
+合法性の検査を省く軽いAPIは、その後に[MCTSの終局判定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)の条件で検討する。
 GPUが律速している場合は、速いGPU種別か、終了期限のないレンタル機で回す。
 ネットの大きさと探索回数は、この理由では変えず、「伸びが止まったらネットと探索回数を段階的に増やす」の節の段階だけで変える。
 

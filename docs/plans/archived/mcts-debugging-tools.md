@@ -258,7 +258,7 @@ info string movestats move <着手> visits <N> value-sum <W> q <Q|-> prior <P> v
 
 `result`は行の最後に置き、未確定なら`none`、引き分けの節点なら`draw`、勝敗が確定していれば`win`か`loss`に続けて`distance <手数>`を書く。
 同一局面の反復による勝敗なら`repetition`を、反復の近似に依存する結果なら`approximate`を、その後ろに付ける。
-反復の近似とは、探索の経路の上で同じ局面が1回再び現れた時点で、千日手などの反復の規則の裁定を下したとみなす扱いである（[MCTSの葉の裁定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
+反復の近似とは、探索の経路の上で同じ局面が1回再び現れた時点で、千日手などの反復の規則の裁定を下したとみなす扱いである（[MCTSの葉の裁定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
 `move`の行の勝敗は、子の勝敗を根の手番側へ反転して手数を1増やした値であり、`best_edge`が比べる値と同じである。
 引き分けは確定した勝敗とは別の状態なので、`none`と区別する。
 

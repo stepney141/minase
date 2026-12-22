@@ -20,4 +20,4 @@ AlphaZero型探索のMCTSは、新しい節点を作るときに相手の最後�
 
 ## 出典
 
-[AlphaZero型探索の実装と強化学習計画の監査](../audits/alphazero-rl-readiness-2026-10-28.md)、[MCTSの終局判定のADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)。
+[AlphaZero型探索の実装と強化学習計画の監査](../audits/alphazero-rl-readiness-2026-10-28.md)、[MCTSの終局判定のADR](../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)。

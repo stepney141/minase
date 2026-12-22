@@ -129,6 +129,8 @@ impl Edge {
         (self.visits > 0).then(|| self.value_sum as f32 / self.visits as f32)
     }
 
+    // 2回目の出現で打ち切る反復の近似（`ApproximateRepetition`と近似の`Draw`）は親の証明へ伝播させない。
+    // 理由は`docs/adr/adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md`にある。
     pub(super) fn parent_proof(&self) -> Option<Proof> {
         match self.child.as_ref()?.state {
             NodeState::Proven(proof) => Some(proof.for_parent()),
