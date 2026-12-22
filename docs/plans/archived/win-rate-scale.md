@@ -9,7 +9,7 @@ Kとは、評価値（センチポーン、cp）を勝率へ換算する尺度�
 学習器は、自己対局で各局面を探索して得た探索値と対局結果を混ぜた教師値に、評価関数（NNUEと呼ぶニューラルネット、または比較用に残すPST）の出力が近づくように重みを学習する。
 現行の学習器は、ネットの出力に使う勝率尺度（出力K、1072.6529541015625の定数、以下1072.65と略す）と、教師の探索値に使う勝率尺度（教師K、教師の分類ごとに学習のたびに訓練集合から推定）を別々に持つ。
 教師の分類とは、探索値を出した評価関数、探索のノード数、局面の由来（自己対局か実戦の棋譜か）、および先読み条件が同じ教師データの集まりである。
-2つの値は同じ単位の量だが、前者はエンジンの評価値の単位を定める取り決め、後者は各教師の探索値が勝率とどう対応するかの測定値であり、この違いが名前に現れていないために理解を妨げている（[既存実装の調査](../../research/archived/win-rate-scale-k-prior-art.md)）。
+2つの値は同じ単位の量だが、前者はエンジンの評価値の単位を定める取り決め、後者は各教師の探索値が勝率とどう対応するかの測定値であり、この違いが名前に現れていないために理解を妨げている（[既存実装の調査](../../research/win-rate-scale-k-prior-art.md)、[教師の尺度Kの監査](../../audits/teacher-win-rate-scale-k-2026-10-15.md)）。
 本書は、勝率尺度を重みファイルのヘッダが持つ1つの定数とし、教師の探索値は分類ごとの**尺度補正係数**（勝率尺度を教師の勝率尺度で割った値）でその定数の単位へ換算したものとして説明と記録を組み替える。
 補正係数で換算してから1つの定数で割る計算と、探索値を教師の勝率尺度で割る現行の計算は実数演算では同じ値になるが、浮動小数点では丸めが変わり得るので、実装の計算式は変えず、補正係数は無次元の導出量として記録する。
 教師の勝率尺度は、学習の必須の引数 `--teacher-cp-per-logit` で与える。値には、この学習の訓練集合から推定させる `calibrate` か、分類ごとの値を持つ較正ファイルのパスのどちらかを指定し、既定値は置かない。
@@ -66,7 +66,7 @@ Kとは、評価値（センチポーン、cp）を勝率へ換算する尺度�
 - [NNUE学習器の学習率スケジュール](nnue-lr-schedule.md)は、起案時にはブランチ `nnue-lr-schedule` で `crates/minase-trainer/src/nnue/train/` を編集中であり、本書の改名と同じファイルに触れていた。着手時にはそのブランチがmasterへ統合済みだったので、統合後のmasterから本書のブランチを切った。
 - 学習率スケジュールの学習が測定機で進行中の間は、本書のビルドと照合を `nice 19` で行い、GPUを使う照合はその学習の完了後に行う。
 - [out-of-coreシャッフルの設計書](out-of-core-shuffle.md)は、学習時の教師の勝率尺度の推定を前提に一時ファイルの構成を定めている。`calibrate` 指定の学習はこの前提を保つので、同設計書の用語だけを本書のフェーズ3で置き換える。
-- [既存実装の調査](../../research/archived/win-rate-scale-k-prior-art.md)が、設計判断の根拠である。
+- [既存実装の調査](../../research/win-rate-scale-k-prior-art.md)が、設計判断の根拠である。
 - [学習する評価関数の出力Kを固定するADR](../../adr/archive/fix-the-output-k-of-trained-weights.md)は、本書の完了時に新しいADRで置き換える。
 
 ## 設計判断
@@ -155,7 +155,8 @@ NNUEは2エポックで約200秒、PSTは約30秒である。
 
 ## 参考資料
 
-- [評価値を勝率へ換算する尺度Kの決め方に関する既存実装の調査](../../research/archived/win-rate-scale-k-prior-art.md)。やねうら王、elmo、tanuki-、dlshogi、Stockfishのnnue-pytorch、bullet、Texel法、Etherealの比較。
+- [評価値を勝率へ換算する尺度Kの決め方に関する既存実装の調査](../../research/win-rate-scale-k-prior-art.md)。やねうら王、elmo、tanuki-、dlshogi、Stockfishのnnue-pytorch、bullet、Texel法、Etherealの比較。
+- [minaseにおける教師の勝率尺度Kの扱いと課題](../../audits/teacher-win-rate-scale-k-2026-10-15.md)。現行の2つのKの役割と較正値の一覧。
 - [学習する評価関数の出力Kを初期値の重みファイルの値に固定し、データから推定し直さない](../../adr/archive/fix-the-output-k-of-trained-weights.md)。本書が置き換えるADR。
 - [教師データの由来をMNSDのレコードに置き、来歴ファイルと全体の検査和をやめる](../../adr/archive/record-the-origin-in-mnsd-records.md)。教師の分類の現行の定義。
 - [ファイル形式の整理の前後で学習結果が一致することの照合記録](../../measurements/file-format-consolidation/file-format-consolidation-equivalence.md)。照合の手順の先例。

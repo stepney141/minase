@@ -10,7 +10,7 @@
 
 調査対象は2026年9月21日のコミット`1633f534cf0e8c96738b11158e68f31f0f144f01`である。
 試作は独立cloneのブランチで行い、本体の実装とマイルストーンの状態は変更していない。
-外部実装の根拠は[一次資料メモ](../../research/archived/magic-bitboard-primary-sources.md)、現行版の負荷は[プロファイル](../../measurements/adhoc/magic-bitboard-profile-depth5.md)、試作の差分と再現手順は[測定記録](../../measurements/adhoc/magic-bitboard-prototype.md)にまとめた。
+外部実装の根拠は[一次資料メモ](../../research/magic-bitboard-primary-sources.md)、現行版の負荷は[プロファイル](../../measurements/adhoc/magic-bitboard-profile-depth5.md)、試作の差分と再現手順は[測定記録](../../measurements/adhoc/magic-bitboard-prototype.md)にまとめた。
 
 ## 現行方式との比較
 

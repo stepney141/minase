@@ -1,24 +1,23 @@
 # AlphaZero型の深層強化学習の先行実装調査
 
-本書のminaseに関する記述は2026年9月24日時点のものである。
-その後、[AlphaZero型探索と深層強化学習の統括計画](../plans/alphazero.md)は2026年10月26日に、αβ探索の局面による教師あり学習での初期化を行わず、ランダムな初期値から自己対局だけで学ぶと決めた。
-また、中将棋にAlphaZero型を適用した公開例として、[将棋のResNet系公開モデルを中将棋のネットへ転移する実験台の調査](archived/shogi-resnet-transfer-sources.md)で、jh85/chushogiが見つかった。
-
-本書は、minaseへMCTS（モンテカルロ木探索）と方策・価値ネットワークによるAlphaZero型の探索と学習を導入するために、学習アルゴリズム、探索の実装、推論ランタイム、および複数の探索方式の共存方法を一次資料で調べた調査メモである。
-設計判断は [plans/alphazero.md](../plans/alphazero.md) が定め、本書はその根拠を保持する。
-調査日は2026年9月24日で、参照したソースの版は次のとおりである。
-lc0は1227b4c（2026年9月19日）、DeepLearningShogi（以下dlshogi）は559d636（2026年9月23日）、ortはmasterのe8c3ce0である。
-出典のない見積もりと設計上の含意には「推論」と付ける。
+本書は、MCTS（モンテカルロ木探索）と方策および価値のネットワークによるAlphaZero型の探索と学習について、学習アルゴリズム、探索の実装、推論ランタイム、および複数の探索方式の共存方法を一次資料で調べた調査メモである。
+調査日は2026年9月24日で、参照したソースの版はチェスエンジンLeela Chess Zero（以下lc0）が1227b4c（2026年9月19日）、将棋エンジンDeepLearningShogi（以下dlshogi）が559d636（2026年9月23日）、ONNX RuntimeのRustバインディングであるortがmasterのe8c3ce0である。
+出典のない見積もりと考察には「推論」と付ける。
+minaseでの設計判断は、[AlphaZero型探索と深層強化学習の統括計画](../plans/alphazero.md)にある。
 
 ## 結論
 
-第1に、1枚の消費者向けGPUでゼロから学習してminaseのαβ探索を超えることは、計算量の面で現実的でない。
+第1に、AlphaZero本家の規模の自己対局を消費者向けGPU 1枚でそのまま再現することは、計算量の面で現実的でない。
 AlphaZeroの将棋は自己対局に第1世代TPUを5,000基使い、将棋でのAlphaZero追試であるAobaZeroは同じ規模の学習をデスクトップ1台で100年近いと見積もっている。
-第2に、将棋での先行2例が現実的な道筋を示している。
+
+第2に、将棋での先行2例が小規模な計算資源での道筋を示している。
 dlshogiはαβエンジンの生成局面による教師あり学習で初期化してから強化学習へ進み、技巧は1手32〜128シミュレーション、Gumbel dlshogiは1手16〜64シミュレーションのGumbel AlphaZeroで学習を安定させた。
-第3に、探索の実装はlc0とdlshogiの構成がそのまま参考になり、Rustからの推論はortのload-dynamic機能を使えばビルド時にGPUライブラリを必要としない。
-第4に、複数の探索方式の共存は、lc0が2025年に導入した「起動時に探索を1つ選び、選んだ探索のオプションだけを公開する」方式が、minaseの規模では閉じた列挙型で再現できる。
-中将棋にAlphaZero型やNNUEを適用した公開例は見つからなかった。
+
+第3に、探索の実装はlc0とdlshogiの構成が参考になり、Rustからの推論はortのload-dynamic機能を使えばビルド時にGPUライブラリを必要としない。
+
+第4に、複数の探索方式の共存には、lc0が2025年に導入した「起動時に探索を1つ選び、選んだ探索のオプションだけを公開する」方式がある。
+本調査の時点（2026年9月24日）では、中将棋にAlphaZero型やNNUE（差分更新可能なニューラルネットワーク評価関数）を適用した公開例は見つからなかった。
+その後、後続の[将棋のResNet系公開モデルを中将棋のネットへ転移する実験台の調査](archived/shogi-resnet-transfer-sources.md)でjh85/chushogiを確認した。
 
 ## 学習アルゴリズム
 
@@ -111,13 +110,13 @@ TensorRTはスレッドごとに最適化プロファイルとCUDAストリー�
 AlphaZeroの将棋は移動元の升ごとに139種類の移動を並べた9×9×139平面、dlshogiは移動方向20種と駒打ち7種を移動先の81升に掛けた2,187ラベルである（`cppshogi.h` 46〜53行）。
 dlshogiの「方向だけ」の方式は、獅子、麒麟、鳳凰、角鷹、および飛鷲が距離2へ跳ぶので中将棋では単射にならない（推論）。
 HaChuは獅子の2歩手を「第1歩方向×第2歩方向」の64通りで符号化する（`hachu-debian/hachu.c` 1090〜1096行、1487〜1514行）。
-minaseの `Move { from, mid, to, promote }` は1つの結果に1つの表現を対応させており（[plans/move-canonicalization.md](../plans/archived/move-canonicalization.md)）、方策のラベルを着手の値だけから単射に計算できる。
+中将棋の着手を移動元、中間升、移動先、および成りの組で1つの結果につき1つの表現へ正規化すれば（[着手の正規化](../plans/archived/move-canonicalization.md)）、方策のラベルを着手の値だけから単射に計算できる。
 
 移動元基準の平面で数えると、8方向×距離1〜11の直進88面、その成り88面、獅子の桂馬型の跳び8面、第1段で相手駒を取る2歩56面、居喰い8面、およびじっと1面の計249面になる。
 249面×144升＝35,856出力のうち、盤上で有効な要素は16,108である（調査用スクリプトで数え、手計算とも一致した）。
 2歩系の64面はHaChuの64通りと同型である。
 移動先基準で距離3以上をまとめる案は121面（17,424出力）に縮むが、ラベルから着手を復元するのに盤面が要る。
-第1段と第2段を分けて出力する分解案は、中間節点で付け喰い（RULES.md第16条）を含む合法性を保証する必要があり、実装の負担が大きい（推論）。
+第1段と第2段を分けて出力する分解案は、中間節点で付け喰い（[競技規則](../rules/chu-shogi.md)第16条）を含む合法性を保証する必要があり、実装の負担が大きい。
 
 ## 推論ランタイム
 
@@ -125,14 +124,14 @@ ortはONNX Runtimeのバインディングで、最新は2.0.0-rc.13（2026年7�
 rc.13はONNX Runtime 1.28に対応し、公式文書はCUDA 13.2以上とcuDNN 9.23以上を要件とする（`docs/content/perf/execution-providers.mdx` 212行）。
 `load-dynamic` 機能はリンクを無効にし、実行時に `ORT_DYLIB_PATH` の共有ライブラリを読み込むので、ビルド時にCUDA、cuDNN、TensorRT、ONNX Runtimeのいずれも要らない（`Cargo.toml` 70行、`docs/content/setup/linking.mdx` 24〜35行）。
 TensorRT実行プロバイダはFP16、エンジンキャッシュ、可変バッチの最適化プロファイルを設定できる（`src/ep/tensorrt.rs`）。
-ortのmasterのMSRVは1.92だが（`Cargo.toml` 29行）、固定する候補のrc.13のタグでは `ort` と `ort-sys` がどちらも `rust-version = "1.88"` を宣言しており（[ort](https://github.com/pykeio/ort/blob/v2.0.0-rc.13/Cargo.toml#L27)、[ort-sys](https://github.com/pykeio/ort/blob/v2.0.0-rc.13/ort-sys/Cargo.toml#L6)）、minaseの `rust-version = "1.88"` と一致する。
-Cargoの `[lints]` は現在のパッケージにだけ適用されるので、ortの安全なAPIだけを使えばminaseの `unsafe_code = "forbid"` と両立する（[Cargo reference](https://doc.rust-lang.org/cargo/reference/manifest.html#the-lints-section)）。
+ortのmasterの最小対応Rustバージョン（MSRV）は1.92だが（`Cargo.toml` 29行）、rc.13のタグでは `ort` と `ort-sys` がどちらも `rust-version = "1.88"` を宣言している（[ort](https://github.com/pykeio/ort/blob/v2.0.0-rc.13/Cargo.toml#L27)、[ort-sys](https://github.com/pykeio/ort/blob/v2.0.0-rc.13/ort-sys/Cargo.toml#L6)）。
+Cargoの `[lints]` は現在のパッケージにだけ適用されるので、ortの安全なAPIだけを使えば呼び出し側クレートの `unsafe_code = "forbid"` と両立する（[Cargo reference](https://doc.rust-lang.org/cargo/reference/manifest.html#the-lints-section)）。
 
 他の候補は、ビルドの負担か成熟度で劣る。
 tch 0.26はlibtorch 2.13とC++のビルドが要り、candle 0.11はビルドにnvccが要り、burn 0.21は畳み込みの性能の根拠が見つからずAPIの破壊的変更が続いている。
 TensorRTの直接バインディングには保守されている安全な候補がない。
 KataGoのREADMEはNVIDIA GPUではTensorRTが通常最速でCUDAとcuDNNは僅差と述べ、RustのQuoridorエンジンClaustrophobiaの計測ではTensorRTのFP16がtchのFP32の7.0〜7.5倍であった（[Claustrophobia](https://github.com/Plaaasma/Claustrophobia) `docs/trt_probe.md`）。
-いずれの計測もRTX 3060 Ti上のものではない。
+いずれの計測も本調査の想定環境であるRTX 3060 Ti上のものではない。
 
 学習側はPyTorchで学習してONNXへ出力する経路が、dlshogiと技巧で実運用されている。
 lczero-trainingはTensorFlowでlc0固有の形式に結びついており、移植の元には向かない（推論）。
@@ -146,15 +145,3 @@ lc0はv0.32.0（2025年7月）で、複数の探索アルゴリズムを共存�
 選ばれたファクトリのオプションだけを公開するので、選ばれなかった探索のオプションは表に出ない（`engine_loop.cc` 47〜58行）。
 自己対局は登録機構を通らず、`classic::Search` を直接使う（`selfplay/game.h` 34〜35行、104〜110行）。
 NNの実行系は `Backend` という抽象の背後にあり、cuda、onnx、blasのほかに、試験用のmockやrandomのバックエンドを持つ（`neural/backend.h` 43〜125行）。
-
-Rustには静的初期化による登録がないので、minaseでは探索の集合を閉じた列挙型にし、起動引数で1つを選べば同じ構造になる（推論）。
-lc0の `policyhead` 探索（方策の最大の手を探索なしで返す）は、学習したネットワークの素の強さを測る診断として有用である（推論）。
-
-## 計算量の見積もり
-
-以下は推論による試算であり、実測で置き換える必要がある。
-10ブロック128チャネルのネットワークは12×12盤で1評価あたり約0.9 GFLOP、20ブロック256チャネルでは約6.8 GFLOPである。
-RTX 3060 TiのTensorRT FP16の実効性能を10〜20 TFLOPSと置くと、10ブロック128チャネルで毎秒1万〜2万評価になる。
-1局400手、毎秒1.5万評価とすると、1手32シミュレーションのGumbel方式で1日約10万局（学習局面約4,000万）、固定800シミュレーションで1日約4,000局（学習局面約160万）となる。
-32〜64シミュレーションではGPUよりCPU側の木の操作と合法手生成が律速になり得る。
-比較として、minaseの既存の自己対局生成器は10万ノードのαβ探索で毎秒219局面を探索した（`data/gen1-s500000.log`、合法手生成の高速化の前の値）。

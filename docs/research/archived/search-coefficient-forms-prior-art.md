@@ -121,4 +121,4 @@ Stockfishは相手との持ち時間の差でも目安時間を下げるが（`s
 
 - Stockfish（コミット5c4cef0b、手元の複製`../stockfish`）。
 - YaneuraOu（コミットc1b80eaa、手元の複製`../YaneuraOu`）。
-- [前向き枝刈りの第3層に関する既存実装の調査](forward-pruning-prior-art.md)。
+- [前向き枝刈りの第3層に関する既存実装の調査](../forward-pruning-prior-art.md)。

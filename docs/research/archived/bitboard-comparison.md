@@ -64,7 +64,7 @@ AVX2を有効にしないx86版などのその他のビルドでStockfishが使�
 StockfishのARM版とAVX2（Advanced Vector Extensions 2）を有効にしたx86版のHyperbola Quintessence（[attacks.h 30行から139行](https://github.com/official-stockfish/Stockfish/blob/17a6c8f1eb0da45c2ca405321919519bf4e211ba/src/attacks.h#L30-L139)）、やねうら王のQugiy方式、およびminaseがこちらに属する。
 
 Stockfishの現行版は、PEXTで添字を作る経路を削除している（コミット`99489f57dddb121e1db887d35561ea58abd4158a`「Simplify out pext attacks」、2026年7月3日）。
-[Magic bitboardの一次資料](magic-bitboard-primary-sources.md)がPEXTの経路を持つと記したのは、それ以前の版（`e0bfc4b`）である。
+[Magic bitboardの一次資料](../magic-bitboard-primary-sources.md)がPEXTの経路を持つと記したのは、それ以前の版（`e0bfc4b`）である。
 
 ### 同じ算法を使う縦の利き
 
@@ -131,7 +131,7 @@ Stockfishの`attackers_to`も占有を引数に取り、静的交換評価で遮
 
 升ごとの利き数を差分更新する表は、既定の構成ではどの実装も持たない。
 やねうら王の`LONG_EFFECT_LIBRARY`は、標準のNNUEの構成では無効であり、実験用の評価を選んだときだけ有効になる（[config.h 294行、400行、415行、719行](https://github.com/yaneurao/YaneuraOu/blob/c1b80eaa09fe13d5f12b1599d1ae4d53c224de30/source/config.h#L415)）。
-この点は[評価項目が依存する土台の調査](evaluation-infrastructure-survey.md)が詳しく整理している。
+この点は[評価項目が依存する土台の調査](../evaluation-infrastructure-survey.md)が詳しく整理している。
 
 ## minaseへの示唆
 

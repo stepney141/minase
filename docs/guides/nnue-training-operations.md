@@ -310,7 +310,7 @@ Simpleの1更新の時間は、第1層の行のうち、学習の初めからそ
 
 ## 標準レシピの設定と根拠
 
-対局で測ってから決める残りの項目は、[調査メモ](../research/archived/nnue-training-recipes.md#対局で測ってから決める項目)にある。
+対局で測ってから決める残りの項目は、[標準学習レシピの候補](../proposals/archived/nnue-standard-recipe-candidates.md#対局で測ってから決める項目)にある。
 表の根拠にある第1世代と第2世代は、[中断した世代反復](../plans/archived/nnue-generation-reset.md)の世代である。
 表のSTCは持ち時間10秒、1手ごとの加算0.1秒の対局で行う逐次検定であり、`H1`は候補が強いと判定されたこと、`H0`は強いとは言えないと判定されたことを表す（[棋力測定の手引き](sprt.md)）。
 
@@ -320,14 +320,14 @@ Simpleの1更新の時間は、第1層の行のうち、学習の初めからそ
 | リプレイバッファ | その世代の教師だけで学ぶ | 直前の世代の教師を併用した学習はSTCで`H0`だった（[記録](../measurements/nnue-standard-recipe/nnue-standard-recipe-window-stc.md)）。 |
 | λ | 1.0 | 終盤に勝敗を25%混ぜると勝敗の予測誤差は小さくなったが、直接対局で棋力の改善は確認できなかった（[終盤の比較](../measurements/adhoc/tatara-p-generalization.md#終盤に勝敗を混ぜた効果)）。 |
 | 構成 | A型のLayerStack（第1層の幅256、後段の区分1つ）に、区分1つのPSQTを並べた構造 | 2026年11月15日にエンジンの開発者が、A型もtataraの枠組みへ載せ替え、重みをtataraの形式にすると決めた（[ADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)）。 |
-| 最適化手法 | AdamW（β1=0.9、β2=0.999、ε=1e-8） | Stockfishの本番と同じ値である（[調査メモ](../research/archived/nnue-training-recipes.md)）。 |
+| 最適化手法 | AdamW（β1=0.9、β2=0.999、ε=1e-8） | Stockfishの本番と同じ値である（[調査メモ](../research/nnue-training-recipes.md)）。 |
 | 基準の学習率 | `ft`群と`head`群をどちらも0.001 | 0.001は先行の初期値の範囲内である。PSQTはtataraと同じく第1層と同じ`ft`群に入れ、第1層の学習率を使う。載せ替える前の構造が持っていた線形の経路（駒と升ごとの点数を駒数で序盤と終盤の間で補間する部分）の学習率0.03はcp単位の値であり、ネットの出力の単位で表すPSQTへはそのまま移せない（詳細は[ADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)）。 |
 | 学習の長さ | 8 superbatch（約4エポック） | 検証損失の最小は、訓練局面が2,370万〜2億600万の学習で1.5〜2.7エポックにあり、更新回数よりエポック数のほうが一定に近い。学習率を4エポックで下げきった学習の検証損失は、3.0エポックで最小になり、2.67エポックから4.0エポックまで横ばいだった（[診断の測定](../measurements/adhoc/nnue-early-stop-diagnosis.md)）。長く学び続けると検証損失と棋力が悪化するため（[測定記録](../measurements/adhoc/tatara-p-generalization.md)）、これより延ばさない。 |
 | 書き出すネットと停止 | 8 superbatchを最後まで学び、最後の重みを書き出す。検証損失による停止は使わない | v3の停止の規則（連続2回改善しなければ止める）は、検証損失の揺れ（標準偏差で約0.5%）より小さい差で止まる時点を決めており、選ばれる時点が学習のシードで変わった（同じ診断の測定）。最後の重みを使う条件のネットは、v3の条件のネットにSTCで`H1`を取った（[判定の記録](../measurements/nnue-decay-to-end/nnue-decay-to-end-gen1-stc.md)、[ADR](../adr/train-the-nnue-for-four-epochs-decaying-the-learning-rate-to-the-end-and-export-the-last-network.md)）。 |
 | 学習率の予定 | 学習の長さと同じ8 superbatchを期間とする余弦減衰で、下限は初期値の0.027倍とする | v3は期間を390,656更新としていたが、学習は約1.4万〜3.1万更新で止まり、学習率は初期値の0.98倍より下がらなかった。期間を学習の長さに合わせると、検証損失が約2.5%下がった（同じ診断の測定）。下限は旧レシピと同じ値である（[旧レシピの根拠](../adr/archive/train-the-nnue-for-64-or-80-superbatches-by-the-generation-volume-and-export-the-last-network.md)）。 |
 | 損失 | 勝率の差の2乗 | bullet、tatara、variant-nnue-pytorchが2乗を、nnue-pytorch、Stockfish、tanuki-が勝率の差のべき乗を使う（同じ調査メモ）。指数は調整していない基本の形の2とする。 |
-| 教師の勝率尺度 | 第1世代の教師の最初の4本から`data calibrate`で一度だけ求めたK_tを、全世代の学習に`--teacher-cp-per-logit`で明示して渡す | 調べた13件の実装のうち11件が、手で決めた定数か一度推定して固定した値を使う（[調査メモ](../research/archived/win-rate-scale-k-prior-art.md)）。tataraの形式は実数の勝率尺度の欄を持たないため、前の世代のネットから引き継がず引数で渡す（[ADR](../adr/separate-the-nnue-teacher-win-rate-scale-from-the-output-scale.md)）。 |
-| 重み減衰 | どの層にも掛けない | nnue-pytorch、tatara、tanuki-、variant-nnue-pytorchが0である（[調査メモ](../research/archived/nnue-training-recipes.md)）。 |
+| 教師の勝率尺度 | 第1世代の教師の最初の4本から`data calibrate`で一度だけ求めたK_tを、全世代の学習に`--teacher-cp-per-logit`で明示して渡す | 調べた13件の実装のうち11件が、手で決めた定数か一度推定して固定した値を使う（[調査メモ](../research/win-rate-scale-k-prior-art.md)）。tataraの形式は実数の勝率尺度の欄を持たないため、前の世代のネットから引き継がず引数で渡す（[ADR](../adr/separate-the-nnue-teacher-win-rate-scale-from-the-output-scale.md)）。 |
+| 重み減衰 | どの層にも掛けない | nnue-pytorch、tatara、tanuki-、variant-nnue-pytorchが0である（[調査メモ](../research/nnue-training-recipes.md)）。 |
 | バッチ | 16,384局面 | 先行の多くと同じ値である。 |
 | 学習のスレッド数 | 16。GPUかCPUが基準の作業機より強力な機械では、短い学習で速さを比べて選ぶ | 基準の作業機（RTX 3060 Ti、20コア）では、4スレッドは供給律速で毎秒約70万局面、16スレッドは毎秒約106万局面だった（[記録](../measurements/adhoc/layerstack-backward-coalesce.md)）。 |
 | 検証 | 約0.5エポックごとに全検証対局で測り、最後の検証損失が更新後の最小値の1.02倍を超えたネットは使わない | 最後の重みが訓練局面への適合で悪化していないことを確かめるためである。1.02倍は運用上の値で、診断の測定で4エポックまで学んだ3つの学習（1.004〜1.014倍）を通し、対局を4分の1に絞って適合を進ませた学習（1.021倍）を止める。世代ごとに比を記録して見直す。 |

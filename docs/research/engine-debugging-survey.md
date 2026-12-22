@@ -1,24 +1,15 @@
 # エンジン開発のデバッグ手法の調査
 
-本書のminaseに関する記述は2026年9月27日時点のものである。
-結論でminaseが持たないとした局面と評価値の表示、置換表の照会、入出力のログ、および探索統計は、同日の[デバッグ機能の整備の設計書](../../plans/archived/debugging-tools.md)により、USIの独自コマンド`d`、`eval`、`tt`、起動引数`--io-log`、およびCargoフィーチャ`search-stats`として加わった。
-評価関数は2026年10月12日にNNUEへ替わり、[A型のNNUEは左右鏡映の対で第1層の重みを半幅だけ回して共有する](../../adr/archive/share-p-type-mirror-weights-by-half-width-rotation.md)ので、「minaseへの適用の可否」の第3点と異なり、現行の評価は左右鏡映でも変わらない。
-「PV-MCTS型エンジンのデバッグ」の節と、「minaseへの適用の可否」の第4点および第5点は2026年11月16日に加えたもので、そこでのminaseに関する記述は同日時点のものである。
-2026年11月17日に、[PV-MCTSのデバッグ道具の設計書](../../plans/archived/mcts-debugging-tools.md)の起案のためにふかうら王のソースを読み直し、`DebugMessage`の出力についての記述を訂正した。
-第5点でminaseにないとした3つの道具は、同日に同書により、USIのオプション`VerboseMoveStats`、フィーチャ`invariants`の下の探索木の検査`Tree::validate`、および`--search mcts`で起動したときの`bench`として加わった。
-
-本書は、Chess Programming Wiki（以下CPW）の「Debugging」頁とその関連頁および引用投稿、ならびにStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースを調べ、エンジン開発で使われるデバッグ手法を整理した調査メモである。
-2026年11月16日には、ニューラルネット（以下ネット）で着手の方策と局面の価値を求めるモンテカルロ木探索のエンジンを調べて加えた。
-本書では、この型の探索をPV-MCTSと呼び、ネットを使わないものも含めた総称をMCTSと書く。
-調べたのは、チェスのlc0（Leela Chess Zero）、Monty、およびCeres、囲碁のKataGoとLeela Zero、ならびに将棋のdlshogiとふかうら王のソースと、OpenSpielとAlphaZero.jlの試験、および関連する投稿である。
-[デバッグ機能の整備](../../plans/archived/debugging-tools.md)の設計書が方式の根拠として参照し、[デバッグの手引き](../../guides/debugging.md)が手法の出典として参照する。
-αβ探索の部分の調査日は2026年9月27日であり、PV-MCTSの部分の調査日は2026年11月16日である。
+本書は、Chess Programming Wiki（以下CPW）の「Debugging」頁とその関連頁および引用投稿、ならびにStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースを2026年9月27日に調べ、エンジン開発で使われるデバッグ手法を整理した調査メモである。
+2026年11月16日には、ニューラルネット（以下ネット）で着手の方策と局面の価値を求めるモンテカルロ木探索のエンジンを追記した。
+本書ではこの型の探索をPV-MCTSと呼び、ネットを使わないものも含めた総称をMCTSと書く。
+追記分では、チェスのlc0（Leela Chess Zero）、Monty、Ceres、囲碁のKataGoとLeela Zero、および将棋のdlshogiとふかうら王のソースに加え、OpenSpielとAlphaZero.jlの試験コードならびに関連投稿を調べた。
+minaseでの導入判断と運用手順は、[デバッグ機能の整備](../plans/archived/debugging-tools.md)、[PV-MCTSのデバッグ道具](../plans/archived/mcts-debugging-tools.md)、および[デバッグの手引き](../guides/debugging.md)にある。
 
 ## 結論
 
 調べた手法は、同じ計算を2通りに行って一致を確かめる照合、内部状態を人が読める形で表示する道具、探索の挙動を数える統計、および入出力と再現の記録の4種類に分かれる。
 3つの主流エンジン（Stockfish、YaneuraOu、Fairy-Stockfish）に共通する最小限の組は、局面の表示（`d`）、評価値の表示（`eval`）、合法手の列挙、入出力のログファイル、決定的なbenchのノード数による回帰検出、および実行と取消しの後の局面の不変条件検査である。
-minaseは、合法手の列挙（USIの`moves`）、不変条件検査（`Position::validate`）、benchのノード数照合（`scripts/bench_compare.py`）を持つ一方、局面と評価値の表示、入出力のログ、置換表の照会、および探索統計を持たない。
 
 置換表を照会して探索後の木を辿る方法と、指し手順序の品質統計は、CPWの「Debugging」頁がTord Romstadの提案として挙げるが、3つの主流エンジンはいずれも常設していない。
 3エンジンの統計関数（Stockfishの`dbg_hit_on`など）は呼び出し箇所を1つも持たず、開発者が一時的に差し込む道具として扱われている。
@@ -112,8 +103,7 @@ misc.cppとmisc.hを除くと、呼び出し箇所はソース中に1つもな�
 
 **色反転による対称性**：盤を上下に反転し、駒の色と手番を入れ替えた局面で、手番側から見た静的評価が一致するかを確かめる（CPW Color Flipping）。
 Stockfishの`flip`コマンドは、この用途を明記して局面を反転する（position.cpp:1573-1603）。
-中将棋の初期配置は、180度回転で先後が入れ替わる点対称であり、醉象と玉将、麒麟と鳳凰の配置が左右非対称である（RULES.md第5条）。
-一方、minaseの学習PSTは駒の升を所有者から見た段と絶対的な筋で引くため、評価はチェスの色反転と同じ「段反転と陣営交換」で不変になり、左右反転では不変にならない。
+なお中将棋の初期配置は、醉象と玉将、麒麟と鳳凰の配置が左右非対称で、180度回転によって先後が入れ替わる点対称であるため（[競技規則](../rules/chu-shogi.md)第5条）、上下反転だけで先後が対称になるチェスとは対応する変換が異なる。
 
 **評価の内訳**：Stockfishの`eval`はNNUEの層バケットごとの項を表示する（evaluate.cpp:75-95、nnue/nnue_misc.cpp:58-90）。
 YaneuraOuの`eval`は現行版では出力部分がコメントアウトされ、`e`が評価値だけを出す（usi.cpp:398-399、yaneuraou-search.cpp:577-589）。
@@ -279,36 +269,3 @@ KataGoの`runsearchtests`は、6ブロック96チャネルの小さなネット�
 Montyは推論をCPUで行い、価値のネットの一部の層をi8とi16の整数で量子化している（src/networks/value.rs:16-26）。
 OpenBenchは、公開エンジンに全ての機械で同じノード数を返すことを求め、AVXの機械とAVX2以上の機械の混在で非決定性が生じうると注意している（OpenBench wiki「Requirements For Public Engines」）。
 lc0、Ceres、およびふかうら王のbenchは時間で区切る速度の測定であり、回帰の検出には使われていない（lc0/src/tools/benchmark.cc:64-68、Ceres/src/Ceres.MCGS/UCI/UCIManagerMCGS.cs:717-740、YaneuraOu/source/benchmark.cpp:445-453）。
-
-## minaseへの適用の可否
-
-以上の手法をminaseの現状と照らすと、次の3点が設計の前提になる。
-
-第1に、minaseは自作のコードで`unsafe_code = "forbid"`を宣言しており、AddressSanitizer、valgrind、Miriが主に検出するunsafeなコードのメモリ誤用は、自作のコードからは生じない。
-依存ライブラリ（グローバルアロケータのmimallocなど）はこの宣言の対象外である。
-共有置換表とLazy SMPは原子操作だけで状態を共有するので、自作のコードのデータ競合は言語が排除しており、残る論理的な競合はサニタイザでは見つからない。
-
-第2に、minaseはperftの数値をテストの正しさの基準にしない方針をとり、perftは`bin/perft`の計測とデバッグの道具として残している（[movegen.md](../../plans/archived/movegen.md)の9節）。
-perftの既知値照合は適用せず、divideによる絞り込みだけが使える。
-
-第3に、minaseの評価で成り立つ対称性は「段反転と陣営交換」だけであり、この性質は`crates/minase/src/eval/pst/tests.rs`と`crates/minase/src/eval/pst/features.rs`のテストが、手で置いた局面と初期局面について検査している。
-左右反転の対称性テストは、中将棋の初期配置が左右非対称であり、学習PSTも筋ごとに異なる重みを持つため適用できない。
-
-PV-MCTSの手法をminaseの現状と照らすと、さらに次の2点が言える。
-
-第4に、ネットの入出力の照合と探索の単体試験については、先行エンジンと同じ役割のものをminaseがすでに持つ。
-USIの独自コマンド`nn-eval`は固定の288局面の推論結果を書き出し、その結果をPyTorchの出力と照合する（[ネットの出力の照合の手引き](../../guides/alphazero-network-check.md)）。
-この照合はCPUとTensorRTのFP16をバッチの大きさ1、7、および256で実行するので、KataGoの`testgpuerror`とバッチ化の試験に近い役割を兼ねる。
-`eval`は、MCTSで起動したminaseでは価値と、合法手ごとのlogitおよび事前確率を表示し、KataGoの`kata-raw-nn`やMontyの`policy`にあたる（[USIの独自コマンドと診断コマンド](../../guides/usi-commands.md#eval)）。
-logitは、softmaxで正規化する前の方策の値である。
-MCTSの単体試験（`crates/minase/src/search/mcts/tests.rs`）は、衝突と取消しの後の仮想損失の復元、逆伝播での勝率の反転、および確定した勝敗の伝播の試験を含む。
-同じ試験は、Gumbel AlphaZeroの選択規則を、DeepMindのMCTSの実装であるmctxの参照値とも照合する。
-
-第5に、探索の後に根の子ごとの統計を表示する道具、探索木の不変条件の検査、およびMCTSの探索結果による回帰の検出は、minaseにない。
-MCTSの探索器は終了時に`SearchEvent::Finished`だけを送るので（`crates/minase/src/search/mcts/mod.rs`）、lc0の`VerboseMoveStats`やdlshogiの`DebugMessage`にあたる出力はない。
-探索木の実装（`crates/minase/src/search/mcts/tree.rs`）には、Ceresの`validate-store`のように木全体の整合を確かめる関数がない。
-`bench`は、MCTSで起動したminaseでもαβ探索を測る。
-回帰の検出に試験用の評価器を使う場合、`test-util`フィーチャの評価器（`crates/minase/src/nn/test_util.rs`）は、全ての手のlogitを0にするものと先頭の手のlogitだけを上げるものの2つで、どちらも価値を0.5に固定する。
-このため、lc0の`random`のように局面のハッシュから方策と価値を作る評価器と比べると、通る探索の経路が偏ると考えられる。
-並列化については、MCTSのオプション`Threads`が1だけを受け付けるので、dlshogiのような並列探索での節点の展開の競合は現状では生じない。
-第5点の3つの道具を加える計画は、[PV-MCTSのデバッグ道具の設計書](../../plans/archived/mcts-debugging-tools.md)にある。

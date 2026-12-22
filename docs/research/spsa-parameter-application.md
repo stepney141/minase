@@ -1,13 +1,8 @@
 # SPSAで調整した係数をソースへ反映する先行例
 
-本書のminaseに関する記述は2026年9月22日時点のものである。
-「minaseへの示唆」の節が提案した`apply`コマンドは、同日に[SPSAの調整結果をソースへ反映するコマンドの設計書](../../plans/archived/spsa-apply.md)で実装し、現在は`minase spsa apply`として使える。
-反映の方式は[SPSAの結果は係数表の既定値のリテラルだけを書き換えて反映する](../../adr/apply-spsa-results-by-rewriting-default-literals.md)にある。
-
-SPSA（同時摂動確率近似法）の調整結果を、通常ビルドで使うソースの定数へ自動転記する先行例はある。
-やねうら王の`tune.py apply`、Stockfish向け外部ツールのfishutils、およびRust製エンジンapeironの`spsa apply`で、結果の読み込みからソースファイルへの書き込みまでを確認した。
-minaseが採用した「通常ビルドでは定数、調整用ビルドでは実行時に変更可能」という方式と、調整結果の自動転記は両立する。
-以下は2026年9月22日に一次資料を確認した結果であり、外部実装はリンク先のコミットに固定している。
+SPSA（同時摂動確率近似法）の調整結果を通常ビルド用のソースの定数へ自動転記する仕組みには、やねうら王の`tune.py apply`、Stockfish向け外部ツールのfishutils、およびRust製エンジンapeironの`spsa apply`といった先行例がある。
+いずれも結果の読み込みからソースファイルへの書き込みまでを行うことを、2026年9月22日にリンク先の固定コミットの一次資料で確認した。
+minaseで採用した反映コマンドの仕様と判断は、[SPSAの調整結果をソースへ反映するコマンドの設計書](../plans/archived/spsa-apply.md)および設計判断の記録（ADR）「[SPSAの結果は係数表の既定値のリテラルだけを書き換えて反映する](../adr/apply-spsa-results-by-rewriting-default-literals.md)」にある。
 
 ## ソースを書き換える3つの実例
 
@@ -39,9 +34,9 @@ Rustのソースに定数を残したまま、調整後の転記を自動化す�
 これら3例は、調整結果からソースを更新する操作を明示的なコマンドとして提供している。
 ソースを更新する機能の存在を確認したものであり、調整終了時に無条件で採用する運用や、各実装の検証の十分性までを推奨するものではない。
 
-## 既存計画書で参照したRust実装との違い
+## Rust実装における係数の公開マクロと自動転記の違い
 
-minaseの[SPSA計画書](../../plans/archived/spsa.md)は、調整中の係数の公開方式としてHobbes、akimbo、Reckless、およびViridithasを比較している。
+調整中の係数をマクロや出力関数で公開するRust製エンジンとして、Hobbes、akimbo、Reckless、およびViridithasを比較した。
 その参照箇所で確認できる機能は次のとおりであり、ソースへの最終値の書き込みとは区別する必要がある。
 
 | 実装 | 参照箇所で確認できる機能 |
@@ -70,35 +65,16 @@ minaseの[SPSA計画書](../../plans/archived/spsa.md)は、調整中の係数�
 
 自動反映を持つやねうら王、fishutils、およびapeironの3例は、いずれもソース中の定数の行を独自の規則で探して数値を置き換える。
 データファイルを係数の正にする実装は、参照した範囲では見つからなかった。
-この結果は、[SPSAの調整結果をソースへ反映するコマンドの設計書](../../plans/archived/spsa-apply.md)がRustの表を正のまま保つ判断の根拠である。
 
-## rustfmtの扱い
+## マクロ呼び出しに対するrustfmtの挙動
 
-設計書の表の解析規則が`cargo fmt`と両立するかを、2026年9月22日にrustfmt 1.9.0-stable（88d9e12ae1）で確認した。
-rustfmtは、`{}`で区切られたマクロ呼び出しの中身を`trim_left_preserve_layout`に通すだけで、宣言としては整形しない（[`src/macros.rs`](https://github.com/rust-lang/rustfmt/blob/master/src/macros.rs)の`Delimiter::Brace`の分岐、[`src/utils.rs`](https://github.com/rust-lang/rustfmt/blob/master/src/utils.rs)）。
+`{}`で区切られたマクロ呼び出しの表に対する`rustfmt`の挙動を、2026年9月22日に`rustfmt 1.9.0-stable`（`88d9e12ae1`）で確認した。
+`rustfmt`は、`{}`で区切られたマクロ呼び出しの中身を`trim_left_preserve_layout`に通すだけで、宣言としては整形しない（[`src/macros.rs`](https://github.com/rust-lang/rustfmt/blob/master/src/macros.rs)の`Delimiter::Brace`の分岐、[`src/utils.rs`](https://github.com/rust-lang/rustfmt/blob/master/src/utils.rs)）。
 この関数は各行を`trim`して字下げを作り直すので、バイト列は保たれない。
 
 確認した挙動は次のとおりである。
 
-- 現行の`crates/minase/src/search/alphabeta/params.rs`は`cargo fmt --check`を通る。既定値を6桁へ変えた写しと、宣言の行の空白と字下げを崩した写しに`rustfmt --edition 2024`をかけても変化しなかった。
-- 標準入力から与えた最小の表では、先頭のタブが空白に、行末の空白が除去され、空白だけの行が空行になった。宣言の途中のタブは残った。`hard_tabs=true`では字下げがタブで作り直された。
+- 標準入力から与えた最小の表では、先頭のタブが空白に置換され、行末の空白が除去され、空白だけの行が空行になった。宣言の途中のタブは残った。`hard_tabs=true`では字下げがタブで作り直された。
 - `format_macro_bodies=false`はこの挙動を変えない。同オプションの対象は`macro_rules!`の定義本体である。
-- 開始行が本体より深く字下げされた表では、開始行だけが列0へ移り、終了行の字下げは残った。開始行と終了行の字下げの一致を規則にすると、この場合に整形後の表が規則から外れる。
+- 開始行が本体より深く字下げされた表では、開始行だけが列0へ移り、終了行の字下げは残った。
 - 外側の`#[rustfmt::skip]`は空白を保つが、`newline_style=Unix`の指定はCRLFをLFへ変換する。改行の変換は出力全体に対して行われる。
-
-したがって設計書の規則は、字下げの量と一致を要求せず、行末の`\r`を無視し、宣言の行の内容だけを見る形にした。
-
-## minaseへの示唆
-
-minaseの現行手引きは、最終値を四捨五入して`crates/minase/src/search/alphabeta/params.rs`の既定値へ書き込み、コミットしてから棋力を検定する手順を定めている。
-調査時点の`spsa_runner`は、終了時に`final`と`final_integer`を表示するが、この段階でソースは更新しない。
-したがって、通常ビルドへ取り込むまでの操作が残っているという指摘には根拠がある。[現行手順](../../guides/spsa.md#7-値の採否を判定する)、[終了時の出力](../../../crates/minase/src/bin/spsa_runner/summary.rs)。
-
-既存計画書が棄却したのは、調整用ビルドを作るために探索ソースへ一時パッチを当てる方式である。
-マクロとfeatureで調整用ビルドを作る判断は、保存された結果から通常ビルドの既定値を更新するコマンドを設けるかどうかとは別の判断になる。
-実際、同計画書が参照したやねうら王のツール自体が、最終値を反映する`apply`を提供している。[計画書の方式比較](../../plans/archived/spsa.md)、[やねうら王のコマンド分岐](https://github.com/yaneurao/YaneuraOu-ScriptCollection/blob/a52094eb0c1f9a4932f825a67bbb6c1d2f13d173/SPSA/tune.py#L635-L639)。
-現行計画は、最終値を定数へ反映して検定する手順を定めているが、その転記を自動化する手段までは設計していない。
-
-以上から、minaseでは保存記録を検証して最終値を取り出し、`crates/minase/src/search/alphabeta/params.rs`の既定値だけを更新する独立した`apply`コマンドを追加する方針が考えられる。
-これは先行例と現行構成から導く提案であり、まだ実装された機能ではない。
-候補のコミットを作ってから[既存の棋力検定](../../guides/sprt.md)にかける手順は、そのまま保てる。

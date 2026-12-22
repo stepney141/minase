@@ -40,7 +40,7 @@
 | λ=0.75では、対局結果の項を通じて訓練の対局の勝敗を覚え、第0世代に`H0`だった。 | [見直しの比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen1-review.md) |
 | 検証損失はエポック2〜3で最良になり、以後はほぼ平らである。学習率の予定（`cosine:10:0.1`）、第1層の幅（128）、および教師の量を変えても最良は2〜3から動かず、原因は分かっていない。同じ教師で、隠れ層を持たない以前の構成の最良はエポック19だった。 | [予定と書き出すネットの比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-cosine10.md) |
 | 学習率を長く保つ学習（`cosine:10:0.1`）の最後のネットは、第2世代に`H0`（45.4%）、同じ学習の最良のネットにも`H0`（46.2%）だった。 | 同上 |
-| 予定の総長、重み減衰、および基準の学習率は、値を選んだ根拠の記録がないか、当時の症状に合わせて事前に決めた範囲の値である。 | [学習レシピの調査](../../research/archived/nnue-training-recipes.md) |
+| 予定の総長、重み減衰、および基準の学習率は、値を選んだ根拠の記録がないか、当時の症状に合わせて事前に決めた範囲の値である。 | [学習レシピの調査](../../research/nnue-training-recipes.md) |
 | 教師を減らすと弱くなり、全量（約28万局）は半分に`H1`（63.2%）、4分の1に`H1`（79.8%）を取った。1世代1億局面は足りていない。 | [教師の量の比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-volume.md) |
 | 局面数をそろえると、多くの対局から疎に採った教師のネットが`H1`（56.5%）を取った。教師の価値は対局の数に大きく依存する。 | [対局数と局面数の比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-diversity.md) |
 | `fit-linear`の補正は仲人の価値を下げ、補正後のネットでは仲人の除去の半分以上で駒除去差分の符号が反転した。 | [第2世代の学習](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-training.md) |

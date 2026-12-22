@@ -1,22 +1,18 @@
 # チェス評価関数の教師と混合比
 
-本書のminaseに関する記述は2026年9月22日時点のものである。
-評価関数は2026年10月12日に[探索が使う評価関数をNNUEの1つにし、PSTとFMのコードは比較用に残す](../../adr/archive/use-nnue-as-the-only-search-evaluation.md)でNNUEへ置き換わった。
-NNUEは[NNUEは先読みを使わない探索値だけの教師と二値交差エントロピーで学ぶ](../../adr/archive/train-the-nnue-on-search-value-teachers-without-lookahead.md)のとおりλ=1.0で学ぶので、本書が扱う教師の混合比75:25は、[PST全体を学び直すときは、教師の混合比を0.75に保つ](../../adr/keep-the-mixing-ratio-at-0-75-for-pst-retraining.md)が定めるPSTの再学習にだけ残る。
-2026年11月5日には、世代反復の第1世代をλ=0.75で学んだNNUEが第0世代の手書きの評価関数v0に`H0`となり、同じ教師をλ=1.0で学んだNNUEは`H1`だった（[世代反復の第1世代と第0世代のSTC](../../measurements/nnue-generation-reset/nnue-generation-reset-gen1-stc.md)）。
-
-2026年9月22日に、公開コード、開発者の説明、および採用ネットの学習記録を確認した。
-対象は、minaseの「探索値75%と対局結果25%」に対応する教師の作り方であり、学習器の既定値、実際の学習設定、および混合比を変えた比較を区別する。
+2026年9月22日に、チェスエンジンの公開コード、開発者の説明、および採用ネットの学習記録を確認した。
+対象は、評価関数の学習で探索側の評価値と対局結果をどのように教師値へ組み合わせているかであり、学習器の既定値、実際の採用設定、および混合比を変えた比較実験を区別する。
+minaseにおける教師混合比の比較と決定は、[教師値の混合比の設計書](../plans/archived/teacher-mixing-ratio.md)、駒升表（PST）に関する設計判断の記録（ADR）「[PST再学習の教師混合比はλ=0.75を維持する](../adr/keep-the-mixing-ratio-at-0-75-for-pst-retraining.md)」、および差分更新型ニューラルネット（NNUE）に関する[NNUEの標準レシピの設計書](../plans/archived/nnue-standard-recipe.md)にある。
 
 ## 結論
 
 チェスエンジンには、対局結果だけを教師にする方式、評価値だけを教師にする方式、および両者を混ぜる方式がある。
-75:25を学習終端の設定にした先例はStockfishにあるが、チェスに共通する標準値ではない。
-手作りの評価項目の係数を求めるというminaseの目的に近いTexelとEtherealの公開方式は、対局結果だけを教師にする（[Texel作者の説明](https://www.talkchess.com/forum/viewtopic.php?start=26&t=50823)、[Etherealのラベル](https://github.com/AndyGrant/Ethereal/blob/0e47e9b67f345c75eb965d9fb3e2493b6a11d09a/src/tuner.c#L206-L226)、[Stockfishの75%を含む採用設定](https://github.com/official-stockfish/Stockfish/commit/85f8ee6199f8578fbc082fc0f37e1985813e637a)）。
+探索側75%と結果側25%を学習終端の設定にした先例はStockfishにあるが、チェスに共通する標準値ではない（[Stockfishの75%を含む採用設定](https://github.com/official-stockfish/Stockfish/commit/85f8ee6199f8578fbc082fc0f37e1985813e637a)）。
+手作りの評価項目の係数を求めるTexel原法とEtherealの公開方式は、対局結果だけを教師にする（[Texel作者の説明](https://www.talkchess.com/forum/viewtopic.php?start=26&t=50823)、[Etherealのラベル](https://github.com/AndyGrant/Ethereal/blob/0e47e9b67f345c75eb965d9fb3e2493b6a11d09a/src/tuner.c#L206-L226)）。
 
 ニューラル評価関数では、同じエンジンでもネットや学習段階によって比率を変えている。
-Stockfishには学習中の比率を変える採用例があり、Viridithasには同じ学習基点から混合比を変えて対局比較した記録がある。
-したがって、先行例から得られるのは混合と比較の方法であり、minaseでも75:25が最適だという根拠ではない（[Stockfishの設定](https://github.com/vondele/nettest/blob/75f28ef20995d22507e5094e0ac1721eea5ad285/threats.yaml#L93-L104)、[Viridithasの比較記録](https://github.com/cosmobobak/viridithas/blob/13a3fe18fbfde3856262850d599b6b8465ee7329/notes/networkhistory.txt#L1103-L1210)）。
+Stockfishには学習中に比率を変える採用例があり、Viridithasには同じ学習基点から混合比を変えて対局比較した記録がある。
+したがって、先行例から得られるのは混合と比較の方法であり、単一の普遍的な最適比率ではない（[Stockfishの設定](https://github.com/vondele/nettest/blob/75f28ef20995d22507e5094e0ac1721eea5ad285/threats.yaml#L93-L104)、[Viridithasの比較記録](https://github.com/cosmobobak/viridithas/blob/13a3fe18fbfde3856262850d599b6b8465ee7329/notes/networkhistory.txt#L1103-L1210)）。
 
 ## 比較の記法
 
@@ -26,7 +22,6 @@ Stockfishには学習中の比率を変える採用例があり、Viridithasに�
  t_\alpha=\alpha q+(1-\alpha)z.
 \]
 
-minaseの現行設定は \(\alpha=0.75\) である。
 この \(q\) は必ずしも自己探索の値ではなく、別のネットの評価出力で作る場合もある。
 結果をこの尺度で回帰した値は、厳密には勝率ではなく、勝率に引き分け率の半分を足した得点期待値である。
 勝ち、引き分け、負けの3確率を別々に出すLeelaの混合は、同じ考え方をベクトルに適用する。
@@ -56,7 +51,7 @@ Ethereal作者の解説では、自己対局から取った局面を深く探索
 
 両作者は、学習後の棋力を実対局で検証している。
 ただし、Etherealの2017年の結果報告は外部の局面データを使った初期の実験であり、後年の自己対局データによる方式の効果とは区別する必要がある。
-教師への適合と棋力の改善を別に確認する点はminaseの方針と共通するが、ここで説明したのは公開された手作り評価関数の調整であり、現在の商用Etherealのネット学習を説明するものではない（[Texelの結果報告](https://www.talkchess.com/forum/viewtopic.php?start=26&t=50823)、[Ethereal作者の結果報告](https://www.talkchess.com/forum/viewtopic.php?t=65538#p736294)）。
+ここで説明したのは公開された手作り評価関数の調整であり、現在の商用Etherealのネット学習を説明するものではない（[Texelの結果報告](https://www.talkchess.com/forum/viewtopic.php?start=26&t=50823)、[Ethereal作者の結果報告](https://www.talkchess.com/forum/viewtopic.php?t=65538#p736294)）。
 
 ## Stockfish
 
@@ -131,8 +126,7 @@ v102のnoumenaは2026年1月4日公開で、inimicalを対局結果100%で追加
 この向きは [value.rs、固定コミットの103〜115行](https://github.com/jw1912/bullet/blob/2ea3d2d0f7e597b0d645f6e8040cf37818f51bce/crates/bullet_lib/src/value.rs#L103-L115) で確認できる。
 
 [基本例simple.rs、40〜67行](https://github.com/jw1912/bullet/blob/2ea3d2d0f7e597b0d645f6e8040cf37818f51bce/examples/simple.rs#L40-L67) はw=0.75を一定にし、シグモイド変換したネット出力とtの二乗誤差を最小化する。
-同例でq = sigmoid(search_score / 400)である。
-これは探索25%と結果75%なので、minaseの75:25とは逆である。
+同例でq = sigmoid(search_score / 400)であり、探索側25%と結果側75%の混合になる。
 冒頭の [1〜6行](https://github.com/jw1912/bullet/blob/2ea3d2d0f7e597b0d645f6e8040cf37818f51bce/examples/simple.rs#L1-L6) は、適切な混合比や学習率のスケジュールがデータセットに依存すると説明する。
 これは学習器の配布例であり、Viridithasの特定の採用ネットがこの0.75を使ったという証拠にはならない。
 またこの配布例の0.75の由来や、それだけを選んだ比較実験は確認していない。
@@ -166,21 +160,6 @@ TensorFlow版は、探索後の勝ち、引き分け、負けの分布を `q`、
 同時摂動確率近似法（SPSA）では、係数を少し増減した2つのエンジンを対局させ、勝敗差から係数の改善方向を推定する。
 これは保存済み局面の教師値に適合させる方式とは別であり、評価値と結果を混ぜた教師を必要としない。
 Stockfishの公式資料は、この手順と、得た係数を改めて対局検証する手順を説明している（[Fishtestの公式説明](https://official-stockfish.github.io/docs/fishtest-wiki/Creating-my-first-test.html#tuning-with-spsa)）。
-
-## minaseへの含意
-
-手作りの評価項目を対局結果だけから調整する方法にも、評価値を混ぜて学習する方法にも先例がある。
-どちらを選ぶかは特徴の作り方だけでは決まらず、教師評価の精度、対局中の誤着、および学習するモデルに依存するというのが、以上の資料からの推論である。
-75:25は比較候補として置けるが、先行例だけを根拠に固定することはできない。
-
-混合比を比較する際は、各候補をそれぞれ異なる教師値に対する学習損失だけで順位付けできない。
-目標そのものが変わっているからであり、診断には共通の対局結果への予測誤差などを使い、棋力への採否は同じ対局条件で確かめる必要がある。
-Viridithasの実験は、学習基点と追加学習量をそろえ、独立した対局で比率を比べる具体例になる。
-
-Stockfishの係数を移す前には、教師の由来の違いも考慮する必要がある。
-minaseの[段階9の分析](../../plans/archived/strength-stage9.md#目的)は、教師の探索値にも王の危険を捉えない問題があると述べる。
-別の大きなネットの評価で教師を付け直すStockfishの条件はこれと異なるため、同じ75%でも、継承する情報の質は同じとは限らない。
-これは比率の変更だけでminaseの問題が解けるという結論でもなく、比率と教師の質を別々に確認すべきだという含意である。
 
 ## 調査の限界
 

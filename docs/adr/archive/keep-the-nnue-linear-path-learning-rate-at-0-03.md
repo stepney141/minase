@@ -11,7 +11,7 @@ NNUEの線形の経路は、駒状態、陣営、および升ごとの点数（c
 駒価値から初期化する今の手順では、中断した世代反復の第2世代の学習で、線形の経路の6,840行が初期値から平均約0.5 cp、最大約10 cpしか動かなかった。
 
 先行の学習器は、線形の表を第1層と同じ学習率で学ぶ。
-tataraのPSQTは第1層の重みと同じパラメータ群に入り、Fairy-Stockfishの学習器variant-nnue-pytorchのPSQTは入力層と同じ学習率で学ぶ（[学習レシピの調査](../../research/archived/nnue-training-recipes.md)）。
+tataraのPSQTは第1層の重みと同じパラメータ群に入り、Fairy-Stockfishの学習器variant-nnue-pytorchのPSQTは入力層と同じ学習率で学ぶ（[学習レシピの調査](../../research/nnue-training-recipes.md)）。
 minaseのロジットは`(線形の経路の値)/(勝率尺度) + (非線形部分の出力)`であり、線形の経路の値はcp単位で持つ。
 このため、ロジットの単位で第1層の学習率1×10⁻³にそろえると、cp単位の学習率は勝率尺度679.03 cpを掛けた0.67903になる。
 

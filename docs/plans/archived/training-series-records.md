@@ -97,7 +97,7 @@ NNUEの世代反復の記録の形式は、後に続く設計書が決める（�
 
 ### 先行実装
 
-先行例は[調査メモ](../../research/archived/training-progress-records-prior-art.md)にまとめた。
+先行例は[調査メモ](../../research/training-progress-records-prior-art.md)にまとめた。
 本書の方式のうち、先例があるものと、minaseが加えるものは次のとおりである。
 
 固定の相手との対局を主な線にする判断は、ELF OpenGoの論文とLeela Chess Zero（以下、lc0）の記述に基づく。
@@ -416,7 +416,7 @@ CSVの列の名前、型、意味、および空欄にできる条件を、docst
 
 ## 参考資料
 
-- [学習の進み具合と強さの推移の記録と可視化に関する先行例の調査](../../research/archived/training-progress-records-prior-art.md)。調べた版と一次資料へのリンクは同書にある。
+- [学習の進み具合と強さの推移の記録と可視化に関する先行例の調査](../../research/training-progress-records-prior-art.md)。調べた版と一次資料へのリンクは同書にある。
 - [測定記録の置き場のADR](../../adr/group-measurement-records-by-commissioning-plan.md)
 - 固定の相手との対局の集計スクリプト `docs/measurements/mcts-fixed-opponents/mcts-fixed-opponents-scripts/summarize.py`
 - 固定の検証用データの診断 `tools/train/zero/minase_zero/external.py`

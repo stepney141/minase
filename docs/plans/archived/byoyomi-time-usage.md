@@ -287,7 +287,7 @@ GSPRTは1ペアごとに対数尤度比（LLR）を更新し、LLRが上の境�
 ## 参考資料
 
 - [lishogi実戦における持ち時間と秒読みの使い方](../../audits/lishogi-byoyomi-time-usage-2026-10-06.md)
-- [秒読みつき時間制御における既存エンジンの持ち時間配分](../../research/archived/time-management-byoyomi-survey.md)
+- [秒読みつき時間制御における既存エンジンの持ち時間配分](../../research/time-management-byoyomi-survey.md)
 - [lishogi対局WPgmFqSaの時間配分](../../audits/lishogi-game-WPgmFqSa-time-management-2026-09-23.md)
 - [持ち時間の効率的な使用](time-management-efficiency.md)
 - Stockfish `src/search.cpp`（反復深化の`totalTime`、根の手の安定な整列）と`src/timeman.cpp`、コミット17a6c8f1、2026年10月6日参照

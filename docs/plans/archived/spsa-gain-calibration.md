@@ -155,7 +155,7 @@ C0の摂動幅の全反復の平均を`c̄_i`とする（N = 1,500では約`1.11
 ## 参考資料
 
 - [SPSAの対局数を減らす手法の調査](../../research/archived/spsa-acceleration-methods.md)。理論上の限界、改良手法の評価、およびfishtestの2次関数モデルとAutoselectの一次資料をまとめている。
-- [SPSAの反復予算の決め方](../../research/archived/spsa-iteration-budget.md)と[チェスエンジンのSPSA調整で使われた対局数](../../research/archived/chess-engine-spsa-session-sizes.md)。
+- [SPSAの反復予算の決め方](../../research/archived/spsa-iteration-budget.md)と[チェスエンジンのSPSA調整で使われた対局数](../../research/chess-engine-spsa-session-sizes.md)。
 - [fishtestのAutoselectの計算](https://github.com/official-stockfish/fishtest/blob/05ab0b68fffff2bf07c2a476e863d37de7e8a854/server/fishtest/static/js/spsa_new.js#L55-L92)（コミット05ab0b6）。摂動幅を範囲の1/6とする`c_ratio: 1 / 6`を確認した。
 - [spsa_simulの理論文書](https://github.com/vdbergh/spsa_simul/blob/66f45e8daf51bf1258d9aab27b91540803411b8b/doc/theoretical_basis.pdf)。定数の利得での期待損失と時定数の式の出所である。
 - [Spall 1998, Implementation of the simultaneous perturbation algorithm](https://www.jhuapl.edu/spsa/PDF-SPSA/Spall_Implementation_of_the_Simultaneous.PDF)。α = 0.602、γ = 0.101の実用値と、雑音が大きい場合に大きいcを選ぶ指針の出所である。

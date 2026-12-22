@@ -3,7 +3,7 @@
 本書は、中将棋エンジンminaseの評価関数NNUEについて、ネットの構成と学習方法を変える候補のうち、設計書がなく採否も決まっていないものを並べた提案である。
 NNUE（efficiently updatable neural network）は、着手ごとに差分で更新できる小さなニューラルネット評価関数である。
 作成日は2026年11月14日である。
-本書の候補は、将棋のNNUE学習器tataraを調べた[調査メモ](../research/tatara-nnue-transfer.md)が2026年11月3日に挙げたものである。
+本書の候補は、将棋のNNUE学習器tataraの[調査メモ](../research/tatara-nnue-transfer.md)にもとづいて[tatara技法の初期検討](archived/tatara-nnue-initial-order.md)が2026年11月3日に挙げたものである。
 その後、同じメモの候補の一部は設計書で採否が決まり、残りは[ロードマップ](../ROADMAP.md)に「tataraの調査の残りの候補」と書かれているだけだった。
 利用者が残りを見比べて採否を選べるように、本書はそれらを1つの表に集める。
 先行実装の事実と出典は調査メモにあり、本書には判断に必要な値だけを引く。

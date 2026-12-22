@@ -40,7 +40,7 @@
 第1の発見は費用である。
 王の周囲の攻撃域と守備駒を、升ごとに「その升へ届く駒」を逆引きする計算で実装したところ、重みがすべて0の構成でもNPSが82.2%下がり、0.18倍になった。
 逆引きは1回あたり約22 nsから33 nsかかり、現行の1ノードの時間は約0.47 μsなので、低下を10%以内に収めるには逆引きを1評価あたり2回程度までしか使えない。
-[土台の調査](../../research/archived/evaluation-infrastructure-survey.md)によれば、先行エンジンは同じ項目を費用なしで得ているのではなく、Fairy-Stockfishは評価の中で駒ごとの利きを1回ずつ作って複数の項で使い回し、やねうら王は着手のたびに升ごとの利き数の表を差分更新し、HaChuは1手ごとに利きマップを作り直して手生成と共有する。
+[土台の調査](../../research/evaluation-infrastructure-survey.md)によれば、先行エンジンは同じ項目を費用なしで得ているのではなく、Fairy-Stockfishは評価の中で駒ごとの利きを1回ずつ作って複数の項で使い回し、やねうら王は着手のたびに升ごとの利き数の表を差分更新し、HaChuは1手ごとに利きマップを作り直して手生成と共有する。
 minaseにはこのどれもない。
 自己対局の測定では、持ち時間を2倍にすると棋力が216 Elo上がった（[sensitivity-time2x](../../measurements/evaluation-gen1/sensitivity-time2x.md)）。
 同じ持ち時間で探索できるノード数はNPSに比例するので、NPSがr倍になることを持ち時間がr倍になることと同じとみなし、棋力が持ち時間の対数に比例すると仮定すると、損失は216×log2(1/r) Eloと換算できる。
@@ -102,7 +102,7 @@ minaseにはこのどれもない。
 教師値の定義、教師Kの推定、および生成時の3つの除外は[評価関数](evaluation.md)が、鏡映の重み共有、出力Kの固定、学習重みの保存範囲への射影、および学習後の診断の基準は[段階7](strength-stage7.md)が定める。
 疑似利きの逆引き `attackers_to_by` は[段階3](strength-stage3.md)が導入し、[合法手生成と利き計算の高速化（第2期）](movegen-speedup-2.md)が現行の実装を定める。本書は、利き数の表の正しさを確かめる独立の参照として使う。
 [高速化（第3期）](movegen-speedup-3.md)の段階1は、方向ごとの走り駒の集合を局面に持たせて静的交換評価の逆引きの空振りを省く案であり、本書の走りの方向の表と対象が重なる。どちらかが先に採用された時点で、他方は診断をやり直し、効果を重複して数えない。
-項目の選定と順位の根拠は[評価項目の調査](../../proposals/archived/evaluation-terms-survey.md)が、先行エンジンの土台の一次情報とminaseの部品の棚卸しは[土台の調査](../../research/archived/evaluation-infrastructure-survey.md)が、将棋の教師の作り方は[将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)が持ち、本書は繰り返さない。
+項目の選定と順位の根拠は[評価項目の調査](../../proposals/archived/evaluation-terms-survey.md)が、先行エンジンの土台の一次情報は[土台の調査](../../research/evaluation-infrastructure-survey.md)が、minaseの部品の棚卸しは[土台と計算費用の監査](../../audits/evaluation-infrastructure-cost-2026-09-22.md)が、将棋の教師の作り方は[将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)が持ち、本書は繰り返さない。
 lishogiの棋譜の取得方法と取得時の落とし穴は、2026年8月26日の全棋譜照合の作業で確認済みであり、取得の道具はリポジトリに収録されていないので作り直す。
 
 ## 設計判断
@@ -561,7 +561,7 @@ Gだけで判定すると、両方の群で予測が悪化していても、悪�
 ## 参考資料
 
 - [評価項目の追加候補の調査](../../proposals/archived/evaluation-terms-survey.md)。項目の順位、先行実装の式と行番号、NNUEを範囲外にした理由を記す。
-- [評価項目が依存する土台の調査](../../research/archived/evaluation-infrastructure-survey.md)。先行エンジンが費用を払う場所、評価項目と土台の対応、minaseの部品の棚卸しを記す。
+- [評価項目が依存する土台の調査](../../research/evaluation-infrastructure-survey.md)および[土台と計算費用の監査](../../audits/evaluation-infrastructure-cost-2026-09-22.md)。前者は先行エンジンが費用を払う場所を、後者は評価項目と土台の対応およびminaseの部品の棚卸しを記す。
 - [将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)。やねうら王の教師生成の道具GenSfenと、NNUEの学習器tataraについて、開始局面の取り方、実戦棋譜の教師への変換、付け直した値を別ファイルで持つ方式、利きの入力特徴、および検証の指標を記す。
 - [lishogi対局 yO464dzl の敗因分析](../../audits/lishogi-game-yO464dzl-loss-analysis-2026-09-22.md)。検証局面と再現手順を記す。
 - [HaChuとMinaseの勝ち方・負け方](../../audits/hachu-minase-playing-style-analysis-2026-09-05.md)。

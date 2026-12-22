@@ -73,7 +73,7 @@ QもQcも採用しない場合、これらのコードはmasterへ入れない�
 
 ## 依存関係
 
-方式の根拠は総論、[評価表現の構成案](../../proposals/archived/evaluation-architecture-candidates.md)、および[一次資料の調査](../../research/archived/evaluation-learning-primary-sources-2026-09.md)に置く。
+方式の根拠は総論、[評価表現の構成案](../../proposals/archived/evaluation-architecture-candidates.md)、および[一次資料の調査](../../research/evaluation-learning-primary-sources-2026-09.md)に置く。
 PSTの評価、量子化、駒除去の診断、および学習の手順は、[評価関数](evaluation.md)、[先読み教師値](lookahead-teacher.md)、および[学習の手引き](../../guides/pst-training.md)を引き継ぐ。
 棋力の採否は[SPRTの手引き](../../guides/sprt.md)に従う。
 
@@ -154,7 +154,7 @@ S0、A、Bの既存の値は参考として並べ、比較の基準にはしな�
 
 取り出しのコマンドは、MNSD形式（minaseの教師データの形式）の記録を入力に取り、各根についてS0の探索と同じ静止探索の関数を実行する。
 窓は$(-\mathrm{MATE},\mathrm{MATE})$の全窓とし、置換表は読まない。
-やねうら王の`qsearch_psv`も、全窓で置換表の読み取りを無効にして末端を抽出している（[一次資料の調査](../../research/archived/evaluation-learning-primary-sources-2026-09.md)）。
+やねうら王の`qsearch_psv`も、全窓で置換表の読み取りを無効にして末端を抽出している（[一次資料の調査](../../research/evaluation-learning-primary-sources-2026-09.md)）。
 差の見込みによる枝刈りとSEEによる枝刈りは、実戦の静止探索と同じ処理をそのまま使う。
 
 静止探索の関数は、現在は内部の手を主変化に含めない。
@@ -396,7 +396,7 @@ Qcを実施せずQが採否測定へ進む経路ではSTC 2本とLTC 1本にな�
 
 - [評価関数を改善する3つの観点](../../proposals/archived/evaluation-improvement-strategy.md)
 - [評価関数の表現と更新費用の候補](../../proposals/archived/evaluation-architecture-candidates.md)
-- [評価モデル、教師生成、学習方法の一次資料](../../research/archived/evaluation-learning-primary-sources-2026-09.md)
+- [評価モデル、教師生成、学習方法の一次資料](../../research/evaluation-learning-primary-sources-2026-09.md)
 - [探索局面を用いた評価関数の学習](search-aware-evaluation.md)
 - [相対2駒評価の準備記録](../../measurements/relative-pair-eval/relative-pair-prep.md)
 - [対照Aと候補Bの採否前の診断](../../measurements/search-aware-evaluation/search-aware-pst-diagnostics.md)

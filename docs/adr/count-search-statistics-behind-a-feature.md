@@ -22,7 +22,7 @@
 ## 検討した代案
 
 カウンタを既定のビルドに含める案は、対局に使うバイナリの探索速度を変えるので採らなかった。
-Stockfishの`dbg_hit_on`のような汎用の集計関数を置く案は、Stockfish自身のソースにも呼び出し箇所がなく（[調査メモ](../research/archived/engine-debugging-survey.md)）、必要になるまで書かない方針に反するので採らなかった。
+Stockfishの`dbg_hit_on`のような汎用の集計関数を置く案は、Stockfish自身のソースにも呼び出し箇所がなく（[調査メモ](../research/engine-debugging-survey.md)）、必要になるまで書かない方針に反するので採らなかった。
 
 ## 結果
 

@@ -1,10 +1,11 @@
 # df-pn 詰将棋ソルバの既存実装調査
 
-本書は、中将棋エンジン minase に詰み探索を設計するための参考資料として、公開されている df-pn 系の詰将棋ソルバをソースコードの水準で調べた結果をまとめる。
-**df-pn**（depth-first proof-number search）は、各節点に証明数 **pn**（詰みを証明するために解決すべき葉の数の見積り）と反証数 **dn**（不詰を証明するために解決すべき葉の数の見積り）を持たせ、しきい値つきの深さ優先探索で最も見込みのある子を選び続けるアルゴリズムである。
-以下では、置換表を **TT**、置換表の不要エントリ回収を **GC**、岸本の Threshold Controlling Algorithm を **TCA**、同一局面への到達経路の違いによって結果が変わる問題を **GHI**（graph history interaction）、探索が返す最善の手順（詰将棋では詰み手順）を **PV**（principal variation）、合流のある探索グラフを **DAG**（directed acyclic graph）、将棋エンジンと GUI の通信規約を **USI**（Universal Shogi Interface）と略す。
+本書は、[詰み探索（df-pn）の先行研究と既存実装の調査](../mate-search-prior-art.md)の付録「既存実装」であり、公開されているdf-pn系の詰将棋ソルバをソースコードの水準で調べた結果をまとめる。
+df-pn（depth-first proof-number search）は、各節点に証明数pn（詰みを証明するために解決すべき葉の数の見積り）と反証数dn（不詰を証明するために解決すべき葉の数の見積り）を持たせ、しきい値つきの深さ優先探索で最も見込みのある子を選び続けるアルゴリズムである。
+以下では、置換表をTT、不要エントリの回収をGC、岸本のThreshold Controlling AlgorithmをTCA、到達経路の違いによって同一局面の結論が変わる問題をGHI（graph history interaction）と略す。
+また、探索が返す最善手順（詰将棋では詰み手順）をPV（principal variation）、合流のある探索グラフをDAG（directed acyclic graph）、将棋エンジンとGUIの通信規約をUSI（Universal Shogi Interface）と略す。
 
-調査日は 2026 年 10 月 11 日であり、各リポジトリは `git clone --depth 1` で取得した。
+調査日は2026年10月11日であり、各リポジトリは `git clone --depth 1` で取得した。
 引用中のパスは、接頭辞 `R/` を各リポジトリの複製の根と読み替える（例: `R/YaneuraOu/source/mate/mate_dfpn.hpp` は YaneuraOu リポジトリの `source/mate/mate_dfpn.hpp`）。
 行番号は、下表のコミットにおけるものである。
 
@@ -17,10 +18,10 @@
 | oslmate（OSL の df-pn 移植） | TadaoYamaoka/oslmate | ed13b2de55e08d9bbafb772ec9b616300d1f2d12 | osl/osl/std/osl/checkmate/、oslmate/oslmate.cpp |
 | cshogi（OSL 移植と dlshogi 系 df-pn） | TadaoYamaoka/cshogi | 73f4a0da5f7ee03d121ac551a346254eb7a43608 | src/osl_dfpn.cpp、src/dfpn.cpp |
 
-HaChu（Debian パッケージ収録版、コミット 822d512）と Fairy-Stockfish（コミット 2e59108）は、minase のリポジトリと並べて置いた複製（`../hachu-debian`、`../Fairy-Stockfish`）を調べた。
+あわせて、中将棋と変則将棋の比較対象としてHaChu（Debianパッケージ収録版、コミット822d512）とFairy-Stockfish（コミット2e59108）の手元の複製も調べた。
 
-OSL 系の調査はブログ記事 3 本（2026 年 4 月 4 日、6 月 16 日、6 月 17 日）も参照した。
-本書の設計判断に関わる引用（しきい値更新、TT のレイアウト、GC、千日手、出力）は、該当行を再読して確認した。
+OSL系の調査はブログ記事3本（2026年4月4日、6月16日、6月17日）も参照した。
+詰み探索の設計に関わる主要な引用（しきい値更新、TTのレイアウト、GC、千日手、出力）は、該当行を再読して確認した。
 
 ## 1. やねうら王の `Mate::Dfpn`（source/mate/mate_dfpn.hpp）
 
@@ -835,11 +836,11 @@ Fairy-Stockfish の `TsumeMode`（`src/ucioption.cpp:209`）も alpha-beta 側�
 - **王手の検出**：OSL の `inCheck` と `inUnblockableCheck`（dfpn.cc:444）、shtsume の `oute_check` が `SELF_OU` だけを見る点（base.c:1202-1249）、KomoringHeights の `checkers().pop_count() != 1` と `between_bb`（hands.hpp:198-206）。
 - **根が OR か AND かの判定**：KomoringHeights は `king_square(...) == SQ_NB` と `in_check` で決める（user-search.cpp:20-26）。
 - **ピンと開き王手**：shtsume の `create_pin`、`set_discpin`、`set_tpin`（base.c:369、1251、ntbase.c:1290-1404）。
-- **王を取る手の扱い**：OSL の `OracleAdjust` は王を取る手を無効として扱う（oracleAdjust.h:22-23）。中将棋では、王将を取っても太子が残れば対局は続く（RULES.md 第 20 条第 3 項）ので、王駒の捕獲は終局ではなく通常の捕獲になり得る。
+- **王を取る手の扱い**：OSL の `OracleAdjust` は王を取る手を無効として扱う（oracleAdjust.h:22-23）。中将棋では、王将を取っても太子が残れば対局は続く（[競技規則](../../rules/chu-shogi.md)第20条第3項）ので、王駒の捕獲は終局ではなく通常の捕獲になり得る。
 
 これらの箇所を直すだけでは移植にならない。
 そもそも「攻め方は王手、受け方は王手回避」という枠組みが本将棋の規則に依拠している。
-中将棋では王手の放置が合法であり（RULES.md 第 8 条第 3 項から第 5 項）、終局は最後の王駒の捕獲または詰みで決まる（第 21 条）。
+中将棋では王手の放置が合法であり（[競技規則](../../rules/chu-shogi.md)第8条第3項から第5項）、終局は最後の王駒の捕獲または詰みで決まる（第21条）。
 したがって AND 節点の手は回避手ではなく全合法手にする必要がある。
 終端判定も 2 種類になる。
 第 1 に、OR 節点で相手の最後の王駒を取る着手は pn = 0 の終端であり（第 21 条第 1 項）、AND 節点で「合法手がなければ負け」（第 23 条）は副次的な pn = 0 の終端である。
@@ -849,20 +850,14 @@ Fairy-Stockfish の `TsumeMode`（`src/ucioption.cpp:209`）も alpha-beta 側�
 相手が王駒を 2 枚持つ局面では、1 枚への攻撃は勝ちにつながらないので、OR 節点の候補手をどう絞るか（両方を同時に取る獅子の着手、片方の捕獲後に残る 1 枚への詰みなど）は本将棋の実装から持ち込めず、設計で決める必要がある。
 HaChu は alpha-beta 側の対応として、王駒が 2 枚あるときは王手判定を省く「two kings is no king」という扱いをしている（hachu.c:2052-2056）。
 
-### 9.4 獅子の 2 段階移動と手の表現
+### 9.4 獅子の2段階移動と手の表現
 
-獅子の 2 段階移動（RULES.md 第 12 条）は、着手の表現と経路ハッシュに影響する。
+獅子の2段階移動（[競技規則](../../rules/chu-shogi.md)第12条）は、着手の表現と経路ハッシュに影響する。
 
-- **着手の符号化**：やねうら王の `Node::lastMove` は 23 bit（mate_dfpn.hpp:215、「Moveは21bitであることが保証されている」）、shtsume の `move_t` は 2 B で 7 bit の升と成りビット（shogi.h:755-774）である。中将棋の 2 段階移動は from、中間升、to の 3 升を要する。組合せの数（移動元 144、中間升なしを含めて 145、移動先 144、成り 2 の積 6,013,440）は 2^23 未満なので 23 bit に収まらないわけではないが、既存の符号化はそのまま使えない。
-- **経路ハッシュ**：OSL の `PathEncoding` は 1 手を from と to の 1 区間として足し込む（pathEncoding.h:28-35）。2 段階移動を 1 手として符号化するには、中間升を含めた拡張が要る。KomoringHeights の経路ハッシュも from、to、駒種の組で引く（path_keys.hpp:233-248）。
-- **子の数の上限**：やねうら王の `MaxCheckMoves = 100`（mate_move_picker.h:21-24）と `u8 child_num`、KomoringHeights の `kMaxCheckMovesPerNode = 110` と `BitSet64 sum_mask_`、OSL の `solved` 64 bit と `CheckOrEscapeMaxUniqMoves = 150`（`R/oslmate/osl/osl/core/osl/container.h:299`）は、本将棋の王手数の上限を念頭に決めたとみられるが、やねうら王の `mate_move_picker.h:21` は「91通り？」というコメントであり、OSL の `container.h:299` は `Move::MaxUniqMoves/4` と定義しているので、91 の厳密な上限性と各定数の由来は未確認である。中将棋の 12 × 12 盤で 46 枚の駒と獅子の 2 段階移動を含む合法手数、およびその中の「王手」数の上限は未確認であり、設計時に実測して決める必要がある。
-- **1 手詰め判定**：やねうら王の mate1ply と OSL の `FixedDepthSolverExt`、KomoringHeights の `CheckMate1Ply` は、王 1 枚への利きと駒打ちを前提にした表引きであり、そのまま移植できない。中将棋では、葉で mate1ply を呼ぶ代わりに (1, 1) の初期値だけで始めるのが現実的な出発点になる。
-
-### 9.5 設計への含意
-
-以上から、中将棋向けの詰み探索は、本将棋の実装群から「しきい値更新、無限大と飽和、TT の配置と GC、経路ハッシュによる千日手処理、TCA、根の反復深化、PV 再構成」を引き継ぎ、「証明駒と反証駒、優越判定、打ち歩詰め、合駒、1 手詰め表、王手と回避の二分法による手生成」を捨てることになる。
-ライセンスの面では、shtsume（MIT）と OSL 部分（BSD 系）以外は GPL v3 なので、minase（MIT）へはコードを転記せず設計だけを参考にする。
-tsumeshogi-solver も GPL v3 であり、そのトレイト設計（局面、TT、探索の 3 層分離）は、minase-core の合法手生成器を局面トレイトの実装として差し込む形の設計上の参考にとどめる。
+- **着手の符号化**：やねうら王の `Node::lastMove` は23 bit（mate_dfpn.hpp:215、「Moveは21bitであることが保証されている」）、shtsume の `move_t` は2 Bで7 bitの升と成りビット（shogi.h:755-774）である。中将棋の2段階移動は from、中間升、to の3升を要し、組合せの数（移動元144、中間升なしを含めて145、移動先144、成り2の積6,013,440）は 2^23 未満なので23 bitに収まるものの、既存の符号化はそのまま使えない。
+- **経路ハッシュ**：OSL の `PathEncoding` は1手を from と to の1区間として足し込む（pathEncoding.h:28-35）ため、2段階移動を1手として符号化するには中間升を含めた拡張が要る（KomoringHeights の経路ハッシュも from、to、駒種の組で引く、path_keys.hpp:233-248）。
+- **子の数の上限**：やねうら王の `MaxCheckMoves = 100`（mate_move_picker.h:21-24）と `u8 child_num`、KomoringHeights の `kMaxCheckMovesPerNode = 110` と `BitSet64 sum_mask_`、OSL の `solved` 64 bit と `CheckOrEscapeMaxUniqMoves = 150`（`R/oslmate/osl/osl/core/osl/container.h:299`）は本将棋の王手数の上限を念頭に決めたとみられるが、やねうら王の `mate_move_picker.h:21` は「91通り？」というコメントであり、OSL の `container.h:299` は `Move::MaxUniqMoves/4` と定義しているため、91の厳密な上限性と各定数の由来は未確認である（中将棋の12×12盤で46枚の駒と獅子の2段階移動を含む合法手数および王手数の上限も設計時に実測して決める必要がある）。
+- **1手詰め判定**：やねうら王の mate1ply、OSL の `FixedDepthSolverExt`、および KomoringHeights の `CheckMate1Ply` は王1枚への利きと駒打ちを前提にした表引きであり、そのまま移植できないため、中将棋では葉で mate1ply を呼ぶ代わりに `(1, 1)` の初期値だけで始めるのが現実的な出発点になる。
 
 ## 参考
 

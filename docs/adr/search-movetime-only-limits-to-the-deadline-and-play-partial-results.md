@@ -8,12 +8,12 @@
 
 USIの`go movetime <ms>`で1手の思考時間を固定した探索は、lishogiのBotの通信対局（1手300秒、4スレッド）、Botの通常対局の初手（1,000 ms）、および開発用GUIでUSIのエンジンと指す固定時間の対局で使われる。
 従来のこの探索は、softとhardをともに`movetime`としながら、予測した完了時刻が`movetime`に収まるときだけ次の反復を始め（[固定倍の予測のADR](predict-next-iteration-by-fixed-ratio.md)）、`movetime`で打ち切った反復の結果を捨てていた。
-Botの通信対局では、minase 2.5.0の探索の47%が300秒で打ち切られ、主ワーカーが最後に反復を完了した時刻は平均192秒だった（[調査メモ](../research/archived/movetime-prior-art-and-correspondence-usage.md)）。
+Botの通信対局では、minase 2.5.0の探索の47%が300秒で打ち切られ、主ワーカーが最後に反復を完了した時刻は平均192秒だった（[通信対局での思考時間の監査](../audits/lishogi-correspondence-movetime-usage-2026-10-25.md)）。
 
 固定倍の予測は、予測が過大でも使わなかった時間が時計に残り、後の手に回ることを前提にしている。
 固定時間の探索では使い残した時間が後の手へ回らず、この構造は、使わなかった秒読みを持ち越せない秒読み期と同じである。
 秒読み期については、締切まで反復を始め、打ち切った反復の途中結果で指す規則をすでに採っている（[秒読み期の締切と途中結果のADR](search-to-the-byoyomi-deadline-and-play-partial-results.md)）。
-StockfishとYaneuraOuも、`movetime`の指定では通常の時間管理を外して指定時間まで探索し、打ち切った反復で読み終えた手を使う。
+StockfishとYaneuraOuも、`movetime`の指定では通常の時間管理を外して指定時間まで探索し、打ち切った反復で読み終えた手を使う（[先行実装の調査](../research/movetime-prior-art.md)）。
 また、エンジンの開発者は2026年9月18日に、人間との対局で棋力を落とす変更を許容しないと決めている。
 標準の採否測定（STCとLTC）は`go movetime`を送らないので、この変更の採否は固定時間の自己対局で測る必要があった。
 本書の決定は[固定時間（movetime）の探索の締切と途中結果](../plans/archived/movetime-deadline.md)で下した。

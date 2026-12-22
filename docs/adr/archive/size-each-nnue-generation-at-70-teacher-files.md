@@ -10,7 +10,7 @@ NNUEの教師は、7,500局ずつ生成して収めた教師ファイルを単�
 [中断した世代反復](../../plans/archived/nnue-generation-reset.md)は、1世代の量を局面数の目標で定め、第2世代は37本だった。
 同じ系列の第2世代の教師での比較では、37本の全量（約27.6万局）で学んだネットが、その半分で学んだネットに対してSTCで`H1`（約+94 Elo）、4分の1に対して`H1`（約+239 Elo）であり（[教師の量](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-volume.md)）、局面数をそろえて対局数だけを2倍にした教師で学んだネットも`H1`（約+46 Elo）だった（[対局数と局面数](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-diversity.md)）。
 教師の価値は対局数で決まり、37本はまだ頭打ちではなかった。
-中将棋は1局が長く、中断した系列の1局は約366局面で、チェスのエンジンSaplingの約138局面の約2.7倍である（[学習レシピの調査](../../research/archived/nnue-training-recipes.md)）。
+中将棋は1局が長く、中断した系列の1局は約366局面で、チェスのエンジンSaplingの約138局面の約2.7倍である（[学習レシピの調査](../../research/nnue-training-recipes.md)）。
 2026年11月14日にエンジンの開発者は、中将棋は分岐と手数が多いので規模を増やすべきだとして、1世代を70本と決めた。
 
 ## 決定

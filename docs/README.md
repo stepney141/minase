@@ -12,11 +12,11 @@
 | [plans/](plans/README.md) | マイルストーンを進めるための一時的な設計書。完了時に有効な内容をコードのコメント、ADR、規則書、および手引きへ移したうえで、以後の更新を止めて凍結し、`plans/archived/` へ移す。 |
 | [adr/](adr/README.md) | 設計判断の記録（ADR）。1つの決定につき1ファイルで置き、置き換えられた旧ADRは `adr/archive/` へ移す。 |
 | [measurements/](measurements/) | 棋力測定、速度測定、学習、および診断について、1回ごとに作成して凍結する記録。計画した設計書ごとの `<設計書名>/` または単発用の `adhoc/` に置き、固有規則は [plans/README.md](plans/README.md#測定記録) で定める。 |
-| [training/](training/README.md) | 1つの初期ネットワークから続く学習の系列（強化学習のサイクルやNNUEの世代反復）ごとに作成する記録と進捗図。系列が進むたびに上書きし、系列が終わったら凍結する。 |
+| [training/](training/README.md) | 1つの初期ネットワークから続く学習の系列（強化学習のサイクルや、差分更新可能なニューラルネットワーク評価関数であるNNUEの世代反復）ごとに作成する記録と進捗図。系列が進むたびに上書きし、系列が終わったら凍結する。 |
 | [lessons/](lessons/README.md) | 作業で詰まった箇所から得た汎用的な教訓。1つの教訓につき1ファイルで置く。 |
 | [guides/](guides/README.md) | 人間とエージェントが手順どおりに実行する操作の手引きに加え、本プロジェクトでは外部プロトコルやファイル形式の参照資料と、評価関数の技術解説も置く。個々のファイル形式や実装上の契約はコードのコメントを正とする。 |
 | [audits/](audits/README.md) | ある時点のコード、テスト、棋譜、教師データ、重み、または文書を対象にした監査報告と原因の調査報告。作成後は凍結する。 |
-| [research/](research/README.md) | 他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモ。通信プロトコルと外部エンジンの恒久的な仕様調査は [research/protocols/](research/protocols/README.md) に置き、それ以外の基礎資料を除き、検討が決着して現役の設計書や未決の提案から参照されなくなったものは凍結して `research/archived/` へ移す。 |
+| [research/](research/README.md) | 他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモ。外部の一次資料の事実だけを記録した調査メモは検討の決着後も現役として残し、本プロジェクトの診断や候補案は `audits/` または `proposals/` へ分ける。外部の事実自体が陳腐化して参照されなくなったメモと、過去の前提が全項目と切り離せない旧メモで検討が決着したものだけを凍結して `research/archived/` へ移す。通信プロトコルと外部エンジンの恒久的な仕様調査は [research/protocols/](research/protocols/README.md) に置く。 |
 | [proposals/](proposals/README.md) | 調査メモや監査報告を根拠に、試す候補と順序を示す提案。未決の候補がなくなったら凍結して `proposals/archived/` へ移す。 |
 
 `plans/archived/`、`proposals/archived/`、`research/archived/`、および `adr/archive/` に置かれた文書は過去の凍結記録であり、現行の仕様や未決の検討対象としては扱わない。

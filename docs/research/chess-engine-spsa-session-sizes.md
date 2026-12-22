@@ -2,14 +2,14 @@
 
 ## 結論
 
-確認した公開記録では、SPSAの実行規模はStockfishの49,923ペアからOpenBench上のKoivistoの200,027ペアまで異なる。
-これらは個別の調整例であり、必要な対局数の下限や、予定した反復数の終了による収束を示さない。
-Fishtestは係数の明確な移動と偶然による移動の抑制を良い調整の目安とする一方、変化がほとんどない調整の早期停止も勧めている。[Fishtestの公式手引き](https://github.com/official-stockfish/fishtest/wiki/Creating-my-first-test#spsa-tests)。
+確認した公開記録では、同時摂動確率近似法（SPSA）による係数調整の実行規模は、Stockfishの試験基盤Fishtestにおける49,923ペア（先後を入れ替えた2局1組）から、チェスエンジン共通の試験基盤OpenBench上のKoivistoにおける200,027ペアまで開きがある。
+これらは個別の調整例であり、必要な対局数の下限を示すものでも、予定した反復数を終えれば収束することを示すものでもない。
+Fishtestは係数の明確な移動と偶然による移動の抑制を良い調整の目安とする一方、変化がほとんどない調整の早期停止も勧めている（[Fishtestの公式手引き](https://github.com/official-stockfish/fishtest/wiki/Creating-my-first-test#spsa-tests)）。
 
 ## 公開された実行規模
 
-StockfishのFishtestでは1反復を2局と定義する。[Fishtestの公式手引き](https://github.com/official-stockfish/fishtest/wiki/Creating-my-first-test#spsa-algorithm-in-fishtest)。
-OpenBenchも2局を1ペアとして扱い、公開記録の `Pairs Per Point` は1つの調整点に用いるペア数である。[OpenBenchの公式手引き](https://github.com/AndyGrant/OpenBench/wiki/SPSA-Tuning-Workloads#spsa-methodologies)。
+StockfishのFishtestでは1反復を2局と定義する（[Fishtestの公式手引き](https://github.com/official-stockfish/fishtest/wiki/Creating-my-first-test#spsa-algorithm-in-fishtest)）。
+OpenBenchも2局を1ペアとして扱い、公開記録の `Pairs Per Point` は1つの調整点に用いるペア数である（[OpenBenchの公式手引き](https://github.com/AndyGrant/OpenBench/wiki/SPSA-Tuning-Workloads#spsa-methodologies)）。
 表のペア数は各記録の実績局数を2で割ったもので、予定局数とは区別した。
 
 | エンジンと実行記録 | 係数 | 予定反復数 | 実績局数 | 実績ペア数 |
@@ -43,4 +43,4 @@ OpenBenchの手引きも反復数を実行予算として定義し、収束の�
 
 したがって、これらの記録から確認できるのは、指定した条件で何局を指したか、または調整値を組み込んだ変更が別の対局で採用条件を満たしたかまでである。
 真の最適値は記録に与えられておらず、完了反復数と最終係数だけでは「収束した」と判定できない。
-minaseの[1,500反復と12,000ペア](../../plans/archived/spsa.md#調整セッションの規模と所要時間)についても、上記の個別例の大きさだけから不足または十分とは結論できない。
+minaseにおける初期SPSAセッション規模の設計は[SPSAによる係数調整の設計書](../plans/archived/spsa.md)に、その後の標準セッション規模は[利得と規模のADR](../adr/decay-spsa-gains-over-30000-pair-sessions.md)にある。

@@ -5,7 +5,7 @@
 本マイルストーンは、minaseのNNUE（第1層の出力を着手ごとに差分更新できる小さなニューラルネット）を学習するプログラムを、PythonとPyTorchの学習器（`tools/train`の`train-nnue`）から、`crates/nnue-trainer`に置くRustのプログラムへ置き換える。
 学習の計算はNVIDIAのGPUで行い、CUDAカーネル（GPU上で走る小さな関数）はCUDA C++で書いて起動時にNVRTC（CUDAの実行時コンパイラ）でコンパイルし、ホスト側（データの読み込み、特徴抽出、転送、カーネル起動）をRustで書く。
 この構成は、将棋のNNUE学習器tataraとチェスのNNUE学習フレームワークbulletが採るものと同じである。
-置き換えの動機は速度である。現行のPython学習器は1更新（16,384局面）に0.6〜0.8秒かかり、訓練用の約7,600万局面の1エポックに47〜61分を要する。その時間の86〜89%はGPUカーネルであり、カーネル時間の大半は(局面数, 145, 幅)の密な配列を作って読み書きする実装（駒除去差分の補助損失の経路とスライスの後退）に費やされ、本来必要な疎な計算（第1層のgatherとscatter）は1割に満たない（[調査](../../research/archived/nnue-trainer-speed.md)）。
+置き換えの動機は速度である。現行のPython学習器は1更新（16,384局面）に0.6〜0.8秒かかり、訓練用の約7,600万局面の1エポックに47〜61分を要する。その時間の86〜89%はGPUカーネルであり、カーネル時間の大半は(局面数, 145, 幅)の密な配列を作って読み書きする実装（駒除去差分の補助損失の経路とスライスの後退）に費やされ、本来必要な疎な計算（第1層のgatherとscatter）は1割に満たない（[現行学習器の律速の監査](../../audits/python-nnue-trainer-bottlenecks-2026-10-12.md)）。
 本書の学習器は、tataraの設計から、発火した重みの行をその場で足し合わせる第1層の前進、バッチ内の発火を特徴番号で並べ替えた逆索引による後退、融合した最適化器の更新、特徴分解の畳み込みと縮約、およびページ固定メモリと転送専用ストリームによる非同期のデータ供給を取り入れる。
 学習の数学的な内容（入力特徴集合、ネットの構造、損失、最適化器の係数、量子化、重みファイル）は[NNUEの共通土台と初代のネットの設計書](nnue-replacement.md)が定めたものを変えず、Pythonの学習器と同じ重みファイルを出力する。
 完了条件は、GPUカーネルがCPUの参照実装と一致し、1更新の勾配と更新後の重みがPythonの学習器と許容誤差内で一致し、全教師データでの学習速度が記録され、NNUEの設計書が「フェーズ4」と呼ぶ全データでの学習をこの学習器で実行できる状態になることである。
@@ -28,7 +28,7 @@ Pythonの学習器の撤去は[Python学習器のRustへの移植と撤去](pyth
 
 NNUEの設計書は、評価関数の改善の主な経路を「採用した評価関数で教師を生成し直して学び直す世代反復」に置いた。
 反復の1周は、教師データの生成（約22時間）と学習（候補1本あたり10〜20時間、上限24時間）からなり、学習が周期の3〜5割を占める。
-現行の学習器の1更新0.6〜0.8秒のうち、GPUカーネルが86〜89%を占め、その内訳は駒除去差分の補助損失の経路が65〜69%、スライスの後退によるゼロ埋めとコピーが残りの約半分であり、第1層のgatherとscatterは合計でも1割に満たない（[調査](../../research/archived/nnue-trainer-speed.md)）。
+現行の学習器の1更新0.6〜0.8秒のうち、GPUカーネルが86〜89%を占め、その内訳は駒除去差分の補助損失の経路が65〜69%、スライスの後退によるゼロ埋めとコピーが残りの約半分であり、第1層のgatherとscatterは合計でも1割に満たない（[現行学習器の律速の監査](../../audits/python-nnue-trainer-bottlenecks-2026-10-12.md)）。
 PyTorchの自動微分の枠内でこれを直すには、第1層と補助損失のカスタムカーネルをCuPyなどで書く必要があり、それはRustで書くのと同じ作業量になる。
 利用者は、チェスと将棋のNNUE学習器がRustで書かれる流れ（bullet、tatara）に合わせ、学習器をRustで自作することを決めた。
 
@@ -88,7 +88,7 @@ codexはネットワークを使えないので、依存の追加は委任元が
 
 | 項目 | 決定と理由 |
 |---|---|
-| 言語と計算の経路 | ホストをRust、カーネルをCUDA C++で書き、起動時にNVRTCでコンパイルする。tataraの速さはRustではなく、疎なgather、逆索引の後退、融合した最適化器、非同期の供給という設計に由来する（[調査](../../research/archived/nnue-trainer-speed.md)）。カーネルをCUDA C++で書くのは、tataraの既定経路とbulletと同じであり、cuda-oxide（RustをPTXへコンパイルする）はnightlyと固定リビジョンを要し、tatara自身が境界検査の費用を記録している。NVRTCで実行時にコンパイルするのは、ビルドにnvccを要さず、GPUのないcodexのサンドボックスでもビルドとCPUのテストができるからである。カーネルのソースは`crates/nnue-trainer/kernels/*.cu`に置き、`include_str!`で埋め込む。 |
+| 言語と計算の経路 | ホストをRust、カーネルをCUDA C++で書き、起動時にNVRTCでコンパイルする。tataraの速さはRustではなく、疎なgather、逆索引の後退、融合した最適化器、非同期の供給という設計に由来する（[調査](../../research/nnue-trainer-speed.md)）。カーネルをCUDA C++で書くのは、tataraの既定経路とbulletと同じであり、cuda-oxide（RustをPTXへコンパイルする）はnightlyと固定リビジョンを要し、tatara自身が境界検査の費用を記録している。NVRTCで実行時にコンパイルするのは、ビルドにnvccを要さず、GPUのないcodexのサンドボックスでもビルドとCPUのテストができるからである。カーネルのソースは`crates/nnue-trainer/kernels/*.cu`に置き、`include_str!`で埋め込む。 |
 | GPU直行とCPU実行 | CPUだけの学習経路を先に作って測る案は、利用者が退けた（2026年10月12日）。その後、利用者はPythonの学習器と同じく`--device cpu`で実行できることを求めた（同日）。CPU実行は、GPUカーネルと1対1のCPU参照実装の関数を使い、局面方向と行方向の独立な処理を標準ライブラリのスレッドで並列化した経路とし、結果は単一スレッドの参照実装とビット単位で一致させる。速度の目標は置かず、GPUのない環境での学習と検証の手段として備える。codexのCPU試作（標準ライブラリのスレッドだけ、2コア）がHalfKP-hm-b8の幅128で約27万局面/秒を出したという事実は、参照実装の設計の種として記録するが、利用者がGPUの採用を決めたので、バックエンドの選択の根拠にはしない。 |
 | unsafeの扱い | 学習器のcrateは`[lints]`でworkspaceを継承せず、`unsafe`を許す（2026年10月12日の利用者の決定）。`minase`と`minase-core`は`unsafe_code = "forbid"`を保つ。cudarcのカーネル起動とページ固定メモリの確保は`unsafe`を要する。`unsafe`ブロックは`gpu`モジュール（カーネル起動とページ固定メモリ）と、`data`モジュールのmmap（memmap2の`map`は、ファイルが学習中に変更されないことを呼び手が保証する前提で`unsafe`）の2か所に閉じ込め、各ブロックに前提条件のコメントを付ける。 |
 | crateの配置 | `crates/nnue-trainer`をworkspaceのメンバーにし、`publish = false`にする。リポジトリの`release.toml`にある`pre-release-hook`は`minase`と`minase-core`以外のcrate名を拒否するので、リリース手順は変わらず、CHANGELOGにも載らない。Pythonのパッケージ`minase_train`と紛れないよう、crate名は`nnue-trainer`とする。 |
@@ -669,7 +669,7 @@ Pythonの学習器`train-nnue train`の扱い（削除か保持か）を利用�
 
 ## 参考資料
 
-- [NNUE学習器の速度の調査](../../research/archived/nnue-trainer-speed.md)、[NNUEの共通土台と初代のネットの設計書](nnue-replacement.md)、[学習の記録](../../measurements/nnue-replacement/nnue-replacement-training.md)
+- [NNUE学習器の速度の調査](../../research/nnue-trainer-speed.md)、[Python製NNUE学習器の律速の監査](../../audits/python-nnue-trainer-bottlenecks-2026-10-12.md)、[NNUEの共通土台と初代のネットの設計書](nnue-replacement.md)、[学習の記録](../../measurements/nnue-replacement/nnue-replacement-training.md)
 - [codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)、[GPUを要する学習はcodexへ委任しない](../../lessons/run-gpu-training-outside-codex-sandbox.md)
 - tatara（[SH11235/tatara](https://github.com/SH11235/tatara)、コミット`db08ed2`）: `crates/nnue-train/src/dataloader.rs`、`crates/cuda-native-runtime/kernels/native_kernels.cu`、`bins/nnue_train/src/trainer_common.rs`、`bins/nnue_train/src/trainer_layerstack.rs`、`bins/nnue_train/src/tests/gpu_cpu_equivalence_tests.rs`、`docs/decisions/2026-06-12-ft-factorizer.md`
 - bullet（BulletOu同梱のフォーク、HEAD `cc202f3`）: `crates/gpu/src/pointwise/write.rs`、`crates/gpu/src/runtime/cuda.rs`、`crates/trainer/src/optimiser/adam.rs`

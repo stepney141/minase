@@ -13,7 +13,7 @@ AlphaZero型探索の強化学習では、自己対局の生成と学習を1サ�
 そのため、系列を通した推移は6本を順に開いて表を見比べないと読めず、推移を示す図もなかった。
 測定記録は、1回の測定の結果を、その測定を計画した設計書ごとのディレクトリに置いて凍結する文書であり（[測定記録の置き場のADR](group-measurement-records-by-commissioning-plan.md)）、系列が進むたびに書き換える記録には適さない。
 一方、[2回目の強化学習の設計書](../plans/alphazero-rl-2.md)は、10サイクルごとに、固定の相手に対する強さ、固定の検証用データによる診断、および費用を示して続行の承認を得ると定めており、その判断材料を毎回同じ形で示す置き場が要った。
-置き場の検討は[学習の系列の記録と進捗図の設計書](../plans/archived/training-series-records.md)で行い、先行例は[調査メモ](../research/archived/training-progress-records-prior-art.md)にまとめた。
+置き場の検討は[学習の系列の記録と進捗図の設計書](../plans/archived/training-series-records.md)で行い、先行例は[調査メモ](../research/training-progress-records-prior-art.md)にまとめた。
 
 ## 決定
 

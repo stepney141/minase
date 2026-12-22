@@ -385,4 +385,4 @@ STCで振り落とされた候補は、通過しなかったものとして扱�
 - Q. Cohen-Solal, T. Cazenave, “On some improvements to Unbounded Minimax,” [arXiv:2505.04525](https://arxiv.org/abs/2505.04525)。置換表、完全化、および逆伝播の方式を除いた効果の出典である。
 - J. Veness, D. Silver, W. Uther, A. Blair, “Bootstrapping from Game Tree Search,” NIPS 2009。線形の評価関数に対する木の学習（TreeStrap）の出典であり、[一次資料の調査](../research/relational-evaluation-primary-sources.md)が既に確認している。
 - [tech-streetの紹介記事](https://www.tech-street.jp/entry/2024/07/16/123852)（2024年7月16日）は、三目並べでDescentとelmo式の学習を比べ、Descentの正解率が最大98%、elmo式が約80%だったと報告する。
-- [Athénanの先行事例の調査](../research/athenan-prior-art.md)は、Athénanの定義、構成要素ごとの効果の証拠、Olympiadの成績、公開実装、および中将棋へ適用するときの問題をまとめる。
+- [Athénanの先行事例の調査](../research/athenan-prior-art.md)はAthénanの定義、構成要素ごとの効果の証拠、Olympiadの成績、および公開実装をまとめ、[PST前提での適用上の論点](../proposals/archived/athenan-pst-applicability.md)は中将棋へ適用するときの問題をまとめる。

@@ -19,7 +19,7 @@ python3 scripts/lishogi_correspondence_movetime/analyze.py minase-lishogi-bot/lo
 
 minase 2.6.0（crates.ioの公開版、`v2.6.0`のタグ`bac8e2c9`）である。
 Botの設定は配備前と同じく、`Threads=4`、置換表2,048 MB、通信対局の思考時間の上限300秒、先読みなしである。
-比較に使う2.5.0の値は、[調査メモ](../../research/archived/movetime-prior-art-and-correspondence-usage.md)の2026年9月18日から10月24日12時（UTC）までの集計である。
+比較に使う2.5.0の値は、[通信対局での思考時間の監査](../../audits/lishogi-correspondence-movetime-usage-2026-10-25.md)の2026年9月18日から10月24日12時（UTC）までの集計である。
 
 ## 環境
 
@@ -31,7 +31,7 @@ Botは測定機（Intel Core Ultra 7 265KF、物理20コア）のDockerコンテ
 期間中に始まった通信対局の探索は111件で、そのうち105件を着手と停止理由まで照合できた。
 照合できなかった6件は、2局の出力が重なって行を振り分けられなかった4件と、終了の`bestmove`を特定できなかった2件である。
 
-| 項目 | 2.6.0（配備後） | 2.5.0（調査メモ） |
+| 項目 | 2.6.0（配備後） | 2.5.0（監査報告） |
 |---|---:|---:|
 | 照合できた探索 | 105 | 205 |
 | 300秒で打ち切られた探索 | 105（100%） | 97（47%） |

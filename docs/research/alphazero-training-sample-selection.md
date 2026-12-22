@@ -1,16 +1,9 @@
-# AlphaZero型の学習の局面の選び方と方策の損失の正規化の先行実装調査
+# AlphaZero型の学習における局面の選び方と方策損失の正規化の先行実装調査
 
-本書のminaseに関する記述は2026年10月29日時点のものである。
-本書のサイクル番号は、2026年10月31日にリセットする前の、学習率を一定にした系列を指し、リセットの後の系列は番号を1から振り直している。
-本書を根拠とするリプレイバッファと局面の抽出の現行の定めは、[AlphaZero型探索の強化学習の実行の設計書](../plans/archived/alphazero-rl.md)の「リプレイバッファと局面の抽出」の節にある。
-
-本書は、自己対局で方策・価値ネットワークを学ぶ先行実装について、2つの点を一次資料で調べた調査メモである。
+本書は、自己対局で方策と価値のネットワークを学ぶ先行実装について、2つの点を一次資料で調べた調査メモである。
 1つ目は、自己対局の棋譜から学習の局面をどう選び、同じ対局の局面どうしの相関と価値の過学習にどう対処しているかであり、2つ目は、方策の損失のsoftmaxを全出力にとるか、合法手だけに正規化するかである。
-調査の動機は、[強化学習の実行](../plans/archived/alphazero-rl.md)のサイクル1の後に、対局結果に対する価値の損失が、学習に使った対局の標本で0.509、学習に使っていない検証の対局で0.742となったことにある。
-検証の値は、勝敗を常に五分と予測したときのln 2（約0.693）より大きく、方策の損失は訓練4.427と検証4.441で離れていなかった。
-設計判断は強化学習の実行の設計書の「リプレイバッファと局面の抽出」の節が定め、本書はその根拠を保持する。
 調査日は2026年10月29日である。
-出典のない値と設計上の含意には「推論」と付ける。
+minaseでのリプレイバッファ（直近の自己対局データを蓄える領域）と局面の抽出の設計判断は、[AlphaZero型探索の強化学習の実行の設計書](../plans/archived/alphazero-rl.md)の「リプレイバッファと局面の抽出」の節にある。
 
 ## 調べた版
 
@@ -30,7 +23,7 @@
 | Polygames | facebookincubator/Polygames、eb5390e5（2021年1月19日） | MIT |
 
 論文は、AlphaGo（Silver et al., Nature 529, 2016、DeepMindが配布するPDF）、AlphaGo Zero（Nature 550, 2017、UCL Discoveryの受理稿）、AlphaZero（arXiv:1712.01815）、およびKataGo（Wu, arXiv:1902.10565v5）を読んだ。
-GPLのコードはminase（MIT）へ写さず、本書の用途は設計の参考に限る。
+GPLのコードはMITライセンスの実装へ写さず、本書の用途は設計の参考に限る。
 
 ## 結論
 
@@ -40,7 +33,6 @@ KGSのデータでこの方法で学んだ価値ネットワークはMSEが訓�
 Minigoの開発記録`RESULTS.md`にも、価値ネットワークが、学習に使わない保留の対局で、勝敗を五分と予測するより悪くなるまで過学習した事例がある（L229-240）。
 
 調べた実装はどれも、1つの対局の局面が1回の学習にまとまって入らないように、リプレイバッファを数万〜数十万局に広げるか、対局の局面を間引くか、その両方を行う。
-1サイクルの全局面を直近の1サイクルだけで1回読む構成は、Gumbel dlshogiの既定と同じであり、minaseのサイクル1〜5の構成に最も近い。
 
 | 実装 | 対局の局面の間引き | リプレイバッファ | 1局面の使用回数 |
 |---|---|---|---|
@@ -48,7 +40,7 @@ Minigoの開発記録`RESULTS.md`にも、価値ネットワークが、学習�
 | AlphaGo Zero | なし。リプレイバッファの全局面から一様に抽出 | 直近50万局 | 推論で1対局あたり約220〜290回の抽出 |
 | lczero-training（旧） | 各局面を確率1/32で採る（`tf/train.py` L29の定数） | 設定例10万局 | 間引きはバッチ内の対局の多様さを上げるためのもの |
 | lczero-training（新） | `position_sampling_rate`か`position_count`の明示が必須（設定例0.03） | 設定例5万局 | 1/p回で全局面を1回ずつ使う抽出 |
-| Leela Zero | 確率1/16（`--sample`の既定） | サーバー側で管理（未確認） | ― |
+| Leela Zero | 確率1/16（`--sample`の既定） | サーバー側で管理（未確認） | 未確認 |
 | Minigo | 世代ごとに各対局の約2%（ポアソン分布） | 約50万局 | 推論で平均約0.5回 |
 | KataGo | 全探索の手番（約25%）だけを記録 | 行数のべき乗で25万行から約2,200万行 | 平均4回（手引き）または8回（簡易ループ）まで。「大きいと過学習」と注記 |
 | AobaZero | なし。短い対局の重みを下げる | 直近150万局（重みの更新の約150倍） | 推論で平均約1回 |
@@ -64,27 +56,27 @@ AlphaZeroの論文は「Illegal moves are masked out by setting their probabilit
 
 ## 実装ごとの根拠
 
-**lczero-training。** 旧パイプラインの`tf/chunkparser.py`は、`sample_record()`が「skips most training records to avoid sampling over-correlated positions」と説明し（L34-35）、L424-427で局面を確率1/32で採る。
+**lczero-training**：旧パイプラインの`tf/chunkparser.py`は、`sample_record()`が「skips most training records to avoid sampling over-correlated positions」と説明し（L34-35）、L424-427で局面を確率1/32で採る。
 新パイプラインの`csrc/loader/stages/chunk_unpacker.cc`は、`position_sampling_rate`と`position_count`のどちらか一方の明示を求め（L140-143）、対局ごとに固定した乱数種で局面を互いに素な部分集合に分ける（L30-65）。
 lc0の開発wikiの「[Large Elo fluctuations starting from ID253](https://lczero.org/dev/wiki/large-elo-fluctuations-starting-from-id253/)」は、2018年の不調の最大の要因を過学習とし、同じ対局から多くの局面を抽出したことと、シャッフルのバッファが小さすぎたことを挙げる（2026年11月20日に原文で照合した）。
 
-**Leela Zero。** `training/tf/parse.py` L44-46は`DOWN_SAMPLE = 16`を定め、「This helps improve the spread of games in the shuffle buffer.」と理由を書く。
+**Leela Zero**：`training/tf/parse.py` L44-46は`DOWN_SAMPLE = 16`を定め、「This helps improve the spread of games in the shuffle buffer.」と理由を書く。
 8通りの対称変換を乱択で施す（`chunkparser.py` L325-327）。
 
-**Minigo。** `rl_loop/example_buffer.py`は、1対局から取る局面数を`np.random.poisson(len(protos) * sampling_frac)`で決め、`sampling_frac`の既定は0.02である（L51-62、L80-84）。
+**Minigo**：`rl_loop/example_buffer.py`は、1対局から取る局面数を`np.random.poisson(len(protos) * sampling_frac)`で決め、`sampling_frac`の既定は0.02である（L51-62、L80-84）。
 1世代は2,097,152局面で（L43-45）、リプレイバッファは500,000局まで広がる（L206-212）。
 
-**KataGo。** 自己対局は、各手番を確率0.25で全探索、残りを速い探索とし、全探索の手番だけを記録する（`cpp/configs/training/selfplay1.cfg` L58-76、論文3.1節）。
+**KataGo**：自己対局は、各手番を確率0.25で全探索、残りを速い探索とし、全探索の手番だけを記録する（`cpp/configs/training/selfplay1.cfg` L58-76、論文3.1節）。
 `python/shuffle.py`はリプレイバッファの大きさを全行数のべき乗で決め（L719-760）、`python/train.py`は新しいデータ1行が増えるごとに学習してよい行数の上限を設けて、各行の使用回数を抑える（L1400-1415）。
 手引き`SelfplayTraining.md` L67は値4を勧め、`python/selfplay/synchronous_loop.sh`は値8に「Larger numbers may cause overfitting.」と注記する。
 論文5.2節は、探索の上限を固定した比較の実験で、データ不足による過学習を避けるためにリプレイバッファを2倍にしたと書く。
 
-**dlshogiとGumbel dlshogi。** dlshogiの`dlshogi/train.py`は渡された局面をすべて読み、価値の損失を(1−λ)・勝敗＋λ・探索値の2値交差エントロピーとし、λの既定は0.333である（L29、L61-63、L325-339）。
+**dlshogiとGumbel dlshogi**：dlshogiの`dlshogi/train.py`は渡された局面をすべて読み、価値の損失を勝敗と探索値の重み付き2値交差エントロピー（探索値側の重みλの既定は0.333）とする（L29、L61-63、L325-339）。
 Gumbel dlshogiの訓練データは局面、方策の目標、および対局結果だけを持ち（`gumbel_dlshogi/common.py` L5-11）、価値は勝敗だけで学ぶ（`train.py` L39-45）。
-したがって、minaseのλ=0.333は従来のdlshogiの既定値であり、Gumbel dlshogiの値ではない。
-Gumbel dlshogiのブログ「その８」（2025年7月19日）では、訓練データに対する価値の損失が0.591から0.433へ下がる一方、評価データに対する価値の損失は0.763から0.981へ上がった。ただし評価データはfloodgateの棋譜であり、自己対局の対局を訓練用と検証用に分けた比較ではない。
+Gumbel dlshogiのブログ「その８」（2025年7月19日）では、訓練データに対する価値の損失が0.591から0.433へ下がる一方、評価データに対する価値の損失は0.763から0.981へ上がった。
+ただし評価データはコンピュータ将棋の連続対局場であるfloodgateの棋譜であり、自己対局の棋譜を訓練用と検証用に分けた比較ではない。
 
-**AobaZero。** `learn/yss_dcnn.cpp`は直近150万局を環状バッファに保持し（L2811-2848）、新しい1局ごとに128局面を学習する（L5419-5450）。
+**AobaZero**：`learn/yss_dcnn.cpp`は直近150万局を環状バッファに保持し（L2811-2848）、新しい1局ごとに128局面を学習する（L5419-5450）。
 同梱の説明書`learn/learn.txt`は「過去100万棋譜からランダムに64局面を取り出して」と書き、現行のコードと値が異なる。
 
 ## ふかうら王の学習の記述
@@ -93,12 +85,6 @@ YaneuraOuのwikiの「ふかうら王の学習」（wikiのリポジトリのコ
 教師局面はモデルのパラメータ数の10倍以上を目指し、計算資源が十分なら、パラメータ数の100倍程度の局面数までは棋力が伸び続けるとする（「学習の基本その1」）。
 棋譜は自己相関が強いので、2,600万パラメータのモデルでは、1,000万局面だけを生成するより、3,000万局面を生成してシャッフルし1,000万局面を抽出したほうが正解率が良かったとする（「学習の基本その2」）。
 また、教師データの一部を分けた検証用の局面では過学習に気づかないことがあるので、検証用データは教師の生成と無関係の棋譜から取るとする（「学習の基本その4」）。
-
-## minaseへの含意（推論）
-
-minaseのサイクル1〜5は、1サイクル約100万局面の全局面を直近1サイクルのリプレイバッファで1回学ぶ構成であり、価値ヘッド（value head）が見る独立な勝敗は1サイクルの対局数（9,100局から2,716局）に限られていた。
-局面を間引くだけでは1回の学習のバッチ内の相関は減るが、独立な勝敗の数は増えないので、リプレイバッファを複数のサイクルに広げて抽出する方式が、AobaZero、Minigo、およびlczero-trainingの構成に当たる。
-方策の損失の正規化は、探索が合法手のlogitだけを読んで正規化し直す点でlc0、Leela Zero、およびMinigoと同じであり、minaseの合法手に乗る確率質量はマスクなしで0.957から0.994へ上がった。
 
 ## 確かめられなかった事項
 

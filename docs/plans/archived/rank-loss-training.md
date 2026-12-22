@@ -73,7 +73,7 @@ mは[探索局面の計画](search-aware-evaluation.md)が校正した142.1セ�
 
 ## 依存関係
 
-方式の根拠は総論と[一次資料の調査](../../research/archived/evaluation-learning-primary-sources-2026-09.md)に置き、Bonanzaの原論文は[Hoki and Kaneko, 2014](https://www.jair.org/index.php/jair/article/download/10871/25935)である。
+方式の根拠は総論と[一次資料の調査](../../research/evaluation-learning-primary-sources-2026-09.md)に置き、Bonanzaの原論文は[Hoki and Kaneko, 2014](https://www.jair.org/index.php/jair/article/download/10871/25935)である。
 値の回帰、末端の取り出し、学習データ、および採否前の診断は、静止探索の計画を引き継ぐ。
 棋力の採否は[SPRTの手引き](../../guides/sprt.md)に従う。
 
@@ -243,7 +243,7 @@ LTCが`H1`で、エンジン異常、時間切れ、および拒否着手が0件
 ## 参考資料
 
 - [評価関数を改善する3つの観点](../../proposals/archived/evaluation-improvement-strategy.md)
-- [評価モデル、教師生成、学習方法の一次資料](../../research/archived/evaluation-learning-primary-sources-2026-09.md)
+- [評価モデル、教師生成、学習方法の一次資料](../../research/evaluation-learning-primary-sources-2026-09.md)
 - [静止探索の出力を学ぶPSTの学習](qsearch-output-training.md)
 - [探索局面を用いた評価関数の学習](search-aware-evaluation.md)
 - [Hoki and Kaneko, 2014, Large-Scale Optimization for Evaluation Functions with Minimax Search](https://www.jair.org/index.php/jair/article/download/10871/25935)

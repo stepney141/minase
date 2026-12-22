@@ -9,7 +9,7 @@
 NNUEの学習器は、1つのAdamWの中でパラメータを線形の経路、第1層、出力部の3群に分け、群ごとに学習率と重み減衰を与える（[AdamWのADR](use-pytorch-adamw-with-bias-correction.md)）。
 重み減衰は線形の経路が0、第1層と出力部が1×10⁻⁴であり、後者はFMの学習器がPyTorchのAdamWで使った値を引き継いだもので、NNUEで選んだ根拠の記録はなかった。
 
-先行の学習器の調査（[学習レシピの調査](../research/archived/nnue-training-recipes.md)）では、nnue-pytorch、tatara、tanuki-、およびvariant-nnue-pytorchが重み減衰0であり、Stockfishも入力を因子化する層にだけ4×10⁻⁵を掛けていた。
+先行の学習器の調査（[学習レシピの調査](../research/nnue-training-recipes.md)）では、nnue-pytorch、tatara、tanuki-、およびvariant-nnue-pytorchが重み減衰0であり、Stockfishも入力を因子化する層にだけ4×10⁻⁵を掛けていた。
 1×10⁻⁴を使う先行例は見つからなかった。
 2026年11月14日にエンジンの開発者は、まだ直していない条件のうち先行例とずれているものを先行例に合わせると決めた。
 

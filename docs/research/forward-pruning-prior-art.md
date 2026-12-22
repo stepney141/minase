@@ -1,20 +1,20 @@
 # 前向き枝刈りの第3層に関する既存実装の調査
 
-本書のminaseに関する記述は2026年9月19日時点のものである。
-SEE pruningとcorrection historyは[棋力向上段階8（前向き枝刈りの第3層）の設計書](../../plans/archived/strength-stage8.md)で採用した。
-improvingは2026年10月4日に[不採用だった探索部の改良をSPSAで調整し直す計画の設計書](../../plans/archived/search-revival-spsa.md)で、history pruningは2026年10月19日に[historyの更新量の形とcontinuation historyの設計書](../../plans/archived/history-forms.md)で導入した。
-history pruningは、減点で負の値もとるStockfishの形のhistoryを前提にしており、結論の最後の項の「履歴値が非負の本エンジン」は調査時点の実装を指す。
+本書は、minaseで前向き枝刈りの第3段階（「第3層」）として検討した4項目について、StockfishとYaneuraOuのソースを調べた調査メモである。
+4項目とは、静的評価の補正（correction history）、`improving`、捕獲手の静的交換評価（static exchange evaluation、以下SEE）による枝刈り（SEE pruning）、および静かな手の履歴による枝刈り（history pruning）である。
+調査日は2026年9月19日である。
+minaseにおける各手法の採用経緯は、[棋力向上段階8（前向き枝刈りの第3層）の設計書](../plans/archived/strength-stage8.md)、SPSA（同時摂動確率近似法）を使う[不採用だった探索部の改良をSPSAで調整し直す計画の設計書](../plans/archived/search-revival-spsa.md)、および[historyの更新量の形とcontinuation historyの設計書](../plans/archived/history-forms.md)にある。
 
 ## 結論
 
-[棋力向上段階8](../../plans/archived/strength-stage8.md)が扱う4項目について、StockfishとYaneuraOuのソースを調べた結論は次のとおりである。
+StockfishとYaneuraOuのソースから確かめた4項目の要点は次のとおりである。
 
-- 静的評価の補正（correction history）は、両エンジンとも「王手を受けているノード」と「最善手が捕獲手であるノード」では更新しない。捕獲手による駒得は評価の偏りではなく戦術上の利得であり、これを取り込むと補正が駒得の期待値を学習してしまうためである。段階8の起案時の設計にはこの除外がなく、フェーズ1の診断で観測した差の平均絶対値が歩兵12枚分と大きいことと符合する。
-- 更新の向きの条件は段階8の設計と同じである。最善手がある（下限または正確な値）ノードは探索値が静的評価より高いときだけ、最善手がない（上限）ノードは探索値が静的評価以下のときだけ更新する。
-- 置換表へ保存する静的評価は補正前の値であり、`improving`の比較には補正後の値を使う。段階8は`improving`の比較に補正前の値を使うと決めており、この点は異なる。
-- `improving`は2手前の静的評価との比較であり、王手を受けているノードでは2手前の値を継承して偽とする。効果は、子ノードのfutility（reverse futility）の余裕値、null moveの前提条件、ProbCutの閾値、LMRの基礎値、および手数による枝刈りの閾値`(3 + depth²) / (2 − improving)`に及ぶ。親ノードのfutilityの余裕値には使わない。
-- 捕獲手のSEEによる枝刈りは、余裕値を`177 × depth`に捕獲履歴の項を加えた値とし、深さの上限とPVノードの除外を持たず、探索済みの最善値が負けの値でないことだけを条件にする。YaneuraOuのコメントは、将棋ではSEEが負の手でも詰みになり得ると注意している。
-- 静かな手の履歴による枝刈りは、continuation historyとpawn historyの和が`−4136 × depth`未満の手を対象にする。負の履歴値（malus）を前提にした条件であり、履歴値が非負の本エンジンへはそのまま移せない。
+- 静的評価の補正（correction history）は、両エンジンとも「王手を受けているノード」と「最善手が捕獲手であるノード」では更新しない。捕獲手による駒得は評価の偏りではなく戦術上の利得であり、これを取り込むと補正が駒得の期待値を学習してしまうためである。
+- 更新の向きの条件は両エンジンで共通する。最善手がある（下限または正確な値）ノードは探索値が静的評価より高いときだけ、最善手がない（上限）ノードは探索値が静的評価以下のときだけ更新する。
+- 置換表へ保存する静的評価は補正前の値であり、`improving`の比較には補正後の値を使う。
+- `improving`は2手前の静的評価との比較であり、王手を受けているノードでは2手前の値を継承して偽とする。効果は、子ノードのfutility（reverse futility）の余裕値、null moveの前提条件、ProbCutの閾値、後半手の深さ削減（LMR）の基礎値、および手数による枝刈りの閾値`(3 + depth²) / (2 − improving)`に及ぶ。親ノードのfutilityの余裕値には使わない。
+- 捕獲手のSEEによる枝刈りは、余裕値を`177 × depth`に捕獲履歴の項を加えた値とし、深さの上限と主要変化（PV）ノードの除外を持たず、探索済みの最善値が負けの値でないことだけを条件にする。YaneuraOuのコメントは、将棋ではSEEが負の手でも詰みになり得ると注意している。
+- 静かな手の履歴による枝刈りは、continuation historyとpawn historyの和が`−4136 × depth`未満の手を対象とし、減点によって負の値をとる履歴（malus）を前提にしている。
 
 ## 調査した版
 

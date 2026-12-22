@@ -27,7 +27,7 @@
 
 HaChuには序盤評価と終盤評価を補間する先例があるが、報告された改善は駒価値の変更も含む。
 Minaseでの採否は、その報告から推定せず、同条件の比較によって判断する。
-先例の根拠と限界は[調査メモ](../../research/archived/tapered-pst.md)にまとめている。
+先例の根拠と限界は[調査メモ](../../research/tapered-pst.md)にまとめている。
 
 ## 適用範囲
 
@@ -247,7 +247,7 @@ PSTの学習更新には、`single`、`tapered`、`mirrored`に共通の範囲�
 `mirrored`では鏡映対の観測を合わせた6,840個の正準特徴について集計し、`tapered`では13,680特徴を別々に集計する。
 ある特徴の出現時に \(\phi\) が常に同じ値 \(c\) なら、評価に現れるのは \(c\,w_{\mathrm{mg}}+(1-c)\,w_{\mathrm{eg}}\) という1つの結合だけで、2つの端点の差は損失に影響しないため学習できない。
 端点の差が学習できる度合いは \(\phi\) の散らばりと出現回数の積で決まるので、偏差平方和が100未満の特徴を識別できない特徴とする。
-識別できない特徴の出現回数が全特徴の出現回数の5%を超える場合は、実装へ進まず待機中とし、[調査メモ](../../research/archived/tapered-pst.md)が挙げる駒種別の重み付けなど別の係数の起案を再開条件とする。
+識別できない特徴の出現回数が全特徴の出現回数の5%を超える場合は、実装へ進まず待機中とし、[補間の導入候補](../../proposals/archived/tapered-pst-candidates.md)が挙げる駒種別の重み付けなど別の係数の起案を再開条件とする。
 この2つの閾値は、[診断の適格基準は現行構成に当ててから固定する](../../lessons/validate-diagnostic-rule-on-current-config.md)に従い、既存6ファイルの集計で現行データが余裕をもって満たすことを確かめて定めた。
 学習局面の駒数分布と特徴ごとの集計値は設計書に書かず、第1フェーズの保存物として `docs/measurements/` に置く。
 
@@ -320,6 +320,6 @@ Rustの全テスト、フォーマット検査、Clippy、およびPST関連のP
 
 ## 参考資料
 
-方式の根拠と一次資料は[局面の進行度に応じた駒位置評価](../../research/archived/tapered-pst.md)を参照する。
+方式の根拠と一次資料は[局面の進行度に応じた駒位置評価](../../research/tapered-pst.md)を、中将棋への導入候補の比較は[補間の導入候補](../../proposals/archived/tapered-pst-candidates.md)を参照する。
 運用は[PSTの学習手順](../../guides/pst-training.md)と[SPRTの標準手順](../../guides/sprt.md)に従う。
 学習と診断では、[検証損失の近さは駒価値の正しさを保証しない](../../lessons/validation-loss-hides-material-distortion.md)、[検証分割を変えたら旧分割の重みを基準にしない](../../lessons/validation-split-change-invalidates-old-baseline.md)、および[学習前に1エポックのステップ数を確認する](../../lessons/check-steps-per-epoch-before-training.md)を前提とする。

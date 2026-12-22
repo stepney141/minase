@@ -301,7 +301,7 @@ STCとLTCの幅は、静止探索の計画の見積りと同じ根拠による�
 
 - [評価関数を改善する3つの観点](../../proposals/archived/evaluation-improvement-strategy.md)
 - [評価関数の表現と更新費用の候補](../../proposals/archived/evaluation-architecture-candidates.md)
-- [評価モデル、教師生成、学習方法の一次資料](../../research/archived/evaluation-learning-primary-sources-2026-09.md)
+- [評価モデル、教師生成、学習方法の一次資料](../../research/evaluation-learning-primary-sources-2026-09.md)
 - [相対位置の局所2駒関係による評価の補正](relative-pair-eval.md)
 - [相対2駒評価の準備記録](../../measurements/relative-pair-eval/relative-pair-prep.md)
 - [静止探索の出力を学ぶPSTの学習](qsearch-output-training.md)

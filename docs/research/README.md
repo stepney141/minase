@@ -1,7 +1,7 @@
 # 調査メモの索引
 
 本ディレクトリは、他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモを収める。
-一次資料の引用、第三者のコードや文章を引く際の版とライセンスの明示（[教訓](../lessons/cite-quotes-with-pinned-source-and-license.md)）、監査報告や提案との分離、ならびに決着時の [archived/](archived/) への移動と凍結の規則は、`docs-driven-dev` スキルの `references/research.md` に従う。
+一次資料の引用、第三者のコードや文章を引く際の版とライセンスの明示（[教訓](../lessons/cite-quotes-with-pinned-source-and-license.md)）、監査報告や提案との分離、ならびに外部の事実が陳腐化したメモや当時の前提と切り離せない旧メモの [archived/](archived/) への移動と凍結の規則は、`docs-driven-dev` スキルの `references/research.md` に従う。
 このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/research.md` を参照する。
 minase固有の規則として次の2点を加える。
 
@@ -10,7 +10,7 @@ minase固有の規則として次の2点を加える。
 
 ## 現役の調査メモ
 
-進行中、起案、または待機中の設計書と未決の提案が根拠に引く調査メモ（起案前の準備調査を含む）、および個別の計画を超えて繰り返し参照する基礎資料を主題ごとに並べる。
+外部の一次資料の事実を記録した調査メモ、および進行中、起案、または待機中の設計書と未決の提案が根拠に引く調査メモを主題ごとに作成日順で並べる。
 
 ### 棋力向上手法の全般
 
@@ -20,14 +20,34 @@ minase固有の規則として次の2点を加える。
 |---|---|---|
 | 2026年9月24日 | [minaseに未導入の棋力向上手法の調査](unplanned-strength-techniques-survey.md) | チェスと将棋のエンジンで効果が測定され、2026年9月23日の時点でminaseのソースにも設計書にも現れなかった手法50件を、導入の見込みとともに列挙する。 |
 
-### 探索
+### ビットボードと着手生成
 
-αβ探索の各機構について、StockfishやYaneuraOuなどの実装を一次資料で照合した調査である。
+盤面表現と走り駒の利き計算に関する一次資料の調査である。
 
 | 作成日 | 文書 | 内容 |
 |---|---|---|
+| 2026年9月21日 | [Magic bitboardの一次資料](magic-bitboard-primary-sources.md) | Stockfish、やねうら王、およびFairy-Stockfishの利きの求め方と表の大きさを一次資料で確認し、12×12盤での制約を整理する。 |
+
+### 探索
+
+αβ探索の各機構と時間制御について、StockfishやYaneuraOuなどの実装を一次資料で照合した調査である。
+
+| 作成日 | 文書 | 内容 |
+|---|---|---|
+| 2026年9月17日 | [秒読みつき時間制御における既存エンジンの持ち時間配分](time-management-byoyomi-survey.md) | 将棋、チェス、囲碁のエンジン7本が持ち時間と秒読みをどう配るかを比較し、持ち時間を温存するエンジンがないことを示す。 |
+| 2026年9月19日 | [前向き枝刈りの第3層に関する既存実装の調査](forward-pruning-prior-art.md) | 4項目（correction history、improving、SEE pruning、history pruning）の更新条件と閾値を、StockfishとYaneuraOuのソースで確認する。 |
 | 2026年9月23日 | [探索内の反復の扱いに関する既存実装の調査](search-repetition-prior-art.md) | 13本の実装が探索木の中で同一局面の再現を検出して返す値と、置換表との折り合いの付け方を比較する。 |
 | 2026年10月15日 | [引き分けの評価値（contempt）の既存実装と測定の調査](draw-value-prior-art.md) | Stockfish、やねうら王、dlshogi、技巧、Lc0などが千日手の引き分けに返す値を設定する仕組みと、その効果を対局で測った記録をまとめる。 |
+| 2026年10月25日 | [固定時間（movetime）の探索の先行実装調査](movetime-prior-art.md) | Stockfish、YaneuraOu、HaChu、cutechess、およびfastchessが固定時間の探索の締切と途中結果をどう扱うかをソースで確認する。lishogi通信対局でのログ集計は[監査報告](../audits/lishogi-correspondence-movetime-usage-2026-10-25.md)にある。 |
+
+### 係数調整（SPSA）
+
+対局結果から探索と時間管理の係数を調整するSPSA（同時摂動確率近似）の実績局数と反映手順の調査である。
+
+| 作成日 | 文書 | 内容 |
+|---|---|---|
+| 2026年9月22日 | [SPSAで調整した係数をソースへ反映する先行例](spsa-parameter-application.md) | やねうら王、fishutils、およびapeironが調整結果をソースの定数へ自動転記する方法を確認する。 |
+| 2026年9月25日 | [チェスエンジンのSPSA調整で使われた対局数](chess-engine-spsa-session-sizes.md) | StockfishとOpenBench上の公開記録から係数の数と実績局数を集める。 |
 
 ### AlphaZero型探索と深層強化学習
 
@@ -36,14 +56,14 @@ minase固有の規則として次の2点を加える。
 | 作成日 | 文書 | 内容 |
 |---|---|---|
 | 2026年9月24日 | [AlphaZero型の深層強化学習の先行実装調査](alphazero-prior-art.md) | lc0とdlshogiを中心に、学習アルゴリズム、MCTSの実装、Rustからの推論ランタイム、および複数の探索方式の共存方法を調べる。 |
-| 2026年10月29日 | [AlphaZero型の学習の局面の選び方と方策の損失の正規化の先行実装調査](alphazero-training-sample-selection.md) | 自己対局の棋譜から学習の局面を選ぶリプレイバッファと間引きの方式、および方策の損失を合法手だけで正規化するかどうかを、9つの実装と4本の論文で比べる。 |
+| 2026年10月29日 | [AlphaZero型の学習における局面の選び方と方策損失の正規化の先行実装調査](alphazero-training-sample-selection.md) | 自己対局の棋譜から学習の局面を選ぶリプレイバッファと間引きの方式、および方策の損失を合法手だけで正規化するかどうかを、9つの実装と4本の論文で比べる。 |
 | 2026年10月31日 | [AlphaZero型の強化学習の学習効率と強さに効く技法の先行実装調査](alphazero-rl-training-efficiency.md) | ふかうら王の学習のページ、lc0、KataGo、dlshogi系、およびGumbel AlphaZeroの論文の技法をminaseの実装と突き合わせ、リセット前のサイクル1〜37で価値が学べなかった症状と結びつけて優先度を付ける。 |
 | 2026年11月2日 | [AlphaZero型探索の規模の調査：学習量、持ち時間、ネットの大きさ](alphazero-strength-gap/scale.md) | KataGo、AobaZero、技巧、nshogi、dlshogi、およびlc0の学習量、ネットの大きさ、探索回数、および持ち時間と強さの関係を、αβ探索に大敗したサイクル32のminaseと並べる。[大敗の原因の調査](../proposals/alphazero-strength-gap.md)の付属として書き、2026年11月13日に調査メモへ移した。 |
 | 2026年11月2日 | [対局用の探索の先行実装調査](alphazero-strength-gap/search.md) | dlshogiとふかうら王を中心に、葉の詰み判定、PUCTの係数と方策の温度の既定値と調整の記録、バッチと推論の重ね合わせ、NNキャッシュ、および指す手の決定を一次資料で調べ、minaseとの差を一覧にする。同じ提案の付属から移した。 |
 | 2026年11月2日 | [価値の過大評価と分布のずれの先行調査](alphazero-strength-gap/value-bias.md) | 自己対局の外の局面で価値を過大評価する現象について、KataGo、AobaZero、AlphaZeroなどの先行報告、保存局面で安く行える診断、および分布を広げる対策を一次資料で調べる。同じ提案の付属から移した。 |
 | 2026年11月13日 | [AlphaZero型のエンジンがネットへ入力する情報の先行実装調査：履歴、反復、手数、および規則から導く特徴](zero-network-input-prior-art.md) | AlphaZero、dlshogi、lc0、KataGo、AobaZero、およびCrazyAraがネットの入力に入れる過去の局面、反復の回数、手数、および利きや王手などの特徴を論文とソースで比べ、履歴の有無を対局で比べた報告が見つからないことと、規則から導く特徴の効果を測った3件の報告を記す。 |
 | 2026年11月13日 | [AlphaZero型のエンジンが千日手と引き分けをどう扱うかの先行実装調査](repetition-draw-handling-prior-art.md) | dlshogiが千日手を判定する関数の中身と、MCTS、自己対局、学習データの読み込みでの使い方をソースで確かめ、Gumbel dlshogi、ふかうら王、lc0の引き分けの値と3分類と残り手数の出力、およびKataGoの無勝負の扱いと並べる。 |
-| 2026年11月16日 | [AlphaZero型の強化学習で生成と学習のサイクルを何回回したかの先行実装調査](alphazero-cycle-count-prior-art.md) | 囲碁、チェスとその変種、および将棋の13の実装と、サイクルの刻みを変えた研究について、1サイクルの大きさ、回数、総量、および止め方を一次資料と公開の一覧で調べる。回数は1サイクルの大きさで15回から2万6千回まで開き、多くの実装は回数を先に決めずに伸びが止まるたびに学習率を下げて止め、総量を先に決めたのはAlphaZeroとAlphaGo Zeroなどに限られたこと、および先行例の総量と最初の学習率の引き下げの時期をminaseのサイクルに換算した値を示す。 |
+| 2026年11月16日 | [AlphaZero型の強化学習で生成と学習のサイクルを何回回したかの先行実装調査](alphazero-cycle-count-prior-art.md) | 囲碁、チェスとその変種、および将棋の13の実装と、サイクルの刻みを変えた研究について、1サイクルの大きさ、回数、総量、および止め方を一次資料と公開の一覧で調べる。回数は1サイクルの大きさで15回から2万6千回まで開き、多くの実装は回数を先に決めずに伸びが止まるたびに学習率を下げて止め、総量を先に決めたのはAlphaZeroとAlphaGo Zeroなどに限られたことを示す。minaseの予算への換算は[監査報告](../audits/alphazero-rl-2-cycle-budget-conversion-2026-11-16.md)にある。 |
 | 2026年11月22日 | [lc0の対局用の探索と推論の実行からminaseへ移せる工夫](lc0-transfer/search.md) | Leela Chess Zeroの対局用の探索の54件の工夫を、PUCTとFPU、葉の収集、木の表現、確定値と反復、DAG、ネットの出力の使い方、指す手の選択と時間管理、および推論の実行に分けてソースとプルリクエストで調べ、効果の報告とminaseへ移せるかの判定を並べる。探索と推論の全オプションの対照表を持つ。minaseへの当てはめと試す順序は[提案](../proposals/lc0-transfer-candidates.md)にある。 |
 | 2026年11月22日 | [lc0の自己対局と教師データからminaseへ移せる工夫](lc0-transfer/selfplay-data.md) | Leela Chess Zeroの自己対局の進め方、教師データの欄、後処理、学習器の抽出、および運用の49件の工夫を、ソース、学習系列ごとの本番の設定、およびプルリクエストで調べ、Gumbel AlphaZeroで自己対局するminaseへ移せるかを判定する。自己対局と後処理の全オプション、および教師データの全欄の対照表を持つ。 |
 | 2026年11月22日 | [lc0のネットの入出力・構造と学習器からminaseへ移せる工夫](lc0-transfer/network-training.md) | Leela Chess Zeroのネットの入力、ヘッド、本体の構造、推論の形式、および学習器の設定の56件の工夫を、ネットの形式の定義、ONNXへの変換器、学習器lczero-training、および本番の学習設定で調べ、既存の重みを保ったまま足せるかどうかで分けて判定する。ネットの形式の全列挙値と学習器の全設定項目の対照表を持つ。 |
@@ -54,8 +74,9 @@ minase固有の規則として次の2点を加える。
 
 | 作成日 | 文書 | 内容 |
 |---|---|---|
-| 2026年10月11日 | [詰み探索（df-pn）の先行研究と既存実装の調査](mate-search-prior-art.md) | 証明数探索の一次文献と将棋の詰将棋ソルバ6系統のソースを調べ、持ち駒と単一の王に依存する技法を除いて中将棋へ持ち込める要素と、中将棋の規則から定義し直す終端条件と反復の扱いを整理する。 |
+| 2026年10月11日 | [詰み探索（df-pn）の先行研究と既存実装の調査](mate-search-prior-art.md) | 証明数探索の一次文献と詰将棋および詰中将棋ソルバのソースを調べ、持ち駒と単一の王に依存する技法を除いて中将棋へ持ち込める要素と、中将棋の規則から定義し直す終端条件と反復の扱いを整理する。 |
 | 2026年10月11日 | [Onsite Fairy Mateの詰め中将棋資料](k7ro-tsume-chu-shogi-survey.md) | サイト内の問題図と古典作品集の入力データ、および別サイトの関連誌に掲載された問題を確認し、収録内容と走査範囲を記す。 |
+| 2026年12月12日 | [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](mate-shortest-and-cook-prior-art.md) | 詰将棋を解くプログラムが最短の詰み手数を確定する方式と余詰を検索する範囲を、KomoringHeights、fmcs、rshogi、柿木将棋、脊尾詰などのソースと説明書で調べ、最短の詰み手数を確定する公開の実装がどれも最初の詰みから手数の上限を2手ずつ縮めて再探索していること、余詰の検索が1本の手順に現れる攻め方の手番に限られること、およびUSIが詰み探索の最短性と複数の解の扱いを定めていないことを示す。詰将棋と詰め中将棋の規約での早詰と余詰の定義も記す。 |
 | 2026年12月13日 | [詰中将棋「摩天楼」（3,257手詰）の公開検証プログラムと証明主張の調査](matenro-3257-proof-verification.md) | 公開記事とChatGPT Space上の検証器および証明書4,688通を原典の棋譜および規則と照合し、公開コードが実際に機械証明しているのが3,256手以内の強制詰みを排除する下界だけであり、上界は未検証の外部前提として置かれていることと第3,255手に通算3,265手の余詰があることを示す。あわせて`minase-core`（`L0＋P0`）で全証明書の延べ127,335,294局面の合格を独立に再現し、未検査だった作意上の受け方の全別応手1,536通りもすべて通算3,257手以内に強制詰みになることを確認する。 |
 | 2026年12月15日 | [対局探索から詰み探索を呼ぶ方式の先行実装と効果測定の調査](mate-search-in-game-search-prior-art.md) | 既存のエンジンが通常の対局探索のどこで詰み探索を呼び、結果をどう使い、どれだけの効果を測ったかを、ソース、開発者の記事、および論文で調べる。αβ探索の将棋エンジンでは、節点予算つきの詰み探索（GPS将棋、激指、YSS）や固定3手の詰み判定（Bonanza、技巧）が使われた後、現行のやねうら王の系統が1手詰めだけを呼んでいることを示す。やねうら王では、3手詰めへの置き換えがレーティング差−19.63で採用されず、根のdf-pnも使わないほうが強かったとされる。PV-MCTSの将棋エンジンは葉、根、および最善応手列で詰み探索を呼ぶが、測定はふかうら王の節点数固定の対局に限られ、葉の5手詰めを外すとレーティング差−25、根のdf-pnを外すと−10だった。あわせて、Stockfish、lc0、およびHaChuが専用の詰み探索を持たないことと、開発者が報告した副作用を示す。 |
 | 2026年12月15日 | [ネット上で公開されている詰め中将棋の資料の一覧](tsume-chu-shogi-online-sources.md) | Onsite Fairy Mateの調査で扱った資料を除き、詰め中将棋を載せるサイト、データ、および古典の原本の画像を、題数、解答の有無、および掲載形式とともに一覧にする。古典は日本中将棋連盟の『中将棊絹篩』68問と『中象戯作物 圖五十』、サイト「中将棋入門」の『中将棊指南抄』30問と三代伊藤宗看『中将棊作物』50問、および『Middle Shogi Manual』の224題の盤面データにあり、現代の作品は山口成夫氏の135題のほか10人以上の作者とウェブアプリ「チュン将棋」の455題にあることを示す。『Middle Shogi Manual』のB系列とC系列が日本側の2つの作品集と番号まで一致し、D系列の100題が日本語のサイトにないことを、盤面の突き合わせで確かめる。 |
@@ -64,23 +85,35 @@ minase固有の規則として次の2点を加える。
 ### 評価関数と教師データ
 
 評価関数の構成、学習器、学習の条件、および教師の作り方について、他エンジンの実装と論文を調べた調査である。
-2026年10月12日に探索の評価関数がPSTとFMからNNUEへ替わったので、それより前の調査はPSTを前提に書かれている。
 
 | 作成日 | 文書 | 内容 |
 |---|---|---|
+| 2026年9月7日 | [局面の進行度に応じた駒位置評価](tapered-pst.md) | 駒升表（PST）を序中盤用と終盤用に分けて補間する方式の先例を、HaChuを含む一次資料で確認する。中将棋への導入候補の比較は[提案](../proposals/archived/tapered-pst-candidates.md)にある。 |
+| 2026年9月22日 | [評価項目が依存する土台の調査](evaluation-infrastructure-survey.md) | 先行エンジンが評価項目をどのデータ構造の上でどの時点の費用として得ているかを一次資料で確認する。minaseの部品の棚卸しと費用診断は[監査報告](../audits/evaluation-infrastructure-cost-2026-09-22.md)にある。 |
+| 2026年9月22日 | [チェス評価関数の教師と混合比](chess-evaluation-targets.md) | 教師評価値と対局結果の混合比について、Stockfish、Texel、Ethereal、およびViridithasの設定と比較記録を調べる。 |
+| 2026年9月23日 | [手作り評価項目の係数を自己対局から学ぶ先行研究](handcrafted-evaluation-selfplay.md) | Texelと、BealとSmithの1999年の論文を中心に、手作りの評価項目の係数を自己対局から学ぶ先例を確認する。 |
 | 2026年9月25日 | [複数駒の関係と探索結果を学ぶ評価関数の一次資料](relational-evaluation-primary-sources.md) | Stockfishとやねうら王の関係特徴、探索内部を教師にする研究、および学習時だけ高価な特徴を使う方法の根拠と限界を確認する。 |
-| 2026年10月1日 | [Athénanの先行事例の調査](athenan-prior-art.md) | 学習にDescent、対局にUBFMsを使うAthénanの定義、構成要素ごとの効果の証拠、Olympiadの成績、および公開実装を一次資料で確認し、評価関数がPSTだった時点の前提で、中将棋へ適用するときの問題として循環、長い対局、線形の評価関数での実証の欠如、比較相手のαβ探索の弱さ、およびメモリの増加を挙げる。 |
-| 2026年10月25日 | [強豪エンジンの教師生成と自己参照の偏りへの対策](teacher-generation-strong-engines.md) | Stockfish、lc0、自己生成だけで育てたチェスエンジン、Fairy-Stockfish、および将棋の強豪の教師生成を一次資料で調べ、自己生成の反復が伸びにくくなった記録、偏りの主因として開発者が挙げる局面の偏り、外部の局面を使う対策の効果（AobaZeroが人間に似た局面から始めて+20 Eloなど）、およびランダムな手の効果が手の選び方と条件で分かれることを整理し、minaseの教師生成の候補を既存の決定との関係とともに並べる。 |
+| 2026年9月27日 | [評価モデル、教師生成、学習方法の一次資料](evaluation-learning-primary-sources-2026-09.md) | Bonanza、Stockfish、やねうら王、elmo、NineDayFever、およびRootStrapなどの研究を表現、教師、重み更新の3つの観点で整理する。 |
+| 2026年10月1日 | [Athénanの先行事例の調査](athenan-prior-art.md) | 学習にDescent、対局にUBFMsを使うAthénanの定義、構成要素ごとの効果の証拠、Olympiadの成績、および公開実装を一次資料で確認する。PST前提での適用上の論点は[提案](../proposals/archived/athenan-pst-applicability.md)にある。 |
+| 2026年10月12日 | [NNUE学習器の速度の調査](nnue-trainer-speed.md) | 将棋のNNUE（差分更新可能なニューラルネットワーク評価関数）学習器tataraが速い理由をソースと設計記録から解明し、bulletおよびvariant-nnue-pytorchと比べる。tataraの速さはRustではなく、疎なgather、逆索引の後退、融合した最適化器、特徴分解の畳み込みと縮約、および非同期の供給に由来することを示す。Python学習器の律速の計測は[監査報告](../audits/python-nnue-trainer-bottlenecks-2026-10-12.md)にある。 |
+| 2026年10月12日 | [チェスと将棋の教師混合比](chess-shogi-teacher-mixing.md) | Stockfish、elmo、やねうら王、dlshogi、AobaZeroなどの一次資料から、混合比の実採用例、学習器の既定値、および各実装の係数の定義と共通尺度への換算を確認する。 |
+| 2026年10月15日 | [評価値を勝率へ換算する尺度Kの決め方に関する既存実装の調査](win-rate-scale-k-prior-art.md) | やねうら王、elmo、tanuki-、dlshogi、Stockfishのnnue-pytorch、bullet、Texel法、Etherealなどで尺度Kが定数か推定値かを一次資料で確認し、重みと同時に学習する例はなく、実行ごとの推定はTexel系とdlshogiの`--use_evalfix`に限られることを示す。当時のminaseでのKの扱いは[監査報告](../audits/teacher-win-rate-scale-k-2026-10-15.md)にある。 |
+| 2026年10月25日 | [強豪エンジンの教師生成と自己参照の偏りへの対策](teacher-generation-strong-engines.md) | Stockfish、lc0、自己生成だけで育てたチェスエンジン、Fairy-Stockfish、および将棋の強豪の教師生成を一次資料で調べ、自己生成の反復が伸びにくくなった記録、偏りの主因として開発者が挙げる局面の偏り、外部の局面を使う対策の効果（AobaZeroが人間に似た局面から始めて+20 Eloなど）、およびランダムな手の効果が手の選び方と条件で分かれることを整理する。初期の対策候補は[提案](../proposals/archived/teacher-generation-initial-candidates.md)にある。 |
 | 2026年11月3日 | [自己対局の閉ループが生む偏りと盲点の先行事例](self-play-bias-prior-art.md) | 囲碁のシチョウと循環した石、AlphaZeroのパズルと序盤、KnightCap、将棋の入玉と定跡の盲点、およびリーグ学習を一次資料で調べ、検出の方法、解消の手段、測られた効果、および解消しなかった例を先例ごとに整理する。駒の配置を有害な癖として追跡した先例はなく、局面を足す対策は与えた型の近くにしか効かないと結論する。 |
-| 2026年11月3日 | [将棋のNNUE学習器tataraからminaseへ移せる技法](tatara-nnue-transfer.md) | tataraのアーキテクチャと学習の技法をソース、PR、および公開の対局記録で調べ、対局の記録がある技法は少なく、構造の利得は確認できたものが約80億局面以上の規模の結果であり、配置の偏りを測った記録はないことを示したうえで、Pairwiseを先頭とする試す順序を推論として示す。示した段階のうち、Pairwise、fan-in則の初期値、および幅256と隠れ層は、2026年11月4日に世代反復で使う構成として確定した。詳細は[付録](tatara-nnue-transfer/sources.md)にある。 |
+| 2026年11月3日 | [将棋のNNUE学習器tataraのアーキテクチャと学習技法の調査](tatara-nnue-transfer.md) | tataraのアーキテクチャと学習の技法をソース、PR、および公開の対局記録で調べ、対局の記録がある技法は少なく、構造の利得は確認できたものが約80億局面以上の規模の結果であり、配置の偏りを測った記録はないことを示す。一次資料の一覧は[付録](tatara-nnue-transfer/sources.md)に、試す順序の初期検討は[提案](../proposals/archived/tatara-nnue-initial-order.md)にある。 |
+| 2026年11月6日 | [強豪のNNUE学習器の学習レシピの比較](nnue-training-recipes.md) | tatara、やねうら王、nnue-pytorch、variant-nnue-pytorch、およびbullet系の学習率の予定と学習量を周回数と更新回数へ直して比べ、対局で測られた設定と慣習にすぎない設定を分ける。標準学習レシピの候補は[提案](../proposals/archived/nnue-standard-recipe-candidates.md)にある。 |
+| 2026年11月20日 | [学習に使う局面の間引きに関する先行実装と論文の調査](position-thinning-prior-art.md) | 将棋、チェスのNNUEとAlphaZero型、およびNNUE以前のチェスと論文が、棋譜から学習の局面を採るときに局面を間引くかを、生成時の間引き、学習時の読み飛ばし、部分抽出、および重複除去とシャッフルに分けて調べる。相関を理由に明記した例はAlphaGo、McGrathらの論文、lc0、Texel、Ethereal、およびふかうら王にあり、技巧は各手を確率10%で記録するが、同じ対局の集合から局面を捨てるだけで強くなった測定は見つからず、探索値を教師とするNNUEで対局数を増やす方式の効果を測った例もないことを示す。 |
 | 2026年11月21日 | [NNUEで局面の進行度を使う先行実装の調査](nnue-progress-prior-art.md) | 将棋、チェス、変則チェス、およびシャンチーのNNUEが局面の進行度をどう定義して使うかを調べる。将棋ではtanuki-、やねうら王、tatara、rshogi、およびrsshogi-nnue-miniが、王の升と駒の組の重みの和をシグモイドに通すロジスティック回帰を事前に学習して固定し、その出力の等分で後段の重みの組を切り替えること、この推定器の形が技巧に遡ること、チェス系の区分の指標は駒数と特定の駒の有無に限られること、および区分の有無だけを比べた対局の記録が将棋には見つからないことを示す。 |
+| 2026年11月25日 | [教師生成で王手の局面の除外、開始局面の選別、および大差の対局の打ち切りを行う理由の先行調査](teacher-generation-filters-prior-art.md) | チェスと将棋のエンジンが3つの処理を入れた理由として資料が挙げることと効果の記録を調べる。理由は計算の節約と、探索が評価関数を使う局面への学習の絞り込みであり、効果を対局で測った記録は打ち切りについてのHalogenだけで、dlshogiやtanuki-は詰みまで指す方式へ移ったことを示す。 |
 
 ### 開発の道具
 
-エンジン開発の道具について、外部資料と他エンジンの実装を調べた調査である。
+エンジン開発のデバッグ、記録、および検証の道具について、外部資料と他エンジンの実装を調べた調査である。
 
 | 作成日 | 文書 | 内容 |
 |---|---|---|
+| 2026年9月27日 | [エンジン開発のデバッグ手法の調査](engine-debugging-survey.md) | Chess Programming Wikiの「Debugging」頁と関連投稿、およびStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースから、デバッグ手法を照合、表示、統計、記録の4種類に整理する。2026年11月16日には、lc0、KataGo、Leela Zero、Monty、Ceres、dlshogi、およびふかうら王のソース、ならびにOpenSpielとAlphaZero.jlの試験を調べて、方策と価値のネットを使うモンテカルロ木探索（PV-MCTS）のエンジンの節を加え、手法の重心がネットの入出力の照合、試験用の評価器による探索の試験、根の子ごとの統計の表示、および探索木の不変条件の検査にあることを示した。 |
+| 2026年11月16日 | [学習の進み具合と強さの推移の記録と可視化に関する先行例の調査](training-progress-records-prior-art.md) | チェスのNNUE系、AlphaZero型、および将棋のNNUE系の開発が、学習の指標と強さの推移をどの単位で記録し、どう図にしているかを調べ、調べた範囲で強さの推移の図を自動で更新して公開しているのがlc0、Leela Zero、およびKataGoの学習サイトであること、連続するモデルの対から求めた自己対局のEloが膨張すること、および学習1回の記録を1か所にまとめる例がtataraとnnue-labであることを示す。 |
 | 2026年11月26日 | [ゲームの規則実装を形式検証した先行例とRustの検証器の調査](formal-verification-prior-art.md) | 盤上ゲームの規則と合法手生成を証明支援系で検証した先行例、ゲームの規則を記述する言語、Rustのコードを検証する7つの道具の版と制約、および実行可能な仕様と実装を突き合わせる方法の先例を一次資料で調べる。合法手生成器の健全性と完全性を証明した例は本将棋のlean-shogiだけで、中将棋の形式化は見つからず、演繹的な検証の先例では証明が実装の約3.3倍から14倍の行数になったことを示す。minaseへの当てはめは[提案](../proposals/rules-formal-verification.md)にある。 |
 | 2026年12月15日 | [無人の改良ループの先行例の調査](autonomous-improvement-loops-prior-art.md) | 人間が途中で判断しない状態でソフトウェアの性能を改良した事例として、ISUCON2026で優勝した、Claude Codeを無人で走らせた構成、Stockfishの試験基盤fishtestの運用、およびチェスと将棋のエンジンをエージェントに改良させた4件の事例を調べる。あわせて、採点の仕組みの穴を突く挙動の報告を調べ、改良案の作り方、誤った採用の抑え方、および測定側を書き換えさせない方法を整理する。 |
 | 2026年12月19日 | [ソルバとモデル検査器をゲームの規則と並行処理に使った先行例、および関連する道具の調査](model-checking-prior-art.md) | SMTソルバ、TLA+などの状態遷移系のモデル検査器、およびRustの並行コードの実行順序を探索する道具（loom、shuttle、Miri）について、盤上ゲームの規則とゲームエンジンの並行処理へ使った先行例、道具の版と制約、モデルと実装を結びつける費用、およびプロセスの中断を注入する道具を一次資料で調べる。中将棋を対象にした例と、合法手生成器をSMTソルバで素朴な定義と突き合わせた例は見つからず、規則書の不備を見つけた記録はSplendorをTLA+で書いた1件であること、Kaniのソルバの交換には改善と悪化の両方の例があること、loomとshuttleが同期の型の差し替えを求めて`spawn_scoped`に当たる手段を持たないこと、およびチェスと将棋のエンジンでこれらの道具を使う例が見つからないことを示す。minaseへの当てはめは[提案](../proposals/rules-formal-verification.md)の2026年12月19日の追記にある。 |
@@ -107,7 +140,7 @@ minase以外の中将棋エンジンの思考部を、ソースと対局の記�
 
 | 作成日 | 文書 | 内容 |
 |---|---|---|
-| 2026年11月30日 | [対局AIの棋力を下げる手法と難易度段階の先行研究・先行実装の調査](strength-limiting-prior-art.md) | 探索量の制限、StockfishとFairy-Stockfishの`Skill Level`、対局サイトと将棋ソフトのレベル、評価値のノイズと根の確率選択、人間の手の学習、接待と動的難易度調整、および中将棋の駒落ちを一次資料で調べる。時間で弱める方式は端末の速さで強さが変わること、`Skill Level`には最低のレベルでも初心者に強すぎて劣勢で駒を捨てるという報告があること、人間の手を学習する手法が使った棋譜の量に中将棋の棋譜が届かないこと、およびレベルを人間のレーティングへ校正した公開の値がどの実装にもないことを示し、各手法がminaseに当てはまるかを判定する。 |
+| 2026年11月30日 | [対局AIの棋力を下げる手法と難易度段階の先行研究と先行実装の調査](strength-limiting-prior-art.md) | 探索量の制限、StockfishとFairy-Stockfishの`Skill Level`、対局サイトと将棋ソフトのレベル、評価値のノイズと根の確率選択、人間の手の学習、接待と動的難易度調整、および中将棋の駒落ちを一次資料で調べる。時間で弱める方式は端末の速さで強さが変わること、`Skill Level`には最低のレベルでも初心者に強すぎて劣勢で駒を捨てるという報告があること、人間の手を学習する手法が使った棋譜の量に中将棋の棋譜が届かないこと、およびレベルを人間のレーティングへ校正した公開の値がどの実装にもないことを示す。minaseでの難易度段階の候補は[提案](../proposals/ai-difficulty-levels.md)にある。 |
 
 ### 複数の変種への対応
 
@@ -121,38 +154,18 @@ minase以外の中将棋エンジンの思考部を、ソースと対局の記�
 
 USI、CECP、およびHaChuの仕様調査は[protocols/](protocols/)にまとめ、[protocols/README.md](protocols/README.md)を索引とする。
 
-## 決着した調査メモ
+## 凍結した調査メモ
 
-対応する検討が決着し、[archived/](archived/) へ移して凍結した調査メモを作成日順に並べる。
+外部の料金などの事実が陳腐化した調査メモや、過去のminaseの前提が全項目と切り離せず検討が決着した調査メモのうち、[archived/](archived/) へ移して凍結したものを作成日順に並べる。
 新しい調査、提案、または設計ではこれらを現行の前提として読まず、ADRや凍結済みの設計書から過去の根拠を辿るときにだけ参照する。
 
 | 作成日 | 文書 | 内容 |
 |---|---|---|
-| 2026年9月7日 | [局面の進行度に応じた駒位置評価](archived/tapered-pst.md) | PSTを序中盤用と終盤用に分けて補間する方式の先例を、HaChuを含む一次資料で確認する。 |
-| 2026年9月17日 | [秒読みつき時間制御における既存エンジンの持ち時間配分](archived/time-management-byoyomi-survey.md) | 将棋、チェス、囲碁のエンジン7本が持ち時間と秒読みをどう配るかを比較し、持ち時間を温存するエンジンがないことを示す。 |
-| 2026年9月19日 | [前向き枝刈りの第3層に関する既存実装の調査](archived/forward-pruning-prior-art.md) | 棋力向上段階8の4項目（correction history、improving、SEE pruning、history pruning）の更新条件と閾値を、StockfishとYaneuraOuのソースで確認する。 |
-| 2026年9月21日 | [Magic bitboardの一次資料](archived/magic-bitboard-primary-sources.md) | Stockfish、やねうら王、およびFairy-Stockfishの利きの求め方を調べ、12×12盤では方向ごとに表を分割する方式を先に比較する価値があると示す。 |
-| 2026年9月22日 | [SPSAで調整した係数をソースへ反映する先行例](archived/spsa-parameter-application.md) | やねうら王、fishutils、およびapeironが調整結果をソースの定数へ自動転記する方法を確認する。 |
-| 2026年9月22日 | [評価項目が依存する土台の調査](archived/evaluation-infrastructure-survey.md) | 先行エンジンが評価項目をどのデータ構造の上でどの時点の費用として得ているかを調べ、段階9でNPSが82.2%下がった原因と照合する。 |
-| 2026年9月22日 | [将棋の教師生成と学習ツールの調査（GenSfenとtatara）](archived/teacher-generation-prior-art.md) | やねうら王のGenSfenとNNUE学習ツールtataraのソースから、将棋の教師の質を作る要素を整理する。 |
-| 2026年9月22日 | [チェス評価関数の教師と混合比](archived/chess-evaluation-targets.md) | 教師評価値と対局結果の混合比について、Stockfish、Texel、Ethereal、およびViridithasの設定と比較記録を調べる。 |
-| 2026年9月23日 | [手作り評価項目の係数を自己対局から学ぶ先行研究](archived/handcrafted-evaluation-selfplay.md) | Texelと、BealとSmithの1999年の論文を中心に、手作りの評価項目の係数を自己対局から学ぶ先例を確認する。 |
-| 2026年9月25日 | [SPSAの対局数を減らす手法の調査](archived/spsa-acceleration-methods.md) | 雑音のある零次最適化の収束の下界と、2SPSA、Adam、CLOP、ベイズ最適化などの改良手法を一次資料で比べ、minaseの雑音の水準では摂動幅と学習率の較正に改善の余地があると結論する。 |
-| 2026年9月25日 | [SPSAの反復予算の決め方](archived/spsa-iteration-budget.md) | 対局予算から反復数を決め、停止後に原因と採否を分けて扱う方法をまとめる。 |
-| 2026年9月25日 | [チェスエンジンのSPSA調整で使われた対局数](archived/chess-engine-spsa-session-sizes.md) | StockfishとOpenBench上の公開記録から係数の数と実績局数を集める。 |
-| 2026年9月27日 | [評価モデル、教師生成、学習方法の一次資料](archived/evaluation-learning-primary-sources-2026-09.md) | Bonanza、Stockfish、やねうら王、elmo、NineDayFever、およびRootStrapなどの研究を3つの観点で整理する。 |
-| 2026年9月27日 | [エンジン開発のデバッグ手法の調査](archived/engine-debugging-survey.md) | Chess Programming Wikiの「Debugging」頁と関連投稿、およびStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースから、デバッグ手法を照合、表示、統計、記録の4種類に整理し、minaseへの適用の可否を示す。2026年11月16日には、lc0、KataGo、Leela Zero、Monty、Ceres、dlshogi、およびふかうら王のソース、ならびにOpenSpielとAlphaZero.jlの試験を調べて、方策と価値のネットを使うモンテカルロ木探索（PV-MCTS）のエンジンの節を加え、手法の重心がネットの入出力の照合、試験用の評価器による探索の試験、根の子ごとの統計の表示、および探索木の不変条件の検査にあることと、minaseに欠けている道具を示した。 |
-| 2026年10月1日 | [既存エンジンとminaseのビットボードの比較](archived/bitboard-comparison.md) | Stockfishとやねうら王のビットボードを語構成、走りの利きの算法、および局面の派生構造の3点でminaseと比べ、王手とピンの機構がないことが規則の帰結であることと、未測定の改善案3件を示す。 |
-| 2026年10月11日 | [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](archived/fm-fmcs-survey.md) | 神無次郎氏の詰中将棋ソルバfmcsを説明書、作品集、逆コンパイルの読解、およびwine上の実行で調べ、手数上限つきdf-pnであること、王手を最後の王駒への脅威と定義すること、反復と駒枯れとじっとの扱いが規則書と異なることを示す。逆コンパイルの読解は、Claudeとcodexが独立に行って突き合わせた。 |
-| 2026年10月12日 | [NNUE学習器の速度の調査](archived/nnue-trainer-speed.md) | 将棋のNNUE学習器tataraが速い理由をソースと設計記録から解明し、bulletとvariant-nnue-pytorchと比べる。tataraの速さはRustではなく、疎なgather、逆索引の後退、融合した最適化器、特徴分解の畳み込みと縮約、および非同期の供給に由来する。当時のminaseのPython学習器の1更新もプロファイラで分け、GPU時間の65〜69%が駒除去差分の補助損失、残りの約半分がスライスの後退であることを示す。 |
-| 2026年10月12日 | [チェスと将棋の教師混合比](archived/chess-shogi-teacher-mixing.md) | Stockfish、elmo、やねうら王、dlshogi、AobaZeroなどの一次資料から、混合比の実採用例、学習器の既定値、およびminaseと係数の定義が異なる場合の換算を確認する。 |
-| 2026年10月15日 | [評価値を勝率へ換算する尺度Kの決め方に関する既存実装の調査](archived/win-rate-scale-k-prior-art.md) | やねうら王、elmo、tanuki-、dlshogi、Stockfishのnnue-pytorch、bullet、Texel法、Etherealなどで尺度Kが定数か推定値かを一次資料で確認し、重みと同時に学習する例はなく、実行ごとの推定はTexel系とdlshogiの`--use_evalfix`に限られることを示す。 |
-| 2026年10月17日 | [探索と時間管理の係数の関数形に関する既存実装との比較](archived/search-coefficient-forms-prior-art.md) | SPSAで調整する探索と時間管理の係数の関数形と適用条件をStockfishとYaneuraOuのソースで照合し、reverse futility pruningの余裕値が深さに比例しないこと、浅い枝刈りが残り深さ3以下に限られること、correction historyの補正がfutility pruningにしか使われないことなど、2026年10月17日の時点で係数の値の調整では埋まらなかった構造の差を示す。 |
-| 2026年10月25日 | [固定時間（movetime）の探索の先行実装とlishogi通信対局での使われ方](archived/movetime-prior-art-and-correspondence-usage.md) | StockfishとYaneuraOuが固定時間の探索を指定時間まで続けて打ち切った反復の途中結果で指すことを確かめ、Botの通信対局ではminase 2.5.0の探索の47%が300秒で打ち切られ、主ワーカーが最後に反復を完了した時刻が平均192秒だったことを示す。 |
-| 2026年11月1日 | [将棋のResNet系公開モデルを中将棋のネットへ転移する実験台の調査](archived/shogi-resnet-transfer-sources.md) | dlshogi、ふかうら王、AobaZero、DL水匠、python-dlshogi2、およびnshogiの公開重みの形式、構成、利用条件、学習データの出所、および強さを一次資料で調べ、minaseのネットへ載るのは残差ブロックと入力層の一部だけで価値と方策のヘッドは再初期化になることを示し、Soemersらの将棋の系統の間の転移の結果とともに、目的ごとに向く実験台を挙げる。 |
-| 2026年11月6日 | [強豪のNNUE学習器の学習レシピとminaseの学習条件の比較](archived/nnue-training-recipes.md) | tatara、やねうら王、nnue-pytorch、variant-nnue-pytorch、およびbullet系の学習率の予定と学習量を周回数と更新回数へ直して比べ、対局で測られた設定と慣習にすぎない設定を分け、minaseの標準学習レシピの候補を比較の案とともに示す。 |
-| 2026年11月13日 | [GCPでのNNUE教師生成の費用](archived/nnue-teacher-gcp-cost.md) | Google Cloudの公式料金と提供地域を照合し、既存のvast.aiでの生成記録を基準に、CPUのみのSpot仮想マシンで費用を下げられる条件を試算する。 |
-| 2026年11月16日 | [学習の進み具合と強さの推移の記録と可視化に関する先行例の調査](archived/training-progress-records-prior-art.md) | チェスのNNUE系、AlphaZero型、および将棋のNNUE系の開発が、学習の指標と強さの推移をどの単位で記録し、どう図にしているかを調べ、調べた範囲で強さの推移の図を自動で更新して公開しているのがlc0、Leela Zero、およびKataGoの学習サイトであること、連続するモデルの対から求めた自己対局のEloが膨張すること、および学習1回の記録を1か所にまとめる例がtataraとnnue-labであることを示す。 |
-| 2026年11月20日 | [学習に使う局面の間引きに関する先行実装と論文の調査](archived/position-thinning-prior-art.md) | 将棋、チェスのNNUEとAlphaZero型、およびNNUE以前のチェスと論文が、棋譜から学習の局面を採るときに局面を間引くかを、生成時の間引き、学習時の読み飛ばし、部分抽出、および重複除去とシャッフルに分けて調べる。相関を理由に明記した例はAlphaGo、McGrathらの論文、lc0、Texel、Ethereal、およびふかうら王にあり、技巧は各手を確率10%で記録するが、同じ対局の集合から局面を捨てるだけで強くなった測定は見つからず、探索値を教師とするNNUEで対局数を増やす方式の効果を測った例もないことを示す。 |
-| 2026年11月25日 | [教師生成で王手の局面の除外、開始局面の選別、および大差の対局の打ち切りを行う理由の先行調査](archived/teacher-generation-filters-prior-art.md) | チェスと将棋のエンジンが3つの処理を入れた理由として資料が挙げることと効果の記録を調べる。理由は計算の節約と、探索が評価関数を使う局面への学習の絞り込みであり、効果を対局で測った記録は打ち切りについてのHalogenだけで、dlshogiやtanuki-は詰みまで指す方式へ移ったことと、王手の局面の除外の前提（探索が王手の局面で評価関数を呼ばない）がminaseでは成り立たないことを示す。 |
-| 2026年12月12日 | [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](archived/mate-shortest-and-cook-prior-art.md) | 詰将棋を解くプログラムが最短の詰み手数を確定する方式と余詰を検索する範囲を、KomoringHeights、fmcs、rshogi、柿木将棋、脊尾詰などのソースと説明書で調べ、最短の詰み手数を確定する公開の実装がどれも最初の詰みから手数の上限を2手ずつ縮めて再探索していること、余詰の検索が1本の手順に現れる攻め方の手番に限られること、およびUSIが詰み探索の最短性と複数の解の扱いを定めていないことを示す。詰将棋と詰め中将棋の規約での早詰と余詰の定義も記す。 |
+| 2026年9月22日 | [将棋の教師生成と学習ツールの調査（GenSfenとtatara）](archived/teacher-generation-prior-art.md) | やねうら王のGenSfenとNNUE学習ツールtataraのソースから、当時のPST再学習との比較を交えて将棋の教師の質を作る要素を整理する。 |
+| 2026年9月25日 | [SPSAの対局数を減らす手法の調査](archived/spsa-acceleration-methods.md) | 雑音のある零次最適化の収束の下界と、2SPSA、Adam、CLOP、ベイズ最適化などの改良手法を一次資料で比べ、当時のminaseの雑音の水準を前提に摂動幅と学習率の較正を検討する。 |
+| 2026年9月25日 | [SPSAの反復予算の決め方](archived/spsa-iteration-budget.md) | 当時のminaseのハーネス仕様を前提に、対局予算から反復数を決めて停止後に原因と採否を分けて扱う方法をまとめる。 |
+| 2026年10月1日 | [既存エンジンとminaseのビットボードの比較](archived/bitboard-comparison.md) | Stockfishとやねうら王のビットボードを語構成、走りの利きの算法、および局面の派生構造の3点で当時のminaseと比べ、未測定の改善案3件を示す。 |
+| 2026年10月11日 | [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](archived/fm-fmcs-survey.md) | 神無次郎氏の詰中将棋ソルバfmcsを説明書、作品集、逆コンパイルの読解、およびwine上の実行で調べ、当時の規則書第15版と対照する。 |
+| 2026年10月17日 | [探索と時間管理の係数の関数形に関する既存実装との比較](archived/search-coefficient-forms-prior-art.md) | SPSAで調整する探索と時間管理の係数の関数形と適用条件をStockfishとYaneuraOuのソースで照合し、2026年10月17日時点のminaseとの構造の差を示す。 |
+| 2026年11月1日 | [将棋のResNet系公開モデルを中将棋のネットへ転移する実験台の調査](archived/shogi-resnet-transfer-sources.md) | dlshogi、ふかうら王、AobaZero、DL水匠、python-dlshogi2、およびnshogiの公開重みを一次資料で調べ、当時のminaseのResNet構造への転移の可否を整理する。 |
+| 2026年11月13日 | [GCPでのNNUE教師生成の費用](archived/nnue-teacher-gcp-cost.md) | 2026年11月時点のGoogle Cloudの公式料金と提供地域を照合し、vast.aiでの生成記録を基準にSpot仮想マシンでの費用を試算する。 |

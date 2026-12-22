@@ -156,7 +156,7 @@ KataGo（コミット`d91ea855110dae533f0aada947b2b7d78cc8a4e1`）の自己対�
 本書は方策を学ばないが、本探索の値だけを教師とし、安い探索で対局を増やす点は同じである。
 ただし、KataGoの価値の学習は対局の結果を目標とするのに対し、minaseの教師は局面ごとの探索値であるので、同じ効果が出るかは本書の段階ゲートで確かめる。
 
-[局面の間引きの先行例の調査](../../research/archived/position-thinning-prior-art.md)は、本書の方式に関わる例をほかに2つ挙げる。版を固定した出典は同じ調査にある。
+[局面の間引きの先行例の調査](../../research/position-thinning-prior-art.md)は、本書の方式に関わる例をほかに2つ挙げる。版を固定した出典は同じ調査にある。
 将棋エンジンの技巧は、自己対局の各手を確率10%で記録して勝敗を教師にするが、記録しない手も同じ探索で指すので、生成の計算は減らない。
 変則チェスであるcrazyhouseのエンジンCrazyAraの作者は、playout cap randomizationを実装して試したが、学習の標本を作る速さが落ち、悪手が増えて価値の教師の雑音も増えたと見て採らなかった（Czechの修士論文、5.4節）。
 同じ調査では、探索値を教師とするNNUEでこの方式の効果を測った例は見つからなかった。
@@ -364,7 +364,7 @@ STCとLTCのどちらでも、その時間制御で始めた測定でエンジ�
 - [中将棋の評価関数で過学習が起きる条件の測定記録](../../measurements/adhoc/tatara-p-generalization.md)
 - [第2世代の教師での対局数と局面数の比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-diversity.md)
 - [対局単位と局面単位の間引きによるNNUEの学習の記録](../../measurements/nnue-early-best-epoch/nnue-train-subsample.md)
-- [学習に使う局面の間引きに関する先行実装と論文の調査](../../research/archived/position-thinning-prior-art.md)。技巧、CrazyAra、およびnnue-pytorchの版を固定した出典はここにある。
+- [学習に使う局面の間引きに関する先行実装と論文の調査](../../research/position-thinning-prior-art.md)。技巧、CrazyAra、およびnnue-pytorchの版を固定した出典はここにある。
 - [教師の生成器のADR](../../adr/exclude-checks-screen-openings-and-adjudicate-decided-games-in-teacher-generation.md)と、生成器の仕様がある`crates/minase/src/bin/minase/selfplay_gen/play.rs`および`output.rs`のdocコメント
 - KataGo（コミット`d91ea855110dae533f0aada947b2b7d78cc8a4e1`）の`cpp/configs/training/selfplay1.cfg`と`cpp/program/play.cpp`
 - David J. Wu, “Accelerating Self-Play Learning in Go,” arXiv:1902.10565

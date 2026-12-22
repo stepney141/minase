@@ -1,12 +1,8 @@
 # 評価値を勝率へ換算する尺度Kの決め方に関する既存実装の調査
 
-本書のminaseに関する記述は2026年10月15日時点のものである。
-本書が設計書で決めるとして残した教師の尺度の扱いは、2026年10月16日に[勝率尺度を重みファイルの1定数とし、教師の勝率尺度は較正コマンドで求めて学習の引数で与える](../../adr/archive/hold-cp-per-logit-in-the-weight-header-and-pass-the-teacher-scale-explicitly.md)で決まり、本書の出力Kは勝率尺度、教師Kは教師の勝率尺度と呼ぶことになった。
-教師の勝率尺度は学習ごとの推定と較正ファイルのどちらでも与えられ、[NNUEの標準レシピv1を対局で決め、v0から世代反復をやり直す設計書](../../plans/archived/nnue-standard-recipe.md)では学習ごとの推定を使う。
-
 2026年10月15日に、チェスと将棋のエンジンおよび学習器の公開ソースと開発者の説明を確認した。
-対象は、評価値（センチポーン）を `sigmoid(v / K)` で勝率へ換算するときの尺度Kが、手で決めた定数か、データから推定した値か、最適化によって更新される学習対象のパラメータかという点である。
-minaseの学習器は、教師の探索値を勝率へ換算する尺度（教師K）を学習のたびに訓練集合から推定している。この現状に対して「Kは再推定するものではなく、ハイパーパラメータとして与えるべきではないか」という疑問が出たので、既存実装でのKの扱いを調べた。
+対象は、評価値v（センチポーン）を `sigmoid(v / K)` で勝率へ換算するときの尺度Kが、手で決めた定数か、データから推定した値か、最適化によって更新される学習対象のパラメータかという点である。
+当時のminaseにおける出力側と教師側の尺度Kの扱いおよび分類別推定値は[minaseにおける出力と教師の勝率尺度Kの扱いと分類別推定値の記録](../audits/teacher-win-rate-scale-k-2026-10-15.md)に、採用した設計は[勝率尺度の設計書](../plans/archived/win-rate-scale.md)にある。
 
 ## 結論
 
@@ -14,41 +10,9 @@ minaseの学習器は、教師の探索値を勝率へ換算する尺度（教�
 どの実装も、学習の間はKを固定している。
 決め方は次の3通りに分かれる。
 
-1. 手で決めた定数。将棋のαβ系（やねうら王、elmo、Apery、tanuki-、技巧）は600を直書きし、チェスのNNUE学習器（bullet、CudAD、Grapheus）は設定で与える。
-2. 対局データから一度推定して定数化した値。Texel法の原著者の実践、Stockfishのnnue-pytorch（340と380）、Stockfish本体のWDLモデル、dlshogiの756.09、Lc0の表示用の換算式がこれに当たる。Texel法の手順はKの推定を含むが、原著者は最初に求めた値を以後変えていない。
-3. 実行ごとにデータから推定する値。Etherealのチューナーと、dlshogiの `--use_evalfix` がこれに当たる。いずれも学習の前に1回推定し、学習中は固定する。
-
-minaseの教師Kは3番目の型であり、分類ごとに推定する点でdlshogiの `--use_evalfix`（教師ファイルごとに推定）に最も近い。
-一方、ネットの出力をセンチポーンへ換算する出力Kは、[ADR](../../adr/archive/fix-the-output-k-of-trained-weights.md)により2026年9月14日から1072.65の定数である。
-主流の慣行は定数であり、実行ごとに推定すると、教師値の基準が訓練集合の分割や間引きの違いに左右される。
-一方、minaseの教師データは世代や探索ノード数の異なる複数の生成器に由来し、記録された教師Kは分類間で758から1218まで開きがあるので、単一の定数で一律に換算すると一部の分類の教師値の尺度が歪む。
-両方の要請を両立させる運用は「分類を作った時点で1回推定し、その値をデータの由来とともに記録し、以後は定数として学習器に与える」ことであり、これはTexel法の原著者の実践とdlshogiの既定と同じ型である。
-分類ごとの較正を保つか単一の定数へ寄せるかは、本調査では決めない。
-
-## minaseの現状
-
-minaseのKは2つある。
-将棋の600系統のponanza定数は、この2つの役割を1つの定数で兼ねたものに当たる（後述）。
-
-- 出力Kは、ネットの出力（勝率のロジット）をセンチポーンへ換算する尺度である。学習の初期値として与えた重みファイルのヘッダの値を使い、データから推定し直さない（[ADR](../../adr/archive/fix-the-output-k-of-trained-weights.md)）。
-- 教師Kは、教師の探索値を勝率へ換算する尺度である。教師の分類ごとに、訓練集合の探索値から終局結果を予測する二値交差エントロピーを黄金分割探索で最小化して求める（`crates/minase-trainer/src/data/teacher.rs` の `estimate_k`、分類ごとの呼び出しは `crates/minase-trainer/src/data/mnsd.rs` の `estimate_teacher_ks`）。推定は学習の前に1回行い、勾配計算の対象には含まれない。
-
-記録された教師Kは次のとおりである（単位はセンチポーン/ロジット、[先読み教師の診断](../../measurements/lookahead-teacher/lookahead-teacher-diag.md)、[世代3の学習](../../measurements/pst-gen3/pst-gen3-training.md)、[形式統一の照合](../../measurements/file-format-consolidation/file-format-consolidation-equivalence.md)）。
-
-| 教師の分類 | 探索値のK | 先読み教師のK |
-|---|---:|---:|
-| 世代0 | 804.0 | 768.5 |
-| 世代1 | 1099.7 | 1068.2 |
-| 世代2 | 777.6 | 758.4 |
-| 世代3 | 765.95 | |
-| NNUE代替計画の2万ノードの教師（2ファイル） | 1217.6 | |
-
-世代0から世代3は1局面10万ノードの教師である。
-世代1だけが大きいのは、当時は出力Kも学習ごとに再推定しており、世代1のネットの評価値の目盛りが広がっていたためである。
-2万ノードの教師のKが10万ノードの教師より大きいのは、浅い探索値ほど終局結果との対応が弱いことを示し、dlshogiの作者が述べる「読みの深さによって変わる」と合う。
-分類ごとに推定する仕組みは、この目盛りの違いを教師側で吸収するために導入された（[教師データの分類のADR](../../adr/archive/classify-teacher-data-by-provenance-files.md)）。
-学習ごとの再推定に伴う制約は、他の設計書にも現れている。
-[学習率スケジュールの設計書](../../plans/archived/nnue-lr-schedule.md)は、間引きの影響だけを比較できるようにするため、間引く前の訓練集合全体から教師Kを推定する規定を置き、[out-of-coreシャッフルの設計書](../../plans/archived/out-of-core-shuffle.md)は、bucket数によらず教師Kをビット単位で一致させる条件を課している。
+1. **手で決めた定数**：将棋のαβ系（やねうら王、elmo、Apery、tanuki-、技巧）は600を直書きし、チェスのNNUE学習器（bullet、CudAD、Grapheus）は設定で与える。
+2. **対局データから一度推定して定数化した値**：Texel法の原著者の実践、Stockfishのnnue-pytorch（340と380）、Stockfish本体のWDLモデル（勝ち、引き分け、負けの3分類モデル）、dlshogiの756.09、およびチェスエンジンLeela Chess Zero（Lc0）の表示用の換算式がこれに当たる。Texel法の手順はKの推定を含むが、原著者は最初に求めた値を以後変えていない。
+3. **実行ごとにデータから推定する値**：Etherealのチューナーと、dlshogiの `--use_evalfix` がこれに当たる。いずれも学習の前に1回推定し、学習中は固定する。
 
 ## 比較表
 
@@ -89,7 +53,7 @@ double winning_percentage(double value)
 同じ関数を深い探索値と浅い探索値の両方に使い、elmo式の混合比 `ELMO_LAMBDA = 0.33` もソースの定数である。
 学習部は2026年5月のコミット `0a6dd2c` で本体から削除された。
 elmo（[elmo_for_learn の usi.cpp](https://github.com/mk-takizawa/elmo_for_learn/blob/master/src/usi.cpp)）とApery（[usi.cpp](https://github.com/HiraokaTakuya/apery/blob/master/src/usi.cpp)）は「係数 600 は Ponanza で採用しているらしい値」と注記して同じ式を使う。
-tanuki-のNNUE学習器は `constexpr double kPonanzaConstant = 600.0;` をネット出力のセンチポーンへの換算と探索値の勝率変換の両方に使う。つまり、minaseの出力Kと教師Kに当たる2つの役割を、この1つの定数が兼ねている（[trainer.h](https://github.com/nodchip/tanuki-/blob/master/source/eval/nnue/trainer/trainer.h)）。
+tanuki-のNNUE学習器は `constexpr double kPonanzaConstant = 600.0;` をネット出力のセンチポーンへの換算と探索値の勝率変換の両方に使う（[trainer.h](https://github.com/nodchip/tanuki-/blob/master/source/eval/nnue/trainer/trainer.h)）。
 技巧は `const float kGain = 1.0f / 600.0f;` の出典として山本一成氏の2015年のツイートを挙げる（[learning.cc](https://github.com/gikou-official/Gikou/blob/master/src/learning.cc)）。
 いずれの学習器も、Kをコマンドライン引数や設定ファイルから指定できるようにしておらず、コード内の定数として固定している。
 やねうら王の作者は、600が「ある評価値をとった局面から、同じ程度の棋力のAIプレイヤー同士で終局まで対局させて統計的に調べる」ことで得られた値だと説明し、実際はもう少し小さい値とも言われていると付記している（[機械学習エンジニアのための将棋AI開発入門その1](https://yaneuraou.yaneu.com/2020/05/03/機械学習エンジニアのための将棋ai開発入門その1/)）。
@@ -122,7 +86,6 @@ def score_to_value(score, a):
 
 `use_evalfix` の既定は `False` であり、その場合は補正せずに読み込む。
 やねうら王のwikiは「現代の将棋AIは当時の将棋AIよりずっと強いので、a = 1/100～1/300 程度となります。(教師生成時の1局面あたりの探索局面数で変わってきます。)」と説明し、`--use_evalfix` がファイルごとに係数を決めて補正すると記す。
-教師ファイルごとに結果から係数を推定して換算するこの方式は、minaseが教師の分類ごとに教師Kを推定する方式と数学的に同じである。
 
 ### ふかうら王
 
@@ -175,12 +138,3 @@ CudADは `static constexpr float SigmoidScalar = 2.5 / 400;`、GrapheusはKoivis
 
 Lc0は価値ヘッドの出力を `90 * tan(1.5637541897 * wl)` のような `tan` 型の式でセンチポーンへ換算し、係数はStockfishの評価値との一致で求めてコミットしてきた（[search.cc](https://github.com/LeelaChessZero/lc0/blob/master/src/search/classic/search.cc)）。
 これは表示用の換算であり、学習側のKではない。
-
-## minaseへの示唆
-
-他エンジンの主流の慣行に倣うなら、教師Kは定数として学習器に与える。
-ただし、minaseの教師データは生成器の世代と探索ノード数が異なる複数の分類からなり、記録された教師Kも分類間で大きく異なるので、単一の定数に固定すると一部の分類で教師値の尺度が歪む。
-dlshogiの `--use_evalfix` は、まさにこの状況で分類ごとの推定を選び、精度の向上を報告している。
-したがって、設計上の論点は分類ごとに異なる値を持たせるかどうかではなく、学習を実行するたびに再推定するかどうかである。
-分類を作った時点で1回推定して記録し、以後は定数として与える方式は、Texel法の原著者の実践とdlshogiの既定と同じであり、分類ごとの較正を保ちながら、訓練集合の分割や間引きへの依存をなくす。
-どちらを採るかは設計書で決める。

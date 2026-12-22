@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-correction historyは、探索値と静的評価のずれを局面の特徴ごとに学習し、枝刈りの判断に使う静的評価を補正する手法であり、StockfishとYaneuraOuが実装している（[既存実装の調査](../../research/archived/forward-pruning-prior-art.md)）。
+correction historyは、探索値と静的評価のずれを局面の特徴ごとに学習し、枝刈りの判断に使う静的評価を補正する手法であり、StockfishとYaneuraOuが実装している（[既存実装の調査](../../research/forward-pruning-prior-art.md)）。
 [旧ADR](key-correction-history-by-material-and-apply-it-to-all-static-eval-checks.md)は、2026年10月18日に、双方の駒種別の枚数の組を鍵にした1つの補正表（以下、材料表）を各ノードで1回読み、補正後の静的評価を枝刈りと減深のすべての判定に使うと決めた。
 材料表は探索ごとに初期化し、探索値と補正前の評価の差の指数移動平均を値に持ち、その絶対値を`CorrectionCap`で切り詰めていた。
 

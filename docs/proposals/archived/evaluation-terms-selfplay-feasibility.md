@@ -7,7 +7,7 @@
 上位7項目は、[段階9の設計書](../../plans/archived/strength-stage9.md)で既に118列の特徴へ具体化されている。
 ただし、特徴を学習可能な形へ表すこと、既存データから係数を識別すること、および計算費用を含めて棋力を上げることは別の問題である。
 以下は2026年9月22日の調査であり、学習や対局測定の実施報告ではない。
-先行例の詳細は[TexelとEtherealの調査](../../research/archived/handcrafted-evaluation-selfplay.md)を参照する。
+先行例の詳細は[TexelとEtherealの調査](../../research/handcrafted-evaluation-selfplay.md)を参照する。
 
 ## 学習の定式化
 

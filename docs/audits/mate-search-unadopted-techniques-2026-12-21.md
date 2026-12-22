@@ -257,7 +257,7 @@ minaseでは`MateSolver`の公開インターフェースを対局探索から�
 - [`crates/minase/src/search/mate/`](../../crates/minase/src/search/mate/mod.rs)は、現行の詰み探索器（探索核`dfpn.rs`、置換表`tt.rs`、検証器`verifier.rs`、部分木記録表`reuse.rs`、下界表`lower_bound.rs`）の実装である。
 - [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)、付録の[理論文献](../research/mate-search-prior-art/theory.md)、および[既存実装](../research/mate-search-prior-art/implementations.md)は、df-pn系アルゴリズムの一次文献と将棋の詰将棋ソルバ6実装をまとめた調査である。
 - [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](../research/archived/fm-fmcs-survey.md)は、中将棋専用の先行ソルバfmcsの探索方式と規則差を調べた記録である。
-- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../research/archived/mate-shortest-and-cook-prior-art.md)と[最短の詰み手数を機械的に証明した規模の実績と、巡回を含む不詰の証明に関する調査](../research/mate-shortest-proof-scale-and-cyclic-disproof-prior-art.md)は、最短証明と巡回不詰に関する先行実装の調査である。
+- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../research/mate-shortest-and-cook-prior-art.md)と[最短の詰み手数を機械的に証明した規模の実績と、巡回を含む不詰の証明に関する調査](../research/mate-shortest-proof-scale-and-cyclic-disproof-prior-art.md)は、最短証明と巡回不詰に関する先行実装の調査である。
 - [対局探索から詰み探索を呼ぶ方式の先行実装と効果測定の調査](../research/mate-search-in-game-search-prior-art.md)は、αβ探索とPV-MCTSからの詰み探索の呼び出しに関する先行実装の調査である。
 - [詰み探索へのdf-pnの改良の試作と、詰め中将棋の作品集150問での効果](mate-search-dfpn-improvements-2026-12-11.md)は、1+εトリックの変形、TCA、WPNS、fmcs式の和の上限切り替え、および検証器の改良を試作した記録である。
 - [3,257手詰の詰め中将棋「摩天楼」で最短手数を確定できない原因の調査](mate-search-matenro-shortest-cause-2026-12-16.md)は、最短手数を確定する工程での展開の偏り、作業スロットの奪い合い、反復に依存する不詰の破棄数、および経路ハッシュ表の測定記録である。

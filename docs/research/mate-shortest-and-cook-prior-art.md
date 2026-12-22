@@ -1,9 +1,9 @@
 # 最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査
 
-本書は、[最短手数の確定と余詰の検査の設計書](../../plans/archived/mate-search-shortest-and-cooks.md)の根拠として、詰将棋を解くプログラムが最短の詰み手数をどう確定し、作意と別の詰み手順（余詰）をどう探すかを、公開のソースと説明書で調べた結果をまとめる。
+本書は、[最短手数の確定と余詰の検査の設計書](../plans/archived/mate-search-shortest-and-cooks.md)の根拠として、詰将棋を解くプログラムが最短の詰み手数をどう確定し、作意と別の詰み手順（余詰）をどう探すかを、公開のソースと説明書で調べた結果をまとめる。
 あわせて、詰将棋と詰め中将棋の規約が早詰と余詰をどう定義するか、および将棋エンジンの通信規格USI（Universal Shogi Interface）がこれらを表す手段を持つかを記す。
 調査日は2026年12月12日である。
-df-pn（depth-first proof-number search、深さ優先の証明数探索）そのものの文献と実装は[詰み探索（df-pn）の先行研究と既存実装の調査](../mate-search-prior-art.md)に、詰中将棋ソルバfmcsの詳細は[fmcsの調査](fm-fmcs-survey.md)にあり、本書はそれらに書かれていない事項を扱う。
+df-pn（depth-first proof-number search、深さ優先の証明数探索）そのものの文献と実装は[詰み探索（df-pn）の先行研究と既存実装の調査](mate-search-prior-art.md)に、詰中将棋ソルバfmcsの詳細は[fmcsの調査](archived/fm-fmcs-survey.md)にあり、本書はそれらに書かれていない事項を扱う。
 
 事実の収集は、調査役のエージェントが実装ごとに分担して行った。
 設計書が方式の根拠に引く項目は、設計書の書き手が出所を読み直して照合しており、該当する項目を「参考資料」節に挙げる。
@@ -35,7 +35,7 @@ USIは、最短性と複数の解のどちらについても定めていない�
 | KomoringHeights v1.1.0（コミット`f1627f48`、GPL v3） | 探索を「残りlen手以下で詰むか」の判定にし（lenは探索に与える手数の上限）、詰みが返るたびに上限を結果の手数から2手下げて探索し直す。詰まなくなったら2手戻して手順を作り直す。置換表は反復の間で消さない。USIオプション`PostSearchLevel`の値は`None`、`UpperBound`、`MinLength`であり、既定の`MinLength`が最短性を保証する。`None`では、N手詰の問題にN手より短い手順を返すことがあると同梱の文書が断っている。 | `komoring_heights.cpp`の`SearchMainLoop`、`engine_option.hpp`、`docs/EngineOptions.txt` |
 | KomoringHeights v1.1.0（置換表） | 置換表のエントリは64バイトで、詰み手数の上界と不詰手数の下界を持つ。照会の手数が上界以上なら詰み、下界以下なら不詰、その間なら未確定として扱う。千日手に依存する結果は、手順の経路を鍵として引く別の表に手数つきで入れる。 | `ttentry.hpp`、`repetition_table.hpp` |
 | KomoringHeights v0.4.0とv0.5.0 | v0.4.0は証明木を掘り直す追加の探索で、v0.5.0は詰みの後に手数を値とするαβ型の再探索で、手順を組み直す。どちらも最短を保証しない。作者は、千日手を避ける手順での無限ループと、置換表のエントリの回収との干渉を理由にv0.5.0の後処理を廃し、探索そのものを手数つきの判定に改めたと述べている。 | 作者の記事（2022年1月11日、2022年12月30日） |
-| fmcs 0.03.003（神無次郎） | 最初の解の手数mに対し、上限をm−2に下げた探索を、詰まなくなるまで繰り返す。続いて、変化の中にある早詰を探して、短い詰みに置き換える。置換表に当たる節点の表の鍵は、局面と深さの組である。`/ENSSM`の指定で早詰の検索を省ける。 | [fmcsの調査](fm-fmcs-survey.md)とその付録 |
+| fmcs 0.03.003（神無次郎） | 最初の解の手数mに対し、上限をm−2に下げた探索を、詰まなくなるまで繰り返す。続いて、変化の中にある早詰を探して、短い詰みに置き換える。置換表に当たる節点の表の鍵は、局面と深さの組である。`/ENSSM`の指定で早詰の検索を省ける。 | [fmcsの調査](archived/fm-fmcs-survey.md)とその付録 |
 | rshogi（コミット`92edb02`、GPL v3） | USIオプション`MateShortest`の値は`Off`（既定）、`Tsume`、`All`、`Estimate`である。`Tsume`と`All`は、ある手数で詰むことと、2手短くは詰まないことを証明する。手順を求め終わる前に制限時間に達すると`checkmate timeout`を返す。余詰と変化同手数は報告しないと明記している。 | `crates/rshogi-usi/README.md` |
 | SnifferDog 1.15（神無七郎） | 攻め方最短かつ受け方最長だけを正解とする最善詰の検討を主な用途とする。検討は、詰みの発見、早詰の確認、および非限定と変化別詰の検出の3段で進む（非限定と変化別詰の意味は、後の用語の表にある）。「略式検討」で早詰の確認を省ける。 | 取扱い説明書（2024年9月25日） |
 | やねうら王（コミット`360caa07`、GPL v3） | 詰み探索の共通の入口は、探索の目標として`AnyMate`、`PreferShort`、`OptimalLine`の3つを定義するが、公開ビルドのソルバは`AnyMate`だけを受け付け、得た手順が最短である保証はないとコメントに書く。研究用のビルドにだけ、11手から31手までの上限の範囲で最短の手順を証明する試験的なソルバがある。 | `source/mate/mate.h`、`source/mate/gps_dfpn/` |
@@ -49,7 +49,7 @@ USIは、最短性と複数の解のどちらについても定めていない�
 KomoringHeights、fmcs、およびrshogiは、いずれもこの前提に立つ。
 
 最初の詰みの発見に対して最短の確定が要した時間を記録した資料は、2件だけ見つかった。
-1件は本リポジトリのfmcsの測定（[測定記録](../../measurements/adhoc/fmcs-tsume-collection.md)）であり、fmcsの作者が詰むと注記した122問で、詰みの発見までの時間の中央値が0秒、最短の確定までの時間の中央値が2秒、最大が176秒だった。
+1件は本リポジトリのfmcsの測定（[測定記録](../measurements/adhoc/fmcs-tsume-collection.md)）であり、fmcsの作者が詰むと注記した122問で、詰みの発見までの時間の中央値が0秒、最短の確定までの時間の中央値が2秒、最大が176秒だった。
 もう1件はKomoringHeights v0.5.0の第三者の報告であり、本探索の39ミリ秒に対し、後処理を含む終了までに12,375ミリ秒を要した（KomoringHeightsのIssue 5、2022年9月19日のコメント）。
 
 文献では、Kishimoto「詰将棋を解くための探索技術について」（人工知能学会誌26巻4号、2011年）が、df-pnは最短の詰み手順を常には返せないが、返した詰みと不詰の正しさは保証できると述べる。
@@ -119,7 +119,7 @@ GUIの側では、ShogiHome（コミット`dd807c94`）が、`checkmate`に続�
 
 ## 設計書の規約が確認を求める実装
 
-[設計書の書き方](../../plans/README.md)は、エンジンの機能の設計書を起案するときに、やねうら王、Stockfish（Fairy-Stockfish）、HaChu、および対局ツールの該当する実装を確かめるよう求めている。
+[設計書の書き方](../plans/README.md)は、エンジンの機能の設計書を起案するときに、やねうら王、Stockfish（Fairy-Stockfish）、HaChu、および対局ツールの該当する実装を確かめるよう求めている。
 確かめた結果は次のとおりである。
 
 | 実装（版） | 最短手数の確定 | 余詰の検索 |
@@ -133,7 +133,7 @@ GUIの側では、ShogiHome（コミット`dd807c94`）が、`checkmate`に続�
 
 ## 確かめられなかった事項
 
-- fmcsとfmzaの説明書の原文は、今回は読み直しておらず、[fmcsの調査の付録](fm-fmcs-survey/docs-and-collections.md)の記録によった。`/L<n>`が数える解の定義、最終手だけが異なる解を除く条件、およびfmcsが同手数の応手のどれを本手順に採るかは確かめられなかった。
+- fmcsとfmzaの説明書の原文は、今回は読み直しておらず、[fmcsの調査の付録](archived/fm-fmcs-survey/docs-and-collections.md)の記録によった。`/L<n>`が数える解の定義、最終手だけが異なる解を除く条件、およびfmcsが同手数の応手のどれを本手順に採るかは確かめられなかった。
 - 柿木将棋の手順前後と迂回の判定の基準、脊尾詰の余詰の検索が調べる節点の範囲と手数の上限、およびSnifferDogの最終手余詰の扱いは確かめられなかった。
 - 東大将棋となのは詰めは、機能を説明する一次資料が見つからなかった。なのは詰めのソースは公開されていない。
 - 長井と今井（2001年）の本文、詰将棋の規約案である川崎規約（1999年）の本文、および全日本詰将棋連盟の現行の規約は確かめられなかった。
@@ -150,7 +150,7 @@ GUIの側では、ShogiHome（コミット`dd807c94`）が、`checkmate`に続�
 - Stockfishの`go mate`の停止条件（[search.cpp](https://github.com/official-stockfish/Stockfish/blob/sf_19/src/search.cpp#L549-L552)）と、Fairy-Stockfishの同じ条件（[search.cpp](https://github.com/fairy-stockfish/Fairy-Stockfish/blob/4779441312a5ddfbee5e340ce46a6b95d23cd421/src/search.cpp#L518-L523)）。
 - HaChuの詰将棋モード（[hachu.c](https://salsa.debian.org/debian/hachu/-/blob/822d512180b7d94bb85a55f871445b30393f7f8a/hachu.c#L2046-L2064)）、cutechess-cliの裁定の一覧（[help.txt](https://github.com/cutechess/cutechess/blob/v1.5.1/projects/cli/res/doc/help.txt#L89-L112)）、およびfastchessの読み筋の検査（[match.cpp](https://github.com/Disservin/fastchess/blob/v1.8.3-alpha/app/src/matchmaking/match/match.cpp)）。
 - ShogiHomeの手数の表示（[index.ts](https://github.com/sunfish-shogi/shogihome/blob/dd807c9495edd1ba460de607df72b1a6513e803a/src/renderer/store/index.ts#L1319-L1335)）。
-- fmcsの最短の確定と余詰の数（[fmcsによる付属作品集150問の解答測定](../../measurements/adhoc/fmcs-tsume-collection.md)）。
+- fmcsの最短の確定と余詰の数（[fmcsによる付属作品集150問の解答測定](../measurements/adhoc/fmcs-tsume-collection.md)）。
 
 そのほかの出所は次のとおりである。
 
