@@ -13,7 +13,7 @@ minaseの自己対局は1局の平均が293〜435手と長く（[評価関数の
 dlshogiの自己対局は、選んだ手（訪問回数が最大の手）の勝率pについて|2p−1|が0.99を超えた時点、つまり勝率が0.5%を下回るか99.5%を上回った時点で対局を終え、同じ勝率を教師の評価値にも使う（DeepLearningShogiの`selfplay/self_play.cpp`、コミット79df19e）。
 lc0は、投了の条件を満たしても投了させずに最後まで指させる対局の割合（`resign-playthrough`）を設け、誤った投了を監視する。
 自己対局の探索は、根の候補手の多くに少数の訪問を均等に配るGumbel AlphaZeroのSequential Halvingで行う（[Gumbel AlphaZeroのADR](use-gumbel-alphazero-with-a-unit-q-scale-and-a-decaying-final-move-temperature.md)）。
-探索木の中の同一局面の反復は、審判層の裁定の後に、直近の出現からの1周だけを調べる近似で打ち切る（[MCTSの終局判定のADR](../adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
+探索木の中の同一局面の反復は、審判層の裁定の後に、直近の出現からの1周だけを調べる近似で打ち切る（[MCTSの終局判定のADR](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)）。
 
 [以前の決定](resign-zero-self-play-games-below-one-percent-after-calibration.md)は、あるサイクルの誤った投了の割合が5%以下になったら次のサイクルから投了を有効にすると定めていた。
 2026年10月28日の[監査](../../audits/alphazero-rl-readiness-2026-10-28.md)の「投了の較正の標本数」の節は、この割合が点推定であり、標本数の条件がないことを指摘した。

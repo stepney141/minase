@@ -189,6 +189,9 @@ impl Driver {
                     NodeState::Pending { unexpanded: false } => Child::Pending(&moves),
                     NodeState::Pending { unexpanded: true } => Child::Unexpanded,
                     NodeState::Proven(proof) => Child::Proven(proof),
+                    NodeState::ApproximateRepetition(outcome) => {
+                        Child::ApproximateRepetition(outcome)
+                    }
                     NodeState::Draw { value, approximate } => Child::Draw { value, approximate },
                     _ => unreachable!("a new child is pending or terminal"),
                 };
@@ -308,6 +311,9 @@ impl Driver {
 
     /// Converts the root's proven outcome or best-edge win probability into a centipawn score.
     ///
+    /// Non-proven scores are clamped to `±28,999` (matching [`crate::search::DRAW_VALUE_LIMIT`])
+    /// so they never enter the reserved repetition or mate score bands.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidScale`] if `cp_per_logit` is not finite and positive, or
@@ -330,6 +336,8 @@ impl Driver {
     ///
     /// 各キーに一致する辺が、未展開の辺も含めて1本だけで、その辺に子がある場合に限る。
     /// 同じ局面に至る別の手ではR1の攻撃側が異なり得るため、キーだけで経路を選ばない。
+    /// 展開済みの節点だけを新しい根にし、深さ上限に達した既存の`Unexpanded`葉や反復近似の葉は
+    /// 持ち越しで根へ近づいても再分類せず固定値のまま保つ。
     pub(super) fn reuse(
         &mut self,
         snapshot: &SearchSnapshot,
@@ -407,7 +415,8 @@ impl Driver {
         Ok(true)
     }
 
-    // Game::playの終局裁定を優先し、継続時だけ1手の勝ちと反復の近似を調べる。
+    // Game::playの終局裁定を優先し、継続時だけ1手先の王駒捕獲と反復の近似を順に調べる。
+    // 設計判断は`docs/adr/adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md`にある。
     fn classify_child(&self, path: &[usize]) -> Result<(Position, Vec<Move>, NodeState), Error> {
         let mut game = self
             .snapshot
@@ -450,7 +459,6 @@ impl Driver {
                             Outcome::Loss
                         },
                         reason == WinReason::Repetition,
-                        false,
                     ),
                     GameResult::Draw { .. } => self.draw(game.position().side_to_move(), false),
                 };
@@ -465,7 +473,6 @@ impl Driver {
                 outcome: Outcome::Win,
                 distance: 1,
                 repetition: false,
-                approximate: false,
             })
         } else if let Some(state) = self.repetition(&position, &keys, &played) {
             state
@@ -497,6 +504,8 @@ impl Driver {
         &history[..history.len().saturating_sub(1)]
     }
 
+    // 探索経路上または根より前の履歴との2回目の出現で打ち切り、規則R1（`docs/rules/chu-shogi.md`第31条）で
+    // 直近の出現から一方だけが連続攻撃していれば未確定の`ApproximateRepetition`を返す。
     fn repetition(&self, position: &Position, keys: &[u64], moves: &[Move]) -> Option<NodeState> {
         let key = repetition_key(self.snapshot.repetition().rule(), position);
         let path_match = keys.iter().rposition(|&past| past == key);
@@ -544,26 +553,28 @@ impl Driver {
         let side = position.side_to_move();
         Some(
             match (attackers[side.index()], attackers[side.opposite().index()]) {
-                (true, false) => proven(Outcome::Loss, true, true),
-                (false, true) => proven(Outcome::Win, true, true),
+                (true, false) => NodeState::ApproximateRepetition(Outcome::Loss),
+                (false, true) => NodeState::ApproximateRepetition(Outcome::Win),
                 _ => self.draw(side, true),
             },
         )
     }
 }
 
-/// 勝率を0.001〜0.999に丸め、検査済みの勝率尺度で対数オッズをcpへ写す。
+/// 勝率を0.001〜0.999に丸め、検査済みの勝率尺度で対数オッズをcpへ写して通常評価値帯（±EVALUATION_LIMIT）に丸める。
 pub(super) fn probability_to_score(value: f32, cp_per_logit: f32) -> i32 {
     let p = f64::from(value).clamp(0.001, 0.999);
-    (f64::from(cp_per_logit) * (p / (1.0 - p)).ln()).round() as i32
+    let limit = f64::from(crate::eval::nnue::EVALUATION_LIMIT);
+    (f64::from(cp_per_logit) * (p / (1.0 - p)).ln())
+        .round()
+        .clamp(-limit, limit) as i32
 }
 
-fn proven(outcome: Outcome, repetition: bool, approximate: bool) -> NodeState {
+fn proven(outcome: Outcome, repetition: bool) -> NodeState {
     NodeState::Proven(Proof {
         outcome,
         distance: 0,
         repetition,
-        approximate,
     })
 }
 

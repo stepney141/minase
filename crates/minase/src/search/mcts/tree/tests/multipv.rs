@@ -16,7 +16,6 @@ fn proven_child(outcome: Outcome, distance: u32, repetition: bool) -> Box<Node> 
             outcome,
             distance,
             repetition,
-            approximate: false,
         }),
     ))
 }
@@ -45,7 +44,6 @@ fn multipv_ranks_proofs_visits_q_logits_and_stable_ties_without_mutating_tree() 
         outcome: Outcome::Win,
         distance: 2,
         repetition: false,
-        approximate: false,
     });
     let statistics = |tree: &Tree| {
         tree.root()
@@ -146,6 +144,8 @@ fn multipv_follows_visited_best_edges_only_in_expanded_or_proven_children() {
         NodeState::Proven(proof(Outcome::Loss)),
         NodeState::Pending { unexpanded: false },
         NodeState::Unexpanded,
+        NodeState::ApproximateRepetition(Outcome::Loss),
+        NodeState::ApproximateRepetition(Outcome::Win),
         NodeState::Draw {
             value: 0.5,
             approximate: false,
@@ -171,5 +171,50 @@ fn multipv_follows_visited_best_edges_only_in_expanded_or_proven_children() {
         assert_eq!(lines[1].moves, [moves[1]]);
         assert_eq!(lines[1].depth, 1);
         assert_eq!(lines[1].score, None);
+    }
+}
+
+#[test]
+fn multipv_ranks_approximate_repetition_edges_as_unproven_and_clamps_scores() {
+    let mut tree = fixture(6);
+    let moves: Vec<_> = tree.root.edges.iter().map(|edge| edge.mv).collect();
+    // 0: 厳密な反復勝ち（距離1）
+    tree.root.edges[0].child = Some(proven_child(Outcome::Loss, 0, true));
+    // 1: 近似の反復勝ち（訪問1, Q=1.0）
+    tree.root.edges[1].child = Some(Box::new(Node::new(
+        &[],
+        NodeState::ApproximateRepetition(Outcome::Loss),
+    )));
+    tree.root.edges[1].visits = 1;
+    tree.root.edges[1].value_sum = 1.0;
+    // 2: より訪問数の多い通常の展開済み子（訪問2, Q=0.5）
+    tree.root.edges[2].child = Some(Box::new(Node::new(&moves[..1], NodeState::Expanded)));
+    tree.root.edges[2].visits = 2;
+    tree.root.edges[2].value_sum = 1.0;
+    // 3: 近似の反復負け（訪問1, Q=0.0）
+    tree.root.edges[3].child = Some(Box::new(Node::new(
+        &[],
+        NodeState::ApproximateRepetition(Outcome::Win),
+    )));
+    tree.root.edges[3].visits = 1;
+    tree.root.edges[3].value_sum = 0.0;
+    // 4: 未訪問（訪問0）
+    tree.root.edges[4].logit = 5.0;
+    // 5: 厳密な詰み負け（距離1）
+    tree.root.edges[5].child = Some(proven_child(Outcome::Win, 0, false));
+
+    let lines = pv_lines(&tree, 6, REPETITION_WIN - 1, 5000.0);
+    let expected = [0, 2, 1, 3, 4, 5];
+    let scores = [
+        Some(REPETITION_WIN - 1),
+        Some(0),
+        Some(28_999),
+        Some(-28_999),
+        None,
+        Some(-MATE + 1),
+    ];
+    for ((line, index), score) in lines.iter().zip(expected).zip(scores) {
+        assert_eq!(line.moves, [moves[index]]);
+        assert_eq!(line.score, score);
     }
 }

@@ -36,7 +36,6 @@ fn proof(outcome: Outcome, distance: u32, repetition: bool) -> Proof {
         outcome,
         distance,
         repetition,
-        approximate: repetition,
     }
 }
 
@@ -56,11 +55,7 @@ fn cutoff_descendant(child: Child<'_>) -> Tree {
 
 #[test]
 fn repetition_cutoff_only_propagates_approximate_results_to_ancestors() {
-    let win = proof(Outcome::Win, 0, true);
-    let exact_win = Proof {
-        approximate: false,
-        ..win
-    };
+    let exact_rep_win = proof(Outcome::Win, 0, true);
     for (child, expected, approximate) in [
         (
             Child::Draw {
@@ -73,7 +68,16 @@ fn repetition_cutoff_only_propagates_approximate_results_to_ancestors() {
             },
             true,
         ),
-        (Child::Proven(win), NodeState::Proven(win), true),
+        (
+            Child::ApproximateRepetition(Outcome::Win),
+            NodeState::ApproximateRepetition(Outcome::Win),
+            true,
+        ),
+        (
+            Child::ApproximateRepetition(Outcome::Loss),
+            NodeState::ApproximateRepetition(Outcome::Loss),
+            true,
+        ),
         (
             Child::Proven(proof(Outcome::Win, 0, false)),
             NodeState::Proven(proof(Outcome::Win, 0, false)),
@@ -91,18 +95,18 @@ fn repetition_cutoff_only_propagates_approximate_results_to_ancestors() {
             false,
         ),
         (
-            Child::Proven(exact_win),
-            NodeState::Proven(exact_win),
+            Child::Proven(exact_rep_win),
+            NodeState::Proven(exact_rep_win),
             false,
         ),
         (
             Child::Proven(Proof {
                 outcome: Outcome::Loss,
-                ..exact_win
+                ..exact_rep_win
             }),
             NodeState::Proven(Proof {
                 outcome: Outcome::Loss,
-                ..exact_win
+                ..exact_rep_win
             }),
             false,
         ),
@@ -112,6 +116,7 @@ fn repetition_cutoff_only_propagates_approximate_results_to_ancestors() {
         assert_eq!(descendant.state, expected);
         assert_eq!(descendant.has_approximate_result(), approximate);
         if approximate {
+            assert_eq!(tree.node(&[0]).unwrap().state, NodeState::Expanded);
             assert_eq!(tree.root().state, NodeState::Expanded);
         }
         assert_eq!(tree.root().has_approximate_result(), approximate);
@@ -1199,30 +1204,56 @@ fn principal_variation_follows_proven_interior_nodes_to_the_terminal() {
 }
 
 #[test]
-fn a_proven_loss_depends_on_every_reply_including_approximate_ones() {
+fn puct_and_best_move_keep_approximate_repetition_children_in_unproven_competition() {
+    let config = PuctConfig::default();
+    // 0: 厳密な負け（除外）、1: 近似の負け（Q=0だが探索項で参加）、2: 訪問済みの低方策辺（Q=0.1）
+    let mut node = statistics_node(&[(0.7, 1, 0.0), (0.29, 1, 0.0), (0.01, 4, 0.4)], 0.5, 0.0);
+    node.edges[0].child = Some(terminal(proof(Outcome::Win, 0, false)));
+    node.edges[1].child = Some(Box::new(Node {
+        value: None,
+        state: NodeState::ApproximateRepetition(Outcome::Win),
+        edges: Box::new([]),
+        visited_policy: 0.0,
+    }));
+    // 近似の負け辺1は除外されず、探索項c*u*0.29により辺2を上回って再選択され得る。
+    assert_eq!(select_child(&mut node, true, &config).unwrap(), 1);
+    assert_eq!(node.best_edge(), Some(2));
+
+    // 0: 近似の勝ち（訪問1, Q=1.0）、1: 未訪問の高事前確率辺（探索項で上回る）、2: 厳密な勝ち
+    let mut win_node = statistics_node(&[(0.05, 1, 1.0), (0.94, 0, 0.0), (0.01, 1, 1.0)], 0.5, 0.0);
+    win_node.edges[0].child = Some(Box::new(Node {
+        value: None,
+        state: NodeState::ApproximateRepetition(Outcome::Loss),
+        edges: Box::new([]),
+        visited_policy: 0.0,
+    }));
+    // 厳密な勝ちがない間は、近似の勝ち辺0を即座に確定選択せずPUCT式で未訪問の辺1を選ぶ。
+    assert_eq!(select_child(&mut win_node, true, &config).unwrap(), 1);
+    assert_eq!(win_node.best_edge(), Some(0));
+    // 辺2に厳密な勝ちが付くと、PUCTもbest_edgeも厳密な勝ち辺2を優先する。
+    win_node.edges[2].child = Some(terminal(proof(Outcome::Loss, 0, true)));
+    assert_eq!(select_child(&mut win_node, true, &config).unwrap(), 2);
+    assert_eq!(win_node.best_edge(), Some(2));
+}
+
+#[test]
+fn an_approximate_reply_keeps_parent_unproven_even_when_all_other_replies_lose() {
     let mut tree = tree(&[0.0, 0.0], 0.5);
     let rule = PuctConfig::default();
-    for approximate in [false, true] {
-        let selection = tree.select_leaf(SelectionRule::Puct(&rule)).unwrap();
-        tree.create_child(
-            &selection.path,
-            Child::Proven(Proof {
-                outcome: Outcome::Win,
-                distance: 0,
-                repetition: true,
-                approximate,
-            }),
-        )
-        .unwrap();
-    }
-    assert_eq!(
-        tree.root().state,
-        NodeState::Proven(Proof {
-            outcome: Outcome::Loss,
-            distance: 1,
+    let first = tree.select_leaf(SelectionRule::Puct(&rule)).unwrap();
+    tree.create_child(
+        &first.path,
+        Child::Proven(Proof {
+            outcome: Outcome::Win,
+            distance: 0,
             repetition: true,
-            approximate: true,
-        })
-    );
+        }),
+    )
+    .unwrap();
+    let second = tree.select_leaf(SelectionRule::Puct(&rule)).unwrap();
+    tree.create_child(&second.path, Child::ApproximateRepetition(Outcome::Win))
+        .unwrap();
+    assert_eq!(tree.root().state, NodeState::Expanded);
     assert!(tree.root().has_approximate_result());
+    assert_eq!(tree.best_move(), Some(moves(2)[second.path[0]]));
 }

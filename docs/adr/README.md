@@ -342,7 +342,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年10月27日 [AlphaZero型探索の学習器は、価値を対局結果と根の価値の混合で、方策を全出力の交差エントロピーで学習し、対局結果だけに対する検証損失を監視する](archive/train-the-zero-value-on-mixed-results-and-root-values.md)（置き換え済み）
 - 2026年10月27日 [AlphaZero型探索の学習は、シードで固定した順列と完了した更新の回数で再開し、チェックポイント、ONNX、および集計を原子的に確定させる](archive/resume-zero-training-from-the-update-count-over-a-seeded-permutation.md)（置き換え済み）
 - 2026年10月28日 [AlphaZero型探索のネットのTensorRTのFP16の出力は、logitではなく合法手の確率と価値で照合する](archive/compare-fp16-zero-network-outputs-on-legal-move-probabilities.md)（置き換え済み）
-- 2026年10月28日 [MCTSは新しい節点を審判層の裁定で終局させてから反復の近似を適用し、引き分けの勝率を由来を問わず同じ値にする](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)
+- 2026年10月28日 [MCTSは新しい節点を審判層の裁定で終局させてから反復の近似を適用し、引き分けの勝率を由来を問わず同じ値にする](archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)（置き換え済み）
 - 2026年10月28日 [AlphaZero型探索の学習器は、常に不可能な方策のラベルを損失の正規化から除き、価値を対局結果と根の価値の混合で学び、最終の重みで訓練集合の標本と検証集合を同じ条件で診断する](mask-impossible-policy-labels-and-diagnose-the-zero-trainer-on-final-weights.md)
 - 2026年10月28日 [AlphaZero型探索の自己対局は、選んだ手の勝率が1%を下回った側を投了させ、誤った投了の割合の片側95%上限が5%以下と確かめてから有効にする](archive/resign-zero-self-play-games-below-one-percent-after-bounding-false-resignations.md)（置き換え済み）
 - 2026年10月29日 [AlphaZero型探索のネットのTensorRTのFP16の出力は、合法手の確率を1×10⁻²、価値を5×10⁻²で照合する](archive/compare-fp16-zero-network-values-within-five-hundredths.md)（置き換え済み）
@@ -407,6 +407,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年11月28日 [AlphaZero型探索の自己対局の生成器は、スレッドごとの推論器にネットの出力のキャッシュを置き、同じバッチの中の同じ入力を1回だけ推論する](reuse-network-outputs-per-thread-in-zero-self-play.md)
 - 2026年11月28日 [AlphaZero型探索の実行器は、工程の成果物を一括で受け取り、プロセスの終了を借りた機械の側で待ち、送信して照合したファイルの検査和を使い回す](receive-zero-outputs-in-batches-and-wait-for-process-ends-on-the-rented-machine.md)
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
+- 2026年12月22日 [MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)
 
 ### 棋力測定と係数調整
 

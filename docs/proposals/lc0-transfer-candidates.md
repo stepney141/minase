@@ -56,7 +56,7 @@ Eloの後の「±」は各資料が示す95%区間である。
 |---|---|
 | 実戦のバッチ幅の選び直しと、1手の時間の内訳の計測 | 設計書へ（[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化の設計書](../plans/archived/mcts-search-gpu-speedup.md)） |
 | PUCTの係数と方策の温度の同時調整 | 設計書へ（[PUCTの係数と方策の温度をSPSAで調整する設計書](../plans/mcts-puct-spsa.md)） |
-| 反復の近似による勝敗を証明として扱わない | 設計書へ（[MCTSの反復の近似による勝敗を証明として扱わない変更の設計書](../plans/mcts-repetition-approximation.md)） |
+| 反復の近似による勝敗を証明として扱わない | 設計書へ（[MCTSの反復の近似による勝敗を証明として扱わない変更の設計書](../plans/archived/mcts-repetition-approximation.md)） |
 | 根の最終手をLCBで選ぶ | 設計書へ（[PUCTの係数と方策の温度をSPSAで調整する設計書](../plans/mcts-puct-spsa.md)。2026年12月21日の利用者の決定により、係数の調整の束へ加えた） |
 | NN評価の重複の計数と、対局用のNNキャッシュおよびバッチ内の重複の除去 | 設計書へ（[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化の設計書](../plans/archived/mcts-search-gpu-speedup.md)） |
 | FPUの「訪問済みの方策の和」をlc0の定義と比べる | 設計書へ（[PUCTの係数と方策の温度をSPSAで調整する設計書](../plans/mcts-puct-spsa.md)。2026年12月21日の利用者の決定により、係数の調整の束へ加えた） |
@@ -131,7 +131,7 @@ minaseは、同じ近似で得た勝敗を、審判層が裁定した勝敗と�
 補助目標を持たないと決めた[ADR](../adr/train-the-zero-network-on-the-policy-and-value-losses-without-auxiliary-targets.md)は、ソフト方策と短期の価値について、lc0の本番の学習での採用を確かめられなかったことを理由に挙げたが、BT4と同系の学習がこの2つを使っていた。
 重みの移動平均を持たないと決めた[ADR](../adr/do-not-keep-a-moving-average-of-the-zero-network-weights.md)は、サイクル内で学習率を下げることが平均の役を果たすという見立てを理由に挙げたが、2回目の強化学習は学習率を一定にしていた。
 価値ヘッドを1チャネルとした[ADR](../adr/shape-the-zero-network-as-the-alphazero-resnet-with-a-two-layer-policy-head-and-a-one-channel-value-head.md)に対しては、lc0が32チャネル、dlshogiが27チャネルを使う。
-反復の近似に印を付けると決めた[ADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)は、その印を証明の資格の判定に使っていない。
+反復の近似に印を付けると決めた[ADR](../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)は、その印を証明の資格の判定に使っていない。
 どの件も、決定を変える根拠ではなく、比較の候補へ戻す根拠である。
 
 第7に、採否の多くは、外部の資料ではなくminaseの未測定の値で決まる。

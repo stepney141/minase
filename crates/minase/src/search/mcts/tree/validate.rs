@@ -175,6 +175,7 @@ impl Tree {
     /// 7. 到達可能な節点と辺の大きさの合計は使用量に等しく、容量以下である。
     /// 8. 評価済みの辺の方策とlogitは有限、方策は0から1で和が1に近い。
     ///    展開済みと非展開の節点はネットの値を持ち、値は0から1にある。
+    ///    反復近似による勝敗の葉は子辺もネット評価値も持たない。
     ///    選択済み方策の累積値は有限で非負であり、上限は設けない。
     /// 9. 辺を持つ評価済みの節点の勝敗は、子から再計算した勝敗と一致する。
     /// 10. 根からの手数は深さ上限以下で、確定までの手数を足してもMAX_PLY以下である。
@@ -304,6 +305,8 @@ fn validate_node(
         || node.visited_policy < 0.0
         || (matches!(node.state, NodeState::Expanded | NodeState::Unexpanded)
             && node.value.is_none())
+        || (matches!(node.state, NodeState::ApproximateRepetition(_))
+            && (!node.edges.is_empty() || node.value.is_some()))
         || node
             .value
             .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))

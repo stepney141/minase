@@ -432,7 +432,7 @@ info string movestats move <着手> visits <N> value-sum <W> q <Q|-> prior <P> v
 | `tree-bytes`、`capacity-bytes` | 探索木の使用量と容量（バイト）。 |
 | `elapsed-ms` | 探索の経過時間（ミリ秒）。 |
 | `soft-ms`、`hard-ms` | 時間配分の目安時間と上限時間。`go nodes`と`go infinite`のように時間の予算がない探索では`-`になる。先読みでは予算を`ponderhit`の時点から測るため、起点は`elapsed-ms`と異なる。 |
-| `result` | 根の勝敗の状態。書式は下の`move`行と共通である。 |
+| `result` | 根の勝敗の状態。未確定なら`none`、勝敗が確定していれば`win distance <手数>`か`loss distance <手数>`を出し、その勝敗が同一局面の反復によるものなら後ろに`repetition`を付ける。同一局面の2回目の出現で打ち切る反復の近似は親へ伝播しないため、根には近似の結果は出ない。 |
 
 `movestats move`の行は根の候補手ごとに1行あり、最善手を選ぶ規則と同じ比較の降順に並ぶため、先頭の行は探索が選んだ手である。
 勝率を表す`value-sum`、`q`、および`value`は、どれも根の手番側から見た値である。
@@ -445,7 +445,7 @@ info string movestats move <着手> visits <N> value-sum <W> q <Q|-> prior <P> v
 | `q` | 勝率の和を訪問回数で割った値（未訪問なら`-`）。 |
 | `prior` | 方策の温度を適用した事前確率。 |
 | `value` | その手の後の局面をネットが評価した勝率を根の手番側へ直した値。ネットで評価していない局面では`-`になる。 |
-| `result` | 未確定なら`none`、引き分けなら`draw`、勝敗が確定していれば`win distance <手数>`か`loss distance <手数>`。勝敗が同一局面の反復によるものなら`repetition`を、探索経路上で同じ局面が再び現れた時点で反復規則の裁定を下したとみなす近似に依存する結果なら`approximate`を、後ろに付ける。 |
+| `result` | 根の手番側から見た勝敗の状態。未確定なら`none`、近似によらない引き分けなら`draw`、近似によらず勝敗が確定していれば`win distance <手数>`か`loss distance <手数>`を出し、その勝敗が同一局面の反復によるものなら後ろに`repetition`を付ける。その手の直後の局面が、同一局面の2回目の出現による反復の近似で打ち切られたときは、近似の引き分けなら`draw approximate`、近似の勝敗なら手数を付けずに`win repetition approximate`または`loss repetition approximate`を出す。この近似は親へ伝播しないため、2手目以降にだけ近似を含む未確定の手は`none`になる。 |
 
 表の最後には、探索時間の内訳と推論バッチ数を記録した`movestats profile`の行が1行続く。
 

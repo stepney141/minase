@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-[MCTSは新しい節点を審判層の裁定で終局させる決定](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)により、MCTSの探索木は新しい節点を作るたびに、根の`Game`の複製に経路の着手を`Game::play`で順に適用するようになった（以下、この適用を再生という）。
+[MCTSは新しい節点を審判層の裁定で終局させる決定](archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)により、MCTSの探索木は新しい節点を作るたびに、根の`Game`の複製に経路の着手を`Game::play`で順に適用するようになった（以下、この適用を再生という）。
 その[測定](../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)では根の探索時間の中央値が自己対局用のGumbel AlphaZeroの32回の探索で0.094 msから0.555 msへ増え、プロファイルでは`Game::play`が探索の命令数の93.9%を占めた。
 `Game::play`は、着手の合法性検査、反復規則R1（chu-shogi.md第31条、攻撃的着手を続けた側を負けとするLishogi式の4回反復の裁定）の攻撃的着手の判定、合法手なしの判定、および詰み判定で合法手の全件生成を繰り返し、再生1手につき約10回の全件生成に当たる費用がかかっていた。
 このうち詰み判定は、逃れる手が見つかるまで候補手を1つずつ仮に指し、そのたびに相手が最後の王駒を取れるかを全件生成で調べていた。
@@ -41,7 +41,7 @@ R1の攻撃的着手の2つの条件をまとめて疑似利きで判定し、�
 駒枯れの猶予を疑似利きで判定する案は採らなかった。
 駒枯れの余分な駒（王駒以外に1枚だけ残った駒）は獅子であり得て、王駒だけの側の王駒がその獅子に疑似利きを持っていても、先獅子（第15条第1項）のために取れない局面があるからである。
 
-合法性の検査を省いて審判の状態だけを進める軽いAPIは、[MCTSの節点を審判層で裁定する決定](adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が定めた条件（GPUの試走で1サイクルの時間が予算に収まらず、再生の費用が主因だと確かめられた場合）を満たしていないので、本決定には含めなかった。
+合法性の検査を省いて審判の状態だけを進める軽いAPIは、[MCTSの節点を審判層で裁定する決定](archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が定めた条件（GPUの試走で1サイクルの時間が予算に収まらず、再生の費用が主因だと確かめられた場合）を満たしていないので、本決定には含めなかった。
 本決定は合法性の検査を省かず、生成する駒を動かす駒1枚に減らすだけである。
 
 `Game`に合法手列を保持して葉の`Game::legal_moves`にも使う案は、本決定に含めなかった。

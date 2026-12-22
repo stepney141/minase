@@ -308,4 +308,4 @@ E2が遅くなった原因が関数の肥大によるインライン展開の変
 - [合法手生成の高速化計画への追加候補](movegen-speedup-ideas.md)：固定利きを移動量ごとにまとめる案の初出。
 - [歩兵と仲人の移動元は到達升の集合のシフトで選び、効果が小さいと見込まれたほかの生成とSEEの高速化は実装しない](../../adr/shift-pawn-origins-and-skip-other-low-yield-movegen-and-see-speedups.md)と[単位Eの測定記録](../../measurements/movegen-speedup/movegen-speedup-unit-e-bench-depth5.md)：棄却された候補E2の内容と条件。
 - [αβ探索の最終の残存負荷](../../measurements/movegen-speedup-2/movegen-speedup-2-final-profile-depth5.md)：αβ探索での着手ごとの判定の割合。
-- [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：葉で全件生成が要る理由。
+- [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：葉で全件生成が要る理由。

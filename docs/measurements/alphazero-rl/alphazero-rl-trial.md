@@ -83,7 +83,7 @@ CPU使用率は12スレッドの全体に対する割合である。
 CPUについては、同じ記録で推論と同時に測った10並列の探索が毎秒約48.5万回であり、1局面33回で毎秒約1.5万局面に当たる。
 2026年10月28日の[監査対応](../../plans/archived/alphazero-audit-remediation.md)で、探索木は葉に至る着手の列を対局の規則上の裁定を行う層（審判層）で再生し、詰みや駒枯れの終局の裁定を得るようになり、探索の計算は増えた。
 それでもL4の生成はGPUの推論が律速しており、CPUの使用率は28%であった。
-このため、[審判層の判定のADR](../../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)と[MCTSの終局判定のADR](../../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が試走の結果で判断すると定めた再生の計算のさらなる削減は、行ってもL4の生成は速くならない。
+このため、[審判層の判定のADR](../../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)と[MCTSの終局判定のADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)が試走の結果で判断すると定めた再生の計算のさらなる削減は、行ってもL4の生成は速くならない。
 
 ### 対局の内容
 

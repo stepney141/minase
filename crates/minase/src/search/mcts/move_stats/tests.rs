@@ -16,12 +16,11 @@ fn node(state: NodeState, edges: Vec<Edge>) -> Node {
     }
 }
 
-fn proof(outcome: Outcome, distance: u32, repetition: bool, approximate: bool) -> Proof {
+fn proof(outcome: Outcome, distance: u32, repetition: bool) -> Proof {
     Proof {
         outcome,
         distance,
         repetition,
-        approximate,
     }
 }
 
@@ -47,7 +46,7 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
         (7, Outcome::Loss, 1),
     ] {
         edges[index].child = Some(Box::new(node(
-            NodeState::Proven(proof(outcome, distance, false, false)),
+            NodeState::Proven(proof(outcome, distance, false)),
             vec![],
         )));
     }
@@ -59,7 +58,7 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
     edges[9].logit = 2.0;
     edges[10].logit = 2.0;
     let tree = Tree::with_test_root(node(
-        NodeState::Proven(proof(Outcome::Win, 2, false, false)),
+        NodeState::Proven(proof(Outcome::Win, 2, false)),
         edges,
     ));
     // 親の勝ち7,3は短い順。未確定6,4,8,1は訪問数とQの順。
@@ -153,23 +152,33 @@ fn statistics_follow_backup_and_reused_visit_identity() {
 fn results_distinguish_proofs_draws_and_approximation_without_inventing_values() {
     for (child, expected, root_result) in [
         (
-            Child::Proven(proof(Outcome::Loss, 2, false, false)),
+            Child::Proven(proof(Outcome::Loss, 2, false)),
             "win distance 3",
             "win distance 3",
         ),
         (
-            Child::Proven(proof(Outcome::Loss, 2, true, false)),
+            Child::Proven(proof(Outcome::Loss, 2, true)),
             "win distance 3 repetition",
             "win distance 3 repetition",
         ),
         (
-            Child::Proven(proof(Outcome::Loss, 2, false, true)),
-            "win distance 3 approximate",
-            "win distance 3 approximate",
+            Child::Proven(proof(Outcome::Win, 2, false)),
+            "loss distance 3",
+            "none",
         ),
         (
-            Child::Proven(proof(Outcome::Win, 2, true, true)),
-            "loss distance 3 repetition approximate",
+            Child::Proven(proof(Outcome::Win, 2, true)),
+            "loss distance 3 repetition",
+            "none",
+        ),
+        (
+            Child::ApproximateRepetition(Outcome::Loss),
+            "win repetition approximate",
+            "none",
+        ),
+        (
+            Child::ApproximateRepetition(Outcome::Win),
+            "loss repetition approximate",
             "none",
         ),
         (
@@ -212,6 +221,32 @@ fn results_distinguish_proofs_draws_and_approximation_without_inventing_values()
             output[0].ends_with(&format!("result {root_result}")),
             "{}",
             output[0]
+        );
+    }
+
+    // 孫にだけ反復近似を含む展開済みの子では、根もmove行もresult noneとなる。
+    for grandchild_outcome in [Outcome::Loss, Outcome::Win] {
+        let choices = moves();
+        let mut tree = Tree::new(&choices[..1], 1_000_000).unwrap();
+        tree.evaluate(&[], &[0.0], 0.5).unwrap();
+        let config = PuctConfig::default();
+        let first = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
+        tree.create_child(&first.path, Child::Pending(&choices[..1]))
+            .unwrap();
+        tree.evaluate(&first.path, &[0.0], 0.25).unwrap();
+        let second = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
+        tree.create_child(
+            &second.path,
+            Child::ApproximateRepetition(grandchild_outcome),
+        )
+        .unwrap();
+        assert!(tree.root().has_approximate_result());
+        let output = lines(&Position::initial(), &tree, 3, Duration::ZERO, None);
+        assert!(output[0].ends_with("result none"), "{}", output[0]);
+        assert!(
+            output[1].ends_with("value 0.75 result none"),
+            "{}",
+            output[1]
         );
     }
 }
