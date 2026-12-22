@@ -660,9 +660,11 @@ impl MateSolver {
     /// The transposition table holds the largest power-of-two number of 16-byte slots
     /// that fits within `size_mib` MiB. Each four-slot set can hold solved bounds and
     /// working estimates. In addition, the subtree reuse table (`ReuseTable`)
-    /// reserves at most one sixteenth of the transposition table's size in bytes, and the
-    /// lower-bound table reserves one quarter. Each subtree reuse record stores an
-    /// uncompressed position and costs 200 bytes including its share of the index.
+    /// reserves at most three sixteenths of the transposition table's size in bytes, and the
+    /// lower-bound table reserves at most one eighth. Together, the three table budgets
+    /// total at most `21H/16` bytes, where `H` is the transposition table size in bytes.
+    /// Each subtree reuse record stores an uncompressed position and costs 200 bytes
+    /// including its share of the index.
     /// That index is initialized on the first insertion of each verification.
     /// Each lower-bound generation's index is
     /// initialized on its first insertion, during the stage that determines the shortest mate length.
@@ -693,8 +695,8 @@ impl MateSolver {
             .ok_or(MateSolverError::SizeOverflow)?;
         Ok(Self {
             table: Table::new(count)?,
-            reuse: ReuseTable::with_budget(bytes / 16)?,
-            lower_bound: LowerBoundTable::with_budget(bytes / 4)?,
+            reuse: ReuseTable::with_budget((bytes / 16) * 3)?,
+            lower_bound: LowerBoundTable::with_budget(bytes / 8)?,
         })
     }
 
