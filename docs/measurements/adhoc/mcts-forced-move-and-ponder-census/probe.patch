@@ -1,0 +1,24 @@
+diff --git a/crates/minase/src/search/mcts/driver.rs b/crates/minase/src/search/mcts/driver.rs
+--- a/crates/minase/src/search/mcts/driver.rs
++++ b/crates/minase/src/search/mcts/driver.rs
+@@ -295,7 +295,7 @@
+     /// 同じ局面に至る別の手ではR1の攻撃側が異なり得るため、キーだけで経路を選ばない。
+     /// 展開済みの節点だけを新しい根にし、深さ上限に達した既存の`Unexpanded`葉や反復近似の葉は
+     /// 持ち越しで根へ近づいても再分類せず固定値のまま保つ。
+-    pub(super) fn reuse(
++    pub fn reuse(
+         &mut self,
+         snapshot: &SearchSnapshot,
+         draw: DrawValue,
+diff --git a/crates/minase/src/search/mcts/tree.rs b/crates/minase/src/search/mcts/tree.rs
+--- a/crates/minase/src/search/mcts/tree.rs
++++ b/crates/minase/src/search/mcts/tree.rs
+@@ -725,7 +725,7 @@
+     /// 根の辺は未訪問でも含め、2手目以降は訪問済みの辺だけを含める。
+     /// 展開済みまたは勝敗の確定した子だけを進み、木も探索も変更しない。
+     /// MultiPVの各読み筋は、[`Node::ranked_edges`]で並べた根の辺からこの関数でたどる。
+-    pub(super) fn variation_from_edge(&self, index: usize) -> Vec<Move> {
++    pub fn variation_from_edge(&self, index: usize) -> Vec<Move> {
+         let mut edge = &self.root.edges[index];
+         let mut pv = vec![edge.mv];
+         while let Some(child) = edge.child.as_deref() {

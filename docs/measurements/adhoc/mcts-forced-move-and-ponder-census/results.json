@@ -1,0 +1,1172 @@
+{
+  "forced_move_and_recorded_ponder_census": {
+    "match_datasets": [
+      {
+        "name": "rl2_extra_vs_ab500",
+        "rules": "L1,L2,P0,P3,R1,E1,E3",
+        "total_pairs": 100,
+        "valid_pairs": 100,
+        "discarded_pairs": 0,
+        "valid_games": 200,
+        "mcts_turns": {
+          "turns": 30389,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 6,
+            "p01": 19,
+            "p10": 43,
+            "p50": 82,
+            "p90": 121
+          },
+          "total_think_time_sec": 12937.310452222,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 30349,
+            "emitted": 30100,
+            "emission_rate": 0.9917954463079508,
+            "hits": 4050,
+            "unconditional_hit_rate": 0.13344756005140201,
+            "conditional_hit_rate_given_emitted": 0.1345514950166113
+          }
+        },
+        "all_turns": {
+          "turns": 60838,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 6,
+            "p01": 14,
+            "p10": 42,
+            "p50": 83,
+            "p90": 123
+          },
+          "total_think_time_sec": 13272.453279798,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 60638,
+            "emitted": 46189,
+            "emission_rate": 0.7617170751014215,
+            "hits": 5851,
+            "unconditional_hit_rate": 0.09649064942775157,
+            "conditional_hit_rate_given_emitted": 0.1266751824027366
+          }
+        }
+      },
+      {
+        "name": "rl1_c32_vs_hachu_d3",
+        "rules": "L1,L3,P0,P5,P6,R2,E1,E2",
+        "total_pairs": 100,
+        "valid_pairs": 96,
+        "discarded_pairs": 4,
+        "valid_games": 192,
+        "mcts_turns": {
+          "turns": 47374,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 1,
+          "legal_2_fraction": 2.1108624984168532e-05,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 2,
+            "p01": 15,
+            "p10": 23,
+            "p50": 55,
+            "p90": 103
+          },
+          "total_think_time_sec": 5497.914460677,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 47313,
+            "emitted": 47181,
+            "emission_rate": 0.997210069114197,
+            "hits": 6718,
+            "unconditional_hit_rate": 0.14199057341534038,
+            "conditional_hit_rate_given_emitted": 0.14238782560776583
+          }
+        },
+        "all_turns": {
+          "turns": 94783,
+          "legal_1_count": 1,
+          "legal_1_fraction": 1.05504151588365e-05,
+          "legal_2_count": 4,
+          "legal_2_fraction": 4.2201660635346e-05,
+          "root_1_count": 1,
+          "root_1_fraction": 1.05504151588365e-05,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 1,
+            "p01": 16,
+            "p10": 29,
+            "p50": 78,
+            "p90": 130
+          },
+          "total_think_time_sec": 6357.935166948,
+          "legal_1_think_time_fraction": 6.819934280772863e-08,
+          "root_1_think_time_fraction": 6.819934280772863e-08,
+          "recorded_ponder": {
+            "eligible_transitions": 94591,
+            "emitted": 47181,
+            "emission_rate": 0.4987895254305378,
+            "hits": 6718,
+            "unconditional_hit_rate": 0.0710215559619837,
+            "conditional_hit_rate_given_emitted": 0.14238782560776583
+          }
+        }
+      },
+      {
+        "name": "rl1_c32_stc_jcsa",
+        "rules": "L0,P0,R1,E0",
+        "total_pairs": 994,
+        "valid_pairs": 989,
+        "discarded_pairs": 5,
+        "valid_games": 1978,
+        "mcts_turns": {
+          "turns": 1550737,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 3,
+            "p01": 8,
+            "p10": 28,
+            "p50": 69,
+            "p90": 112
+          },
+          "total_think_time_sec": 191339.10626295,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 1548759,
+            "emitted": 1538596,
+            "emission_rate": 0.9934379719504455,
+            "hits": 1107462,
+            "unconditional_hit_rate": 0.7150641255353479,
+            "conditional_hit_rate_given_emitted": 0.7197873905820631
+          }
+        },
+        "all_turns": {
+          "turns": 1550737,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 3,
+            "p01": 8,
+            "p10": 28,
+            "p50": 69,
+            "p90": 112
+          },
+          "total_think_time_sec": 191339.10626295,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 1548759,
+            "emitted": 1538596,
+            "emission_rate": 0.9934379719504455,
+            "hits": 1107462,
+            "unconditional_hit_rate": 0.7150641255353479,
+            "conditional_hit_rate_given_emitted": 0.7197873905820631
+          }
+        }
+      },
+      {
+        "name": "rl1_c32_ltc_jcsa",
+        "rules": "L0,P0,R1,E0",
+        "total_pairs": 175,
+        "valid_pairs": 175,
+        "discarded_pairs": 0,
+        "valid_games": 350,
+        "mcts_turns": {
+          "turns": 217931,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 3,
+            "p01": 9,
+            "p10": 31,
+            "p50": 76,
+            "p90": 116
+          },
+          "total_think_time_sec": 83689.47135256,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 217581,
+            "emitted": 216698,
+            "emission_rate": 0.995941741236597,
+            "hits": 156825,
+            "unconditional_hit_rate": 0.7207660595364485,
+            "conditional_hit_rate_given_emitted": 0.7237030337151242
+          }
+        },
+        "all_turns": {
+          "turns": 217931,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 3,
+            "p01": 9,
+            "p10": 31,
+            "p50": 76,
+            "p90": 116
+          },
+          "total_think_time_sec": 83689.47135256,
+          "legal_1_think_time_fraction": 0.0,
+          "root_1_think_time_fraction": 0.0,
+          "recorded_ponder": {
+            "eligible_transitions": 217581,
+            "emitted": 216698,
+            "emission_rate": 0.995941741236597,
+            "hits": 156825,
+            "unconditional_hit_rate": 0.7207660595364485,
+            "conditional_hit_rate_given_emitted": 0.7237030337151242
+          }
+        }
+      }
+    ],
+    "mnsd_datasets": [
+      {
+        "name": "lishogi_human_811",
+        "rules": "L1,L2,P0,P3,R1,E1,E3",
+        "games": 811,
+        "all_turns": {
+          "turns": 164504,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 6,
+            "p01": 36,
+            "p10": 63,
+            "p50": 90,
+            "p90": 119
+          }
+        }
+      },
+      {
+        "name": "rl2_c100_selfplay_1986",
+        "rules": "L1,L2,P0,P3,R1,E1,E3",
+        "games": 1986,
+        "all_turns": {
+          "turns": 1004016,
+          "legal_1_count": 0,
+          "legal_1_fraction": 0.0,
+          "legal_2_count": 0,
+          "legal_2_fraction": 0.0,
+          "root_1_count": 0,
+          "root_1_fraction": 0.0,
+          "root_1_via_rep_win": 0,
+          "root_1_via_rep_loss_filter": 0,
+          "legal_move_count_quantiles": {
+            "min": 6,
+            "p01": 22,
+            "p10": 49,
+            "p50": 86,
+            "p90": 115
+          }
+        }
+      }
+    ]
+  },
+  "ponder_carryover_simulations": [
+    {
+      "name": "rl2_extra_vs_ab500_n800_b800",
+      "rules": "L1,L2,P0,P3,R1,E1,E3",
+      "net_sha256": "55d7be4daa5c6e4a04fb3307bb05dc234cdfe131bcbe49ef26dee36827e2b6f7",
+      "self_simulations": 800,
+      "ponder_simulations": 800,
+      "trajectories": 20,
+      "best_move_matched_recorded_fraction": 0.8437614343212587,
+      "all_transitions": {
+        "transitions": 2733,
+        "pairs": 10,
+        "ponder_emitted": 2724,
+        "ponder_emission_rate": 0.9967069154774972,
+        "ponder_hits": 416,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.1522136845956824,
+          "se": 0.008078021797484567,
+          "ci_95_low": 0.13927979745839786,
+          "ci_95_high": 0.17069893951435505
+        },
+        "no_ponder_carried": {
+          "mean": 19.519209659714598,
+          "nonzero_fraction": 0.3882180753750457,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 10.0,
+          "p90": 49.0,
+          "max": 803.0,
+          "bootstrap_mean": {
+            "estimate": 19.519209659714598,
+            "se": 1.601644023569173,
+            "ci_95_low": 16.851807175970478,
+            "ci_95_high": 23.06904237942736
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 138.377607025247,
+          "nonzero_fraction": 0.1522136845956824,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.0,
+          "p90": 837.0,
+          "max": 2060.0,
+          "fraction_of_ponder_budget": 0.17297200878155874,
+          "bootstrap_mean": {
+            "estimate": 138.377607025247,
+            "se": 7.650574004812431,
+            "ci_95_low": 126.07531022678648,
+            "ci_95_high": 155.81842802396545
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 85.44859129162093,
+          "nonzero_fraction": 0.6864251738016831,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 8.0,
+          "p75": 54.0,
+          "p90": 264.0,
+          "max": 1933.0,
+          "fraction_of_ponder_budget": 0.10681073911452615,
+          "bootstrap_mean": {
+            "estimate": 85.44859129162093,
+            "se": 5.232771525519532,
+            "ci_95_low": 74.86687644551884,
+            "ci_95_high": 95.57437318561998
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -52.92901573362605,
+          "se": 5.805669802041465,
+          "ci_95_low": -65.65139540859936,
+          "ci_95_high": -43.038986010874815
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 118.85839736553238,
+          "se": 6.602057843978819,
+          "ci_95_low": 108.60350533458075,
+          "ci_95_high": 133.7238700777129
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 65.92938163190632,
+          "se": 4.784672354429343,
+          "ci_95_low": 55.91556558159395,
+          "ci_95_high": 74.82671012101618
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 94.51481888035126,
+          "nonzero_fraction": 0.9290157336260519,
+          "min": 0.0,
+          "p10": 1.0,
+          "p25": 1.0,
+          "p50": 10.0,
+          "p75": 60.0,
+          "p90": 316.8000000000002,
+          "max": 1934.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 26.492133186974023,
+          "p50": 16.0,
+          "p90": 70.0,
+          "rank_1_fraction": 0.12806439809732895,
+          "top_3_fraction": 0.2703988291255031
+        }
+      },
+      "best_matched_transitions": {
+        "transitions": 2306,
+        "pairs": 10,
+        "ponder_emitted": 2297,
+        "ponder_emission_rate": 0.9960971379011275,
+        "ponder_hits": 351,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.15221162185602774,
+          "se": 0.009435184433808898,
+          "ci_95_low": 0.13644511088947353,
+          "ci_95_high": 0.17340440905177715
+        },
+        "no_ponder_carried": {
+          "mean": 20.9254119687771,
+          "nonzero_fraction": 0.3933217692974848,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 11.0,
+          "p90": 52.0,
+          "max": 803.0,
+          "bootstrap_mean": {
+            "estimate": 20.9254119687771,
+            "se": 1.5371195366960466,
+            "ci_95_low": 18.31779036802636,
+            "ci_95_high": 24.2555
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 139.54640069384214,
+          "nonzero_fraction": 0.15221162185602774,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.0,
+          "p90": 838.0,
+          "max": 2060.0,
+          "fraction_of_ponder_budget": 0.17443300086730268,
+          "bootstrap_mean": {
+            "estimate": 139.54640069384214,
+            "se": 8.667707315771837,
+            "ci_95_low": 125.05419137436076,
+            "ci_95_high": 159.33299672017952
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 86.75455333911535,
+          "nonzero_fraction": 0.6799653078924545,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 8.0,
+          "p75": 54.0,
+          "p90": 266.0,
+          "max": 1933.0,
+          "fraction_of_ponder_budget": 0.10844319167389418,
+          "bootstrap_mean": {
+            "estimate": 86.75455333911535,
+            "se": 5.609216400191465,
+            "ci_95_low": 75.70455710714147,
+            "ci_95_high": 97.764191394696
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -52.7918473547268,
+          "se": 6.573436222724179,
+          "ci_95_low": -66.87313214474646,
+          "ci_95_high": -41.31596462661427
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 118.62098872506505,
+          "se": 7.604468407009929,
+          "ci_95_low": 105.80484964899495,
+          "ci_95_high": 135.57489051094888
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 65.82914137033825,
+          "se": 4.992536604769188,
+          "ci_95_low": 55.46779547169167,
+          "ci_95_high": 75.22561227928804
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 95.14093668690373,
+          "nonzero_fraction": 0.9297484822202949,
+          "min": 0.0,
+          "p10": 1.0,
+          "p25": 1.0,
+          "p50": 10.0,
+          "p75": 60.0,
+          "p90": 314.5,
+          "max": 1934.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 26.388551604509974,
+          "p50": 16.0,
+          "p90": 69.0,
+          "rank_1_fraction": 0.1266261925411969,
+          "top_3_fraction": 0.26929748482220295
+        }
+      }
+    },
+    {
+      "name": "rl1_c32_vs_hachu_n800_b800",
+      "rules": "L1,L3,P0,P5,P6,R2,E1,E2",
+      "net_sha256": "1c3c0589885b65b38f1fb37bd219b41e552a178d2862f7218b4338816f4c0a37",
+      "self_simulations": 800,
+      "ponder_simulations": 800,
+      "trajectories": 20,
+      "best_move_matched_recorded_fraction": 0.9327969711310933,
+      "all_transitions": {
+        "transitions": 6339,
+        "pairs": 10,
+        "ponder_emitted": 6339,
+        "ponder_emission_rate": 1.0,
+        "ponder_hits": 755,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.11910395961508125,
+          "se": 0.010893300260082625,
+          "ci_95_low": 0.10095910480019238,
+          "ci_95_high": 0.14327700220426157
+        },
+        "no_ponder_carried": {
+          "mean": 22.57895567124152,
+          "nonzero_fraction": 0.3642530367565862,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 11.0,
+          "p90": 59.0,
+          "max": 1152.0,
+          "bootstrap_mean": {
+            "estimate": 22.57895567124152,
+            "se": 2.212913160250497,
+            "ci_95_low": 18.72259203862777,
+            "ci_95_high": 27.36733364488114
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 115.85881053793973,
+          "nonzero_fraction": 0.11910395961508125,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.0,
+          "p90": 838.0,
+          "max": 2675.0,
+          "fraction_of_ponder_budget": 0.14482351317242467,
+          "bootstrap_mean": {
+            "estimate": 115.85881053793973,
+            "se": 10.169089319675678,
+            "ci_95_low": 98.77980407556144,
+            "ci_95_high": 138.10691147544946
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 90.25698059630857,
+          "nonzero_fraction": 0.8062785928379871,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 2.0,
+          "p50": 13.0,
+          "p75": 57.0,
+          "p90": 245.39999999999964,
+          "max": 2615.0,
+          "fraction_of_ponder_budget": 0.11282122574538571,
+          "bootstrap_mean": {
+            "estimate": 90.25698059630857,
+            "se": 7.635268668893287,
+            "ci_95_low": 77.02036966627975,
+            "ci_95_high": 107.02219872744459
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -25.601829941631173,
+          "se": 3.1799646985296963,
+          "ci_95_low": -32.988176701781434,
+          "ci_95_high": -20.72203960612196
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 93.27985486669822,
+          "se": 8.620466028007353,
+          "ci_95_low": 79.2245289478739,
+          "ci_95_high": 112.65631216491731
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 67.67802492506705,
+          "se": 5.979006235169843,
+          "ci_95_low": 57.31930042669237,
+          "ci_95_high": 80.88127237910926
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 91.26818110112005,
+          "nonzero_fraction": 0.9353210285533996,
+          "min": 0.0,
+          "p10": 1.0,
+          "p25": 3.0,
+          "p50": 14.0,
+          "p75": 58.0,
+          "p90": 246.39999999999964,
+          "max": 2616.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 28.701687963401167,
+          "p50": 15.0,
+          "p90": 78.0,
+          "rank_1_fraction": 0.12399432087079981,
+          "top_3_fraction": 0.23647262975232686
+        }
+      },
+      "best_matched_transitions": {
+        "transitions": 5913,
+        "pairs": 10,
+        "ponder_emitted": 5913,
+        "ponder_emission_rate": 1.0,
+        "ponder_hits": 711,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.1202435312024353,
+          "se": 0.010656854056169516,
+          "ci_95_low": 0.10218815106769127,
+          "ci_95_high": 0.14441118409127027
+        },
+        "no_ponder_carried": {
+          "mean": 23.17030272281414,
+          "nonzero_fraction": 0.3693556570268899,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 12.0,
+          "p90": 61.0,
+          "max": 1152.0,
+          "bootstrap_mean": {
+            "estimate": 23.17030272281414,
+            "se": 2.4910069979577436,
+            "ci_95_low": 18.906463018823406,
+            "ci_95_high": 28.65583894200918
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 117.42939286318281,
+          "nonzero_fraction": 0.1202435312024353,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.0,
+          "p90": 839.0,
+          "max": 2675.0,
+          "fraction_of_ponder_budget": 0.14678674107897852,
+          "bootstrap_mean": {
+            "estimate": 117.42939286318281,
+            "se": 10.18409402989749,
+            "ci_95_low": 100.04098986879255,
+            "ci_95_high": 140.1008234585258
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 91.82073397598512,
+          "nonzero_fraction": 0.8083882969727718,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 2.0,
+          "p50": 13.0,
+          "p75": 59.0,
+          "p90": 253.0,
+          "max": 2615.0,
+          "fraction_of_ponder_budget": 0.1147759174699814,
+          "bootstrap_mean": {
+            "estimate": 91.82073397598512,
+            "se": 8.257487875416889,
+            "ci_95_low": 77.35294658319158,
+            "ci_95_high": 109.29080418319509
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -25.6086588871977,
+          "se": 2.9226820578290473,
+          "ci_95_low": -32.47569051072,
+          "ci_95_high": -21.037879609041394
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 94.25909014036868,
+          "se": 8.503287578673529,
+          "ci_95_low": 79.87242131490919,
+          "ci_95_high": 113.12450932047486
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 68.65043125317098,
+          "se": 6.428487250277382,
+          "ci_95_low": 57.56620871489754,
+          "ci_95_high": 82.52697160961041
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 92.82749873160832,
+          "nonzero_fraction": 0.9355657026889903,
+          "min": 0.0,
+          "p10": 1.0,
+          "p25": 3.0,
+          "p50": 14.0,
+          "p75": 60.0,
+          "p90": 254.0,
+          "max": 2616.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 28.594452900388973,
+          "p50": 15.0,
+          "p90": 78.0,
+          "rank_1_fraction": 0.12548621681041772,
+          "top_3_fraction": 0.23778116015558937
+        }
+      }
+    },
+    {
+      "name": "rl1_c32_self_jcsa_n800_b800",
+      "rules": "L0,P0,R1,E0",
+      "net_sha256": "1c3c0589885b65b38f1fb37bd219b41e552a178d2862f7218b4338816f4c0a37",
+      "self_simulations": 800,
+      "ponder_simulations": 800,
+      "trajectories": 20,
+      "best_move_matched_recorded_fraction": 0.7522184300341297,
+      "all_transitions": {
+        "transitions": 7325,
+        "pairs": 10,
+        "ponder_emitted": 7270,
+        "ponder_emission_rate": 0.9924914675767919,
+        "ponder_hits": 4766,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.6506484641638225,
+          "se": 0.012732531525705346,
+          "ci_95_low": 0.6240082163280641,
+          "ci_95_high": 0.6732919182244386
+        },
+        "no_ponder_carried": {
+          "mean": 66.80887372013652,
+          "nonzero_fraction": 0.8978839590443686,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 18.0,
+          "p50": 38.0,
+          "p75": 77.0,
+          "p90": 145.0,
+          "max": 1465.0,
+          "bootstrap_mean": {
+            "estimate": 66.80887372013652,
+            "se": 4.47987174538867,
+            "ci_95_low": 58.63938618925831,
+            "ci_95_high": 76.08553801776442
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 626.0640273037543,
+          "nonzero_fraction": 0.6506484641638225,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 848.0,
+          "p75": 916.0,
+          "p90": 1058.0,
+          "max": 3636.0,
+          "fraction_of_ponder_budget": 0.7825800341296929,
+          "bootstrap_mean": {
+            "estimate": 626.0640273037543,
+            "se": 10.451395309674858,
+            "ci_95_low": 604.8264806293603,
+            "ci_95_high": 646.2416233193915
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 298.40955631399316,
+          "nonzero_fraction": 0.9892150170648464,
+          "min": 0.0,
+          "p10": 78.0,
+          "p25": 124.0,
+          "p50": 208.0,
+          "p75": 374.0,
+          "p90": 610.6000000000004,
+          "max": 3174.0,
+          "fraction_of_ponder_budget": 0.37301194539249144,
+          "bootstrap_mean": {
+            "estimate": 298.40955631399316,
+            "se": 15.562602708609269,
+            "ci_95_low": 266.2440517936102,
+            "ci_95_high": 326.9650509330731
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -327.6544709897611,
+          "se": 10.420982291174033,
+          "ci_95_low": -348.63094237985746,
+          "ci_95_high": -308.3210687313286
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 559.2551535836177,
+          "se": 10.930518909673598,
+          "ci_95_low": 536.6362967633901,
+          "ci_95_high": 579.3654736014631
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 231.60068259385665,
+          "se": 16.847916158074252,
+          "ci_95_low": 197.52047094117228,
+          "ci_95_high": 263.24987571635586
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 301.3696928327645,
+          "nonzero_fraction": 0.9993174061433447,
+          "min": 0.0,
+          "p10": 80.0,
+          "p25": 126.0,
+          "p50": 210.0,
+          "p75": 376.0,
+          "p90": 615.0,
+          "max": 3175.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 1.941296928327645,
+          "p50": 1.0,
+          "p90": 3.0,
+          "rank_1_fraction": 0.7219112627986348,
+          "top_3_fraction": 0.9195904436860068
+        }
+      },
+      "best_matched_transitions": {
+        "transitions": 5510,
+        "pairs": 10,
+        "ponder_emitted": 5472,
+        "ponder_emission_rate": 0.993103448275862,
+        "ponder_hits": 3735,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.677858439201452,
+          "se": 0.010721179479902218,
+          "ci_95_low": 0.6547489558904922,
+          "ci_95_high": 0.6964019871617617
+        },
+        "no_ponder_carried": {
+          "mean": 79.76460980036298,
+          "nonzero_fraction": 0.9165154264972777,
+          "min": 0.0,
+          "p10": 7.0,
+          "p25": 24.0,
+          "p50": 47.0,
+          "p75": 92.0,
+          "p90": 172.10000000000036,
+          "max": 1465.0,
+          "bootstrap_mean": {
+            "estimate": 79.76460980036298,
+            "se": 4.556480088023901,
+            "ci_95_low": 71.28025250997295,
+            "ci_95_high": 88.98005463841528
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 671.1275862068966,
+          "nonzero_fraction": 0.677858439201452,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 864.0,
+          "p75": 943.0,
+          "p90": 1112.0,
+          "max": 3636.0,
+          "fraction_of_ponder_budget": 0.8389094827586208,
+          "bootstrap_mean": {
+            "estimate": 671.1275862068966,
+            "se": 10.45099579851414,
+            "ci_95_low": 650.4453249680226,
+            "ci_95_high": 691.6660790581342
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 324.0426497277677,
+          "nonzero_fraction": 0.9898366606170599,
+          "min": 0.0,
+          "p10": 86.0,
+          "p25": 134.0,
+          "p50": 221.0,
+          "p75": 399.0,
+          "p90": 677.1000000000004,
+          "max": 3174.0,
+          "fraction_of_ponder_budget": 0.40505331215970963,
+          "bootstrap_mean": {
+            "estimate": 324.0426497277677,
+            "se": 15.424391577869782,
+            "ci_95_low": 291.5816726545698,
+            "ci_95_high": 351.86390603169235
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -347.0849364791289,
+          "se": 12.408349450776083,
+          "ci_95_low": -371.7932163274037,
+          "ci_95_high": -323.6477834456024
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 591.3629764065336,
+          "se": 9.341715580275979,
+          "ci_95_low": 571.7231373013636,
+          "ci_95_high": 608.494848009776
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 244.2780399274047,
+          "se": 16.349141822143732,
+          "ci_95_low": 211.26626953321522,
+          "ci_95_high": 274.6706266534397
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 326.8573502722323,
+          "nonzero_fraction": 0.9994555353901996,
+          "min": 0.0,
+          "p10": 89.0,
+          "p25": 137.0,
+          "p50": 223.0,
+          "p75": 402.0,
+          "p90": 681.1000000000004,
+          "max": 3175.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 1.8702359346642468,
+          "p50": 1.0,
+          "p90": 3.0,
+          "rank_1_fraction": 0.7404718693284936,
+          "top_3_fraction": 0.9263157894736842
+        }
+      }
+    },
+    {
+      "name": "rl1_c32_self_jcsa_n2000_b2000",
+      "rules": "L0,P0,R1,E0",
+      "net_sha256": "1c3c0589885b65b38f1fb37bd219b41e552a178d2862f7218b4338816f4c0a37",
+      "self_simulations": 2000,
+      "ponder_simulations": 2000,
+      "trajectories": 20,
+      "best_move_matched_recorded_fraction": 0.7574061433447099,
+      "all_transitions": {
+        "transitions": 7325,
+        "pairs": 10,
+        "ponder_emitted": 7285,
+        "ponder_emission_rate": 0.9945392491467577,
+        "ponder_hits": 5296,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.7230034129692833,
+          "se": 0.011374011218810182,
+          "ci_95_low": 0.6983663443860425,
+          "ci_95_high": 0.7424263069919598
+        },
+        "no_ponder_carried": {
+          "mean": 199.04682593856654,
+          "nonzero_fraction": 0.941296928327645,
+          "min": 0.0,
+          "p10": 26.0,
+          "p25": 59.0,
+          "p50": 111.0,
+          "p75": 212.0,
+          "p90": 435.2000000000007,
+          "max": 3841.0,
+          "bootstrap_mean": {
+            "estimate": 199.04682593856654,
+            "se": 12.90671818777511,
+            "ci_95_low": 176.6737493103193,
+            "ci_95_high": 226.85342804425667
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 1776.0615699658704,
+          "nonzero_fraction": 0.7230034129692833,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 2156.0,
+          "p75": 2357.0,
+          "p90": 2818.0,
+          "max": 9726.0,
+          "fraction_of_ponder_budget": 0.8880307849829352,
+          "bootstrap_mean": {
+            "estimate": 1776.0615699658704,
+            "se": 38.18439649311662,
+            "ci_95_low": 1704.0827293176706,
+            "ci_95_high": 1853.696628891733
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 881.7706484641639,
+          "nonzero_fraction": 0.9923549488054607,
+          "min": 0.0,
+          "p10": 237.0,
+          "p25": 373.0,
+          "p50": 630.0,
+          "p75": 1093.0,
+          "p90": 1816.800000000001,
+          "max": 8969.0,
+          "fraction_of_ponder_budget": 0.44088532423208193,
+          "bootstrap_mean": {
+            "estimate": 881.7706484641639,
+            "se": 42.1280285867361,
+            "ci_95_low": 796.7768061985028,
+            "ci_95_high": 962.0157605933423
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -894.2909215017065,
+          "se": 21.512139596040704,
+          "ci_95_low": -935.9517098055259,
+          "ci_95_high": -853.413181916809
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 1577.0147440273038,
+          "se": 29.917901675726473,
+          "ci_95_low": 1514.8293567245591,
+          "ci_95_high": 1633.0628002181752
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 682.7238225255973,
+          "se": 40.005041182404206,
+          "ci_95_low": 597.5912435454293,
+          "ci_95_high": 753.9612364155244
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 888.6136518771331,
+          "nonzero_fraction": 1.0,
+          "min": 1.0,
+          "p10": 243.0,
+          "p25": 377.0,
+          "p50": 635.0,
+          "p75": 1105.0,
+          "p90": 1838.800000000001,
+          "max": 8970.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 1.4815017064846416,
+          "p50": 1.0,
+          "p90": 2.0,
+          "rank_1_fraction": 0.7826621160409556,
+          "top_3_fraction": 0.9554948805460751
+        }
+      },
+      "best_matched_transitions": {
+        "transitions": 5548,
+        "pairs": 10,
+        "ponder_emitted": 5509,
+        "ponder_emission_rate": 0.9929704397981255,
+        "ponder_hits": 4104,
+        "ponder_hit_rate_bootstrap": {
+          "estimate": 0.7397260273972602,
+          "se": 0.01287711775849914,
+          "ci_95_low": 0.7117560561027098,
+          "ci_95_high": 0.7613753719944385
+        },
+        "no_ponder_carried": {
+          "mean": 229.9785508291276,
+          "nonzero_fraction": 0.9443042537851478,
+          "min": 0.0,
+          "p10": 35.0,
+          "p25": 69.75,
+          "p50": 130.0,
+          "p75": 246.25,
+          "p90": 505.0,
+          "max": 3841.0,
+          "bootstrap_mean": {
+            "estimate": 229.9785508291276,
+            "se": 12.718733305966358,
+            "ci_95_low": 207.8337559565918,
+            "ci_95_high": 258.0704697886452
+          }
+        },
+        "predicted_ponder_carried": {
+          "mean": 1871.7262076423935,
+          "nonzero_fraction": 0.7397260273972602,
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p50": 2191.0,
+          "p75": 2435.0,
+          "p90": 2962.6000000000004,
+          "max": 9726.0,
+          "fraction_of_ponder_budget": 0.9358631038211968,
+          "bootstrap_mean": {
+            "estimate": 1871.7262076423935,
+            "se": 41.59686665542388,
+            "ci_95_low": 1786.7467519897914,
+            "ci_95_high": 1950.6461546391488
+          }
+        },
+        "opponent_ponder_carried": {
+          "mean": 931.8323720259554,
+          "nonzero_fraction": 0.9917087238644556,
+          "min": 0.0,
+          "p10": 242.0,
+          "p25": 383.0,
+          "p50": 654.0,
+          "p75": 1145.5,
+          "p90": 1959.0,
+          "max": 8969.0,
+          "fraction_of_ponder_budget": 0.4659161860129777,
+          "bootstrap_mean": {
+            "estimate": 931.8323720259554,
+            "se": 46.42171144962559,
+            "ci_95_low": 836.8060969047688,
+            "ci_95_high": 1017.6541862142943
+          }
+        },
+        "diff_opponent_minus_predicted": {
+          "estimate": -939.8938356164383,
+          "se": 16.994472582702308,
+          "ci_95_low": -972.8902848218423,
+          "ci_95_high": -907.3446660805668
+        },
+        "diff_predicted_minus_no_ponder": {
+          "estimate": 1641.747656813266,
+          "se": 33.899257272111704,
+          "ci_95_low": 1570.7534001232593,
+          "ci_95_high": 1700.7263620088356
+        },
+        "diff_opponent_minus_no_ponder": {
+          "estimate": 701.8538211968277,
+          "se": 40.82718088096809,
+          "ci_95_low": 618.881701529267,
+          "ci_95_high": 776.2191400880985
+        },
+        "opponent_tree_actual_move_visits": {
+          "mean": 939.246214852199,
+          "nonzero_fraction": 1.0,
+          "min": 1.0,
+          "p10": 248.0,
+          "p25": 388.0,
+          "p50": 660.0,
+          "p75": 1156.25,
+          "p90": 1965.3000000000002,
+          "max": 8970.0
+        },
+        "opponent_tree_actual_move_rank": {
+          "mean": 1.4657534246575343,
+          "p50": 1.0,
+          "p90": 2.0,
+          "rank_1_fraction": 0.7831651045421774,
+          "top_3_fraction": 0.9581831290555155
+        }
+      }
+    }
+  ]
+}
