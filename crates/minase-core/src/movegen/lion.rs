@@ -25,13 +25,38 @@ pub(super) fn generate_lion_double_and_jumps<const CAPTURES_ONLY: bool, const QU
     from: Square,
     output: &mut impl FnMut(Move),
 ) {
+    generate_lion_double_and_jumps_in::<CAPTURES_ONLY, QUIETS_ONLY, false>(
+        tables,
+        position,
+        color,
+        from,
+        Bitboard::FULL,
+        output,
+    );
+}
+
+pub(super) fn generate_lion_double_and_jumps_in<
+    const CAPTURES_ONLY: bool,
+    const QUIETS_ONLY: bool,
+    const RESTRICTED: bool,
+>(
+    tables: &AttackTables,
+    position: &Position,
+    color: Color,
+    from: Square,
+    allowed: Bitboard,
+    output: &mut impl FnMut(Move),
+) {
     let own = position.pieces_of(color);
     let enemy = position.pieces_of(color.opposite());
     let adjacent = tables.king_steps(from);
 
     for mid in adjacent & if QUIETS_ONLY { Bitboard::EMPTY } else { enemy } {
         let local = VirtualBoard::new(position, color, from).move_to(mid);
-        let second = tables.king_steps(mid) & !local.own;
+        let mut second = tables.king_steps(mid) & !local.own;
+        if RESTRICTED && !allowed.contains(mid) {
+            second &= allowed;
+        }
         for to in second {
             output(Move {
                 from,
@@ -49,7 +74,11 @@ pub(super) fn generate_lion_double_and_jumps<const CAPTURES_ONLY: bool, const QU
     } else {
         !own
     };
-    for to in tables.lion_jumps(from) & jump_destinations {
+    let mut jumps = tables.lion_jumps(from) & jump_destinations;
+    if RESTRICTED {
+        jumps &= allowed;
+    }
+    for to in jumps {
         output(Move {
             from,
             mid: None,
@@ -58,7 +87,10 @@ pub(super) fn generate_lion_double_and_jumps<const CAPTURES_ONLY: bool, const QU
         });
     }
 
-    if !CAPTURES_ONLY && !(adjacent & !position.occupied()).is_empty() {
+    if !CAPTURES_ONLY
+        && (!RESTRICTED || allowed.contains(from))
+        && !(adjacent & !position.occupied()).is_empty()
+    {
         output(Move {
             from,
             mid: None,

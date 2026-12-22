@@ -1,7 +1,7 @@
 //! 角鷹と飛鷲の2段階移動の生成。
 
 use crate::attacks::LionLikeProfile;
-use crate::board::{Square, step_square};
+use crate::board::{Bitboard, Square, step_square};
 use crate::mv::Move;
 use crate::piece::Color;
 use crate::position::Position;
@@ -25,8 +25,31 @@ pub(super) fn generate_lion_like_double_and_jumps<
     profile: LionLikeProfile,
     output: &mut impl FnMut(Move),
 ) {
+    generate_lion_like_double_and_jumps_in::<CAPTURES_ONLY, QUIETS_ONLY, false>(
+        position,
+        color,
+        from,
+        profile,
+        Bitboard::FULL,
+        output,
+    );
+}
+
+pub(super) fn generate_lion_like_double_and_jumps_in<
+    const CAPTURES_ONLY: bool,
+    const QUIETS_ONLY: bool,
+    const RESTRICTED: bool,
+>(
+    position: &Position,
+    color: Color,
+    from: Square,
+    profile: LionLikeProfile,
+    allowed: Bitboard,
+    output: &mut impl FnMut(Move),
+) {
     let own = position.pieces_of(color);
     let enemy = position.pieces_of(color.opposite());
+    let from_allowed = !RESTRICTED || allowed.contains(from);
     let mut can_jitto = false;
 
     for relative in profile.directions {
@@ -34,9 +57,11 @@ pub(super) fn generate_lion_like_double_and_jumps<
         let Some(first) = step_square(from, direction) else {
             continue;
         };
-        if !CAPTURES_ONLY && !position.occupied().contains(first) {
+        let mid_capture = !QUIETS_ONLY && enemy.contains(first);
+        let mid_allowed = !RESTRICTED || allowed.contains(first);
+        if !CAPTURES_ONLY && from_allowed && !position.occupied().contains(first) {
             can_jitto = true;
-        } else if !QUIETS_ONLY && enemy.contains(first) {
+        } else if mid_capture && (mid_allowed || from_allowed) {
             output(Move {
                 from,
                 mid: Some(first),
@@ -51,7 +76,9 @@ pub(super) fn generate_lion_like_double_and_jumps<
         if own.contains(second) {
             continue;
         }
-        if (!CAPTURES_ONLY || enemy.contains(second))
+        let to_allowed = !RESTRICTED || allowed.contains(second);
+        if to_allowed
+            && (!CAPTURES_ONLY || enemy.contains(second))
             && (!QUIETS_ONLY || !position.occupied().contains(second))
         {
             output(Move {
@@ -61,7 +88,7 @@ pub(super) fn generate_lion_like_double_and_jumps<
                 promote: false,
             });
         }
-        if !QUIETS_ONLY && enemy.contains(first) {
+        if mid_capture && (mid_allowed || to_allowed) {
             output(Move {
                 from,
                 mid: Some(first),

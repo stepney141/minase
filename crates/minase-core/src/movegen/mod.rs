@@ -19,7 +19,7 @@ pub use gives_check::CheckContext;
 pub use search_captures::{CaptureCache, CaptureCandidate, OrdinaryCapturer};
 
 use crate::attacks::{AttackTables, attack_tables};
-use crate::board::Square;
+use crate::board::{Bitboard, Square};
 use crate::mv::Move;
 use crate::piece::PieceKind;
 use crate::position::Position;
@@ -126,7 +126,61 @@ impl MoveGenerator {
     /// and [`Self::generate_quiets`] preserve the exact relative order of the corresponding moves
     /// in this sequence.
     pub fn generate_moves(&self, position: &Position, output: &mut Vec<Move>) {
-        generate::generate_moves::<false, false>(self, position, &mut Vec::new(), output);
+        generate::generate_moves::<false, false, false>(
+            self,
+            position,
+            Bitboard::FULL,
+            &mut Vec::new(),
+            output,
+        );
+    }
+
+    /// Appends the position-legal moves that capture all remaining opponent royals or give check.
+    ///
+    /// The appended moves preserve the order and uniqueness of [`Self::generate_moves`].
+    /// Check is defined by [`Position::gives_check`]. If the opponent has no royal pieces,
+    /// no moves are appended. `base_moves` is reusable scratch storage; its contents after
+    /// the call are unspecified.
+    pub fn generate_checking_moves(
+        &self,
+        position: &Position,
+        base_moves: &mut Vec<Move>,
+        output: &mut Vec<Move>,
+    ) {
+        let mover = position.side_to_move();
+        let royals = position.royal_pieces(mover.opposite());
+        if royals.is_empty() {
+            return;
+        }
+        let start = output.len();
+        let mut checks = CheckContext::default();
+        let dependencies = if royals.popcount() == 1 {
+            let royal = royals.lsb().expect("one royal must have a square");
+            let attacked = !position
+                .attackers_to_by(mover, royal, position.occupied())
+                .is_empty();
+            checks = CheckContext::with_royal_attack(royal, attacked);
+            // If the royal is not attacked, only changes in this set can create an attack.
+            (!attacked).then(|| self.tables.attack_dependencies(royal) | royals)
+        } else {
+            None
+        };
+        if let Some(dep) = dependencies {
+            generate::generate_moves::<false, false, true>(self, position, dep, base_moves, output);
+        } else {
+            generate::generate_moves::<false, false, false>(
+                self,
+                position,
+                Bitboard::FULL,
+                base_moves,
+                output,
+            );
+        }
+        output
+            .extract_if(start.., |&mut mv| {
+                !checks.check_after_move::<true>(position, self, mv, royals)
+            })
+            .for_each(|_| {});
     }
 
     /// `from`にある手番側の駒1枚の合法手を`output`へ追記する。
@@ -173,7 +227,13 @@ impl MoveGenerator {
         base_moves: &mut Vec<Move>,
         output: &mut Vec<Move>,
     ) {
-        generate::generate_moves::<true, false>(self, position, base_moves, output);
+        generate::generate_moves::<true, false, false>(
+            self,
+            position,
+            Bitboard::FULL,
+            base_moves,
+            output,
+        );
     }
 
     /// `from`にある手番側の駒1枚の捕獲を伴う合法手を`output`へ追記する。
@@ -211,8 +271,14 @@ impl MoveGenerator {
             "from must contain a side-to-move piece"
         );
         let kind = piece.kind().expect("board piece must have a valid kind");
-        generate::generate_piece_moves::<CAPTURES_ONLY, false>(
-            self, position, color, kind, from, base_moves, output,
+        generate::generate_piece_moves::<CAPTURES_ONLY, false, false>(
+            self,
+            position,
+            kind,
+            from,
+            Bitboard::FULL,
+            base_moves,
+            output,
         );
     }
 
@@ -230,7 +296,13 @@ impl MoveGenerator {
         base_moves: &mut Vec<Move>,
         output: &mut Vec<Move>,
     ) {
-        generate::generate_moves::<false, true>(self, position, base_moves, output);
+        generate::generate_moves::<false, true, false>(
+            self,
+            position,
+            Bitboard::FULL,
+            base_moves,
+            output,
+        );
     }
 
     /// Returns whether `candidate` is a position-legal move for the side to move in `position`.

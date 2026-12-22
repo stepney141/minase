@@ -1,7 +1,6 @@
 use std::collections::{HashMap, hash_map::Entry};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 
-use minase_core::movegen::CheckContext;
 use minase_core::position::Undo;
 use minase_core::rules::MoveRules;
 use minase_core::{
@@ -504,7 +503,8 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         let attacking = position.side_to_move() == self.attacker;
         let royal_capture = if attacking {
             moves.clear();
-            self.generator.generate_moves(position, moves);
+            self.generator
+                .generate_checking_moves(position, self.captures, moves);
             moves
                 .iter()
                 .copied()
@@ -533,7 +533,6 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             children: Vec::new(),
             excluded_path_repetition: None,
         };
-        let mut checks = CheckContext::default();
         let mut all_non_escaping = true;
         let remaining = self.max_ply - ply;
         let threat = if attacking {
@@ -542,9 +541,6 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             RoyalThreat::new(position)
         };
         for &mv in moves.iter() {
-            if attacking && !checks.gives_check(position, &self.generator, mv) {
-                continue;
-            }
             let undo = position.make_move_unchecked(mv, self.rules.moves);
             let repeat = self.repeat(position).filter(|repeat| {
                 // In bounded R1 search an attack that returns along the path is

@@ -5,8 +5,10 @@ use super::control::{
     capture_targets_without_special, piece_control_without_special, special_step_destinations,
 };
 use super::expand::{promoting_variant, push_with_promotion};
-use super::lion::generate_lion_double_and_jumps;
-use super::lion_like::generate_lion_like_double_and_jumps;
+use super::lion::{generate_lion_double_and_jumps, generate_lion_double_and_jumps_in};
+use super::lion_like::{
+    generate_lion_like_double_and_jumps, generate_lion_like_double_and_jumps_in,
+};
 use crate::attacks::{SpecialMovement, movement_profile, movement_profile_data};
 use crate::board::{Bitboard, Square};
 use crate::mv::Move;
@@ -17,29 +19,39 @@ use crate::promotion::PromotionChoice;
 /// 手番側の全駒について合法手を生成する。
 /// 走査と出力の順序は[`MoveGenerator::generate_moves`]に従い、
 /// 捕獲限定と非捕獲限定でも該当する手の相対順序を保つ。
-pub(super) fn generate_moves<const CAPTURES_ONLY: bool, const QUIETS_ONLY: bool>(
+pub(super) fn generate_moves<
+    const CAPTURES_ONLY: bool,
+    const QUIETS_ONLY: bool,
+    const RESTRICTED: bool,
+>(
     generator: &MoveGenerator,
     position: &Position,
+    dep: Bitboard,
     base_moves: &mut Vec<Move>,
     output: &mut Vec<Move>,
 ) {
     let color = position.side_to_move();
     for kind in PieceKind::ALL {
         let origins = if matches!(kind, PieceKind::Pawn | PieceKind::GoBetween)
-            && (CAPTURES_ONLY || QUIETS_ONLY)
+            && (CAPTURES_ONLY || QUIETS_ONLY || RESTRICTED)
         {
-            let destinations = if CAPTURES_ONLY {
-                position.pieces_of(color.opposite())
+            if RESTRICTED {
+                let in_dep = position.pieces_of_kind(color, kind) & dep;
+                in_dep | single_step_origins(position, kind, dep & !position.pieces_of(color))
             } else {
-                !position.occupied()
-            };
-            single_step_origins(position, kind, destinations)
+                let destinations = if CAPTURES_ONLY {
+                    position.pieces_of(color.opposite())
+                } else {
+                    !position.occupied()
+                };
+                single_step_origins(position, kind, destinations)
+            }
         } else {
             position.pieces_of_kind(color, kind)
         };
         for from in origins {
-            generate_piece_moves::<CAPTURES_ONLY, QUIETS_ONLY>(
-                generator, position, color, kind, from, base_moves, output,
+            generate_piece_moves::<CAPTURES_ONLY, QUIETS_ONLY, RESTRICTED>(
+                generator, position, kind, from, dep, base_moves, output,
             );
         }
     }
@@ -67,21 +79,38 @@ pub(super) fn single_step_origins(
 
 /// 指定した1枚の駒について合法手を生成する。
 /// [`MoveGenerator::generate_moves`]の駒ごとの順序で基本の着手を作り、成りを展開する。
-pub(super) fn generate_piece_moves<const CAPTURES_ONLY: bool, const QUIETS_ONLY: bool>(
+pub(super) fn generate_piece_moves<
+    const CAPTURES_ONLY: bool,
+    const QUIETS_ONLY: bool,
+    const RESTRICTED: bool,
+>(
     generator: &MoveGenerator,
     position: &Position,
-    color: Color,
     kind: PieceKind,
     from: Square,
+    dep: Bitboard,
     base_moves: &mut Vec<Move>,
     output: &mut Vec<Move>,
 ) {
     base_moves.clear();
+    let color = position.side_to_move();
     if QUIETS_ONLY {
         generate_piece_quiets(generator, position, color, kind, from, output);
         return;
     }
-    let profile = movement_profile_data(movement_profile(kind));
+    let id = movement_profile(kind);
+    let profile = movement_profile_data(id);
+    // 依存範囲内の駒は移動元が空くだけでも王手を作れるため、到達升を制限しない。
+    let allowed = if RESTRICTED && !dep.contains(from) {
+        if profile.special == SpecialMovement::None
+            && !generator.tables().reach(color, id, from).intersects(dep)
+        {
+            return;
+        }
+        dep
+    } else {
+        Bitboard::FULL
+    };
     let own = position.pieces_of(color);
     let enemy = position.pieces_of(color.opposite());
     let destinations = if CAPTURES_ONLY { enemy } else { !own };
@@ -99,7 +128,8 @@ pub(super) fn generate_piece_moves<const CAPTURES_ONLY: bool, const QUIETS_ONLY:
     };
     let step_destinations = (ordinary
         | special_step_destinations(generator.tables(), color, from, profile.special))
-        & destinations;
+        & destinations
+        & allowed;
     for to in step_destinations {
         base_moves.push(Move {
             from,
@@ -112,20 +142,22 @@ pub(super) fn generate_piece_moves<const CAPTURES_ONLY: bool, const QUIETS_ONLY:
     match profile.special {
         SpecialMovement::None => {}
         SpecialMovement::Lion => {
-            generate_lion_double_and_jumps::<CAPTURES_ONLY, QUIETS_ONLY>(
+            generate_lion_double_and_jumps_in::<CAPTURES_ONLY, QUIETS_ONLY, RESTRICTED>(
                 generator.tables(),
                 position,
                 color,
                 from,
+                allowed,
                 &mut |mv| base_moves.push(mv),
             );
         }
         SpecialMovement::LionLike(profile) => {
-            generate_lion_like_double_and_jumps::<CAPTURES_ONLY, QUIETS_ONLY>(
+            generate_lion_like_double_and_jumps_in::<CAPTURES_ONLY, QUIETS_ONLY, RESTRICTED>(
                 position,
                 color,
                 from,
                 profile,
+                allowed,
                 &mut |mv| base_moves.push(mv),
             );
         }

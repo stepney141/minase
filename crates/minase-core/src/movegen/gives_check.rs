@@ -64,6 +64,18 @@ pub struct CheckContext {
 }
 
 impl CheckContext {
+    pub(super) fn with_royal_attack(royal: Square, attacked: bool) -> Self {
+        let known_royals = Bitboard::from_square(royal);
+        Self {
+            known_royals,
+            attacked_royals: if attacked {
+                known_royals
+            } else {
+                Bitboard::EMPTY
+            },
+        }
+    }
+
     // 固定利きと特殊移動は5×5近傍、走りの遮蔽は8方向の利き線の中だけに依存するので、
     // 移動元・経由捕獲升・到達升がその和集合の外なら、着手前の逆引きの結果を再利用できる。
     /// Evaluates the same check predicate as [`Position::gives_check`], reusing cached pre-move
@@ -81,15 +93,26 @@ impl CheckContext {
         generator: &MoveGenerator,
         mv: Move,
     ) -> bool {
+        let royals = position.royal_pieces(position.side_to_move().opposite());
+        self.check_after_move::<false>(position, generator, mv, royals)
+    }
+
+    // 王手専用生成の呼び出し元は、着手前に相手の王駒が1枚以上あることを保証する。
+    pub(super) fn check_after_move<const INCLUDE_ROYAL_CAPTURE: bool>(
+        &mut self,
+        position: &Position,
+        generator: &MoveGenerator,
+        mv: Move,
+        mut remaining_royals: Bitboard,
+    ) -> bool {
         let mover = position.side_to_move();
         let captured = position.captured_squares(mv);
-        let mut remaining_royals = position.royal_pieces(mover.opposite());
         for square in captured.into_iter().flatten() {
             remaining_royals.clear(square);
         }
 
         match remaining_royals.popcount() {
-            0 => false,
+            0 => INCLUDE_ROYAL_CAPTURE,
             1 => {
                 let royal = remaining_royals
                     .lsb()
