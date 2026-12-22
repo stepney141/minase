@@ -31,7 +31,7 @@
 下界表を $H/4$ のまま保って記録表を広げない案は、下界表の後半の面が全条件で未使用のまま残る一方で第60図の詰み検証が終わらないため採らなかった。
 
 さらに下界表を $7H/32$ に調整して残り $H/32$ を探索核の補助表（SNDAの親局面の表やbase/twin方式の反証の表）へ割り当てる案も試したが、補助表を使う候補はいずれも単独測定で基準版の達成段階を失って不採用となった。
-そのため、下界表を $H/8$ へ減らして空けた $H/8$ はすべて記録表へ割り当てる構成を採った（[不採用とした詰み探索手法のADR](do-not-adopt-tree-altering-df-pn-variants-solved-slot-height-replacement-or-check-only-attack-generation.md)）。
+そのため、下界表を $H/8$ へ減らして空けた $H/8$ はすべて記録表へ割り当てる構成を採った（[王手専用生成と不採用手法のADR](generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md)）。
 
 ## 結果
 

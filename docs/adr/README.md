@@ -212,7 +212,8 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月22日 [長編の最短手数の分岐ごとの証明は、証明書を残す製品の外の道具で行い、製品の詰み探索には入れない](keep-per-branch-shortest-mate-certificates-in-a-tool-outside-the-product.md)
 - 2026年12月23日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、置換表の16分の3の記録表による反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)
 - 2026年12月23日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を置換表の8分の1の2面下界表に記録して再利用する](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)
-- 2026年12月23日 [詰み探索では探索木を変えるdf-pnの派生手法、確定スロットの高さ置換、および王手専用生成を採らない](do-not-adopt-tree-altering-df-pn-variants-solved-slot-height-replacement-or-check-only-attack-generation.md)
+- 2026年12月23日 [詰み探索では探索木を変えるdf-pnの派生手法、確定スロットの高さ置換、および王手専用生成を採らない](archive/do-not-adopt-tree-altering-df-pn-variants-solved-slot-height-replacement-or-check-only-attack-generation.md)（置き換え済み）
+- 2026年12月23日 [詰み探索の攻め方の節点展開では王駒の依存範囲で絞った王手専用生成を使い、探索木を変えるdf-pnの派生手法と確定スロットの高さ置換は採らない](generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md)
 
 ### 評価関数と教師データ
 

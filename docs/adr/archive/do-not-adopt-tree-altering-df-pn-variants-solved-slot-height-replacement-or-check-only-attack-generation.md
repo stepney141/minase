@@ -2,15 +2,15 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月23日。
+置き換え済み。決定日は2026年12月23日。[詰み探索の攻め方の節点展開では王駒の依存範囲で絞った王手専用生成を使い、探索木を変えるdf-pnの派生手法と確定スロットの高さ置換は採らない](../generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md)によって置き換えられた。
 
 ## コンテキスト
 
-詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、未展開の子の初期値を $(1, 1)$ とし、子へ渡す最小側の閾値に余裕を持たせた深さ優先証明数探索（df-pn）を行う（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
+詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、未展開の子の初期値を $(1, 1)$ とし、子へ渡す最小側の閾値に余裕を持たせた深さ優先証明数探索（df-pn）を行う（[探索核のADR](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
 攻め方の節点の展開では、`MoveGenerator::generate_moves`で手番側の全合法手を生成してから、相手に残る王駒をすべて取る手と`CheckContext::gives_check`で王手と判定された手だけを残す。
 
-[2026年12月21日の未採用技法の監査](../audits/mate-search-unadopted-techniques-2026-12-21.md)が挙げた詰将棋ソルバの定番手法のうち未試作の10手法（19候補）について、[未試作の定番手法10件を単独で測る設計書](../plans/archived/mate-search-untried-techniques.md)に基づき、事前の発動診断（[基準の測定と発動の診断](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)）と基準コミットからの単独測定（[候補を単独で比べた測定](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-candidates.md)）を行った。
-そのうち検証器の記録表を広げて下界表を縮める変更（候補6a）は単独で採用条件を満たし、記録表の拡大を[検証器と記録表のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)に、下界表の縮小を[不詰の戻り枝と下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)にそれぞれ記録した。
+[2026年12月21日の未採用技法の監査](../../audits/mate-search-unadopted-techniques-2026-12-21.md)が挙げた詰将棋ソルバの定番手法のうち未試作の10手法（19候補）について、[未試作の定番手法10件を単独で測る設計書](../../plans/archived/mate-search-untried-techniques.md)に基づき、事前の発動診断（[基準の測定と発動の診断](../../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)）と基準コミットからの単独測定（[候補を単独で比べた測定](../../measurements/mate-search-untried-techniques/mate-search-untried-techniques-candidates.md)）を行った。
+そのうち検証器の記録表を広げて下界表を縮める変更（候補6a）は単独で採用条件を満たし、記録表の拡大を[検証器と記録表のADR](../verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)に、下界表の縮小を[不詰の戻り枝と下界表のADR](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)にそれぞれ記録した。
 
 一方、攻め方の節点の展開では、事前の発動診断（フェーズ0）の計測で着手生成と王手判定の合計が探索時間の18.30%を占めていたため、受け方の王駒が1枚かつ未攻撃の局面で王駒の攻撃依存範囲により非王手の生成を省く王手専用生成（候補4）も実装して測定した。
 
@@ -20,7 +20,7 @@
 
 ## 検討した代案
 
-診断または単独測定で退けた各手法と、その根拠は次のとおりである（数値の詳細は[基準の測定と発動の診断](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)および[候補を単独で比べた測定](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-candidates.md)にある）。
+診断または単独測定で退けた各手法と、その根拠は次のとおりである（数値の詳細は[基準の測定と発動の診断](../../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)および[候補を単独で比べた測定](../../measurements/mate-search-untried-techniques/mate-search-untried-techniques-candidates.md)にある）。
 以下の「段階」は各問題で到達した解決の進度（検証済みの結論、最短手数の確定、本手順の復元、および余詰の判定）を指し、置換表の確保バイト数を $H$ と表す。実験条件の記号（C2、M、D、S・B・T、NS、TAIL、MSなど）と交互測定におけるばらつき幅の定義は上記の測定記録にある。
 
 1. 受け方の王駒が1枚かつ未攻撃の局面で、王駒の攻撃依存範囲（`AttackTables::attack_dependencies`）に基づき王手になり得る手だけを生成する王手専用生成（候補4）は、全15条件のうち訪問数打ち切り全10条件（1,862試行）と時間制限条件S・B・Tで探索統計および返却手順が基準と完全に一致した。静穏状態での古典作品集121問（条件M）の5回交互測定でも、探索時間の中央値を624.06秒から605.92秒へ18.14秒短縮した（基準側のばらつき幅3.63秒）。しかし単相化（`const RESTRICTED: bool`）で増えた機械語領域の読み込みと作業配列の初期化により、最大常駐メモリの中央値が1,334.0 MiBから1,335.1 MiBへ1,144 KiB増えて基準側のばらつき幅（608 KiB）を超えた（記録表拡大の上に重ねた比較でも時間は627.27秒から609.75秒へ17.53秒短縮した一方、最大常駐メモリが1,088 KiB増えて直前のばらつき幅292 KiBを超えた）。時間の改善量がばらつき幅を超え、かつ最大常駐メモリの悪化がばらつき幅以内であるという設計書の採用条件を満たさなかったため棄却した。
@@ -31,7 +31,7 @@
 6. 最短手数の確定工程で上界手順の末端から根へ探索核だけの予備照会を出す後退証明（候補7）は、訪問数打ち切り全10条件と条件MSで段階の獲得がなかったため棄却した。診断ビルドでの計数により、第12図では後退証明で不詰になった135件の照会のうち127件が、第20図では6件のすべてが手順上のより浅い先祖への反復に依存して置換表に下界を保存できず、保存できた少数の深い下界にも根からの照会が1度も到達していないことが判明した。
 7. 親局面の表（$H/32$）で32段以内の合流を検出して最大値集計するSNDA（候補8）、作業スロットの14ビットに最小距離を持って閉路で閾値を引き上げるTCA（候補9a）、および両者を重ねた組は、いずれも条件C2で既存の検証済み段階を失い、条件Mの最短手数確定までの訪問数も99.29%から155.01%となり十分な改善が得られなかったため棄却した（表領域を割いた分だけ下界表を $7H/32$ に縮めた対照版は基準と全問一致しており、段階の喪失は手法自体の探索順変化による）。
 8. 反復依存の不詰を反証の表（$H/32$）に最大2応手（baseとtwin）つきで記録し、別経路での初訪時に最大256訪問でたどり直す案（候補9b）は、たどり直しの訪問消費と探索順の変化により条件Mで訪問数が103.01%へ増え、問題`sm48`の余詰判定を失ったため棄却した。
-9. 確定スロットが満杯の組で高さ最小の確定スロットを置き換える案（SmallTreeReplacement、候補10c）は、置換表16 MiBの条件Dで問題`kh01`の保存失敗151,546回を0回にしたものの未解決のまま変わらず、全条件で新たな獲得がなかったため不採用とした（確定スロットに最善手を保存する候補10aは[検証器と記録表のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)の検討した代案に記録した）。
+9. 確定スロットが満杯の組で高さ最小の確定スロットを置き換える案（SmallTreeReplacement、候補10c）は、置換表16 MiBの条件Dで問題`kh01`の保存失敗151,546回を0回にしたものの未解決のまま変わらず、全条件で新たな獲得がなかったため不採用とした（確定スロットに最善手を保存する候補10aは[検証器と記録表のADR](../verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)の検討した代案に記録した）。
 
 ## 結果
 
