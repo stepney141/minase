@@ -1,0 +1,6 @@
+id,hash_mib,visits_budget,seeded_positions,root_lower_hits,query_budget_hits,path_dep_unsaved
+matenro_diag,256,30000000,5,0,0,0
+tumechu12,1024,200000000,8,0,2,127
+tumechu20,1024,200000000,0,0,0,6
+matenro_tail2401,1024,100000000,0,0,0,0
+matenro_tail1601,1024,100000000,0,0,0,0

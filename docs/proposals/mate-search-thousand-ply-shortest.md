@@ -128,7 +128,7 @@ minaseの規則ライブラリ`minase-core`でこの全件を再検査した記�
 
 適用は、反復規則が`R1`で、根の局面より前に着手の履歴がない照会に限る。
 この条件のもとでは、攻め方の終局しない着手がすべて王手なので、反復の裁定は攻め方の負けか引き分けにしかならず、集合の中の巡回は受け方の逃れになる。
-この範囲は、現在の検証器が経路上の局面へ戻る手を打ち切る範囲（[戻る手と下界表のADR](../adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)）と同じである。
+この範囲は、現在の検証器が経路上の局面へ戻る手を打ち切る範囲（[戻る手と下界表のADR](../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)）と同じである。
 範囲の外（反復規則`R2`と`R3`、根より前に履歴がある照会）では、現在の工程2をそのまま使う。
 
 探索核の結論を審判で確かめてから返す、という現在の構成は変えない。

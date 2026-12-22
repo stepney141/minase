@@ -1,0 +1,37 @@
+{
+  "passed": true,
+  "include_cond_d": false,
+  "failures": [],
+  "improvements": [
+    {
+      "condition": "NS",
+      "problem": "tumechu60@1024MiB",
+      "gained": [
+        "exists"
+      ],
+      "verified": "mate"
+    }
+  ],
+  "cond_m": {
+    "base_visits_s": 72903253,
+    "candidate_visits_s": 73055008,
+    "ratio_visits_s": 1.0020815943562902,
+    "passes_visits_s": false,
+    "base_visits_l": 78362608,
+    "candidate_visits_l": 78497367,
+    "ratio_visits_l": 1.0017196849803671,
+    "passes_visits_l": false,
+    "within_105_visits_l": true,
+    "base_total_visits": 203376277,
+    "candidate_total_visits": 203491829,
+    "base_cooks_visits": 125013669,
+    "candidate_cooks_visits": 124994462,
+    "delta_cooks_visits": -19207,
+    "base_cooks_stage_us": 432307487,
+    "candidate_cooks_stage_us": 424353891,
+    "delta_cooks_stage_us": -7953596,
+    "same_main_line_and_cooks": true,
+    "same_main_line_and_cook_lines": true
+  },
+  "adopt_for_solving": true
+}

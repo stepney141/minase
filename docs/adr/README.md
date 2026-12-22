@@ -201,8 +201,8 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月14日 [詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)
 - 2026年12月14日 [開始局面からの着手履歴を持たない反復規則R1の上限なし詰み検証では、現在の経路上の局面へ戻る攻め方の既知候補を展開しない](skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)
 - 2026年12月14日 [詰み探索の16バイト専用置換表を4連想・50ビット照合キー・14ビット世代管理とし、確定値の手数と14ビットの打ち切り残り手数を記録する](archive/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)（置き換え済み）
-- 2026年12月15日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)
-- 2026年12月16日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)
+- 2026年12月15日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)（置き換え済み）
+- 2026年12月16日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)（置き換え済み）
 - 2026年12月16日 [詰み探索の16バイト専用置換表は、局面キーで決まる4連想の組に、詰みの上界と不詰の下界をまとめた確定スロットと、残り手数ごとの作業スロットを置く](archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)（置き換え済み）
 - 2026年12月16日 [詰み探索の探索核は、反復キーをそのままハッシュ値に使う経路表に各局面の初回出現の深さを持たせ、節点の不詰が依存する閉路がその節点以下で閉じる場合に、反復への依存を解消して置換表へ保存する](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)
 - 2026年12月16日 [最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、および検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)
@@ -210,6 +210,9 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月20日 [最短の詰み手数の下界を、別の王手ごとの逃れの集合では証明しない](do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)
 - 2026年12月20日 [詰み探索は、王駒を取れる駒の根拠を応手のあいだで使い回し、局面と審判を進めて戻し、記録表は圧縮しない](reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)
 - 2026年12月22日 [長編の最短手数の分岐ごとの証明は、証明書を残す製品の外の道具で行い、製品の詰み探索には入れない](keep-per-branch-shortest-mate-certificates-in-a-tool-outside-the-product.md)
+- 2026年12月23日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、置換表の16分の3の記録表による反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)
+- 2026年12月23日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を置換表の8分の1の2面下界表に記録して再利用する](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)
+- 2026年12月23日 [詰み探索では探索木を変えるdf-pnの派生手法、確定スロットの高さ置換、および王手専用生成を採らない](do-not-adopt-tree-altering-df-pn-variants-solved-slot-height-replacement-or-check-only-attack-generation.md)
 
 ### 評価関数と教師データ
 

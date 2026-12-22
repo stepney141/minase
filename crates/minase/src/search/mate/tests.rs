@@ -286,6 +286,65 @@ fn capacity_rounds_down_to_power_of_two_entries() {
 }
 
 #[test]
+fn one_mib_solver_respects_table_budget_shares_and_total() {
+    let solver = MateSolver::new(1).unwrap();
+    let bytes = solver.table.reserved_bytes_for_test();
+    assert_eq!(bytes, 1024 * 1024);
+
+    let expected_reuse = ReuseTable::with_budget(3 * bytes / 16).unwrap();
+    let expected_lower_bound = LowerBoundTable::with_budget(bytes / 8).unwrap();
+    let (reuse_records, reuse_bytes) = solver.reuse.capacity_for_test();
+    let (lower_bound_records, lower_bound_bytes) = solver.lower_bound.capacity_for_test();
+    assert_eq!(
+        (reuse_records, lower_bound_records),
+        (
+            expected_reuse.capacity_for_test().0,
+            expected_lower_bound.capacity_for_test().0,
+        ),
+    );
+
+    let total = bytes + reuse_bytes + lower_bound_bytes;
+    let limit = 21 * bytes / 16;
+    assert!(total <= limit, "reserved {total} bytes, limit is {limit}");
+}
+
+#[test]
+fn one_mib_solver_reuse_table_keeps_983_records_and_refuses_more() {
+    let mut solver = MateSolver::new(1).unwrap();
+    let game = internal_fixture("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let position = game.position();
+
+    for key in 0..=983 {
+        solver.reuse.insert(key, position, 5, None);
+    }
+    assert_eq!(
+        solver.reuse.lookup(982, position),
+        reuse::Lookup::Match {
+            remaining_plies: 5,
+            next_move: None,
+        },
+    );
+    assert_eq!(solver.reuse.lookup(983, position), reuse::Lookup::Miss);
+}
+
+#[test]
+fn one_mib_solver_lower_bound_table_retains_two_faces_of_546_records() {
+    let mut solver = MateSolver::new(1).unwrap();
+    let game = internal_fixture("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let position = game.position();
+    let bound = lower_bound::Guarantee::Finite(5);
+
+    for key in 0..1092 {
+        solver.lower_bound.insert(key, position, bound);
+    }
+    assert_eq!(solver.lower_bound.lookup(0, position), Some(bound));
+
+    solver.lower_bound.insert(1092, position, bound);
+    assert_eq!(solver.lower_bound.lookup(0, position), None);
+    assert_eq!(solver.lower_bound.lookup(546, position), Some(bound));
+}
+
+#[test]
 fn ply_limit_is_checked_before_game_status() {
     let mut game = Game::new(Rules::JCSA);
     game.agree_draw().unwrap();

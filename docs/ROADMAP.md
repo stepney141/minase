@@ -196,7 +196,7 @@
 | AlphaZero型探索のネットの学習に残り手数ヘッドを補助目標として足して比べる | [plans/zero-moves-left-head.md](plans/zero-moves-left-head.md) | 待機中 | |
 | 対局用MCTSで、ネットが予測した価値の誤差に応じて葉の評価に重みを付ける | [plans/mcts-uncertainty-weighting.md](plans/mcts-uncertainty-weighting.md) | 起案 | |
 | lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合 | [plans/archived/lishogi-bot-bridge.md](plans/archived/lishogi-bot-bridge.md) | 完了（採用） | 2026年12月21日 |
-| 詰み探索に未試作の定番手法10件を単独で測り、通ったものを重ねる | [plans/mate-search-untried-techniques.md](plans/mate-search-untried-techniques.md) | 起案 | |
+| 詰み探索に未試作の定番手法10件を単独で測り、通ったものを重ねる | [plans/archived/mate-search-untried-techniques.md](plans/archived/mate-search-untried-techniques.md) | 完了（一部不採用） | 2026年12月23日 |
 
 ## 現在地
 
@@ -285,7 +285,6 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [詰み探索に未試作の定番手法10件を試す計画](plans/mate-search-untried-techniques.md)は2026年12月22日に起案した段階であり、利用者の着手指示を待っている。詰み探索は、深さ優先の証明数探索（df-pn）で詰みまたは不詰の候補を出す探索核と、その候補を対局規則の審判で1手ずつ再生して確かめる検証器からなる。計画の対象は、詰将棋ソルバの定番手法のうち未試作の10手法（df-pn+とdeep df-pn、手種ごとの最大値近似、遅延展開、攻め方の王手専用生成、攻め方の節点での1手詰めと3手詰めの判定、検証器の記録表の拡大と回収、末端からの後退証明、合流を検出するSNDA、閉路に対処するTCAとbase/twin方式、および置換表の入れ替えと最善手の保存）であり、これを1つずつ測れる19件の候補に分ける。最初のフェーズ0で、各候補が働く場面の数を診断用のビルドで数えて、基準に届かない候補を見送る。残りの候補は、解ける問題、訪問数、および時間を1件ずつ現行版と比べ、採用の条件を満たしたものだけを重ねる。置換表の1件16バイトの構造は変えない。着手の前提になる未完了の計画はない。フェーズ0の後に、診断で見送った候補と計算時間の見込みを利用者へ示し、その後の測定を実行する指示を受ける。
 
 ### 合法手生成と対局ハーネス
 

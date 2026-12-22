@@ -6,6 +6,19 @@ use minase_core::{
 use super::*;
 
 impl LowerBoundTable {
+    pub(in crate::search::mate) fn capacity_for_test(&self) -> (usize, usize) {
+        let bytes = self
+            .faces
+            .iter()
+            .map(|face| {
+                face.records.capacity() * size_of::<Record>()
+                    + face.slots.capacity() * size_of::<u32>()
+                    + face.pieces.capacity() * size_of::<PieceCode>()
+            })
+            .sum();
+        (self.max_records, bytes)
+    }
+
     pub(in crate::search::mate) fn for_test(records: usize, pieces: usize) -> Self {
         Self::reserve(records, pieces).unwrap()
     }

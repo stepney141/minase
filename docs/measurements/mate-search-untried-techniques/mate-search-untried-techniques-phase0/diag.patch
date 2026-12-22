@@ -1,0 +1,2214 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index c4d1856c..2076125d 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -11,7 +11,7 @@ use minase_core::{
+ 
+ use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
+ use super::verifier::{Advice, Claim, Research, Work};
+-use super::{MateReason, ReuseTable};
++use super::{MateReason, ReuseTable, diag};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ mod defense;
+@@ -109,6 +109,14 @@ impl Report {
+     pub(super) fn used_max_ply_cutoff(&self) -> bool {
+         self.value.dependencies.cutoff
+     }
++
++    fn diag_closes_attack(&self) -> bool {
++        match self.claim() {
++            Some(Claim::Proof) => true,
++            Some(Claim::Disproof) => !self.value.dependencies.is_path_dependent(),
++            None => false,
++        }
++    }
+ }
+ 
+ struct Child {
+@@ -129,6 +137,155 @@ enum Step {
+     Descend(usize, Numbers),
+ }
+ 
++type Stack = Vec<(Frame, Option<(usize, Undo)>)>;
++
++struct FrameProbe {
++    children: Vec<diag::Child>,
++    first_step_groups: Option<(bool, bool)>,
++    first_no_escape: bool,
++    branch_start: u32,
++}
++
++impl FrameProbe {
++    fn new(frame: &Frame, children: Vec<diag::Child>, first_no_escape: bool) -> Self {
++        let mut pairs = false;
++        let mut pairs_outside_2b = false;
++        let interpositions = frame
++            .children
++            .iter()
++            .zip(&children)
++            .filter(|(child, info)| info.interposes && child.value.numbers.claim().is_none())
++            .take(2)
++            .count();
++        // The generator puts each promoted move immediately after its unpromoted variant.
++        // Expansion filters the list but never reorders it.
++        for (pair, info) in frame.children.windows(2).zip(children.windows(2)) {
++            if diag::promo_pair(pair[0].mv, pair[1].mv)
++                && pair
++                    .iter()
++                    .all(|child| child.value.numbers.claim().is_none())
++            {
++                pairs = true;
++                pairs_outside_2b |= info.iter().all(|child| !child.interposes);
++            }
++        }
++        let interpose = interpositions >= 2;
++        diag::with(|p| {
++            p.promo_pair_at_expand += u64::from(pairs);
++            p.promo_pair_excl_2b += u64::from(pairs_outside_2b);
++            p.interpose_at_expand += u64::from(interpose);
++        });
++        Self {
++            children,
++            first_step_groups: (pairs || interpose).then_some((pairs, interpose)),
++            first_no_escape,
++            branch_start: 0,
++        }
++    }
++
++    fn first_step(&mut self, step: &Step) {
++        if let Some((promo, interpose)) = self.first_step_groups.take()
++            && !matches!(step, Step::Finished(report) if report.first_move.is_some())
++        {
++            diag::with(|p| {
++                p.promo_pair_active_step += u64::from(promo);
++                p.interpose_active_step += u64::from(interpose);
++            });
++        }
++    }
++
++    fn finished(&self, frame: &Frame, report: &Report) {
++        diag::with(|p| {
++            if self.first_no_escape && report.claim() == Some(Claim::Proof) {
++                p.closed_no_escape(frame.key);
++            }
++            let mut witness = None;
++            if let Some(mv) = report.first_move {
++                for (child, info) in frame.children.iter().zip(&self.children) {
++                    let won = child.mv == mv;
++                    if won {
++                        witness = Some((mv, info.key));
++                    }
++                    if info.absent {
++                        p.features(frame.attacking, child.mv, *info, won);
++                    }
++                }
++            }
++            if frame.attacking && report.diag_closes_attack() {
++                p.solved_attack(frame.key, witness);
++            }
++        });
++    }
++}
++
++fn diag_incoming(stack: &Stack, index: Option<usize>) -> Option<(u64, Move)> {
++    let (frame, _) = stack.last()?;
++    Some((frame.key, frame.children[index?].mv))
++}
++
++fn diag_child_index(stack: &Stack, depth: usize, incoming: usize) -> usize {
++    stack
++        .get(depth + 1)
++        .and_then(|(_, edge)| edge.as_ref())
++        .map_or(incoming, |(index, _)| *index)
++}
++
++fn diag_interrupted(stack: &Stack, frames: &[FrameProbe], incoming: usize) {
++    diag::with(|probe| {
++        for (depth, ((frame, _), frame_probe)) in stack.iter().zip(frames).enumerate() {
++            if frame.attacking {
++                let index = diag_child_index(stack, depth, incoming);
++                probe.returned_branch(
++                    frame.key,
++                    frame.children[index].mv,
++                    frame_probe.branch_start,
++                );
++            }
++        }
++    });
++}
++
++fn diag_confluence(table: &Table, key: u64, stack: &Stack, frames: &[FrameProbe], incoming: usize) {
++    let Some((mut ancestor, mut branch)) = table.diag_parent(key) else {
++        return;
++    };
++    if stack
++        .last()
++        .is_some_and(|(parent, _)| parent.key == ancestor)
++    {
++        return;
++    }
++    let mut seen = [0; 32];
++    for i in 0..seen.len() {
++        if seen[..i].contains(&ancestor) {
++            return;
++        }
++        seen[i] = ancestor;
++        if let Some(depth) = stack.iter().rposition(|(frame, _)| frame.key == ancestor) {
++            let frame = &stack[depth].0;
++            let live = diag_child_index(stack, depth, incoming);
++            if let Some(other) = frame.children.iter().position(|child| child.mv == branch)
++                && live != other
++                && frame.children[live].value.numbers.claim().is_none()
++                && frame.children[other].value.numbers.claim().is_none()
++            {
++                let a = frames[depth].children[live].interposes;
++                let b = frames[depth].children[other].interposes;
++                let paired = !a && !b && diag::promo_pair(frame.children[live].mv, branch);
++                diag::with(|p| {
++                    p.snda_confluence_unresolved += 1;
++                    p.snda_covered_by_method2 += u64::from((a && b) || paired);
++                });
++            }
++            return;
++        }
++        let Some(parent) = table.diag_parent(ancestor) else {
++            return;
++        };
++        (ancestor, branch) = parent;
++    }
++}
++
+ impl Frame {
+     fn step(&self) -> Step {
+         // Work in OR coordinates to use exactly the same aggregation and thresholds
+@@ -500,8 +657,30 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+         ply: u32,
+         thresholds: Numbers,
+         key: u64,
++    ) -> Result<Frame, Report> {
++        self.expand_observed(position, moves, table, ply, thresholds, key, None)
++    }
++
++    #[expect(
++        clippy::too_many_arguments,
++        reason = "The diagnostic probe observes but does not own the expansion inputs."
++    )]
++    fn expand_observed(
++        &mut self,
++        position: &mut Position,
++        moves: &mut Vec<Move>,
++        table: &Table,
++        ply: u32,
++        thresholds: Numbers,
++        key: u64,
++        mut probe: Option<&mut diag::Expansion<'_>>,
+     ) -> Result<Frame, Report> {
+         let attacking = position.side_to_move() == self.attacker;
++        let clock = probe
++            .as_ref()
++            .filter(|_| attacking)
++            .map(|probe| probe.clock);
++        let started = clock.map(|clock| clock.elapsed());
+         let royal_capture = if attacking {
+             moves.clear();
+             self.generator.generate_moves(position, moves);
+@@ -512,7 +691,14 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+         } else {
+             defense::generate(position, &self.generator, moves)
+         };
++        if let Some((clock, started)) = clock.zip(started) {
++            let elapsed = clock.elapsed().saturating_sub(started);
++            diag::with(|p| p.attack_gen_check(elapsed));
++        }
+         if let Some(mv) = royal_capture {
++            if let Some(probe) = &mut probe {
++                probe.no_escape = false;
++            }
+             return Err(Report {
+                 value: Value::independent(Record::solved(
+                     if attacking {
+@@ -542,10 +728,21 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+             RoyalThreat::new(position)
+         };
+         for &mv in moves.iter() {
+-            if attacking && !checks.gives_check(position, &self.generator, mv) {
+-                continue;
++            if attacking {
++                let started = clock.map(|clock| clock.elapsed());
++                let checks_royal = checks.gives_check(position, &self.generator, mv);
++                if let Some((clock, started)) = clock.zip(started) {
++                    let elapsed = clock.elapsed().saturating_sub(started);
++                    diag::with(|p| p.attack_gen_check(elapsed));
++                }
++                if !checks_royal {
++                    continue;
++                }
+             }
+             let undo = position.make_move_unchecked(mv, self.rules.moves);
++            let mut tt_absent = false;
++            let mut immediate_royal_loss = false;
++            let child_key = probe.as_ref().map(|_| search_key(position));
+             let repeat = self.repeat(position).filter(|repeat| {
+                 // In bounded R1 search an attack that returns along the path is
+                 // still an ordinary child.
+@@ -566,6 +763,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+                 }
+                 Value::repeated(repeat.depth())
+             } else if !attacking && self.can_capture_defending_royals(position, mv, threat) {
++                immediate_royal_loss = true;
+                 if remaining >= 2 {
+                     Value::independent(Record::solved(Claim::Proof, 1))
+                 } else {
+@@ -576,21 +774,29 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+                 if !attacking && remaining <= 1 {
+                     Value::CUTOFF
+                 } else {
+-                    self.lookup(table, search_key(position), ply + 1)
+-                        .unwrap_or_else(|| Value::independent(Record::UNEXPANDED))
++                    let hit = self.lookup(
++                        table,
++                        child_key.unwrap_or_else(|| search_key(position)),
++                        ply + 1,
++                    );
++                    tt_absent = hit.is_none();
++                    hit.unwrap_or_else(|| Value::independent(Record::UNEXPANDED))
+                 }
+             } else {
+                 // The unbounded cutoff takes precedence over cached values.
+-                let record = if remaining > 1 {
+-                    table
+-                        .lookup(search_key(position))
+-                        .unwrap_or(Record::UNEXPANDED)
++                let hit = if remaining > 1 {
++                    table.lookup(child_key.unwrap_or_else(|| search_key(position)))
+                 } else {
+-                    Record::UNEXPANDED
++                    None
+                 };
+-                Value::independent(record)
++                tt_absent = hit.is_none();
++                Value::independent(hit.unwrap_or(Record::UNEXPANDED))
+             };
+             position.unmake_move(undo);
++            if let Some((probe, child_key)) = probe.as_deref_mut().zip(child_key) {
++                probe.no_escape &= immediate_royal_loss;
++                probe.push(position, mv, child_key, tt_absent);
++            }
+             frame.children.push(Child { mv, value });
+         }
+         if BOUNDED
+@@ -658,8 +864,18 @@ impl<'a> Dfpn<'a> {
+         self.enter_bounded();
+         if game.rules().repetition == RepetitionRule::R1 && game.repetition_key_history().len() == 1
+         {
+-            for (key, height) in reuse.verified_bounds() {
+-                let failed = self.table.store(key, Record::solved(Claim::Proof, height));
++            for (key, height, witness) in reuse.verified_bounds(self.attacker) {
++                let failed = if diag::enabled() {
++                    diag::storing(
++                        diag::Store {
++                            parent: None,
++                            witness,
++                        },
++                        || self.table.store(key, Record::solved(Claim::Proof, height)),
++                    )
++                } else {
++                    self.table.store(key, Record::solved(Claim::Proof, height))
++                };
+                 work.stats.store_failures += u64::from(failed);
+             }
+         }
+@@ -700,13 +916,27 @@ impl<'a> Dfpn<'a> {
+             captures: &mut self.captures,
+             resolve_repetition: rules.repetition == RepetitionRule::R1 && fixed_history.is_empty(),
+         };
+-        let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
++        let mut probe =
++            diag::enabled().then(|| diag::Query::new(request.game.repetition_key_history()));
++        let mut frames: Vec<FrameProbe> = Vec::new();
++        let mut stack = Stack::new();
+         let mut thresholds = Numbers::UNBOUNDED;
+         let mut descent = None;
+         loop {
+             let ply = request.ply + stack.len() as u32;
+-            work.visit(ply)?;
++            if let Err(reason) = work.visit(ply) {
++                if probe.is_some()
++                    && let Some((index, _)) = &descent
++                {
++                    // A verifier sub-budget can stop this query without ending the solve.
++                    diag_interrupted(&stack, &frames, *index);
++                }
++                return Err(reason);
++            }
+             let key = search_key(&position);
++            if let Some(probe) = &mut probe {
++                probe.visit(key, thresholds);
++            }
+             let recent = &mut self.recent[key as usize & (RECENT_COUNT - 1)];
+             let visit = (key, thresholds);
+             work.stats.same_threshold_reentries += u64::from(*recent == visit);
+@@ -717,9 +947,34 @@ impl<'a> Dfpn<'a> {
+             } else {
+                 ply == tree.max_ply
+             };
++            let cached = if at_cutoff {
++                None
++            } else {
++                tree.lookup(self.table, key, ply)
++            };
++            if probe.is_some()
++                && let Some((index, _)) = &descent
++                && cached.is_some_and(|value| value.numbers.claim().is_none())
++            {
++                diag_confluence(self.table, key, &stack, &frames, *index);
++            }
+             let mut completed = if at_cutoff {
+                 if !BOUNDED {
+-                    Value::CUTOFF.store(key, self.table, work);
++                    if probe.is_some() {
++                        let parent =
++                            diag_incoming(&stack, descent.as_ref().map(|(index, _)| *index));
++                        diag::storing(
++                            diag::Store {
++                                parent,
++                                witness: None,
++                            },
++                            || {
++                                Value::CUTOFF.store(key, self.table, work);
++                            },
++                        );
++                    } else {
++                        Value::CUTOFF.store(key, self.table, work);
++                    }
+                 }
+                 Some((
+                     Report {
+@@ -728,7 +983,7 @@ impl<'a> Dfpn<'a> {
+                     },
+                     descent,
+                 ))
+-            } else if let Some(value) = tree.lookup(self.table, key, ply)
++            } else if let Some(value) = cached
+                 && (value.height.is_some() || value.numbers.reaches(thresholds))
+                 && !(ply == 0 && value.numbers.claim() == Some(Claim::Proof))
+                 && !(request.expand_root && stack.is_empty())
+@@ -742,20 +997,85 @@ impl<'a> Dfpn<'a> {
+                 ))
+             } else {
+                 work.stats.expanded_nodes += 1;
+-                match tree.expand(
+-                    &mut position,
+-                    &mut self.moves,
+-                    self.table,
+-                    ply,
+-                    thresholds,
+-                    key,
+-                ) {
++                let attacking = position.side_to_move() == request.attacker;
++                let first = probe
++                    .as_mut()
++                    .is_some_and(|p| p.expand(key, attacking, stack.len()));
++                let mut expansion = probe
++                    .as_ref()
++                    .map(|_| diag::Expansion::new(work.clock, &position, request.attacker));
++                let expanded = if let Some(expansion) = &mut expansion {
++                    tree.expand_observed(
++                        &mut position,
++                        &mut self.moves,
++                        self.table,
++                        ply,
++                        thresholds,
++                        key,
++                        Some(expansion),
++                    )
++                } else {
++                    tree.expand(
++                        &mut position,
++                        &mut self.moves,
++                        self.table,
++                        ply,
++                        thresholds,
++                        key,
++                    )
++                };
++                match expanded {
+                     Ok(frame) => {
++                        if let Some(expansion) = expansion {
++                            if attacking && first {
++                                diag::with(|p| {
++                                    p.first_attack(
++                                        key,
++                                        frame.children.iter().zip(&expansion.children).filter_map(
++                                            |(child, info)| info.absent.then_some(child.mv),
++                                        ),
++                                    )
++                                });
++                            }
++                            frames.push(FrameProbe::new(
++                                &frame,
++                                expansion.children,
++                                first && !attacking && expansion.no_escape,
++                            ));
++                        }
+                         stack.push((frame, descent));
+                         None
+                     }
+                     Err(mut report) => {
+-                        tree.store(self.table, work, key, ply, &mut report.value);
++                        if let Some(probe) = &mut probe {
++                            diag::with(|p| {
++                                if first
++                                    && !attacking
++                                    && expansion.is_some_and(|x| x.no_escape)
++                                    && report.claim() == Some(Claim::Proof)
++                                {
++                                    p.closed_no_escape(key);
++                                }
++                                if attacking && report.diag_closes_attack() {
++                                    p.solved_attack(key, None);
++                                }
++                            });
++                            probe.returned(stack.len());
++                            let parent =
++                                diag_incoming(&stack, descent.as_ref().map(|(index, _)| *index));
++                            diag::storing(
++                                diag::Store {
++                                    parent,
++                                    witness: report.first_move,
++                                },
++                                || {
++                                    tree.store(self.table, work, key, ply, &mut report.value);
++                                },
++                            );
++                            diag_unstored::<BOUNDED>(probe, key, ply, &report);
++                        } else {
++                            tree.store(self.table, work, key, ply, &mut report.value);
++                        }
+                         Some((report, descent))
+                     }
+                 }
+@@ -766,6 +1086,20 @@ impl<'a> Dfpn<'a> {
+                     let Some((index, undo)) = incoming else {
+                         return Ok(report);
+                     };
++                    if let Some(probe) = &mut probe {
++                        probe.ascend();
++                        if let Some(((parent, _), frame_probe)) = stack.last().zip(frames.last())
++                            && parent.attacking
++                        {
++                            diag::with(|p| {
++                                p.returned_branch(
++                                    parent.key,
++                                    parent.children[index].mv,
++                                    frame_probe.branch_start,
++                                )
++                            });
++                        }
++                    }
+                     tree.path.pop(repetition_key(rules.repetition, &position));
+                     position.unmake_move(undo);
+                     // Keep the outcome locally even if it could not be stored in the table.
+@@ -773,17 +1107,46 @@ impl<'a> Dfpn<'a> {
+                         report.value;
+                 }
+                 let frame = &stack.last().expect("an active frame remains").0;
+-                match frame.step() {
++                let step = frame.step();
++                if let Some(frame_probe) = frames.last_mut() {
++                    frame_probe.first_step(&step);
++                }
++                match step {
+                     Step::Finished(mut report) => {
+                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
+                         let ply = request.ply + stack.len() as u32;
+-                        tree.store(self.table, work, frame.key, ply, &mut report.value);
++                        if let Some((probe, frame_probe)) = probe.as_mut().zip(frames.pop()) {
++                            frame_probe.finished(&frame, &report);
++                            probe.returned(stack.len());
++                            let parent =
++                                diag_incoming(&stack, incoming.as_ref().map(|(index, _)| *index));
++                            diag::storing(
++                                diag::Store {
++                                    parent,
++                                    witness: report.first_move,
++                                },
++                                || {
++                                    tree.store(self.table, work, frame.key, ply, &mut report.value);
++                                },
++                            );
++                            diag_unstored::<BOUNDED>(probe, frame.key, ply, &report);
++                        } else {
++                            tree.store(self.table, work, frame.key, ply, &mut report.value);
++                        }
+                         completed = Some((report, incoming));
+                     }
+                     Step::Descend(index, limits) => {
+                         let undo =
+                             position.make_move_unchecked(frame.children[index].mv, rules.moves);
+-                        tree.path.push(repetition_key(rules.repetition, &position));
++                        let repetition = repetition_key(rules.repetition, &position);
++                        if let Some((probe, frame_probe)) = probe.as_mut().zip(frames.last_mut()) {
++                            probe.descend(repetition);
++                            if frame.attacking {
++                                frame_probe.branch_start =
++                                    diag::with(|p| p.expansion_id()).unwrap_or_default();
++                            }
++                        }
++                        tree.path.push(repetition);
+                         thresholds = limits;
+                         descent = Some((index, undo));
+                         break;
+@@ -794,6 +1157,19 @@ impl<'a> Dfpn<'a> {
+     }
+ }
+ 
++fn diag_unstored<const BOUNDED: bool>(probe: &diag::Query, key: u64, ply: u32, report: &Report) {
++    if report.claim() == Some(Claim::Disproof)
++        && report.value.dependencies.repetition.is_some()
++        && if BOUNDED {
++            ply != 0
++        } else {
++            !report.value.dependencies.cutoff
++        }
++    {
++        probe.unstored_disproof(key);
++    }
++}
++
+ impl Advice for Dfpn<'_> {
+     fn lookup(
+         &mut self,
+@@ -816,6 +1192,15 @@ impl Advice for Dfpn<'_> {
+         record.numbers.claim().zip(record.height)
+     }
+ 
++    fn diag_witness(&self, key: u64, remaining: u32, claim: Claim) -> Option<Move> {
++        self.table
++            .diag_witness(key, self.bounded.then_some(remaining), claim)
++    }
++
++    fn diag_uses_tt(&self, position: &Position, mv: Move) -> bool {
++        position.side_to_move() == self.attacker || !captures_last_royal(position, mv)
++    }
++
+     fn research(
+         &mut self,
+         request: Research<'_>,
+diff --git a/crates/minase/src/search/mate/diag.rs b/crates/minase/src/search/mate/diag.rs
+new file mode 100644
+index 00000000..d99145ff
+--- /dev/null
++++ b/crates/minase/src/search/mate/diag.rs
+@@ -0,0 +1,884 @@
++//! Out-of-band observations of the existing solver. No counter participates in a search decision.
++use std::cell::RefCell;
++use std::collections::{BTreeMap, HashMap, HashSet};
++use std::hash::{BuildHasherDefault, Hasher};
++use std::time::Duration;
++
++use minase_core::{Bitboard, Color, Move, PieceKind, Position, Square};
++
++use super::tt::Numbers;
++use super::verifier::{Claim, VerifyClaim};
++use super::{MateReason, MateStats, SearchClock};
++
++// Keys are Zobrist values; mix the threshold words into them before hashing tuples.
++#[derive(Default)]
++struct KeyHasher(u64);
++
++impl Hasher for KeyHasher {
++    fn finish(&self) -> u64 {
++        self.0
++    }
++
++    fn write(&mut self, bytes: &[u8]) {
++        for &byte in bytes {
++            self.write_u64(u64::from(byte));
++        }
++    }
++
++    fn write_u64(&mut self, word: u64) {
++        self.0 = mix(self.0, word);
++    }
++
++    fn write_u32(&mut self, word: u32) {
++        self.write_u64(u64::from(word));
++    }
++}
++
++fn mix(hash: u64, word: u64) -> u64 {
++    (hash.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95)
++}
++
++type KeyMap<K, V> = HashMap<K, V, BuildHasherDefault<KeyHasher>>;
++type KeySet<K> = HashSet<K, BuildHasherDefault<KeyHasher>>;
++
++thread_local! {
++    static CURRENT: RefCell<Option<Probe>> = const { RefCell::new(None) };
++}
++
++pub(super) fn flag(name: &str) -> bool {
++    match std::env::var(name) {
++        Err(std::env::VarError::NotPresent) => false,
++        Ok(value) if value == "1" => true,
++        _ => panic!("{name} must be unset or 1"),
++    }
++}
++
++pub(super) fn enabled() -> bool {
++    CURRENT.with_borrow(Option::is_some)
++}
++
++pub(super) fn with<R>(f: impl FnOnce(&mut Probe) -> R) -> Option<R> {
++    CURRENT.with_borrow_mut(|current| current.as_mut().map(f))
++}
++
++pub(super) struct Solve {
++    previous: Option<Probe>,
++    stats: MateStats,
++}
++
++impl Solve {
++    pub(super) fn start() -> Self {
++        let probe = flag("MSDG_DIAG").then(Probe::default);
++        Self {
++            previous: CURRENT.replace(probe),
++            stats: MateStats::EMPTY,
++        }
++    }
++
++    pub(super) fn finish(&mut self, stats: MateStats) {
++        self.stats = stats;
++    }
++}
++
++impl Drop for Solve {
++    fn drop(&mut self) {
++        if let Some(mut probe) = CURRENT.replace(self.previous.take())
++            && !std::thread::panicking()
++        {
++            probe.end_stage(self.stats);
++            probe.emit(self.stats.expanded_nodes);
++        }
++    }
++}
++
++#[derive(Clone, Copy, Default)]
++struct StageStats {
++    visits: u64,
++    core_visits: u64,
++    verifier_positions: u64,
++    expanded: u64,
++    core: Duration,
++    verify: Duration,
++    research: Duration,
++    attack_gen_check: Duration,
++    candidate_lookup: Duration,
++}
++
++pub(super) const TIGHTEN: usize = 1;
++pub(super) const RESTORE: usize = 2;
++pub(super) const COOKS: usize = 3;
++
++#[derive(Default)]
++pub(super) struct Lower {
++    pub(super) peak_face0_records: u64,
++    pub(super) peak_face0_pieces: u64,
++    pub(super) peak_total_records: u64,
++    pub(super) peak_total_pieces: u64,
++    pub(super) max_records_per_face: usize,
++    pub(super) max_pieces_per_face: usize,
++    pub(super) record_rotations: u64,
++    pub(super) piece_rotations: u64,
++    pub(super) inserts: u64,
++    pub(super) updates: u64,
++    pub(super) skipped_root: u64,
++    pub(super) skipped_unrecordable: u64,
++    pub(super) skipped_returns_above: u64,
++}
++
++#[derive(Clone, Copy, Default)]
++pub(super) struct Slot {
++    pub(super) key: u64,
++    parent_key: u64,
++    mv: Option<Move>,
++    claim: Option<Claim>,
++}
++
++impl Slot {
++    pub(super) fn work(key: u64, parent: Option<(u64, Move)>) -> Self {
++        let mut slot = Self {
++            key,
++            ..Self::default()
++        };
++        if let Some((parent_key, mv)) = parent {
++            slot.parent_key = parent_key;
++            slot.mv = Some(mv);
++        }
++        slot
++    }
++
++    pub(super) fn parent(self) -> Option<(u64, Move)> {
++        self.mv.map(|mv| (self.parent_key, mv))
++    }
++
++    pub(super) fn witness(self) -> Option<(Claim, Move)> {
++        self.claim.zip(self.mv)
++    }
++
++    pub(super) fn set_witness(&mut self, claim: Claim, mv: Option<Move>) {
++        self.claim = mv.map(|_| claim);
++        self.mv = mv;
++    }
++
++    pub(super) fn clear_witness(&mut self) {
++        self.claim = None;
++        self.mv = None;
++    }
++}
++
++#[derive(Clone, Copy, Default)]
++pub(super) struct Store {
++    pub(super) parent: Option<(u64, Move)>,
++    pub(super) witness: Option<Move>,
++}
++
++pub(super) fn storing<R>(context: Store, f: impl FnOnce() -> R) -> R {
++    with(|p| p.store = context);
++    let result = f();
++    with(|p| p.store = Store::default());
++    result
++}
++
++#[derive(Default)]
++struct FirstAttack {
++    absent: Vec<Move>,
++    branches: Vec<(Move, u32, u32)>,
++}
++
++#[derive(Default)]
++struct Generation {
++    expanded: KeySet<u64>,
++    no_escape: KeySet<u64>,
++    attacks: KeyMap<u64, FirstAttack>,
++    rep_disproofs: KeyMap<u64, (u64, bool)>,
++    evicted: KeyMap<u64, bool>,
++}
++
++#[derive(Default)]
++struct GhiScope {
++    depth: Option<usize>,
++}
++
++impl GhiScope {
++    fn expanded(&mut self, other_path: bool, depth: usize) -> (u64, u64) {
++        if self.depth.is_some() {
++            (1, 0)
++        } else if other_path {
++            self.depth = Some(depth);
++            (1, 1)
++        } else {
++            (0, 0)
++        }
++    }
++
++    fn returned(&mut self, depth: usize) {
++        if self.depth == Some(depth) {
++            self.depth = None;
++        }
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Query {
++    thresholds: KeySet<(u64, u32, u32)>,
++    path: Vec<u64>,
++    ghi: GhiScope,
++    ghi_all: GhiScope,
++}
++
++impl Query {
++    pub(super) fn new(history: &[u64]) -> Self {
++        let mut query = Self::default();
++        query.path.push(history.iter().copied().fold(0, mix));
++        query
++    }
++
++    pub(super) fn visit(&mut self, key: u64, thresholds: Numbers) {
++        if !self.thresholds.insert((key, thresholds.pn, thresholds.dn)) {
++            with(|p| p.tca_same_threshold_revisits += 1);
++        }
++    }
++
++    pub(super) fn descend(&mut self, repetition_key: u64) {
++        self.path.push(mix(self.path_hash(), repetition_key));
++    }
++
++    pub(super) fn ascend(&mut self) {
++        self.path.pop();
++    }
++
++    fn path_hash(&self) -> u64 {
++        self.path.last().copied().unwrap_or_default()
++    }
++
++    pub(super) fn expand(&mut self, key: u64, attacking: bool, depth: usize) -> bool {
++        let path_hash = self.path_hash();
++        with(|p| {
++            p.expansions += 1;
++            p.defender_expanded_nodes += u64::from(!attacking);
++            p.distinct.insert(key);
++            if let Some(by_work) = p.generation.evicted.remove(&key) {
++                p.work_evicted_multi_reexpanded += 1;
++                p.work_evicted_by_work_reexpanded += u64::from(by_work);
++            }
++            let different_path = |paths: &KeyMap<u64, (u64, bool)>| {
++                paths
++                    .get(&key)
++                    .is_some_and(|&(first, multiple)| multiple || first != path_hash)
++            };
++            let (nodes, roots) = self
++                .ghi
++                .expanded(different_path(&p.generation.rep_disproofs), depth);
++            p.ghi_rep_dependent_reexpanded_nodes += nodes;
++            p.ghi_reexpand_roots += roots;
++            let (nodes, _) = self
++                .ghi_all
++                .expanded(different_path(&p.all_rep_disproofs), depth);
++            p.ghi_all_gen_reexpanded += nodes;
++            p.generation.expanded.insert(key)
++        })
++        .unwrap_or_default()
++    }
++
++    pub(super) fn returned(&mut self, depth: usize) {
++        self.ghi.returned(depth);
++        self.ghi_all.returned(depth);
++    }
++
++    pub(super) fn unstored_disproof(&self, key: u64) {
++        let hash = self.path_hash();
++        with(|p| {
++            for paths in [&mut p.generation.rep_disproofs, &mut p.all_rep_disproofs] {
++                paths
++                    .entry(key)
++                    .and_modify(|(first, multiple)| *multiple |= *first != hash)
++                    .or_insert((hash, false));
++            }
++        });
++    }
++}
++
++#[derive(Clone, Copy)]
++pub(super) struct Child {
++    pub(super) key: u64,
++    pub(super) absent: bool,
++    pub(super) interposes: bool,
++    origin: Option<PieceKind>,
++    after: Option<PieceKind>,
++    captured: Option<PieceKind>,
++    captures_checker: bool,
++    royal_distance: u8,
++}
++
++pub(super) struct Expansion<'a> {
++    pub(super) clock: &'a dyn SearchClock,
++    pub(super) children: Vec<Child>,
++    pub(super) no_escape: bool,
++    royals: Bitboard,
++    checkers: Bitboard,
++    segment: Bitboard,
++}
++
++impl<'a> Expansion<'a> {
++    pub(super) fn new(clock: &'a dyn SearchClock, position: &Position, attacker: Color) -> Self {
++        let royals = position.royal_pieces(attacker.opposite());
++        let (checkers, segment) = if position.side_to_move() != attacker
++            && royals.popcount() == 1
++            && let Some(royal) = royals.lsb()
++        {
++            let checkers = position.attackers_to_by(attacker, royal, position.occupied());
++            (
++                checkers,
++                slider_segment(position, attacker, royal, checkers),
++            )
++        } else {
++            (Bitboard::EMPTY, Bitboard::EMPTY)
++        };
++        Self {
++            clock,
++            children: Vec::new(),
++            no_escape: true,
++            royals,
++            checkers,
++            segment,
++        }
++    }
++
++    pub(super) fn push(&mut self, position: &Position, mv: Move, key: u64, absent: bool) {
++        let piece = position.piece_at(mv.from);
++        let origin = piece.and_then(|piece| piece.kind());
++        let [mid, to] = position.captured_squares(mv);
++        let captured = to
++            .or(mid)
++            .and_then(|sq| position.piece_at(sq))
++            .and_then(|piece| piece.kind());
++        self.children.push(Child {
++            key,
++            absent,
++            origin,
++            captured,
++            after: if mv.promote {
++                piece.and_then(|p| p.promote()).and_then(|p| p.kind())
++            } else {
++                origin
++            },
++            interposes: captured.is_none() && !royal(origin) && self.segment.contains(mv.to),
++            captures_checker: [mid, to]
++                .into_iter()
++                .flatten()
++                .any(|sq| self.checkers.contains(sq)),
++            royal_distance: self
++                .royals
++                .into_iter()
++                .map(|sq| {
++                    sq.file()
++                        .abs_diff(mv.to.file())
++                        .max(sq.rank().abs_diff(mv.to.rank()))
++                })
++                .min()
++                .unwrap_or(4)
++                .max(1),
++        });
++    }
++}
++
++fn royal(kind: Option<PieceKind>) -> bool {
++    matches!(kind, Some(PieceKind::King | PieceKind::CrownPrince))
++}
++
++fn slider_segment(
++    position: &Position,
++    attacker: Color,
++    royal: Square,
++    checkers: Bitboard,
++) -> Bitboard {
++    let mut segment = Bitboard::EMPTY;
++    if checkers.popcount() != 1 {
++        return segment;
++    }
++    let Some(checker) = checkers.lsb() else {
++        return segment;
++    };
++    let df = royal.file() as i8 - checker.file() as i8;
++    let dr = royal.rank() as i8 - checker.rank() as i8;
++    let distance = df.abs().max(dr.abs());
++    let vertical = df == 0;
++    let horizontal = dr == 0;
++    let diagonal = df.abs() == dr.abs();
++    if distance < 2 || !(vertical || horizontal || diagonal) {
++        return segment;
++    }
++    let forward = dr.signum() == if attacker == Color::Black { 1 } else { -1 };
++    use PieceKind::*;
++    // Only sliding directions from articles 9–10, not the two-step or jumping directions.
++    let slides = match position.piece_at(checker).and_then(|p| p.kind()) {
++        Some(Lance) => vertical && forward,
++        Some(ReverseChariot | VerticalMover | FlyingStag) => vertical,
++        Some(SideMover) => horizontal,
++        Some(Bishop | DragonHorse) => diagonal,
++        Some(Rook | DragonKing) => vertical || horizontal,
++        Some(FreeKing) => true,
++        Some(WhiteHorse) => vertical || (diagonal && forward),
++        Some(Whale) => vertical || (diagonal && !forward),
++        Some(FlyingOx) => vertical || diagonal,
++        Some(FreeBoar) => horizontal || diagonal,
++        Some(HornedFalcon) => !(vertical && forward),
++        Some(SoaringEagle) => !(diagonal && forward),
++        _ => false,
++    };
++    if slides {
++        for step in 1..distance {
++            if let Some(sq) = checker.offset(step * df.signum(), step * dr.signum()) {
++                if position.occupied().contains(sq) {
++                    return Bitboard::EMPTY;
++                }
++                segment.set(sq);
++            }
++        }
++    }
++    segment
++}
++
++pub(super) fn promo_pair(a: Move, b: Move) -> bool {
++    a.from == b.from && a.mid == b.mid && a.to == b.to && a.promote != b.promote
++}
++
++#[derive(Default)]
++pub(super) struct VerifyFrame {
++    pub(super) last_known: bool,
++    pub(super) known: u64,
++    pub(super) skipped: u64,
++    pub(super) opposite: bool,
++    pub(super) rejected: Option<MateReason>,
++    pub(super) remembered: Option<Move>,
++    pub(super) lookups: u64,
++    pub(super) other_lookups: u64,
++}
++
++const CLAIMS: [&str; 4] = [
++    "unbounded_proof",
++    "bounded_proof",
++    "unbounded_disproof",
++    "bounded_disproof",
++];
++
++#[derive(Default)]
++struct ResearchReasons {
++    // No known (all unresolved / opposite), skipped, rejected, incomplete/mixed.
++    cases: [u64; 5],
++    rejections: [u64; 7],
++}
++
++#[derive(Default)]
++pub(super) struct Probe {
++    stage: usize,
++    before: Option<MateStats>,
++    stages: [StageStats; 4],
++    pub(super) lower: Lower,
++    proof_height: u32,
++    disproof_height: u32,
++    proof_gt_u16: u64,
++    disproof_gt_u16: u64,
++    pub(super) slots: Vec<Slot>,
++    pub(super) store: Store,
++    generation: Generation,
++    expansions: u64,
++    distinct: KeySet<u64>,
++    all_rep_disproofs: KeyMap<u64, (u64, bool)>,
++    feat: BTreeMap<(&'static str, Bucket), (u64, u64)>,
++    pub(super) promo_pair_at_expand: u64,
++    pub(super) promo_pair_active_step: u64,
++    pub(super) promo_pair_excl_2b: u64,
++    pub(super) interpose_at_expand: u64,
++    pub(super) interpose_active_step: u64,
++    defender_expanded_nodes: u64,
++    saved_bits: Vec<u64>,
++    tca_same_threshold_revisits: u64,
++    ghi_rep_dependent_reexpanded_nodes: u64,
++    ghi_reexpand_roots: u64,
++    ghi_all_gen_reexpanded: u64,
++    pub(super) snda_confluence_unresolved: u64,
++    pub(super) snda_covered_by_method2: u64,
++    rejected_unrecorded_keys: KeySet<u64>,
++    pub(super) reuse_revisit_entries: u64,
++    pub(super) reuse_revisit_verifier_below: u64,
++    pub(super) reuse_revisit_eligible_verifier_below: u64,
++    pub(super) reuse_revisit_total_below: u64,
++    research_reasons: [ResearchReasons; 4],
++    pub(super) verifier_advice_lookups: u64,
++    pub(super) verifier_candidate_tt_lookups: u64,
++    pub(super) disproof_line_lookups: u64,
++    pub(super) disproof_line_tt_lookups: u64,
++    pub(super) best_move_other_lookups: u64,
++    pub(super) best_move_all_lookups: u64,
++    work_evicted_multi: u64,
++    work_evicted_by_work: u64,
++    work_evicted_multi_reexpanded: u64,
++    work_evicted_by_work_reexpanded: u64,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++enum Bucket {
++    Label(&'static str),
++    Kind(u8),
++}
++
++impl std::fmt::Display for Bucket {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match *self {
++            Self::Label(label) => f.write_str(label),
++            Self::Kind(index) => write!(f, "{:?}", PieceKind::ALL[index as usize]),
++        }
++    }
++}
++
++fn kind_bucket(kind: Option<PieceKind>) -> Bucket {
++    kind.map_or(Bucket::Label("none"), |kind| Bucket::Kind(kind as u8))
++}
++
++impl Probe {
++    fn end_stage(&mut self, after: MateStats) {
++        let before = self.before.unwrap_or(MateStats::EMPTY);
++        let stage = &mut self.stages[self.stage];
++        stage.visits = after.visits - before.visits;
++        stage.verifier_positions = after.verifier_positions - before.verifier_positions;
++        stage.expanded = after.expanded_nodes - before.expanded_nodes;
++        stage.core = after.core_duration - before.core_duration;
++        stage.verify = after.verify_duration - before.verify_duration;
++        stage.research = after.research_duration - before.research_duration;
++    }
++
++    pub(super) fn transition(&mut self, stage: usize, stats: MateStats) {
++        self.end_stage(stats);
++        self.stage = stage;
++        self.before = Some(stats);
++    }
++
++    pub(super) fn core_visits(&mut self, visits: u64) {
++        self.stages[self.stage].core_visits += visits;
++    }
++    pub(super) fn attack_gen_check(&mut self, elapsed: Duration) {
++        self.stages[self.stage].attack_gen_check += elapsed;
++    }
++    pub(super) fn candidate_lookup(&mut self, elapsed: Duration) {
++        self.stages[self.stage].candidate_lookup += elapsed;
++    }
++
++    pub(super) fn advance(&mut self, wrapped: bool) {
++        self.generation = Generation::default();
++        if wrapped {
++            self.slots.fill(Slot::default());
++        }
++    }
++
++    pub(super) fn height(&mut self, claim: Claim, height: u32) {
++        let (maximum, large) = match claim {
++            Claim::Proof => (&mut self.proof_height, &mut self.proof_gt_u16),
++            Claim::Disproof => (&mut self.disproof_height, &mut self.disproof_gt_u16),
++        };
++        *maximum = (*maximum).max(height);
++        *large += u64::from(height >= u32::from(u16::MAX));
++    }
++
++    pub(super) fn start_verification(&mut self) {
++        self.rejected_unrecorded_keys.clear();
++    }
++
++    pub(super) fn reuse_refused(&mut self, key: u64) {
++        self.rejected_unrecorded_keys.insert(key);
++    }
++
++    pub(super) fn revisits_refused(&self, key: u64) -> bool {
++        self.rejected_unrecorded_keys.contains(&key)
++    }
++
++    pub(super) fn evicted(&mut self, key: u64, by_work: bool) {
++        if !self.generation.expanded.contains(&key) {
++            return;
++        }
++        self.work_evicted_multi += 1;
++        self.work_evicted_by_work += u64::from(by_work);
++        self.generation.evicted.insert(key, by_work);
++    }
++
++    pub(super) fn first_attack(&mut self, key: u64, absent: impl Iterator<Item = Move>) {
++        let absent: Vec<_> = absent.collect();
++        if !absent.is_empty() {
++            self.generation.attacks.insert(
++                key,
++                FirstAttack {
++                    absent,
++                    branches: Vec::new(),
++                },
++            );
++        }
++    }
++
++    pub(super) fn closed_no_escape(&mut self, key: u64) {
++        self.generation.no_escape.insert(key);
++    }
++
++    pub(super) fn expansion_id(&self) -> u32 {
++        // The planned runs are below this limit. Saturate endpoints to keep intervals
++        // compact without wrapping back into an earlier part of the search.
++        u32::try_from(self.expansions).unwrap_or(u32::MAX)
++    }
++
++    pub(super) fn returned_branch(&mut self, key: u64, mv: Move, start: u32) {
++        let end = self.expansion_id();
++        if start < end
++            && let Some(attack) = self.generation.attacks.get_mut(&key)
++        {
++            if let Some(last) = attack.branches.last_mut()
++                && last.0 == mv
++                && last.2 == start
++            {
++                last.2 = end;
++            } else {
++                attack.branches.push((mv, start, end));
++            }
++        }
++    }
++
++    pub(super) fn solved_attack(&mut self, key: u64, witness: Option<(Move, u64)>) {
++        if let Some(attack) = self.generation.attacks.remove(&key)
++            && let Some((mv, child)) = witness
++            && attack.absent.contains(&mv)
++            && self.generation.no_escape.contains(&child)
++        {
++            for (branch, start, end) in attack.branches {
++                if branch != mv {
++                    mark(&mut self.saved_bits, start, end);
++                }
++            }
++        }
++    }
++
++    pub(super) fn features(&mut self, attacking: bool, mv: Move, child: Child, witness: bool) {
++        let mut add = |item, bucket| {
++            let (children, witnesses) = self.feat.entry((item, bucket)).or_default();
++            *children += 1;
++            *witnesses += u64::from(witness);
++        };
++        let label = Bucket::Label;
++        let promotion = label(if mv.promote { "promoted" } else { "unpromoted" });
++        let capture = label(if child.captured.is_some() {
++            "capture"
++        } else {
++            "no_capture"
++        });
++        if attacking {
++            add("atk_origin_kind", kind_bucket(child.origin));
++            add("atk_after_kind", kind_bucket(child.after));
++            add("atk_promote", promotion);
++            add("atk_capture", capture);
++            add("atk_captured_kind", kind_bucket(child.captured));
++            add(
++                "atk_royal_dist",
++                label(match child.royal_distance {
++                    1 => "1",
++                    2 => "2",
++                    3 => "3",
++                    _ => "4_plus",
++                }),
++            );
++        } else {
++            let is_royal = royal(child.origin);
++            let yes_no = |value| label(if value { "yes" } else { "no" });
++            add("def_origin_kind", kind_bucket(child.origin));
++            add("def_promote", promotion);
++            add("def_capture", capture);
++            add("def_captured_kind", kind_bucket(child.captured));
++            add(
++                "def_royal_move",
++                label(if is_royal { "royal" } else { "non_royal" }),
++            );
++            add("def_captures_checker", yes_no(child.captures_checker));
++            add("def_interposes_slider", yes_no(child.interposes));
++            add(
++                "def_response_class",
++                label(if is_royal {
++                    "royal_move"
++                } else if child.captures_checker {
++                    "capture_checker"
++                } else if child.interposes {
++                    "interpose_slider"
++                } else if child.captured.is_some() {
++                    "other_capture"
++                } else {
++                    "other"
++                }),
++            );
++        }
++    }
++
++    pub(super) fn research(&mut self, claim: VerifyClaim, frame: &VerifyFrame) {
++        let reasons = &mut self.research_reasons[claim as usize];
++        let reason = if frame.known == 0 {
++            usize::from(frame.opposite)
++        } else if frame.known == frame.skipped {
++            2
++        } else if let Some(rejected) = frame.rejected {
++            let index = match rejected {
++                MateReason::Contradiction => 0,
++                MateReason::ApproxImmediateWin => 1,
++                MateReason::ApproxImmediateDraw => 2,
++                MateReason::ApproxRepetition => 3,
++                MateReason::ApproxMaxPly => 4,
++                MateReason::NoWitness => 5,
++                _ => 6,
++            };
++            reasons.rejections[index] += 1;
++            3
++        } else {
++            4
++        };
++        reasons.cases[reason] += 1;
++    }
++}
++
++// Assign a unique id to every expansion across the solve. A depth-first descent
++// occupies one contiguous range, and OR-ing ranges counts nested work only once.
++fn mark(bits: &mut Vec<u64>, start: u32, end: u32) {
++    let first = (start / 64) as usize;
++    let last = ((end - 1) / 64) as usize;
++    if bits.len() <= last {
++        bits.resize(last + 1, 0);
++    }
++    let head = u64::MAX << (start % 64);
++    let tail = u64::MAX >> (63 - (end - 1) % 64);
++    if first == last {
++        bits[first] |= head & tail;
++    } else {
++        bits[first] |= head;
++        bits[first + 1..last].fill(u64::MAX);
++        bits[last] |= tail;
++    }
++}
++
++macro_rules! counters {
++    ($kind:literal, $s:expr, $($field:ident),+ $(,)?) => {
++        eprintln!(concat!("msdg-diag kind=", $kind $(, " ", stringify!($field), "={}")+), $($s.$field),+)
++    };
++}
++
++impl Probe {
++    fn emit(&self, expanded_nodes: u64) {
++        for (stage, s) in ["exists", "tighten", "restore", "cooks"]
++            .into_iter()
++            .zip(self.stages)
++        {
++            eprintln!(
++                "msdg-diag kind=stage stage={stage} visits={} core_visits={} verifier_visits={} verifier_positions={} expanded={} core_us={} verify_us={} research_us={} attack_gen_check_us={} candidate_lookup_us={}",
++                s.visits,
++                s.core_visits,
++                s.visits - s.core_visits,
++                s.verifier_positions,
++                s.expanded,
++                s.core.as_micros(),
++                s.verify.as_micros(),
++                s.research.as_micros(),
++                s.attack_gen_check.as_micros(),
++                s.candidate_lookup.as_micros()
++            );
++        }
++        counters!(
++            "lower",
++            self.lower,
++            peak_face0_records,
++            peak_face0_pieces,
++            peak_total_records,
++            peak_total_pieces,
++            max_records_per_face,
++            max_pieces_per_face,
++            record_rotations,
++            piece_rotations,
++            inserts,
++            updates,
++            skipped_root,
++            skipped_unrecordable,
++            skipped_returns_above
++        );
++        eprintln!(
++            "msdg-diag kind=tt_height max_proof_height={} max_disproof_height={} proof_gt_u16={} disproof_gt_u16={}",
++            self.proof_height, self.disproof_height, self.proof_gt_u16, self.disproof_gt_u16
++        );
++        for (claim, reason) in CLAIMS.into_iter().zip(&self.research_reasons) {
++            let [unresolved, opposite, skipped, rejected, mixed] = reason.cases;
++            let [contradiction, win, draw, repetition, ply, no_witness, other] = reason.rejections;
++            eprintln!(
++                "msdg-diag kind=research_reasons claim={claim} total={} no_known={} no_known_all_unresolved={unresolved} no_known_opposite_claim={opposite} known_all_skipped_return={skipped} known_rejected={rejected} known_incomplete_or_mixed={mixed} contradiction={contradiction} approx_immediate_win={win} approx_immediate_draw={draw} approx_repetition={repetition} approx_max_ply={ply} no_witness={no_witness} other={other}",
++                reason.cases.iter().sum::<u64>(),
++                unresolved + opposite
++            );
++        }
++        for (&(item, bucket), &(children, witnesses)) in &self.feat {
++            eprintln!(
++                "msdg-diag kind=feat item={item} bucket={bucket} children={children} witnesses={witnesses}"
++            );
++        }
++        counters!(
++            "groups",
++            self,
++            promo_pair_at_expand,
++            promo_pair_active_step,
++            promo_pair_excl_2b,
++            interpose_at_expand,
++            interpose_active_step,
++            defender_expanded_nodes
++        );
++        let saved = self
++            .saved_bits
++            .iter()
++            .map(|word| u64::from(word.count_ones()))
++            .sum::<u64>();
++        eprintln!("msdg-diag kind=mate1 mate1_saved_expansions={saved}");
++        eprintln!(
++            "msdg-diag kind=reuse reuse_revisit_entries={} reuse_revisit_verifier_below={} reuse_revisit_eligible_verifier_below={} reuse_revisit_total_below={} reuse_revisit_verifier_including_entry={} reuse_revisit_total_including_entry={}",
++            self.reuse_revisit_entries,
++            self.reuse_revisit_verifier_below,
++            self.reuse_revisit_eligible_verifier_below,
++            self.reuse_revisit_total_below,
++            self.reuse_revisit_verifier_below + self.reuse_revisit_entries,
++            self.reuse_revisit_total_below + self.reuse_revisit_entries
++        );
++        counters!(
++            "snda",
++            self,
++            snda_confluence_unresolved,
++            snda_covered_by_method2
++        );
++        eprintln!(
++            "msdg-diag kind=tca expanded_nodes={expanded_nodes} distinct_expanded_keys={} tca_same_threshold_revisits={}",
++            self.distinct.len(),
++            self.tca_same_threshold_revisits
++        );
++        counters!(
++            "ghi",
++            self,
++            ghi_rep_dependent_reexpanded_nodes,
++            ghi_reexpand_roots,
++            ghi_all_gen_reexpanded
++        );
++        eprintln!(
++            "msdg-diag kind=best_move verifier_advice_lookups={} verifier_candidate_tt_lookups={} disproof_line_lookups={} disproof_line_tt_lookups={} verifier_total_tt_lookups={} best_move_other_lookups={} best_move_all_lookups={}",
++            self.verifier_advice_lookups,
++            self.verifier_candidate_tt_lookups,
++            self.disproof_line_lookups,
++            self.disproof_line_tt_lookups,
++            self.verifier_candidate_tt_lookups + self.disproof_line_tt_lookups,
++            self.best_move_other_lookups,
++            self.best_move_all_lookups,
++        );
++        counters!(
++            "work_eviction",
++            self,
++            work_evicted_multi,
++            work_evicted_by_work,
++            work_evicted_multi_reexpanded,
++            work_evicted_by_work_reexpanded
++        );
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/minase/src/search/mate/lower_bound.rs b/crates/minase/src/search/mate/lower_bound.rs
+index e361d2ea..dc4666c0 100644
+--- a/crates/minase/src/search/mate/lower_bound.rs
++++ b/crates/minase/src/search/mate/lower_bound.rs
+@@ -1,7 +1,7 @@
+ use minase_core::{PieceCode, Position};
+ 
+-use super::MateSolverError;
+ use super::packed::PositionIdentity;
++use super::{MateSolverError, diag};
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+ pub(super) enum Guarantee {
+@@ -130,6 +130,13 @@ impl LowerBoundTable {
+         })
+     }
+ 
++    pub(super) fn diag_capacity(&self) {
++        diag::with(|probe| {
++            probe.lower.max_records_per_face = self.max_records;
++            probe.lower.max_pieces_per_face = self.max_pieces;
++        });
++    }
++
+     pub(super) fn clear(&mut self) {
+         for face in &mut self.faces {
+             face.clear();
+@@ -166,13 +173,20 @@ impl LowerBoundTable {
+         if let Some((face, index)) = existing {
+             let bound = &mut self.faces[face].records[index].guarantee;
+             *bound = (*bound).max(guarantee);
++            diag::with(|probe| probe.lower.updates += 1);
+             return;
+         }
+ 
+         let identity = PositionIdentity::new(position);
+-        let slot = if new.records.len() == self.max_records
+-            || self.max_pieces - new.pieces.len() < identity.piece_count()
+-        {
++        let records_full = new.records.len() == self.max_records;
++        let slot = if records_full || self.max_pieces - new.pieces.len() < identity.piece_count() {
++            diag::with(|probe| {
++                if records_full {
++                    probe.lower.record_rotations += 1;
++                } else {
++                    probe.lower.piece_rotations += 1;
++                }
++            });
+             self.faces[1].clear();
+             self.faces.swap(0, 1);
+             None
+@@ -194,6 +208,20 @@ impl LowerBoundTable {
+             guarantee,
+         });
+         face.slots[slot] = face.records.len() as u32;
++        diag::with(|probe| {
++            let [new, old] = &self.faces;
++            let (records, pieces) = (new.records.len() as u64, new.pieces.len() as u64);
++            let lower = &mut probe.lower;
++            lower.inserts += 1;
++            lower.peak_face0_records = lower.peak_face0_records.max(records);
++            lower.peak_face0_pieces = lower.peak_face0_pieces.max(pieces);
++            lower.peak_total_records = lower
++                .peak_total_records
++                .max(records + old.records.len() as u64);
++            lower.peak_total_pieces = lower
++                .peak_total_pieces
++                .max(pieces + old.pieces.len() as u64);
++        });
+     }
+ }
+ 
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 07bc827d..316e3b9f 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -112,6 +112,7 @@
+ // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
+ // docs/adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md
+ mod dfpn;
++mod diag;
+ mod error;
+ mod lower_bound;
+ mod packed;
+@@ -691,9 +692,14 @@ impl MateSolver {
+         let bytes = count
+             .checked_mul(size_of::<Entry>())
+             .ok_or(MateSolverError::SizeOverflow)?;
++        let reuse_bytes = if diag::flag("MSDG_DIAG_REUSE_32X") {
++            bytes.checked_mul(2).ok_or(MateSolverError::SizeOverflow)?
++        } else {
++            bytes / 16
++        };
+         Ok(Self {
+             table: Table::new(count)?,
+-            reuse: ReuseTable::with_budget(bytes / 16)?,
++            reuse: ReuseTable::with_budget(reuse_bytes)?,
+             lower_bound: LowerBoundTable::with_budget(bytes / 4)?,
+         })
+     }
+@@ -784,9 +790,11 @@ impl MateSolver {
+         on_progress: Option<&mut dyn FnMut(MateProgress)>,
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
++        let mut diagnostics = diag::Solve::start();
+         let started = clock.elapsed();
+         validate_root(game, max_ply)?;
+         self.table.advance();
++        self.lower_bound.diag_capacity();
+         let mut work = Work {
+             limit: node_budget,
+             stats: MateStats::EMPTY,
+@@ -813,6 +821,7 @@ impl MateSolver {
+             &mut work,
+         );
+         work.stats.core_duration = clock.elapsed().saturating_sub(core_started);
++        diag::with(|probe| probe.core_visits(work.stats.visits));
+         let mut verified_root_move = None;
+         let (core_status, verification_status, upper_bound_moves, reason, failure_key) =
+             match report {
+@@ -907,6 +916,7 @@ impl MateSolver {
+         if goal != MateGoal::Any
+             && let Some(upper_bound) = result.upper_bound()
+         {
++            diag::with(|probe| probe.transition(diag::TIGHTEN, work.stats));
+             adviser.enter_bounded_with_verified(game, &self.reuse, &mut work);
+             let mut root_move = verified_root_move.expect("the verified root proof has a move");
+             let query = InternalQuery {
+@@ -930,6 +940,7 @@ impl MateSolver {
+             self.lower_bound.clear();
+             match tightened {
+                 Ok((n, recorded)) => {
++                    diag::with(|probe| probe.transition(diag::RESTORE, work.stats));
+                     result.shortest = MateShortest::Exact(n);
+                     result.main_line = match restore_line(
+                         InternalQuery { limit: n, ..query },
+@@ -954,21 +965,25 @@ impl MateSolver {
+                 result.cook = match (result.shortest, result.main_line) {
+                     (MateShortest::UpperBound(reason), _)
+                     | (_, MateMainLine::UpperBound(reason)) => MateCook::Unstarted(reason),
+-                    (MateShortest::Exact(n), MateMainLine::Restored) => check_cooks(
+-                        InternalQuery { limit: n, ..query },
+-                        &result.moves,
+-                        scope,
+-                        max_ply,
+-                        &mut self.reuse,
+-                        &mut work,
+-                        &mut adviser,
+-                    ),
++                    (MateShortest::Exact(n), MateMainLine::Restored) => {
++                        diag::with(|probe| probe.transition(diag::COOKS, work.stats));
++                        check_cooks(
++                            InternalQuery { limit: n, ..query },
++                            &result.moves,
++                            scope,
++                            max_ply,
++                            &mut self.reuse,
++                            &mut work,
++                            &mut adviser,
++                        )
++                    }
+                     _ => unreachable!("an accepted mate was passed to the shortest search"),
+                 };
+             }
+         }
+         work.stats.total_duration = clock.elapsed().saturating_sub(started);
+         result.stats = work.stats;
++        diagnostics.finish(work.stats);
+         Ok(result)
+     }
+ }
+@@ -1438,6 +1453,7 @@ fn query_internal<'a, A: Advice>(
+         };
+     }
+     let core_started = work.clock.elapsed();
++    let before = work.stats.visits;
+     let candidate = propose(
+         advice,
+         Research {
+@@ -1452,6 +1468,7 @@ fn query_internal<'a, A: Advice>(
+         work,
+     );
+     work.stats.core_duration += work.clock.elapsed().saturating_sub(core_started);
++    diag::with(|probe| probe.core_visits(work.stats.visits - before));
+     let (claim, root_witness, used_max_ply_cutoff) = match candidate {
+         Ok(candidate) => candidate,
+         Err(reason) => return InternalAnswer::Unknown(reason),
+diff --git a/crates/minase/src/search/mate/reuse.rs b/crates/minase/src/search/mate/reuse.rs
+index edeabc82..969bf073 100644
+--- a/crates/minase/src/search/mate/reuse.rs
++++ b/crates/minase/src/search/mate/reuse.rs
+@@ -1,6 +1,6 @@
+ use minase_core::{Bitboard, Color, Move, PieceCode, Position, Square};
+ 
+-use super::MateSolverError;
++use super::{MateSolverError, diag};
+ 
+ struct Entry {
+     key: u64,
+@@ -106,10 +106,17 @@ impl ReuseTable {
+         self.max_entries != 0
+     }
+ 
+-    pub(super) fn verified_bounds(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
+-        self.entries
+-            .iter()
+-            .map(|entry| (entry.key, entry.remaining_plies))
++    pub(super) fn verified_bounds(
++        &self,
++        attacker: Color,
++    ) -> impl Iterator<Item = (u64, u32, Option<Move>)> + '_ {
++        self.entries.iter().map(move |entry| {
++            (
++                entry.key,
++                entry.remaining_plies,
++                entry.next_move.filter(|_| entry.side == attacker),
++            )
++        })
+     }
+ 
+     pub(super) fn clear(&mut self) {
+@@ -158,6 +165,11 @@ impl ReuseTable {
+         next_move: Option<Move>,
+     ) {
+         if self.entries.len() == self.max_entries {
++            diag::with(|probe| {
++                if self.lookup(key, position).remaining_plies().is_none() {
++                    probe.reuse_refused(key);
++                }
++            });
+             return;
+         }
+         if self.slots.is_empty() {
+diff --git a/crates/minase/src/search/mate/tt.rs b/crates/minase/src/search/mate/tt.rs
+index 66564098..2d8949dc 100644
+--- a/crates/minase/src/search/mate/tt.rs
++++ b/crates/minase/src/search/mate/tt.rs
+@@ -2,10 +2,10 @@
+ // Within a generation, bounded queries share the same work estimate at every ply limit.
+ // Work estimates guide search order and threshold cutoffs; only solved bounds answer a query.
+ 
+-use minase_core::Position;
++use minase_core::{Move, Position};
+ 
+-use super::MateSolverError;
+ use super::verifier::Claim;
++use super::{MateSolverError, diag};
+ 
+ pub(super) const INF: u32 = u32::MAX / 2;
+ pub(super) const FINITE_MAX: u32 = INF - 1;
+@@ -143,6 +143,7 @@ impl Entry {
+             Claim::Proof => {
+                 if self.proof == 0 || height < self.proof {
+                     self.proof = height;
++                    diag::with(|p| p.height(claim, height - 1));
+                 }
+                 if self.field() == UNLIMITED || self.proof <= self.field() {
+                     self.header &= !FIELD_MASK;
+@@ -154,8 +155,10 @@ impl Entry {
+                 if lower > previous {
+                     self.header = (self.header & !FIELD_MASK) | u64::from(lower);
+                     self.disproof = height;
+-                } else if lower == previous {
+-                    self.disproof = self.disproof.min(height);
++                    diag::with(|p| p.height(claim, height - 1));
++                } else if lower == previous && height < self.disproof {
++                    self.disproof = height;
++                    diag::with(|p| p.height(claim, height - 1));
+                 }
+                 if self.field() == UNLIMITED || self.proof <= self.field() {
+                     self.proof = 0;
+@@ -190,7 +193,9 @@ impl Table {
+     }
+ 
+     pub(super) fn advance(&mut self) {
+-        if self.generation == GENERATION_MASK {
++        let wrapped = self.generation == GENERATION_MASK;
++        diag::with(|p| p.advance(wrapped));
++        if wrapped {
+             self.entries.fill(Entry::EMPTY);
+             self.generation = 1;
+         } else {
+@@ -234,6 +239,55 @@ impl Table {
+         estimate
+     }
+ 
++    pub(super) fn diag_parent(&self, key: u64) -> Option<(u64, Move)> {
++        let base = self.set_start(key);
++        let tag = self.tag(key);
++        diag::with(|p| {
++            self.entries[base..base + self.ways]
++                .iter()
++                .enumerate()
++                .find_map(|(i, entry)| {
++                    if entry.header != 0 && entry.matches(tag) && !entry.is_solved() {
++                        let slot = p.slots.get(base + i)?;
++                        if slot.key == key { slot.parent() } else { None }
++                    } else {
++                        None
++                    }
++                })
++        })
++        .flatten()
++    }
++
++    pub(super) fn diag_witness(
++        &self,
++        key: u64,
++        remaining: Option<u32>,
++        claim: Claim,
++    ) -> Option<Move> {
++        let base = self.set_start(key);
++        let tag = self.tag(key);
++        diag::with(|p| {
++            self.entries[base..base + self.ways]
++                .iter()
++                .enumerate()
++                .find_map(|(i, entry)| {
++                    if entry.matches(tag)
++                        && entry.is_solved()
++                        && entry
++                            .solved_at(remaining.unwrap_or(UNLIMITED))
++                            .is_some_and(|(record, _)| record.numbers.claim() == Some(claim))
++                    {
++                        let slot = p.slots.get(base + i)?;
++                        let (stored_claim, mv) = slot.witness()?;
++                        (slot.key == key && stored_claim == claim).then_some(mv)
++                    } else {
++                        None
++                    }
++                })
++        })
++        .flatten()
++    }
++
+     // Store methods return true only when a solved value could not be stored.
+     pub(super) fn store(&mut self, key: u64, record: Record) -> bool {
+         self.store_for(key, UNLIMITED, record, false)
+@@ -253,6 +307,7 @@ impl Table {
+         debug_assert_ne!(self.generation, 0);
+         let base = self.set_start(key);
+         let tag = self.tag(key);
++        let count = self.entries.len();
+         let set = &mut self.entries[base..base + self.ways];
+         let claim = record.numbers.claim();
+         let mut empty = None;
+@@ -286,6 +341,37 @@ impl Table {
+         let Some(index) = matched.or(empty).or(stale).or(work) else {
+             return claim.is_some();
+         };
++        diag::with(|p| {
++            if p.slots.is_empty() {
++                p.slots.resize(count, diag::Slot::default());
++            }
++            let prior = set[index];
++            if prior.header != 0
++                && prior.generation() == self.generation
++                && !prior.is_solved()
++                && !prior.matches(tag)
++                && set
++                    .iter()
++                    .filter(|entry| {
++                        entry.header != 0
++                            && entry.generation() == self.generation
++                            && !entry.is_solved()
++                    })
++                    .count()
++                    >= 2
++            {
++                p.evicted(p.slots[base + index].key, claim.is_none());
++            }
++            let slot = &mut p.slots[base + index];
++            if claim.is_none() || matched.is_none() || slot.key != key {
++                let parent = if claim.is_none() {
++                    p.store.parent
++                } else {
++                    None
++                };
++                *slot = diag::Slot::work(key, parent);
++            }
++        });
+         if let Some(claim) = claim {
+             if matched.is_none() {
+                 set[index] = Entry {
+@@ -293,12 +379,32 @@ impl Table {
+                     ..Entry::EMPTY
+                 };
+             }
++            let prior = set[index];
+             set[index].update_bound(
+                 claim,
+                 record.height.expect("a solved record has a height"),
+                 if cutoff { remaining + 1 } else { UNLIMITED },
+             );
+             let solved = set[index];
++            diag::with(|p| {
++                let slot = &mut p.slots[base + index];
++                let tightened = match claim {
++                    Claim::Proof => solved.proof != prior.proof,
++                    Claim::Disproof => solved.field() > prior.field(),
++                };
++                if slot.witness().is_some_and(|(kind, _)| match kind {
++                    Claim::Proof => solved.proof == 0,
++                    Claim::Disproof => solved.disproof == 0,
++                }) {
++                    slot.clear_witness();
++                }
++                if tightened
++                    && (p.store.witness.is_some()
++                        || slot.witness().is_some_and(|(kind, _)| kind == claim))
++                {
++                    slot.set_witness(claim, p.store.witness);
++                }
++            });
+             // Unconditional disproof leaves no unresolved limit. Otherwise the encoded
+             // lower bound and proof minus one must meet, including at zero plies.
+             // An unbounded search makes only unbounded queries in its generation, so
+@@ -308,9 +414,10 @@ impl Table {
+                 || solved.proof == solved.field() + 1
+                 || (remaining == UNLIMITED && solved.proof != 0)
+             {
+-                for entry in set {
++                for (index, entry) in set.iter_mut().enumerate() {
+                     if entry.matches(tag) && !entry.is_solved() {
+                         *entry = Entry::EMPTY;
++                        diag::with(|p| p.slots[base + index] = diag::Slot::default());
+                         break;
+                     }
+                 }
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..a34aa6e4 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -11,7 +11,7 @@ use super::lower_bound::{Guarantee, LowerBoundTable};
+ use super::packed::PackedPosition;
+ use super::reuse::{Lookup, ReuseTable};
+ use super::tt::search_key;
+-use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
++use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock, diag};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -147,6 +147,14 @@ pub(super) trait Advice {
+         remaining_after_move: u32,
+     ) -> Option<(Claim, u32)>;
+ 
++    fn diag_witness(&self, _: u64, _: u32, _: Claim) -> Option<Move> {
++        None
++    }
++
++    fn diag_uses_tt(&self, _: &Position, _: Move) -> bool {
++        false
++    }
++
+     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
+     // update the core counters normally. Return the claim, its witness, and whether the
+     // claim depended on the ply cutoff, or None if no claim was established.
+@@ -370,6 +378,16 @@ impl BoundedPass {
+             && self.min_return_depth.is_none_or(|target| target >= depth)
+         {
+             table.insert(key, position, self.guarantee);
++        } else {
++            diag::with(|p| {
++                if depth == 0 {
++                    p.lower.skipped_root += 1;
++                } else if self.unrecordable {
++                    p.lower.skipped_unrecordable += 1;
++                } else {
++                    p.lower.skipped_returns_above += 1;
++                }
++            });
+         }
+     }
+ }
+@@ -433,6 +451,7 @@ struct Frame {
+     deferred: bool,
+     rejection: Option<(Failure, bool)>,
+     incomplete: Option<Failure>,
++    probe: Option<diag::VerifyFrame>,
+ }
+ 
+ impl Frame {
+@@ -464,6 +483,11 @@ impl Frame {
+                 .candidates
+                 .iter()
+                 .filter_map(|candidate| {
++                    diag::with(|p| {
++                        p.disproof_line_lookups += 1;
++                        p.disproof_line_tt_lookups +=
++                            u64::from(advice.diag_uses_tt(&position, candidate.mv));
++                    });
+                     let (claim, height) = advice.lookup(&mut position, candidate.mv, remaining)?;
+                     (claim == Claim::Proof).then_some((candidate.mv, height))
+                 })
+@@ -541,12 +565,14 @@ impl Frame {
+         pass
+     }
+ 
++    fn reuse_path_eligible(&self, back_edge_enabled: bool) -> bool {
++        !self.has_repeat_on_stack && (back_edge_enabled || !self.has_key_overlap_on_stack)
++    }
++
+     fn reusable_child(&self, lookup: Lookup, room: u32, back_edge_enabled: bool) -> Option<u32> {
+-        lookup.remaining_plies().filter(|&plies| {
+-            !self.has_repeat_on_stack
+-                && (back_edge_enabled || !self.has_key_overlap_on_stack)
+-                && plies <= room
+-        })
++        lookup
++            .remaining_plies()
++            .filter(|&plies| self.reuse_path_eligible(back_edge_enabled) && plies <= room)
+     }
+ 
+     fn inherit_path(
+@@ -591,15 +617,47 @@ impl Frame {
+                 Stage::Capture if !self.candidates[self.cursor].capture => {
+                     let rest = &mut self.candidates[self.cursor..];
+                     let mut position = game.position().clone();
++                    let advice_claim = tree.claim.advice_claim();
++                    if let Some(probe) = &mut self.probe {
++                        probe.remembered = advice.diag_witness(
++                            self.position.key,
++                            tree.max_ply - ply,
++                            advice_claim,
++                        );
++                    }
++                    let mut lookup_duration = std::time::Duration::ZERO;
+                     for candidate in rest.iter_mut() {
+                         if work.interruption().is_some() {
+                             break;
+                         }
+-                        candidate.height = advice
+-                            .lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1))
+-                            .filter(|&(claim, _)| claim == tree.claim.advice_claim())
++                        let started = self.probe.as_ref().map(|_| work.clock.elapsed());
++                        let answer =
++                            advice.lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1));
++                        if let Some((probe, started)) = self.probe.as_mut().zip(started) {
++                            lookup_duration += work.clock.elapsed().saturating_sub(started);
++                            let tt = advice.diag_uses_tt(&position, candidate.mv);
++                            diag::with(|p| {
++                                p.verifier_advice_lookups += 1;
++                                p.verifier_candidate_tt_lookups += u64::from(tt);
++                            });
++                            if tt {
++                                probe.lookups += 1;
++                                probe.other_lookups += u64::from(
++                                    probe.remembered.is_some_and(|mv| mv != candidate.mv),
++                                );
++                            }
++                            if let Some((claim, _)) = answer {
++                                probe.known += u64::from(claim == advice_claim);
++                                probe.opposite |= claim != advice_claim;
++                            }
++                        }
++                        candidate.height = answer
++                            .filter(|&(claim, _)| claim == advice_claim)
+                             .map(|(_, height)| height);
+                     }
++                    if self.probe.is_some() {
++                        diag::with(|p| p.candidate_lookup(lookup_duration));
++                    }
+                     self.stage = if rest.iter().any(|c| c.height.is_some()) {
+                         rest.sort_by_key(|c| (c.height.is_none(), c.height));
+                         Stage::Known
+@@ -615,7 +673,7 @@ impl Frame {
+                     let witness = if ply == 0 {
+                         root_witness.map(|mv| (mv, false))
+                     } else {
+-                        tree.research(game, ply, advice, work)
++                        tree.research(game, ply, advice, work, self.probe.as_ref())
+                     };
+                     if let Some((mv, used_max_ply_cutoff)) = witness
+                         && let Some(index) = self.candidates[self.cursor..]
+@@ -624,11 +682,17 @@ impl Frame {
+                     {
+                         self.candidates[self.cursor..=self.cursor + index].rotate_right(1);
+                         self.cursor += 1;
++                        if let Some(probe) = &mut self.probe {
++                            probe.last_known = false;
++                        }
+                         return (mv, Stage::Research, used_max_ply_cutoff);
+                     }
+                 }
+                 stage => {
+                     self.cursor += 1;
++                    if let Some(probe) = &mut self.probe {
++                        probe.last_known = stage == Stage::Known;
++                    }
+                     return (self.candidates[self.cursor - 1].mv, stage, false);
+                 }
+             }
+@@ -903,6 +967,7 @@ impl Tree {
+             deferred: false,
+             rejection: None,
+             incomplete: None,
++            probe: (one_suffices && diag::enabled()).then(diag::VerifyFrame::default),
+             has_repeat_on_stack: false,
+             has_key_overlap_on_stack: false,
+             passing_children: Some(Pass::closed(0)),
+@@ -920,6 +985,7 @@ impl Tree {
+         ply: u32,
+         advice: &mut dyn Advice,
+         work: &mut Work<'_, '_, '_>,
++        probe: Option<&diag::VerifyFrame>,
+     ) -> Option<(Move, bool)> {
+         let sub_budget = (work.limit - work.stats.visits) / 2;
+         if sub_budget == 0 || work.interruption().is_some() {
+@@ -928,6 +994,9 @@ impl Tree {
+         let limit = work.limit;
+         work.limit = work.stats.visits + sub_budget;
+         work.stats.researches += 1;
++        if let Some(probe) = probe {
++            diag::with(|p| p.research(self.claim, probe));
++        }
+         let started = work.clock.elapsed();
+         let expanded = work.stats.expanded_nodes;
+         let result = advice.research(
+@@ -1121,6 +1190,7 @@ pub(super) fn verify<'a>(
+     let started = work.clock.elapsed();
+     let tables = tables.into();
+     tables.reuse.clear();
++    diag::with(diag::Probe::start_verification);
+     let prior_research = work.stats.research_duration;
+     let result = verify_tree(tables, request, work, advice);
+     let research_duration = work.stats.research_duration - prior_research;
+@@ -1217,16 +1287,39 @@ fn verify_tree(
+     let mut root_move = None;
+     // A move that completes without pushing a frame is undone before its parent resumes.
+     let mut pending_undo = None;
++    // Snapshot after the entry visit; when the child returns to this depth, the delta
++    // includes research inside its subtree, but not the research that selected the move.
++    let mut revisit = None;
++    let measure_reuse = reuse_enabled && diag::enabled();
+     let completion = loop {
+         if let Some(undo) = pending_undo.take() {
+             game.unplay(undo);
+         }
+         let ply = stack.len() as u32;
++        if let Some((depth, visits, verifier, eligible)) = revisit
++            && ply == depth
++        {
++            diag::with(|p| {
++                p.reuse_revisit_total_below += work.stats.visits - visits;
++                let verifier_below = work.stats.verifier_positions - verifier;
++                p.reuse_revisit_verifier_below += verifier_below;
++                if eligible {
++                    p.reuse_revisit_eligible_verifier_below += verifier_below;
++                }
++            });
++            revisit = None;
++        }
+         let Some(frame) = stack.last_mut() else {
+             break completed.expect("the root frame produced a verdict before it was removed");
+         };
+         let mut won_by_capture = false;
+         let observed = completed.take().and_then(|child| {
++            if let Outcome::Rejected { failure, .. } = child.outcome
++                && let Some(probe) = &mut frame.probe
++                && probe.last_known
++            {
++                note(&mut probe.rejected, failure.reason);
++            }
+             if matches!(child.outcome, Outcome::Passed) {
+                 let candidate = frame
+                     .candidates
+@@ -1234,6 +1327,14 @@ fn verify_tree(
+                     .and_then(|tried| tried.last())
+                     .expect("the child completed after trying a candidate");
+                 let mv = candidate.mv;
++                if let Some(probe) = &frame.probe
++                    && probe.remembered == Some(mv)
++                {
++                    diag::with(|p| {
++                        p.best_move_other_lookups += probe.other_lookups;
++                        p.best_move_all_lookups += probe.lookups;
++                    });
++                }
+                 won_by_capture = proof && frame.one_suffices && candidate.capture;
+                 let escaped = proof && !frame.one_suffices && !child.won_by_capture;
+                 if reuse_enabled {
+@@ -1339,6 +1440,9 @@ fn verify_tree(
+             .expect("the parent frame is still on the stack");
+         if skip_return {
+             // A return supplies no evidence for or against the claim.
++            if let Some(probe) = &mut frame.probe {
++                probe.skipped += 1;
++            }
+             frame.deferred = true;
+             continue;
+         }
+@@ -1392,11 +1496,9 @@ fn verify_tree(
+             }
+             completed = Some(completion);
+         } else {
+-            let lookup = if reuse_enabled && !(back_edge_enabled && repeat) {
+-                reuse.lookup(search_key(child.position()), child.position())
+-            } else {
+-                Lookup::Miss
+-            };
++            let reuse_key = (reuse_enabled && !(back_edge_enabled && repeat))
++                .then(|| search_key(child.position()));
++            let lookup = reuse_key.map_or(Lookup::Miss, |key| reuse.lookup(key, child.position()));
+             if let Lookup::Match { next_move, .. } = lookup
+                 && let Some(remaining_plies) =
+                     frame.reusable_child(lookup, tree.max_ply - ply, back_edge_enabled)
+@@ -1414,6 +1516,19 @@ fn verify_tree(
+                 completed = Some(completion);
+                 continue;
+             }
++            if measure_reuse
++                && revisit.is_none()
++                && let Some(key) = reuse_key
++                && diag::with(|p| p.revisits_refused(key)) == Some(true)
++            {
++                diag::with(|p| p.reuse_revisit_entries += 1);
++                revisit = Some((
++                    ply,
++                    work.stats.visits,
++                    work.stats.verifier_positions,
++                    frame.reuse_path_eligible(back_edge_enabled),
++                ));
++            }
+             let mut next = tree.frame(
+                 child,
+                 approximation,

@@ -100,8 +100,8 @@
 //! Application UIs should match their `USI_Hash` default and maximum to the values declared by the
 //! session. Resizing allocates a replacement table before freeing the old one. An accepted
 //! `go mate` releases the normal table and reserves up to `21 / 16` times `USI_Hash`: up to
-//! `USI_Hash` for the mate transposition table, plus one sixteenth of that table for
-//! `ReuseTable` and one quarter for the lower-bound table. The next normal search allocates
+//! `USI_Hash` for the mate transposition table, plus three sixteenths of that table for
+//! `ReuseTable` and one eighth for the lower-bound table. The next normal search allocates
 //! its table again at the most recently accepted `USI_Hash` size.
 //!
 //! WebAssembly linear memory never shrinks once grown. To size its limit, add the peak memory

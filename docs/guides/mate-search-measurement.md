@@ -2,8 +2,8 @@
 
 本書は、詰み探索（`crates/minase/src/search/mate/`）の変更について、既存の解答を失わないことを確かめ、解答能力、速度、およびメモリを基準と比べる手順を定める。
 詰み探索は対局の棋力に影響しないので、採否は[棋力測定](sprt.md)ではなく、詰め中将棋の問題集を解いた結果で決める。
-条件の実行、全条件の判定、交互測定、および診断の道具（`measure.sh`、`measure.py`、`verify.py`、`alternate.py`、`diag.patch`、`timing.patch`）は、[2026年12月の基準の測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0.md)のディレクトリ[`mate-search-defence-graphs-phase0/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0/)にある。
-問題ごとの比較の`cmp.py`は、[候補を単独で比べた測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-candidates.md)のディレクトリ[`mate-search-defence-graphs-candidates/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-candidates/)にある。
+条件の実行（`measure.sh`、`measure.py`）、全条件の判定（`verify.py`）、問題ごとの比較（`cmp.py`）、集計表の作成（`tables.py`）、交互測定（`alternate.py`）、および工程別計時（`timing.patch`）の道具は、[2026年12月22日の基準の測定](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)のディレクトリ[`mate-search-untried-techniques-phase0/`](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0/)にある。
+工程ごとの訪問数の内訳を取る`diag.patch`は、[2026年12月19日の基準の測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0.md)のディレクトリ[`mate-search-defence-graphs-phase0/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0/)にある。
 コマンド例の`compute`は、測定機で重い計算をメモリの上限つきで起動するコマンドである。
 測定記録に同梱したスクリプトは凍結しているので、手順を変えるときは新しい測定のディレクトリへ複製してから直す。
 
@@ -11,7 +11,7 @@
 
 作品の局面と手順はリポジトリに含めない。
 入力は5種類ある。
-3,257手詰の作品「摩天楼」の`matenro.json`、300手を超える長編7作品の`long_problems.csv`、および古典詰め中将棋の作品集の`positions.csv`と`problems.csv`は、[2026年12月16日の最終測定](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)の「コマンドライン」節の手順で原典から作る。
+3,257手詰の作品「摩天楼」の`matenro.json`、300手を超える長編7作品の`long_problems.csv`、および古典詰め中将棋の作品集（`positions.csv`と`problems.csv`の組）は、[2026年12月16日の最終測定](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)の「コマンドライン」節の手順で原典から作る。
 固定局面集は、リポジトリの`docs/measurements/mate-search/mate-search-corpus-v1/corpus.json`である。
 「摩天楼」の縮小版2問の`tail_problems.csv`は、作意の第857手と第1,657手の直前の局面を、着手の履歴を持たない問題図にして作る。
 リポジトリに含めない入力は、一時ディレクトリではなく`data/`の下に置く。
@@ -48,7 +48,7 @@ compute bash measure.sh <出力タグ> <エンジンの実行ファイル> <論�
 訪問数で打ち切る条件（V、N、A、C、C2、L、M、NS、TAIL、TAILH）は、結論、訪問数、および手順が負荷によって変わらないので、高効率コアで並行して実行してよい。
 時間で打ち切る条件（S、MS、B、D、T）は、ほかの重い処理と重ならない性能コアで実行する。
 条件SとMSは1プロセス、条件B、D、およびTは5並列とする。
-置換表1,024 MiBの条件（B、L、M、T、NS、TAIL）は1プロセスあたり約1.4 GiB、置換表4,096 MiBの条件MSは約4.5 GiBを使う。
+置換表1,024 MiBの条件（B、L、M、T、NS、TAIL）は審判プロセスと合わせて1ワーカーあたり約1.8 GiB、置換表4,096 MiBの条件MSは探索スタックと審判プロセスを含めて最大約7.5 GiBを使うため、`compute.slice`のメモリ上限を超えないよう同時に動かすワーカー数を絞る。
 長い実行は、`systemd-run --user --slice=compute.slice --unit=<名前>`で起動する。
 このユニットは対話シェルの`PATH`を引き継がないので、ユニットの中で`compute`や`cargo`を呼ぶときは、`systemd-run`に`-E PATH="$PATH"`を渡す。
 
@@ -65,16 +65,18 @@ python3 cmp.py <出力先> <基準のタグ> <候補のタグ（カンマ区切�
 `lost`または`conflict`が空でない候補と、`bad`が0でない候補は採用しない。
 探索木を変えない変更では、条件Mと条件C2で`identical`が問題数と等しいことを確かめる。
 
-全13条件をそろえた後の判定は、`verify.py`で行う。
+`cmp.py`は条件Mではこれに加えて、最短手数の確定までの訪問数合計（`S`）と本手順の復元までの訪問数合計（`L`）およびそれぞれの基準比、ならびに余詰段階だけの訪問数の差（`cooks_delta`）も出力する。
+
+全15条件（13条件とTAIL、TAILH）をそろえた後の判定は、`verify.py`で行う。
 
 ```console
-python3 -B verify.py regression <基準の出力先> <候補の出力先> <基準のタグ> <候補のタグ> --out <出力のJSON>
+python3 -B verify.py regression <基準の出力先> <候補の出力先> <基準のタグ> <候補のタグ> --out <出力のJSON> [--include-cond-d]
 ```
 
-`verify.py regression`は、`CONDS`の全条件の出力がそろっていることを前提に、異常、食い違い、および損失を調べる。
+`verify.py regression`は、15条件すべての出力がそろっていることを前提に、異常、食い違い、および損失がないことと、条件Mの本手順復元までの訪問数合計が基準の105%以下であることを調べる。
 時間で打ち切る条件B、D、およびTでは、基準が240秒以内に得た段階を候補が保つことを調べる。
 出力のJSONの`passed`が真でない候補は採用しない。
-`improvements`は、条件NSと条件MSで新たに得た段階と、条件Mで新たに終えた余詰の判定の一覧である。
+`improvements`は、条件NS、MS、TAIL、およびTAILH（`--include-cond-d`指定時は条件Dの検証済み結論も含む）で新たに得た段階と、条件Mで新たに終えた余詰の判定の一覧であり、`visits_s`と`visits_l`は条件Mの工程別訪問数の集計である。
 
 ## 速度とメモリを比べる
 
@@ -94,9 +96,10 @@ compute taskset -c <コア> python3 -B alternate.py <条件> --core <コア> --i
 
 出力のJSONの`summary`は、時間と最大常駐メモリの中央値、最小、および最大であり、`decision`は指標ごとの判定である。
 基準の中央値から候補の中央値を引いた値を改善量、基準の最大値と最小値の差を測定の幅とする。
-少なくとも一方の指標の改善量が幅を超え、もう一方の悪化が幅以内のとき、`adopted_for_speed`が真になる。
-条件Mの全問を1コアで10回実行すると、2時間前後かかる。
-複数の候補を別々の性能コアで並行して測ってよいが、同じ候補の基準と候補は必ず同じコアで交互に測る。
+時間の改善量が幅を超え、かつ最大常駐メモリの悪化が幅以内のときに`adopted_for_speed`が真になり、時間または最大常駐メモリの少なくとも一方の改善量が幅を超えもう一方の悪化が幅以内のときに`adopted`が真になる。
+速度を採否の条件にする測定では`adopted_for_speed`を使う。
+条件Mの全問を1コアで10回実行すると、約1時間40分かかる。
+同じ時間帯に他のコアで重い探索やビルドを並行させるとメモリの帯域競合で測定の幅が数秒から数十秒へ広がるため、採否に使う交互測定は他の重い処理を止めた状態で実行し、基準と候補は必ず同じ性能コアで交互に測る。
 
 ## 工程ごとの内訳を取る
 

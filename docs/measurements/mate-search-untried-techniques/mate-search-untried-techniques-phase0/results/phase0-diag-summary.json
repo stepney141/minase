@@ -1,0 +1,4048 @@
+{
+  "totals_m_ns_tail": {
+    "visits": 1131355920,
+    "expanded_nodes": 588809735,
+    "verifier_positions": 542370059,
+    "verifier_visits_with_research": 689075439
+  },
+  "decisions": {
+    "1a": true,
+    "1b": true,
+    "1c": true,
+    "2a": true,
+    "3a": true,
+    "2b": true,
+    "3b": true,
+    "4": true,
+    "5a": false,
+    "6a": true,
+    "6b": true,
+    "7": true,
+    "8": true,
+    "9a": true,
+    "9b": true,
+    "10a": true,
+    "10b": false,
+    "10c": true
+  },
+  "details": {
+    "1a_1b": {
+      "max_ratio": 63.50569521822575,
+      "items": {
+        "atk_after_kind": {
+          "total_children": 7349651,
+          "eligible": true,
+          "max_over_min_ratio": 8.023177423990433,
+          "major_buckets_ge_1pct": {
+            "Bishop": {
+              "children": 90193,
+              "witnesses": 8704,
+              "share": 0.012271739161492158,
+              "win_rate": 0.09650416329426896
+            },
+            "DragonHorse": {
+              "children": 867582,
+              "witnesses": 92438,
+              "share": 0.11804397242807856,
+              "win_rate": 0.10654670106111007
+            },
+            "DragonKing": {
+              "children": 208310,
+              "witnesses": 14228,
+              "share": 0.028342842401632404,
+              "win_rate": 0.06830204982958091
+            },
+            "FlyingOx": {
+              "children": 147230,
+              "witnesses": 10197,
+              "share": 0.020032243707898512,
+              "win_rate": 0.0692589825443184
+            },
+            "FlyingStag": {
+              "children": 149495,
+              "witnesses": 8552,
+              "share": 0.02034042160641369,
+              "win_rate": 0.05720592661961939
+            },
+            "FreeBoar": {
+              "children": 150502,
+              "witnesses": 6630,
+              "share": 0.02047743491493678,
+              "win_rate": 0.04405257072995708
+            },
+            "FreeKing": {
+              "children": 659617,
+              "witnesses": 52951,
+              "share": 0.08974807103085575,
+              "win_rate": 0.08027537192037197
+            },
+            "GoldGeneral": {
+              "children": 113695,
+              "witnesses": 17498,
+              "share": 0.015469442018403322,
+              "win_rate": 0.15390298605919345
+            },
+            "HornedFalcon": {
+              "children": 699687,
+              "witnesses": 36936,
+              "share": 0.09520003058648635,
+              "win_rate": 0.05278931865248318
+            },
+            "Lion": {
+              "children": 553410,
+              "witnesses": 44060,
+              "share": 0.07529745289946421,
+              "win_rate": 0.07961547496431218
+            },
+            "Rook": {
+              "children": 1857837,
+              "witnesses": 568523,
+              "share": 0.2527789414762687,
+              "win_rate": 0.3060133908410695
+            },
+            "SideMover": {
+              "children": 146200,
+              "witnesses": 7867,
+              "share": 0.019892100999081452,
+              "win_rate": 0.05380984952120383
+            },
+            "SilverGeneral": {
+              "children": 200417,
+              "witnesses": 18778,
+              "share": 0.02726891385727023,
+              "win_rate": 0.09369464666171033
+            },
+            "SoaringEagle": {
+              "children": 295455,
+              "witnesses": 11269,
+              "share": 0.040199867993731944,
+              "win_rate": 0.03814117209050447
+            },
+            "VerticalMover": {
+              "children": 457389,
+              "witnesses": 41994,
+              "share": 0.06223275091565572,
+              "win_rate": 0.09181243973947778
+            },
+            "Whale": {
+              "children": 463428,
+              "witnesses": 20147,
+              "share": 0.06305442258414719,
+              "win_rate": 0.04347385138576003
+            },
+            "WhiteHorse": {
+              "children": 119427,
+              "witnesses": 32389,
+              "share": 0.016249342996014368,
+              "win_rate": 0.2712033292304085
+            }
+          },
+          "all_buckets": {
+            "Bishop": {
+              "children": 90193,
+              "witnesses": 8704,
+              "share": 0.012271739161492158,
+              "win_rate": 0.09650416329426896
+            },
+            "BlindTiger": {
+              "children": 51485,
+              "witnesses": 2205,
+              "share": 0.0070050945276177055,
+              "win_rate": 0.04282800815771584
+            },
+            "CopperGeneral": {
+              "children": 8496,
+              "witnesses": 359,
+              "share": 0.0011559732564172095,
+              "win_rate": 0.04225517890772128
+            },
+            "CrownPrince": {
+              "children": 493,
+              "witnesses": 0,
+              "share": 6.707801499690257e-05,
+              "win_rate": 0.0
+            },
+            "DragonHorse": {
+              "children": 867582,
+              "witnesses": 92438,
+              "share": 0.11804397242807856,
+              "win_rate": 0.10654670106111007
+            },
+            "DragonKing": {
+              "children": 208310,
+              "witnesses": 14228,
+              "share": 0.028342842401632404,
+              "win_rate": 0.06830204982958091
+            },
+            "DrunkElephant": {
+              "children": 27591,
+              "witnesses": 884,
+              "share": 0.003754055804826651,
+              "win_rate": 0.03203943314849045
+            },
+            "FerociousLeopard": {
+              "children": 49254,
+              "witnesses": 6098,
+              "share": 0.006701542699102311,
+              "win_rate": 0.12380720347585983
+            },
+            "FlyingOx": {
+              "children": 147230,
+              "witnesses": 10197,
+              "share": 0.020032243707898512,
+              "win_rate": 0.0692589825443184
+            },
+            "FlyingStag": {
+              "children": 149495,
+              "witnesses": 8552,
+              "share": 0.02034042160641369,
+              "win_rate": 0.05720592661961939
+            },
+            "FreeBoar": {
+              "children": 150502,
+              "witnesses": 6630,
+              "share": 0.02047743491493678,
+              "win_rate": 0.04405257072995708
+            },
+            "FreeKing": {
+              "children": 659617,
+              "witnesses": 52951,
+              "share": 0.08974807103085575,
+              "win_rate": 0.08027537192037197
+            },
+            "GoBetween": {
+              "children": 776,
+              "witnesses": 0,
+              "share": 0.00010558324470100689,
+              "win_rate": 0.0
+            },
+            "GoldGeneral": {
+              "children": 113695,
+              "witnesses": 17498,
+              "share": 0.015469442018403322,
+              "win_rate": 0.15390298605919345
+            },
+            "HornedFalcon": {
+              "children": 699687,
+              "witnesses": 36936,
+              "share": 0.09520003058648635,
+              "win_rate": 0.05278931865248318
+            },
+            "Kirin": {
+              "children": 8082,
+              "witnesses": 2871,
+              "share": 0.001099644051125693,
+              "win_rate": 0.35523385300668153
+            },
+            "Lance": {
+              "children": 6954,
+              "witnesses": 6429,
+              "share": 0.0009461673758386623,
+              "win_rate": 0.9245038826574633
+            },
+            "Lion": {
+              "children": 553410,
+              "witnesses": 44060,
+              "share": 0.07529745289946421,
+              "win_rate": 0.07961547496431218
+            },
+            "Pawn": {
+              "children": 3746,
+              "witnesses": 157,
+              "share": 0.0005096840652705823,
+              "win_rate": 0.04191137213027229
+            },
+            "Phoenix": {
+              "children": 9139,
+              "witnesses": 211,
+              "share": 0.0012434604037661109,
+              "win_rate": 0.023087865193128353
+            },
+            "ReverseChariot": {
+              "children": 3761,
+              "witnesses": 3577,
+              "share": 0.0005117249785057821,
+              "win_rate": 0.9510768412656209
+            },
+            "Rook": {
+              "children": 1857837,
+              "witnesses": 568523,
+              "share": 0.2527789414762687,
+              "win_rate": 0.3060133908410695
+            },
+            "SideMover": {
+              "children": 146200,
+              "witnesses": 7867,
+              "share": 0.019892100999081452,
+              "win_rate": 0.05380984952120383
+            },
+            "SilverGeneral": {
+              "children": 200417,
+              "witnesses": 18778,
+              "share": 0.02726891385727023,
+              "win_rate": 0.09369464666171033
+            },
+            "SoaringEagle": {
+              "children": 295455,
+              "witnesses": 11269,
+              "share": 0.040199867993731944,
+              "win_rate": 0.03814117209050447
+            },
+            "VerticalMover": {
+              "children": 457389,
+              "witnesses": 41994,
+              "share": 0.06223275091565572,
+              "win_rate": 0.09181243973947778
+            },
+            "Whale": {
+              "children": 463428,
+              "witnesses": 20147,
+              "share": 0.06305442258414719,
+              "win_rate": 0.04347385138576003
+            },
+            "WhiteHorse": {
+              "children": 119427,
+              "witnesses": 32389,
+              "share": 0.016249342996014368,
+              "win_rate": 0.2712033292304085
+            }
+          }
+        },
+        "atk_capture": {
+          "total_children": 7349651,
+          "eligible": true,
+          "max_over_min_ratio": 1.3895247456944804,
+          "major_buckets_ge_1pct": {
+            "capture": {
+              "children": 1119843,
+              "witnesses": 203044,
+              "share": 0.15236682666972895,
+              "win_rate": 0.18131470215021211
+            },
+            "no_capture": {
+              "children": 6229808,
+              "witnesses": 812908,
+              "share": 0.8476331733302711,
+              "win_rate": 0.13048684646461015
+            }
+          },
+          "all_buckets": {
+            "capture": {
+              "children": 1119843,
+              "witnesses": 203044,
+              "share": 0.15236682666972895,
+              "win_rate": 0.18131470215021211
+            },
+            "no_capture": {
+              "children": 6229808,
+              "witnesses": 812908,
+              "share": 0.8476331733302711,
+              "win_rate": 0.13048684646461015
+            }
+          }
+        },
+        "atk_captured_kind": {
+          "total_children": 7349651,
+          "eligible": true,
+          "max_over_min_ratio": 23.659231587323184,
+          "major_buckets_ge_1pct": {
+            "CopperGeneral": {
+              "children": 78369,
+              "witnesses": 2958,
+              "share": 0.01066295528862527,
+              "win_rate": 0.03774451632660874
+            },
+            "GoBetween": {
+              "children": 88394,
+              "witnesses": 1674,
+              "share": 0.012026965634150519,
+              "win_rate": 0.018937936964047334
+            },
+            "GoldGeneral": {
+              "children": 100575,
+              "witnesses": 22553,
+              "share": 0.013684323242015165,
+              "win_rate": 0.22424061645538157
+            },
+            "Pawn": {
+              "children": 159588,
+              "witnesses": 7449,
+              "share": 0.021713684091938516,
+              "win_rate": 0.04667644183773216
+            },
+            "Rook": {
+              "children": 77845,
+              "witnesses": 34879,
+              "share": 0.01059165938627562,
+              "win_rate": 0.448057036418524
+            },
+            "SideMover": {
+              "children": 80922,
+              "witnesses": 11603,
+              "share": 0.011010318721256289,
+              "win_rate": 0.14338498801314847
+            },
+            "SilverGeneral": {
+              "children": 104895,
+              "witnesses": 25399,
+              "share": 0.014272106253752729,
+              "win_rate": 0.2421373754707088
+            },
+            "none": {
+              "children": 6229808,
+              "witnesses": 812908,
+              "share": 0.8476331733302711,
+              "win_rate": 0.13048684646461015
+            }
+          },
+          "all_buckets": {
+            "Bishop": {
+              "children": 31951,
+              "witnesses": 6252,
+              "share": 0.004347281251858082,
+              "win_rate": 0.195674626772245
+            },
+            "BlindTiger": {
+              "children": 54124,
+              "witnesses": 5219,
+              "share": 0.0073641591961305375,
+              "win_rate": 0.09642672381937772
+            },
+            "CopperGeneral": {
+              "children": 78369,
+              "witnesses": 2958,
+              "share": 0.01066295528862527,
+              "win_rate": 0.03774451632660874
+            },
+            "CrownPrince": {
+              "children": 478,
+              "witnesses": 167,
+              "share": 6.50371017617027e-05,
+              "win_rate": 0.3493723849372385
+            },
+            "DragonHorse": {
+              "children": 14623,
+              "witnesses": 5874,
+              "share": 0.0019896182825551853,
+              "win_rate": 0.4016959584216645
+            },
+            "DragonKing": {
+              "children": 13932,
+              "witnesses": 4119,
+              "share": 0.0018956002128536443,
+              "win_rate": 0.29565030146425497
+            },
+            "DrunkElephant": {
+              "children": 40175,
+              "witnesses": 5120,
+              "share": 0.005466245948277,
+              "win_rate": 0.12744243932794025
+            },
+            "FerociousLeopard": {
+              "children": 41311,
+              "witnesses": 3414,
+              "share": 0.005620811110622803,
+              "win_rate": 0.0826414272227736
+            },
+            "FlyingOx": {
+              "children": 13805,
+              "witnesses": 5125,
+              "share": 0.0018783204807956188,
+              "win_rate": 0.37124230351321985
+            },
+            "FlyingStag": {
+              "children": 11175,
+              "witnesses": 1171,
+              "share": 0.0015204803602239072,
+              "win_rate": 0.10478747203579418
+            },
+            "FreeBoar": {
+              "children": 22794,
+              "witnesses": 7396,
+              "share": 0.0031013717522097306,
+              "win_rate": 0.32447135211020445
+            },
+            "FreeKing": {
+              "children": 47896,
+              "witnesses": 28616,
+              "share": 0.006516772020875549,
+              "win_rate": 0.5974611658593619
+            },
+            "GoBetween": {
+              "children": 88394,
+              "witnesses": 1674,
+              "share": 0.012026965634150519,
+              "win_rate": 0.018937936964047334
+            },
+            "GoldGeneral": {
+              "children": 100575,
+              "witnesses": 22553,
+              "share": 0.013684323242015165,
+              "win_rate": 0.22424061645538157
+            },
+            "HornedFalcon": {
+              "children": 10511,
+              "witnesses": 3382,
+              "share": 0.0014301359343457261,
+              "win_rate": 0.3217581581200647
+            },
+            "King": {
+              "children": 575,
+              "witnesses": 37,
+              "share": 7.823500734932856e-05,
+              "win_rate": 0.06434782608695652
+            },
+            "Kirin": {
+              "children": 14424,
+              "witnesses": 1244,
+              "share": 0.0019625421669682004,
+              "win_rate": 0.08624514697726013
+            },
+            "Lance": {
+              "children": 5553,
+              "witnesses": 1042,
+              "share": 0.0007555460796709939,
+              "win_rate": 0.18764631730596074
+            },
+            "Lion": {
+              "children": 16549,
+              "witnesses": 5028,
+              "share": 0.0022516715419548493,
+              "win_rate": 0.3038250045319959
+            },
+            "Pawn": {
+              "children": 159588,
+              "witnesses": 7449,
+              "share": 0.021713684091938516,
+              "win_rate": 0.04667644183773216
+            },
+            "Phoenix": {
+              "children": 18392,
+              "witnesses": 1553,
+              "share": 0.0025024317481197405,
+              "win_rate": 0.0844388864723793
+            },
+            "ReverseChariot": {
+              "children": 6308,
+              "witnesses": 2684,
+              "share": 0.000858272045842721,
+              "win_rate": 0.4254914394419784
+            },
+            "Rook": {
+              "children": 77845,
+              "witnesses": 34879,
+              "share": 0.01059165938627562,
+              "win_rate": 0.448057036418524
+            },
+            "SideMover": {
+              "children": 80922,
+              "witnesses": 11603,
+              "share": 0.011010318721256289,
+              "win_rate": 0.14338498801314847
+            },
+            "SilverGeneral": {
+              "children": 104895,
+              "witnesses": 25399,
+              "share": 0.014272106253752729,
+              "win_rate": 0.2421373754707088
+            },
+            "SoaringEagle": {
+              "children": 6019,
+              "witnesses": 1420,
+              "share": 0.0008189504508445367,
+              "win_rate": 0.23591958797142382
+            },
+            "VerticalMover": {
+              "children": 31406,
+              "witnesses": 2877,
+              "share": 0.004273128070979152,
+              "win_rate": 0.0916066993568108
+            },
+            "Whale": {
+              "children": 16541,
+              "witnesses": 2375,
+              "share": 0.002250583054896076,
+              "win_rate": 0.1435826129012756
+            },
+            "WhiteHorse": {
+              "children": 10713,
+              "witnesses": 2414,
+              "share": 0.001457620232579751,
+              "win_rate": 0.22533370671147204
+            },
+            "none": {
+              "children": 6229808,
+              "witnesses": 812908,
+              "share": 0.8476331733302711,
+              "win_rate": 0.13048684646461015
+            }
+          }
+        },
+        "atk_origin_kind": {
+          "total_children": 7349651,
+          "eligible": true,
+          "max_over_min_ratio": 7.999322590640118,
+          "major_buckets_ge_1pct": {
+            "Bishop": {
+              "children": 100050,
+              "witnesses": 12196,
+              "share": 0.013612891278783169,
+              "win_rate": 0.12189905047476261
+            },
+            "BlindTiger": {
+              "children": 80711,
+              "witnesses": 3500,
+              "share": 0.010981609875081143,
+              "win_rate": 0.04336459714289254
+            },
+            "DragonHorse": {
+              "children": 871210,
+              "witnesses": 90189,
+              "share": 0.11853760130923223,
+              "win_rate": 0.10352153900896455
+            },
+            "DragonKing": {
+              "children": 198126,
+              "witnesses": 12681,
+              "share": 0.026957198375814034,
+              "win_rate": 0.06400472426637595
+            },
+            "FlyingOx": {
+              "children": 131016,
+              "witnesses": 9968,
+              "share": 0.017826152561529793,
+              "win_rate": 0.07608231055748917
+            },
+            "FlyingStag": {
+              "children": 120269,
+              "witnesses": 7257,
+              "share": 0.016363906258950255,
+              "win_rate": 0.06033973841970915
+            },
+            "FreeBoar": {
+              "children": 150404,
+              "witnesses": 6622,
+              "share": 0.020464100948466804,
+              "win_rate": 0.04402808435945853
+            },
+            "FreeKing": {
+              "children": 654354,
+              "witnesses": 51732,
+              "share": 0.08903198260706528,
+              "win_rate": 0.07905812450141667
+            },
+            "GoldGeneral": {
+              "children": 114909,
+              "witnesses": 17489,
+              "share": 0.015634619929572165,
+              "win_rate": 0.15219869635972813
+            },
+            "HornedFalcon": {
+              "children": 684511,
+              "witnesses": 35678,
+              "share": 0.09313517063599347,
+              "win_rate": 0.05212187970682721
+            },
+            "Lion": {
+              "children": 549715,
+              "witnesses": 42820,
+              "share": 0.07479470793919331,
+              "win_rate": 0.07789490918021157
+            },
+            "Rook": {
+              "children": 1869497,
+              "witnesses": 570013,
+              "share": 0.25436541136443075,
+              "win_rate": 0.3049017997889272
+            },
+            "SideMover": {
+              "children": 145970,
+              "witnesses": 7863,
+              "share": 0.019860806996141723,
+              "win_rate": 0.05386723299308077
+            },
+            "SilverGeneral": {
+              "children": 212893,
+              "witnesses": 29898,
+              "share": 0.02896640942542714,
+              "win_rate": 0.14043674521942948
+            },
+            "SoaringEagle": {
+              "children": 291033,
+              "witnesses": 11093,
+              "share": 0.03959820677199503,
+              "win_rate": 0.03811595248648779
+            },
+            "VerticalMover": {
+              "children": 461127,
+              "witnesses": 31103,
+              "share": 0.06274134649386753,
+              "win_rate": 0.06744996497711042
+            },
+            "Whale": {
+              "children": 453306,
+              "witnesses": 18004,
+              "share": 0.061677214333034316,
+              "win_rate": 0.03971710058988851
+            },
+            "WhiteHorse": {
+              "children": 109774,
+              "witnesses": 30505,
+              "share": 0.014935947298722075,
+              "win_rate": 0.2778891176417002
+            }
+          },
+          "all_buckets": {
+            "Bishop": {
+              "children": 100050,
+              "witnesses": 12196,
+              "share": 0.013612891278783169,
+              "win_rate": 0.12189905047476261
+            },
+            "BlindTiger": {
+              "children": 80711,
+              "witnesses": 3500,
+              "share": 0.010981609875081143,
+              "win_rate": 0.04336459714289254
+            },
+            "CopperGeneral": {
+              "children": 8824,
+              "witnesses": 371,
+              "share": 0.0012006012258269135,
+              "win_rate": 0.042044424297370805
+            },
+            "DragonHorse": {
+              "children": 871210,
+              "witnesses": 90189,
+              "share": 0.11853760130923223,
+              "win_rate": 0.10352153900896455
+            },
+            "DragonKing": {
+              "children": 198126,
+              "witnesses": 12681,
+              "share": 0.026957198375814034,
+              "win_rate": 0.06400472426637595
+            },
+            "DrunkElephant": {
+              "children": 24799,
+              "witnesses": 754,
+              "share": 0.003374173821314781,
+              "win_rate": 0.030404451792410983
+            },
+            "FerociousLeopard": {
+              "children": 50945,
+              "witnesses": 6113,
+              "share": 0.00693162165115051,
+              "win_rate": 0.11999214839532829
+            },
+            "FlyingOx": {
+              "children": 131016,
+              "witnesses": 9968,
+              "share": 0.017826152561529793,
+              "win_rate": 0.07608231055748917
+            },
+            "FlyingStag": {
+              "children": 120269,
+              "witnesses": 7257,
+              "share": 0.016363906258950255,
+              "win_rate": 0.06033973841970915
+            },
+            "FreeBoar": {
+              "children": 150404,
+              "witnesses": 6622,
+              "share": 0.020464100948466804,
+              "win_rate": 0.04402808435945853
+            },
+            "FreeKing": {
+              "children": 654354,
+              "witnesses": 51732,
+              "share": 0.08903198260706528,
+              "win_rate": 0.07905812450141667
+            },
+            "GoBetween": {
+              "children": 4061,
+              "witnesses": 130,
+              "share": 0.0005525432432097796,
+              "win_rate": 0.032011819748830335
+            },
+            "GoldGeneral": {
+              "children": 114909,
+              "witnesses": 17489,
+              "share": 0.015634619929572165,
+              "win_rate": 0.15219869635972813
+            },
+            "HornedFalcon": {
+              "children": 684511,
+              "witnesses": 35678,
+              "share": 0.09313517063599347,
+              "win_rate": 0.05212187970682721
+            },
+            "Kirin": {
+              "children": 11777,
+              "witnesses": 4111,
+              "share": 0.0016023890113965955,
+              "win_rate": 0.3490702216184088
+            },
+            "Lance": {
+              "children": 16607,
+              "witnesses": 8313,
+              "share": 0.0022595630731309553,
+              "win_rate": 0.5005720479315952
+            },
+            "Lion": {
+              "children": 549715,
+              "witnesses": 42820,
+              "share": 0.07479470793919331,
+              "win_rate": 0.07789490918021157
+            },
+            "Pawn": {
+              "children": 5478,
+              "witnesses": 399,
+              "share": 0.0007453415134949945,
+              "win_rate": 0.0728368017524644
+            },
+            "Phoenix": {
+              "children": 14402,
+              "witnesses": 1430,
+              "share": 0.001959548827556574,
+              "win_rate": 0.09929176503263436
+            },
+            "ReverseChariot": {
+              "children": 13883,
+              "witnesses": 5720,
+              "share": 0.001888933229618658,
+              "win_rate": 0.4120146942303537
+            },
+            "Rook": {
+              "children": 1869497,
+              "witnesses": 570013,
+              "share": 0.25436541136443075,
+              "win_rate": 0.3049017997889272
+            },
+            "SideMover": {
+              "children": 145970,
+              "witnesses": 7863,
+              "share": 0.019860806996141723,
+              "win_rate": 0.05386723299308077
+            },
+            "SilverGeneral": {
+              "children": 212893,
+              "witnesses": 29898,
+              "share": 0.02896640942542714,
+              "win_rate": 0.14043674521942948
+            },
+            "SoaringEagle": {
+              "children": 291033,
+              "witnesses": 11093,
+              "share": 0.03959820677199503,
+              "win_rate": 0.03811595248648779
+            },
+            "VerticalMover": {
+              "children": 461127,
+              "witnesses": 31103,
+              "share": 0.06274134649386753,
+              "win_rate": 0.06744996497711042
+            },
+            "Whale": {
+              "children": 453306,
+              "witnesses": 18004,
+              "share": 0.061677214333034316,
+              "win_rate": 0.03971710058988851
+            },
+            "WhiteHorse": {
+              "children": 109774,
+              "witnesses": 30505,
+              "share": 0.014935947298722075,
+              "win_rate": 0.2778891176417002
+            }
+          }
+        },
+        "atk_promote": {
+          "total_children": 7349651,
+          "eligible": true,
+          "max_over_min_ratio": 1.3465335444498165,
+          "major_buckets_ge_1pct": {
+            "promoted": {
+              "children": 142974,
+              "witnesses": 26434,
+              "share": 0.01945316859263113,
+              "win_rate": 0.18488676262817016
+            },
+            "unpromoted": {
+              "children": 7206677,
+              "witnesses": 989518,
+              "share": 0.9805468314073689,
+              "win_rate": 0.13730572356718637
+            }
+          },
+          "all_buckets": {
+            "promoted": {
+              "children": 142974,
+              "witnesses": 26434,
+              "share": 0.01945316859263113,
+              "win_rate": 0.18488676262817016
+            },
+            "unpromoted": {
+              "children": 7206677,
+              "witnesses": 989518,
+              "share": 0.9805468314073689,
+              "win_rate": 0.13730572356718637
+            }
+          }
+        },
+        "atk_royal_dist": {
+          "total_children": 7349651,
+          "eligible": true,
+          "max_over_min_ratio": 4.269942066555919,
+          "major_buckets_ge_1pct": {
+            "1": {
+              "children": 4109492,
+              "witnesses": 458296,
+              "share": 0.5591411075165338,
+              "win_rate": 0.11152132672359504
+            },
+            "2": {
+              "children": 1698088,
+              "witnesses": 452647,
+              "share": 0.2310433515822724,
+              "win_rate": 0.26656274586476086
+            },
+            "3": {
+              "children": 619981,
+              "witnesses": 38704,
+              "share": 0.0843551618981636,
+              "win_rate": 0.06242771955914778
+            },
+            "4_plus": {
+              "children": 922090,
+              "witnesses": 66305,
+              "share": 0.12546037900303023,
+              "win_rate": 0.07190729755229967
+            }
+          },
+          "all_buckets": {
+            "1": {
+              "children": 4109492,
+              "witnesses": 458296,
+              "share": 0.5591411075165338,
+              "win_rate": 0.11152132672359504
+            },
+            "2": {
+              "children": 1698088,
+              "witnesses": 452647,
+              "share": 0.2310433515822724,
+              "win_rate": 0.26656274586476086
+            },
+            "3": {
+              "children": 619981,
+              "witnesses": 38704,
+              "share": 0.0843551618981636,
+              "win_rate": 0.06242771955914778
+            },
+            "4_plus": {
+              "children": 922090,
+              "witnesses": 66305,
+              "share": 0.12546037900303023,
+              "win_rate": 0.07190729755229967
+            }
+          }
+        },
+        "def_capture": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 28.132586614854503,
+          "major_buckets_ge_1pct": {
+            "capture": {
+              "children": 14441057,
+              "witnesses": 3298421,
+              "share": 0.22552664151583166,
+              "win_rate": 0.2284057877480852
+            },
+            "no_capture": {
+              "children": 49591542,
+              "witnesses": 402629,
+              "share": 0.7744733584841683,
+              "win_rate": 0.008118904630955012
+            }
+          },
+          "all_buckets": {
+            "capture": {
+              "children": 14441057,
+              "witnesses": 3298421,
+              "share": 0.22552664151583166,
+              "win_rate": 0.2284057877480852
+            },
+            "no_capture": {
+              "children": 49591542,
+              "witnesses": 402629,
+              "share": 0.7744733584841683,
+              "win_rate": 0.008118904630955012
+            }
+          }
+        },
+        "def_captured_kind": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 63.50569521822575,
+          "major_buckets_ge_1pct": {
+            "FreeKing": {
+              "children": 722864,
+              "witnesses": 250076,
+              "share": 0.011288999842096055,
+              "win_rate": 0.34595165895659485
+            },
+            "GoldGeneral": {
+              "children": 5983982,
+              "witnesses": 70737,
+              "share": 0.09345211803756397,
+              "win_rate": 0.011821058285268906
+            },
+            "Lion": {
+              "children": 659725,
+              "witnesses": 215589,
+              "share": 0.01030295521816942,
+              "win_rate": 0.32678616090037516
+            },
+            "Rook": {
+              "children": 1515222,
+              "witnesses": 723357,
+              "share": 0.023663290631073714,
+              "win_rate": 0.47739341165848964
+            },
+            "Whale": {
+              "children": 1362918,
+              "witnesses": 702716,
+              "share": 0.021284752161941763,
+              "win_rate": 0.5155966829992706
+            },
+            "none": {
+              "children": 49591542,
+              "witnesses": 402629,
+              "share": 0.7744733584841683,
+              "win_rate": 0.008118904630955012
+            }
+          },
+          "all_buckets": {
+            "Bishop": {
+              "children": 203724,
+              "witnesses": 28019,
+              "share": 0.003181566939052404,
+              "win_rate": 0.13753411478274527
+            },
+            "BlindTiger": {
+              "children": 90255,
+              "witnesses": 11024,
+              "share": 0.001409516424594916,
+              "win_rate": 0.12214281757243366
+            },
+            "CopperGeneral": {
+              "children": 56050,
+              "witnesses": 7367,
+              "share": 0.0008753353897129804,
+              "win_rate": 0.13143621766280106
+            },
+            "DragonHorse": {
+              "children": 413096,
+              "witnesses": 127916,
+              "share": 0.006451338950024503,
+              "win_rate": 0.30965199372542945
+            },
+            "DragonKing": {
+              "children": 109109,
+              "witnesses": 50218,
+              "share": 0.0017039601968990826,
+              "win_rate": 0.46025534098928594
+            },
+            "DrunkElephant": {
+              "children": 119791,
+              "witnesses": 19925,
+              "share": 0.0018707814749171746,
+              "win_rate": 0.1663313604527886
+            },
+            "FerociousLeopard": {
+              "children": 69179,
+              "witnesses": 11112,
+              "share": 0.0010803715776084616,
+              "win_rate": 0.16062677980311946
+            },
+            "FlyingOx": {
+              "children": 272950,
+              "witnesses": 63504,
+              "share": 0.004262672517790509,
+              "win_rate": 0.23265799596995787
+            },
+            "FlyingStag": {
+              "children": 272583,
+              "witnesses": 34533,
+              "share": 0.004256941062161166,
+              "win_rate": 0.12668801796150164
+            },
+            "FreeBoar": {
+              "children": 213154,
+              "witnesses": 65185,
+              "share": 0.0033288356763404216,
+              "win_rate": 0.3058117605111797
+            },
+            "FreeKing": {
+              "children": 722864,
+              "witnesses": 250076,
+              "share": 0.011288999842096055,
+              "win_rate": 0.34595165895659485
+            },
+            "GoBetween": {
+              "children": 1795,
+              "witnesses": 27,
+              "share": 2.803259633425156e-05,
+              "win_rate": 0.015041782729805013
+            },
+            "GoldGeneral": {
+              "children": 5983982,
+              "witnesses": 70737,
+              "share": 0.09345211803756397,
+              "win_rate": 0.011821058285268906
+            },
+            "HornedFalcon": {
+              "children": 590299,
+              "witnesses": 215790,
+              "share": 0.009218726230369003,
+              "win_rate": 0.36556050408352375
+            },
+            "Kirin": {
+              "children": 18540,
+              "witnesses": 1349,
+              "share": 0.00028954002007633645,
+              "win_rate": 0.07276159654800432
+            },
+            "Lance": {
+              "children": 12213,
+              "witnesses": 3027,
+              "share": 0.00019073097439009152,
+              "win_rate": 0.2478506509457136
+            },
+            "Lion": {
+              "children": 659725,
+              "witnesses": 215589,
+              "share": 0.01030295521816942,
+              "win_rate": 0.32678616090037516
+            },
+            "Pawn": {
+              "children": 97933,
+              "witnesses": 957,
+              "share": 0.0015294240984970796,
+              "win_rate": 0.009771986970684038
+            },
+            "Phoenix": {
+              "children": 24935,
+              "witnesses": 4726,
+              "share": 0.0003894110248437675,
+              "win_rate": 0.18953278524162823
+            },
+            "ReverseChariot": {
+              "children": 1952,
+              "witnesses": 211,
+              "share": 3.04844724481666e-05,
+              "win_rate": 0.10809426229508197
+            },
+            "Rook": {
+              "children": 1515222,
+              "witnesses": 723357,
+              "share": 0.023663290631073714,
+              "win_rate": 0.47739341165848964
+            },
+            "SideMover": {
+              "children": 382021,
+              "witnesses": 303854,
+              "share": 0.005966039266967752,
+              "win_rate": 0.795385593985671
+            },
+            "SilverGeneral": {
+              "children": 327931,
+              "witnesses": 114963,
+              "share": 0.005121313286065431,
+              "win_rate": 0.35057069932394314
+            },
+            "SoaringEagle": {
+              "children": 380603,
+              "witnesses": 138328,
+              "share": 0.005943894296715959,
+              "win_rate": 0.3634443238755343
+            },
+            "VerticalMover": {
+              "children": 374670,
+              "witnesses": 87077,
+              "share": 0.005851238366882469,
+              "win_rate": 0.2324098540048576
+            },
+            "Whale": {
+              "children": 1362918,
+              "witnesses": 702716,
+              "share": 0.021284752161941763,
+              "win_rate": 0.5155966829992706
+            },
+            "WhiteHorse": {
+              "children": 163563,
+              "witnesses": 46834,
+              "share": 0.002554370782294812,
+              "win_rate": 0.2863361518191767
+            },
+            "none": {
+              "children": 49591542,
+              "witnesses": 402629,
+              "share": 0.7744733584841683,
+              "win_rate": 0.008118904630955012
+            }
+          }
+        },
+        "def_captures_checker": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 26.010996998616456,
+          "major_buckets_ge_1pct": {
+            "no": {
+              "children": 49890129,
+              "witnesses": 442001,
+              "share": 0.7791364051926113,
+              "win_rate": 0.008859488016156462
+            },
+            "yes": {
+              "children": 14142470,
+              "witnesses": 3259049,
+              "share": 0.22086359480738865,
+              "win_rate": 0.2304441161975242
+            }
+          },
+          "all_buckets": {
+            "no": {
+              "children": 49890129,
+              "witnesses": 442001,
+              "share": 0.7791364051926113,
+              "win_rate": 0.008859488016156462
+            },
+            "yes": {
+              "children": 14142470,
+              "witnesses": 3259049,
+              "share": 0.22086359480738865,
+              "win_rate": 0.2304441161975242
+            }
+          }
+        },
+        "def_interposes_slider": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 10.63454038472541,
+          "major_buckets_ge_1pct": {
+            "no": {
+              "children": 46606824,
+              "witnesses": 3575348,
+              "share": 0.7278608822359374,
+              "win_rate": 0.0767129723321203
+            },
+            "yes": {
+              "children": 17425775,
+              "witnesses": 125702,
+              "share": 0.27213911776406263,
+              "win_rate": 0.0072135672588450155
+            }
+          },
+          "all_buckets": {
+            "no": {
+              "children": 46606824,
+              "witnesses": 3575348,
+              "share": 0.7278608822359374,
+              "win_rate": 0.0767129723321203
+            },
+            "yes": {
+              "children": 17425775,
+              "witnesses": 125702,
+              "share": 0.27213911776406263,
+              "win_rate": 0.0072135672588450155
+            }
+          }
+        },
+        "def_origin_kind": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 53.48034343136964,
+          "major_buckets_ge_1pct": {
+            "FlyingOx": {
+              "children": 4022647,
+              "witnesses": 30019,
+              "share": 0.06282186047141394,
+              "win_rate": 0.00746249919518168
+            },
+            "FreeKing": {
+              "children": 1335189,
+              "witnesses": 487088,
+              "share": 0.020851707112497495,
+              "win_rate": 0.3648082780789836
+            },
+            "GoldGeneral": {
+              "children": 741340,
+              "witnesses": 70265,
+              "share": 0.011577540371272451,
+              "win_rate": 0.09478107211266086
+            },
+            "King": {
+              "children": 41305508,
+              "witnesses": 1975213,
+              "share": 0.6450699900530353,
+              "win_rate": 0.04781960313864195
+            },
+            "Lion": {
+              "children": 1140884,
+              "witnesses": 28185,
+              "share": 0.017817237123234683,
+              "win_rate": 0.02470452736649826
+            },
+            "Rook": {
+              "children": 1054096,
+              "witnesses": 184624,
+              "share": 0.016461864994734947,
+              "win_rate": 0.17514913252682868
+            },
+            "SideMover": {
+              "children": 6430784,
+              "witnesses": 186121,
+              "share": 0.10042984511685993,
+              "win_rate": 0.028942194295438938
+            },
+            "Whale": {
+              "children": 3888525,
+              "witnesses": 26525,
+              "share": 0.06072727112013679,
+              "win_rate": 0.006821352569418996
+            }
+          },
+          "all_buckets": {
+            "Bishop": {
+              "children": 167898,
+              "witnesses": 58710,
+              "share": 0.0026220706737204278,
+              "win_rate": 0.3496765893578244
+            },
+            "BlindTiger": {
+              "children": 487525,
+              "witnesses": 62002,
+              "share": 0.007613700015518658,
+              "win_rate": 0.12717706784267474
+            },
+            "CopperGeneral": {
+              "children": 247805,
+              "witnesses": 26528,
+              "share": 0.0038699819134313134,
+              "win_rate": 0.10705191582090756
+            },
+            "CrownPrince": {
+              "children": 78502,
+              "witnesses": 7836,
+              "share": 0.0012259692910481425,
+              "win_rate": 0.0998191128888436
+            },
+            "DragonHorse": {
+              "children": 173668,
+              "witnesses": 42455,
+              "share": 0.0027121810251681333,
+              "win_rate": 0.24446069511942325
+            },
+            "DragonKing": {
+              "children": 360157,
+              "witnesses": 112633,
+              "share": 0.005624588188275787,
+              "win_rate": 0.31273305808300267
+            },
+            "DrunkElephant": {
+              "children": 421546,
+              "witnesses": 78598,
+              "share": 0.006583302982907191,
+              "win_rate": 0.1864517751324885
+            },
+            "FerociousLeopard": {
+              "children": 163973,
+              "witnesses": 26407,
+              "share": 0.002560773770872552,
+              "win_rate": 0.16104480615711123
+            },
+            "FlyingOx": {
+              "children": 4022647,
+              "witnesses": 30019,
+              "share": 0.06282186047141394,
+              "win_rate": 0.00746249919518168
+            },
+            "FlyingStag": {
+              "children": 209253,
+              "witnesses": 15425,
+              "share": 0.003267913582580023,
+              "win_rate": 0.0737145942949444
+            },
+            "FreeBoar": {
+              "children": 156268,
+              "witnesses": 24595,
+              "share": 0.002440444436746976,
+              "win_rate": 0.15738986868712723
+            },
+            "FreeKing": {
+              "children": 1335189,
+              "witnesses": 487088,
+              "share": 0.020851707112497495,
+              "win_rate": 0.3648082780789836
+            },
+            "GoBetween": {
+              "children": 74187,
+              "witnesses": 16110,
+              "share": 0.0011585817405287578,
+              "win_rate": 0.2171539488050467
+            },
+            "GoldGeneral": {
+              "children": 741340,
+              "witnesses": 70265,
+              "share": 0.011577540371272451,
+              "win_rate": 0.09478107211266086
+            },
+            "HornedFalcon": {
+              "children": 234023,
+              "witnesses": 27341,
+              "share": 0.003654747794947383,
+              "win_rate": 0.11683039701225947
+            },
+            "King": {
+              "children": 41305508,
+              "witnesses": 1975213,
+              "share": 0.6450699900530353,
+              "win_rate": 0.04781960313864195
+            },
+            "Kirin": {
+              "children": 153648,
+              "witnesses": 13992,
+              "share": 0.002399527778030687,
+              "win_rate": 0.09106529209621993
+            },
+            "Lance": {
+              "children": 26102,
+              "witnesses": 14410,
+              "share": 0.0004076361167223589,
+              "win_rate": 0.5520649758639185
+            },
+            "Lion": {
+              "children": 1140884,
+              "witnesses": 28185,
+              "share": 0.017817237123234683,
+              "win_rate": 0.02470452736649826
+            },
+            "Pawn": {
+              "children": 205415,
+              "witnesses": 53984,
+              "share": 0.0032079753626742527,
+              "win_rate": 0.26280456636565
+            },
+            "Phoenix": {
+              "children": 65391,
+              "witnesses": 6882,
+              "share": 0.0010212142099682694,
+              "win_rate": 0.10524384089553608
+            },
+            "ReverseChariot": {
+              "children": 5191,
+              "witnesses": 3639,
+              "share": 8.106808221231189e-05,
+              "win_rate": 0.7010209978809478
+            },
+            "Rook": {
+              "children": 1054096,
+              "witnesses": 184624,
+              "share": 0.016461864994734947,
+              "win_rate": 0.17514913252682868
+            },
+            "SideMover": {
+              "children": 6430784,
+              "witnesses": 186121,
+              "share": 0.10042984511685993,
+              "win_rate": 0.028942194295438938
+            },
+            "SilverGeneral": {
+              "children": 197050,
+              "witnesses": 26367,
+              "share": 0.003077338778643047,
+              "win_rate": 0.1338086780005075
+            },
+            "SoaringEagle": {
+              "children": 182427,
+              "witnesses": 18485,
+              "share": 0.002848970725052094,
+              "win_rate": 0.10132820251388226
+            },
+            "VerticalMover": {
+              "children": 172445,
+              "witnesses": 63903,
+              "share": 0.0026930813787520947,
+              "win_rate": 0.3705703267708545
+            },
+            "Whale": {
+              "children": 3888525,
+              "witnesses": 26525,
+              "share": 0.06072727112013679,
+              "win_rate": 0.006821352569418996
+            },
+            "WhiteHorse": {
+              "children": 331152,
+              "witnesses": 12708,
+              "share": 0.005171615789013968,
+              "win_rate": 0.03837512682997536
+            }
+          }
+        },
+        "def_promote": {
+          "total_children": 64032599,
+          "eligible": false,
+          "max_over_min_ratio": null,
+          "major_buckets_ge_1pct": {
+            "unpromoted": {
+              "children": 63785170,
+              "witnesses": 3698586,
+              "share": 0.9961358900956059,
+              "win_rate": 0.057985045740255925
+            }
+          },
+          "all_buckets": {
+            "promoted": {
+              "children": 247429,
+              "witnesses": 2464,
+              "share": 0.0038641099043941664,
+              "win_rate": 0.009958412312218858
+            },
+            "unpromoted": {
+              "children": 63785170,
+              "witnesses": 3698586,
+              "share": 0.9961358900956059,
+              "win_rate": 0.057985045740255925
+            }
+          }
+        },
+        "def_response_class": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 42.446504638260784,
+          "major_buckets_ge_1pct": {
+            "capture_checker": {
+              "children": 5194181,
+              "witnesses": 1590410,
+              "share": 0.08111776003344796,
+              "win_rate": 0.3061907161109711
+            },
+            "interpose_slider": {
+              "children": 17425775,
+              "witnesses": 125702,
+              "share": 0.27213911776406263,
+              "win_rate": 0.0072135672588450155
+            },
+            "royal_move": {
+              "children": 41384010,
+              "witnesses": 1983049,
+              "share": 0.6462959593440835,
+              "win_rate": 0.04791824185234829
+            }
+          },
+          "all_buckets": {
+            "capture_checker": {
+              "children": 5194181,
+              "witnesses": 1590410,
+              "share": 0.08111776003344796,
+              "win_rate": 0.3061907161109711
+            },
+            "interpose_slider": {
+              "children": 17425775,
+              "witnesses": 125702,
+              "share": 0.27213911776406263,
+              "win_rate": 0.0072135672588450155
+            },
+            "other": {
+              "children": 8799,
+              "witnesses": 1710,
+              "share": 0.0001374143816964231,
+              "win_rate": 0.19434026593931128
+            },
+            "other_capture": {
+              "children": 19834,
+              "witnesses": 179,
+              "share": 0.00030974847670949603,
+              "win_rate": 0.009024906725824343
+            },
+            "royal_move": {
+              "children": 41384010,
+              "witnesses": 1983049,
+              "share": 0.6462959593440835,
+              "win_rate": 0.04791824185234829
+            }
+          }
+        },
+        "def_royal_move": {
+          "total_children": 64032599,
+          "eligible": true,
+          "max_over_min_ratio": 1.5830017185455474,
+          "major_buckets_ge_1pct": {
+            "non_royal": {
+              "children": 22648589,
+              "witnesses": 1718001,
+              "share": 0.35370404065591654,
+              "win_rate": 0.07585465920194852
+            },
+            "royal": {
+              "children": 41384010,
+              "witnesses": 1983049,
+              "share": 0.6462959593440835,
+              "win_rate": 0.04791824185234829
+            }
+          },
+          "all_buckets": {
+            "non_royal": {
+              "children": 22648589,
+              "witnesses": 1718001,
+              "share": 0.35370404065591654,
+              "win_rate": 0.07585465920194852
+            },
+            "royal": {
+              "children": 41384010,
+              "witnesses": 1983049,
+              "share": 0.6462959593440835,
+              "win_rate": 0.04791824185234829
+            }
+          }
+        }
+      }
+    },
+    "2a_3a": {
+      "promo_pair_at_expand": 8943745,
+      "promo_pair_excl_2b": 8441259,
+      "promo_pair_active_step": 8867559,
+      "expanded_nodes": 588809735,
+      "pct_at_expand": "1.5190%",
+      "pct_excl_2b": "1.4336%"
+    },
+    "2b_3b": {
+      "interpose_at_expand": 22428217,
+      "interpose_active_step": 16929124,
+      "defender_expanded_nodes": 354646403,
+      "pct_at_expand": "6.3241%"
+    },
+    "4": {
+      "matenro_any_pct": "19.73%",
+      "classic5_total_pct": "8.39%"
+    },
+    "5a": {
+      "mate1_saved_expansions": 2434711,
+      "expanded_nodes": 588809735,
+      "pct": "0.4135%"
+    },
+    "6a_6b": {
+      "tumechu60_32x_verified": true,
+      "tumechu60_32x_stats": {
+        "verified": "mate",
+        "core": "mate",
+        "verification": "passed",
+        "reason": "none",
+        "visits": 200000000,
+        "nodes": 198653758,
+        "research_nodes": 0,
+        "verifier_positions": 1336566,
+        "store_failures": 0,
+        "researches": 0,
+        "contradictions": 0,
+        "reuses": 8949,
+        "core_us": 628761802,
+        "verify_us": 2371077,
+        "research_us": 0,
+        "total_us": 631179340
+      },
+      "tumechu60_reuse": {
+        "kind": "reuse",
+        "reuse_revisit_entries": 84333232,
+        "reuse_revisit_verifier_below": 84333232,
+        "reuse_revisit_eligible_verifier_below": 84333232,
+        "reuse_revisit_total_below": 84333232,
+        "reuse_revisit_verifier_including_entry": 168666464,
+        "reuse_revisit_total_including_entry": 168666464,
+        "raw": "msdg-diag kind=reuse reuse_revisit_entries=84333232 reuse_revisit_verifier_below=84333232 reuse_revisit_eligible_verifier_below=84333232 reuse_revisit_total_below=84333232 reuse_revisit_verifier_including_entry=168666464 reuse_revisit_total_including_entry=168666464"
+      },
+      "tumechu60_verifier_positions": 194136224,
+      "tumechu60_verifier_visits": 194136224,
+      "tumechu60_below_pct_verifier_pos": "43.4402%",
+      "tumechu60_eligible_below_pct_verifier_pos": "43.4402%",
+      "tumechu60_total_below_pct_verifier_visits": "43.4402%",
+      "all_m_ns_tail_reuse": {
+        "reuse_revisit_entries": 84395987,
+        "reuse_revisit_verifier_below": 84395987,
+        "reuse_revisit_eligible_verifier_below": 84395987,
+        "reuse_revisit_total_below": 84395987,
+        "reuse_revisit_verifier_including_entry": 168791974,
+        "reuse_revisit_total_including_entry": 168791974
+      }
+    },
+    "8": {
+      "snda_confluence_unresolved": 9753390,
+      "snda_covered_by_method2": 126392,
+      "expanded_nodes": 588809735,
+      "pct_expanded": "1.6565%",
+      "pct_covered_by_m2": "1.2959%"
+    },
+    "9a": {
+      "unsolved_shortest_problems": [
+        {
+          "cond": "NS",
+          "id": "tumechu12",
+          "unsolved_shortest": true,
+          "visits": 200000000,
+          "same_threshold_revisits": 93580720,
+          "revisit_pct_visits": 46.79036,
+          "expanded_nodes": 173245827,
+          "distinct_expanded_keys": 12207941,
+          "expanded_per_distinct": 14.191240521231222
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu20",
+          "unsolved_shortest": true,
+          "visits": 200000000,
+          "same_threshold_revisits": 182753624,
+          "revisit_pct_visits": 91.376812,
+          "expanded_nodes": 198321698,
+          "distinct_expanded_keys": 3151014,
+          "expanded_per_distinct": 62.93900883969414
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu60",
+          "unsolved_shortest": true,
+          "visits": 200000000,
+          "same_threshold_revisits": 127466,
+          "revisit_pct_visits": 0.063733,
+          "expanded_nodes": 5863762,
+          "distinct_expanded_keys": 2313125,
+          "expanded_per_distinct": 2.534995730883545
+        },
+        {
+          "cond": "TAIL",
+          "id": "matenro_tail2401",
+          "unsolved_shortest": true,
+          "visits": 100000000,
+          "same_threshold_revisits": 97514,
+          "revisit_pct_visits": 0.097514,
+          "expanded_nodes": 95028676,
+          "distinct_expanded_keys": 31420716,
+          "expanded_per_distinct": 3.024395624848269
+        }
+      ]
+    },
+    "9b": {
+      "ghi_strict_below": 507100325,
+      "ghi_including_roots": 509283866,
+      "ghi_roots": 2183541,
+      "ghi_all_gen_including_roots": 509375850,
+      "expanded_nodes": 588809735,
+      "pct_strict_below": "86.1230%",
+      "pct_including_roots": "86.4938%",
+      "pass_if_inclusive": true
+    },
+    "10a": {
+      "verifier_advice_lookups": 2762720255,
+      "verifier_candidate_tt_lookups": 2762716400,
+      "disproof_line_lookups": 9299,
+      "disproof_line_tt_lookups": 9299,
+      "verifier_total_tt_lookups": 2762725699,
+      "best_move_other_lookups": 2538757099,
+      "best_move_all_lookups": 2572162243,
+      "pct_of_candidate_tt_lookups": "91.8935%",
+      "pct_of_total_tt_lookups": "91.8932%",
+      "pass_against_total_tt": true
+    },
+    "10b": {
+      "work_evicted_multi": 1546437,
+      "work_evicted_by_work": 1106703,
+      "work_evicted_multi_reexpanded": 195462,
+      "work_evicted_by_work_reexpanded": 142019,
+      "expanded_nodes": 588809735,
+      "pct_multi_reexpanded": "0.0332%",
+      "pct_by_work_reexpanded": "0.0241%"
+    },
+    "10c": {
+      "max_rate_pct": 0.2945508729898097,
+      "max_problem": {
+        "cond": "D",
+        "id": "kh01",
+        "store_failures": 151546,
+        "visits": 51449856
+      },
+      "triggers_ge_0_1pct": [
+        {
+          "cond": "D",
+          "id": "kh01",
+          "hash_mib": 16,
+          "store_failures": 151546,
+          "visits": 51449856,
+          "pct": 0.2945508729898097
+        }
+      ]
+    },
+    "phase0_extra": {
+      "tt_max_proof_height": 2417,
+      "tt_max_disproof_height": 2483,
+      "tt_proof_gt_u16": 0,
+      "tt_disproof_gt_u16": 0,
+      "lower_bound_active_runs": [
+        {
+          "cond": "M",
+          "id": "sns01",
+          "peak_face0_records": 4713,
+          "peak_face0_pieces": 93795,
+          "peak_total_records": 4713,
+          "peak_total_pieces": 93795,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4713,
+          "updates": 254,
+          "skipped_root": 1,
+          "skipped_unrecordable": 285,
+          "skipped_returns_above": 160
+        },
+        {
+          "cond": "M",
+          "id": "sns02",
+          "peak_face0_records": 5357,
+          "peak_face0_pieces": 111408,
+          "peak_total_records": 5357,
+          "peak_total_pieces": 111408,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5357,
+          "updates": 1,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "sns03",
+          "peak_face0_records": 702,
+          "peak_face0_pieces": 11203,
+          "peak_total_records": 702,
+          "peak_total_pieces": 11203,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 702,
+          "updates": 4,
+          "skipped_root": 1,
+          "skipped_unrecordable": 32,
+          "skipped_returns_above": 2
+        },
+        {
+          "cond": "M",
+          "id": "sns04",
+          "peak_face0_records": 11009,
+          "peak_face0_pieces": 175281,
+          "peak_total_records": 11009,
+          "peak_total_pieces": 175281,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 11009,
+          "updates": 62,
+          "skipped_root": 1,
+          "skipped_unrecordable": 152,
+          "skipped_returns_above": 19
+        },
+        {
+          "cond": "M",
+          "id": "sns06",
+          "peak_face0_records": 35725,
+          "peak_face0_pieces": 737023,
+          "peak_total_records": 35725,
+          "peak_total_pieces": 737023,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 35725,
+          "updates": 1615,
+          "skipped_root": 1,
+          "skipped_unrecordable": 2240,
+          "skipped_returns_above": 823
+        },
+        {
+          "cond": "M",
+          "id": "sns07",
+          "peak_face0_records": 2964,
+          "peak_face0_pieces": 30178,
+          "peak_total_records": 2964,
+          "peak_total_pieces": 30178,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2964,
+          "updates": 78,
+          "skipped_root": 1,
+          "skipped_unrecordable": 73,
+          "skipped_returns_above": 111
+        },
+        {
+          "cond": "M",
+          "id": "sns08",
+          "peak_face0_records": 1874,
+          "peak_face0_pieces": 21400,
+          "peak_total_records": 1874,
+          "peak_total_pieces": 21400,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1874,
+          "updates": 10,
+          "skipped_root": 1,
+          "skipped_unrecordable": 26,
+          "skipped_returns_above": 3
+        },
+        {
+          "cond": "M",
+          "id": "sns09",
+          "peak_face0_records": 350288,
+          "peak_face0_pieces": 8553743,
+          "peak_total_records": 350288,
+          "peak_total_pieces": 8553743,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 350288,
+          "updates": 16022,
+          "skipped_root": 1,
+          "skipped_unrecordable": 18867,
+          "skipped_returns_above": 5830
+        },
+        {
+          "cond": "M",
+          "id": "sns10",
+          "peak_face0_records": 15777,
+          "peak_face0_pieces": 211892,
+          "peak_total_records": 15777,
+          "peak_total_pieces": 211892,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 15777,
+          "updates": 113,
+          "skipped_root": 1,
+          "skipped_unrecordable": 49,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sns12",
+          "peak_face0_records": 4019,
+          "peak_face0_pieces": 67678,
+          "peak_total_records": 4019,
+          "peak_total_pieces": 67678,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4019,
+          "updates": 105,
+          "skipped_root": 1,
+          "skipped_unrecordable": 154,
+          "skipped_returns_above": 57
+        },
+        {
+          "cond": "M",
+          "id": "sns13",
+          "peak_face0_records": 5481,
+          "peak_face0_pieces": 66252,
+          "peak_total_records": 5481,
+          "peak_total_pieces": 66252,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5481,
+          "updates": 2,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "sns14",
+          "peak_face0_records": 18134,
+          "peak_face0_pieces": 139464,
+          "peak_total_records": 18134,
+          "peak_total_pieces": 139464,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 18134,
+          "updates": 2244,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1660,
+          "skipped_returns_above": 556
+        },
+        {
+          "cond": "M",
+          "id": "sns15",
+          "peak_face0_records": 543,
+          "peak_face0_pieces": 8051,
+          "peak_total_records": 543,
+          "peak_total_pieces": 8051,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 543,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sns16",
+          "peak_face0_records": 1319,
+          "peak_face0_pieces": 19466,
+          "peak_total_records": 1319,
+          "peak_total_pieces": 19466,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1319,
+          "updates": 4,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sns17",
+          "peak_face0_records": 4965,
+          "peak_face0_pieces": 59072,
+          "peak_total_records": 4965,
+          "peak_total_pieces": 59072,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4965,
+          "updates": 92,
+          "skipped_root": 1,
+          "skipped_unrecordable": 164,
+          "skipped_returns_above": 68
+        },
+        {
+          "cond": "M",
+          "id": "sns18",
+          "peak_face0_records": 23346,
+          "peak_face0_pieces": 299779,
+          "peak_total_records": 23346,
+          "peak_total_pieces": 299779,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 23346,
+          "updates": 1594,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1565,
+          "skipped_returns_above": 498
+        },
+        {
+          "cond": "M",
+          "id": "sns19",
+          "peak_face0_records": 6467,
+          "peak_face0_pieces": 70988,
+          "peak_total_records": 6467,
+          "peak_total_pieces": 70988,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 6467,
+          "updates": 290,
+          "skipped_root": 1,
+          "skipped_unrecordable": 299,
+          "skipped_returns_above": 252
+        },
+        {
+          "cond": "M",
+          "id": "sns21",
+          "peak_face0_records": 113232,
+          "peak_face0_pieces": 3776992,
+          "peak_total_records": 113232,
+          "peak_total_pieces": 3776992,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 113232,
+          "updates": 4373,
+          "skipped_root": 1,
+          "skipped_unrecordable": 118,
+          "skipped_returns_above": 593
+        },
+        {
+          "cond": "M",
+          "id": "sns22",
+          "peak_face0_records": 92677,
+          "peak_face0_pieces": 1794754,
+          "peak_total_records": 92677,
+          "peak_total_pieces": 1794754,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 92677,
+          "updates": 1357,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1281,
+          "skipped_returns_above": 75
+        },
+        {
+          "cond": "M",
+          "id": "sns23",
+          "peak_face0_records": 6900,
+          "peak_face0_pieces": 133096,
+          "peak_total_records": 6900,
+          "peak_total_pieces": 133096,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 6900,
+          "updates": 95,
+          "skipped_root": 1,
+          "skipped_unrecordable": 43,
+          "skipped_returns_above": 16
+        },
+        {
+          "cond": "M",
+          "id": "sns24",
+          "peak_face0_records": 5832,
+          "peak_face0_pieces": 117377,
+          "peak_total_records": 5832,
+          "peak_total_pieces": 117377,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5832,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 14,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sns25",
+          "peak_face0_records": 17459,
+          "peak_face0_pieces": 260384,
+          "peak_total_records": 17459,
+          "peak_total_pieces": 260384,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 17459,
+          "updates": 56,
+          "skipped_root": 1,
+          "skipped_unrecordable": 198,
+          "skipped_returns_above": 125
+        },
+        {
+          "cond": "M",
+          "id": "sns27",
+          "peak_face0_records": 25586,
+          "peak_face0_pieces": 404356,
+          "peak_total_records": 25586,
+          "peak_total_pieces": 404356,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 25586,
+          "updates": 92,
+          "skipped_root": 1,
+          "skipped_unrecordable": 57,
+          "skipped_returns_above": 346
+        },
+        {
+          "cond": "M",
+          "id": "sns29",
+          "peak_face0_records": 1974,
+          "peak_face0_pieces": 25294,
+          "peak_total_records": 1974,
+          "peak_total_pieces": 25294,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1974,
+          "updates": 4,
+          "skipped_root": 1,
+          "skipped_unrecordable": 22,
+          "skipped_returns_above": 12
+        },
+        {
+          "cond": "M",
+          "id": "sns30",
+          "peak_face0_records": 18152,
+          "peak_face0_pieces": 292286,
+          "peak_total_records": 18152,
+          "peak_total_pieces": 292286,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 18152,
+          "updates": 111,
+          "skipped_root": 1,
+          "skipped_unrecordable": 689,
+          "skipped_returns_above": 132
+        },
+        {
+          "cond": "M",
+          "id": "sm01",
+          "peak_face0_records": 456,
+          "peak_face0_pieces": 7641,
+          "peak_total_records": 456,
+          "peak_total_pieces": 7641,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 456,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 30,
+          "skipped_returns_above": 3
+        },
+        {
+          "cond": "M",
+          "id": "sm02",
+          "peak_face0_records": 1122,
+          "peak_face0_pieces": 17237,
+          "peak_total_records": 1122,
+          "peak_total_pieces": 17237,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1122,
+          "updates": 18,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "sm03",
+          "peak_face0_records": 75491,
+          "peak_face0_pieces": 880043,
+          "peak_total_records": 75491,
+          "peak_total_pieces": 880043,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 75491,
+          "updates": 3622,
+          "skipped_root": 1,
+          "skipped_unrecordable": 4259,
+          "skipped_returns_above": 1459
+        },
+        {
+          "cond": "M",
+          "id": "sm04",
+          "peak_face0_records": 12750,
+          "peak_face0_pieces": 183131,
+          "peak_total_records": 12750,
+          "peak_total_pieces": 183131,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 12750,
+          "updates": 36,
+          "skipped_root": 1,
+          "skipped_unrecordable": 438,
+          "skipped_returns_above": 3
+        },
+        {
+          "cond": "M",
+          "id": "sm05",
+          "peak_face0_records": 45815,
+          "peak_face0_pieces": 654434,
+          "peak_total_records": 45815,
+          "peak_total_pieces": 654434,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 45815,
+          "updates": 105,
+          "skipped_root": 1,
+          "skipped_unrecordable": 38,
+          "skipped_returns_above": 63
+        },
+        {
+          "cond": "M",
+          "id": "sm07",
+          "peak_face0_records": 9572,
+          "peak_face0_pieces": 159053,
+          "peak_total_records": 9572,
+          "peak_total_pieces": 159053,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 9572,
+          "updates": 78,
+          "skipped_root": 1,
+          "skipped_unrecordable": 230,
+          "skipped_returns_above": 42
+        },
+        {
+          "cond": "M",
+          "id": "sm09",
+          "peak_face0_records": 2068,
+          "peak_face0_pieces": 30654,
+          "peak_total_records": 2068,
+          "peak_total_pieces": 30654,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2068,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 31,
+          "skipped_returns_above": 27
+        },
+        {
+          "cond": "M",
+          "id": "sm10",
+          "peak_face0_records": 89,
+          "peak_face0_pieces": 1305,
+          "peak_total_records": 89,
+          "peak_total_pieces": 1305,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 89,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm11",
+          "peak_face0_records": 7267,
+          "peak_face0_pieces": 102431,
+          "peak_total_records": 7267,
+          "peak_total_pieces": 102431,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 7267,
+          "updates": 99,
+          "skipped_root": 1,
+          "skipped_unrecordable": 27,
+          "skipped_returns_above": 12
+        },
+        {
+          "cond": "M",
+          "id": "sm12",
+          "peak_face0_records": 1520,
+          "peak_face0_pieces": 24093,
+          "peak_total_records": 1520,
+          "peak_total_pieces": 24093,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1520,
+          "updates": 3,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm13",
+          "peak_face0_records": 1770,
+          "peak_face0_pieces": 28556,
+          "peak_total_records": 1770,
+          "peak_total_pieces": 28556,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1770,
+          "updates": 22,
+          "skipped_root": 1,
+          "skipped_unrecordable": 14,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "sm14",
+          "peak_face0_records": 33724,
+          "peak_face0_pieces": 636110,
+          "peak_total_records": 33724,
+          "peak_total_pieces": 636110,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 33724,
+          "updates": 11,
+          "skipped_root": 1,
+          "skipped_unrecordable": 63,
+          "skipped_returns_above": 59
+        },
+        {
+          "cond": "M",
+          "id": "sm15",
+          "peak_face0_records": 45344,
+          "peak_face0_pieces": 1067126,
+          "peak_total_records": 45344,
+          "peak_total_pieces": 1067126,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 45344,
+          "updates": 3393,
+          "skipped_root": 1,
+          "skipped_unrecordable": 2075,
+          "skipped_returns_above": 1006
+        },
+        {
+          "cond": "M",
+          "id": "sm16",
+          "peak_face0_records": 2330,
+          "peak_face0_pieces": 32336,
+          "peak_total_records": 2330,
+          "peak_total_pieces": 32336,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2330,
+          "updates": 7,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 3
+        },
+        {
+          "cond": "M",
+          "id": "sm17",
+          "peak_face0_records": 22706,
+          "peak_face0_pieces": 363900,
+          "peak_total_records": 22706,
+          "peak_total_pieces": 363900,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 22706,
+          "updates": 304,
+          "skipped_root": 1,
+          "skipped_unrecordable": 621,
+          "skipped_returns_above": 183
+        },
+        {
+          "cond": "M",
+          "id": "sm18",
+          "peak_face0_records": 3146,
+          "peak_face0_pieces": 41010,
+          "peak_total_records": 3146,
+          "peak_total_pieces": 41010,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 3146,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 19,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm19",
+          "peak_face0_records": 788,
+          "peak_face0_pieces": 14730,
+          "peak_total_records": 788,
+          "peak_total_pieces": 14730,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 788,
+          "updates": 2,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm22",
+          "peak_face0_records": 17597,
+          "peak_face0_pieces": 176668,
+          "peak_total_records": 17597,
+          "peak_total_pieces": 176668,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 17597,
+          "updates": 945,
+          "skipped_root": 1,
+          "skipped_unrecordable": 2795,
+          "skipped_returns_above": 1136
+        },
+        {
+          "cond": "M",
+          "id": "sm24",
+          "peak_face0_records": 1645,
+          "peak_face0_pieces": 26370,
+          "peak_total_records": 1645,
+          "peak_total_pieces": 26370,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1645,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm25",
+          "peak_face0_records": 16269,
+          "peak_face0_pieces": 172306,
+          "peak_total_records": 16269,
+          "peak_total_pieces": 172306,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 16269,
+          "updates": 953,
+          "skipped_root": 1,
+          "skipped_unrecordable": 429,
+          "skipped_returns_above": 363
+        },
+        {
+          "cond": "M",
+          "id": "sm28",
+          "peak_face0_records": 5850,
+          "peak_face0_pieces": 56857,
+          "peak_total_records": 5850,
+          "peak_total_pieces": 56857,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5850,
+          "updates": 32,
+          "skipped_root": 1,
+          "skipped_unrecordable": 20,
+          "skipped_returns_above": 12
+        },
+        {
+          "cond": "M",
+          "id": "sm29",
+          "peak_face0_records": 1213,
+          "peak_face0_pieces": 26470,
+          "peak_total_records": 1213,
+          "peak_total_pieces": 26470,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1213,
+          "updates": 3,
+          "skipped_root": 1,
+          "skipped_unrecordable": 14,
+          "skipped_returns_above": 6
+        },
+        {
+          "cond": "M",
+          "id": "sm30",
+          "peak_face0_records": 58999,
+          "peak_face0_pieces": 911776,
+          "peak_total_records": 58999,
+          "peak_total_pieces": 911776,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 58999,
+          "updates": 2021,
+          "skipped_root": 1,
+          "skipped_unrecordable": 4039,
+          "skipped_returns_above": 677
+        },
+        {
+          "cond": "M",
+          "id": "sm31",
+          "peak_face0_records": 40655,
+          "peak_face0_pieces": 704536,
+          "peak_total_records": 40655,
+          "peak_total_pieces": 704536,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 40655,
+          "updates": 177,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 1506
+        },
+        {
+          "cond": "M",
+          "id": "sm32",
+          "peak_face0_records": 2381,
+          "peak_face0_pieces": 34156,
+          "peak_total_records": 2381,
+          "peak_total_pieces": 34156,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2381,
+          "updates": 36,
+          "skipped_root": 1,
+          "skipped_unrecordable": 95,
+          "skipped_returns_above": 21
+        },
+        {
+          "cond": "M",
+          "id": "sm33",
+          "peak_face0_records": 2678,
+          "peak_face0_pieces": 28306,
+          "peak_total_records": 2678,
+          "peak_total_pieces": 28306,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2678,
+          "updates": 18,
+          "skipped_root": 1,
+          "skipped_unrecordable": 32,
+          "skipped_returns_above": 43
+        },
+        {
+          "cond": "M",
+          "id": "sm34",
+          "peak_face0_records": 10,
+          "peak_face0_pieces": 237,
+          "peak_total_records": 10,
+          "peak_total_pieces": 237,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 10,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm35",
+          "peak_face0_records": 6005,
+          "peak_face0_pieces": 78424,
+          "peak_total_records": 6005,
+          "peak_total_pieces": 78424,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 6005,
+          "updates": 209,
+          "skipped_root": 1,
+          "skipped_unrecordable": 503,
+          "skipped_returns_above": 427
+        },
+        {
+          "cond": "M",
+          "id": "sm36",
+          "peak_face0_records": 12397,
+          "peak_face0_pieces": 169698,
+          "peak_total_records": 12397,
+          "peak_total_pieces": 169698,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 12397,
+          "updates": 945,
+          "skipped_root": 1,
+          "skipped_unrecordable": 712,
+          "skipped_returns_above": 285
+        },
+        {
+          "cond": "M",
+          "id": "sm37",
+          "peak_face0_records": 9146,
+          "peak_face0_pieces": 131638,
+          "peak_total_records": 9146,
+          "peak_total_pieces": 131638,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 9146,
+          "updates": 138,
+          "skipped_root": 1,
+          "skipped_unrecordable": 185,
+          "skipped_returns_above": 126
+        },
+        {
+          "cond": "M",
+          "id": "sm38",
+          "peak_face0_records": 5822,
+          "peak_face0_pieces": 162511,
+          "peak_total_records": 5822,
+          "peak_total_pieces": 162511,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5822,
+          "updates": 64,
+          "skipped_root": 1,
+          "skipped_unrecordable": 175,
+          "skipped_returns_above": 25
+        },
+        {
+          "cond": "M",
+          "id": "sm39",
+          "peak_face0_records": 4362,
+          "peak_face0_pieces": 59603,
+          "peak_total_records": 4362,
+          "peak_total_pieces": 59603,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4362,
+          "updates": 17,
+          "skipped_root": 1,
+          "skipped_unrecordable": 31,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "sm40",
+          "peak_face0_records": 13977,
+          "peak_face0_pieces": 181646,
+          "peak_total_records": 13977,
+          "peak_total_pieces": 181646,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 13977,
+          "updates": 621,
+          "skipped_root": 1,
+          "skipped_unrecordable": 756,
+          "skipped_returns_above": 520
+        },
+        {
+          "cond": "M",
+          "id": "sm41",
+          "peak_face0_records": 84519,
+          "peak_face0_pieces": 1486527,
+          "peak_total_records": 84519,
+          "peak_total_pieces": 1486527,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 84519,
+          "updates": 791,
+          "skipped_root": 1,
+          "skipped_unrecordable": 2150,
+          "skipped_returns_above": 489
+        },
+        {
+          "cond": "M",
+          "id": "sm44",
+          "peak_face0_records": 3500,
+          "peak_face0_pieces": 94656,
+          "peak_total_records": 3500,
+          "peak_total_pieces": 94656,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 3500,
+          "updates": 57,
+          "skipped_root": 1,
+          "skipped_unrecordable": 270,
+          "skipped_returns_above": 478
+        },
+        {
+          "cond": "M",
+          "id": "sm46",
+          "peak_face0_records": 40536,
+          "peak_face0_pieces": 594736,
+          "peak_total_records": 40536,
+          "peak_total_pieces": 594736,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 40536,
+          "updates": 185,
+          "skipped_root": 1,
+          "skipped_unrecordable": 545,
+          "skipped_returns_above": 208
+        },
+        {
+          "cond": "M",
+          "id": "sm47",
+          "peak_face0_records": 13217,
+          "peak_face0_pieces": 167222,
+          "peak_total_records": 13217,
+          "peak_total_pieces": 167222,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 13217,
+          "updates": 210,
+          "skipped_root": 1,
+          "skipped_unrecordable": 145,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "sm48",
+          "peak_face0_records": 124935,
+          "peak_face0_pieces": 1944606,
+          "peak_total_records": 124935,
+          "peak_total_pieces": 1944606,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 124935,
+          "updates": 19099,
+          "skipped_root": 1,
+          "skipped_unrecordable": 22555,
+          "skipped_returns_above": 13823
+        },
+        {
+          "cond": "M",
+          "id": "sm49",
+          "peak_face0_records": 30853,
+          "peak_face0_pieces": 1079691,
+          "peak_total_records": 30853,
+          "peak_total_pieces": 1079691,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 30853,
+          "updates": 604,
+          "skipped_root": 1,
+          "skipped_unrecordable": 825,
+          "skipped_returns_above": 253
+        },
+        {
+          "cond": "M",
+          "id": "kh02",
+          "peak_face0_records": 834,
+          "peak_face0_pieces": 12619,
+          "peak_total_records": 834,
+          "peak_total_pieces": 12619,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 834,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 5,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh03",
+          "peak_face0_records": 13209,
+          "peak_face0_pieces": 255290,
+          "peak_total_records": 13209,
+          "peak_total_pieces": 255290,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 13209,
+          "updates": 174,
+          "skipped_root": 1,
+          "skipped_unrecordable": 423,
+          "skipped_returns_above": 128
+        },
+        {
+          "cond": "M",
+          "id": "kh04",
+          "peak_face0_records": 23226,
+          "peak_face0_pieces": 340970,
+          "peak_total_records": 23226,
+          "peak_total_pieces": 340970,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 23226,
+          "updates": 12,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 52
+        },
+        {
+          "cond": "M",
+          "id": "kh05",
+          "peak_face0_records": 26166,
+          "peak_face0_pieces": 519784,
+          "peak_total_records": 26166,
+          "peak_total_pieces": 519784,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 26166,
+          "updates": 240,
+          "skipped_root": 1,
+          "skipped_unrecordable": 107,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "kh06",
+          "peak_face0_records": 1165,
+          "peak_face0_pieces": 18768,
+          "peak_total_records": 1165,
+          "peak_total_pieces": 18768,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1165,
+          "updates": 2,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh07",
+          "peak_face0_records": 1854,
+          "peak_face0_pieces": 34393,
+          "peak_total_records": 1854,
+          "peak_total_pieces": 34393,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1854,
+          "updates": 5,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 21
+        },
+        {
+          "cond": "M",
+          "id": "kh08",
+          "peak_face0_records": 14475,
+          "peak_face0_pieces": 205656,
+          "peak_total_records": 14475,
+          "peak_total_pieces": 205656,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 14475,
+          "updates": 682,
+          "skipped_root": 1,
+          "skipped_unrecordable": 290,
+          "skipped_returns_above": 143
+        },
+        {
+          "cond": "M",
+          "id": "kh09",
+          "peak_face0_records": 1974,
+          "peak_face0_pieces": 25294,
+          "peak_total_records": 1974,
+          "peak_total_pieces": 25294,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1974,
+          "updates": 4,
+          "skipped_root": 1,
+          "skipped_unrecordable": 22,
+          "skipped_returns_above": 12
+        },
+        {
+          "cond": "M",
+          "id": "kh11",
+          "peak_face0_records": 11374,
+          "peak_face0_pieces": 179388,
+          "peak_total_records": 11374,
+          "peak_total_pieces": 179388,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 11374,
+          "updates": 1,
+          "skipped_root": 1,
+          "skipped_unrecordable": 33,
+          "skipped_returns_above": 3
+        },
+        {
+          "cond": "M",
+          "id": "kh12",
+          "peak_face0_records": 31884,
+          "peak_face0_pieces": 574748,
+          "peak_total_records": 31884,
+          "peak_total_pieces": 574748,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 31884,
+          "updates": 1167,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1716,
+          "skipped_returns_above": 808
+        },
+        {
+          "cond": "M",
+          "id": "kh13",
+          "peak_face0_records": 24997,
+          "peak_face0_pieces": 466648,
+          "peak_total_records": 24997,
+          "peak_total_pieces": 466648,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 24997,
+          "updates": 361,
+          "skipped_root": 1,
+          "skipped_unrecordable": 46,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "kh14",
+          "peak_face0_records": 32916,
+          "peak_face0_pieces": 577712,
+          "peak_total_records": 32916,
+          "peak_total_pieces": 577712,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 32916,
+          "updates": 216,
+          "skipped_root": 1,
+          "skipped_unrecordable": 48,
+          "skipped_returns_above": 37
+        },
+        {
+          "cond": "M",
+          "id": "kh15",
+          "peak_face0_records": 5147,
+          "peak_face0_pieces": 104523,
+          "peak_total_records": 5147,
+          "peak_total_pieces": 104523,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5147,
+          "updates": 8,
+          "skipped_root": 1,
+          "skipped_unrecordable": 45,
+          "skipped_returns_above": 21
+        },
+        {
+          "cond": "M",
+          "id": "kh16",
+          "peak_face0_records": 15039,
+          "peak_face0_pieces": 237455,
+          "peak_total_records": 15039,
+          "peak_total_pieces": 237455,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 15039,
+          "updates": 242,
+          "skipped_root": 1,
+          "skipped_unrecordable": 44,
+          "skipped_returns_above": 6
+        },
+        {
+          "cond": "M",
+          "id": "kh17",
+          "peak_face0_records": 145,
+          "peak_face0_pieces": 2800,
+          "peak_total_records": 145,
+          "peak_total_pieces": 2800,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 145,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh18",
+          "peak_face0_records": 9996,
+          "peak_face0_pieces": 143401,
+          "peak_total_records": 9996,
+          "peak_total_pieces": 143401,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 9996,
+          "updates": 186,
+          "skipped_root": 1,
+          "skipped_unrecordable": 58,
+          "skipped_returns_above": 248
+        },
+        {
+          "cond": "M",
+          "id": "kh19",
+          "peak_face0_records": 2581,
+          "peak_face0_pieces": 35134,
+          "peak_total_records": 2581,
+          "peak_total_pieces": 35134,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2581,
+          "updates": 2,
+          "skipped_root": 1,
+          "skipped_unrecordable": 24,
+          "skipped_returns_above": 6
+        },
+        {
+          "cond": "M",
+          "id": "kh20",
+          "peak_face0_records": 30882,
+          "peak_face0_pieces": 993611,
+          "peak_total_records": 30882,
+          "peak_total_pieces": 993611,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 30882,
+          "updates": 1925,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1051,
+          "skipped_returns_above": 322
+        },
+        {
+          "cond": "M",
+          "id": "kh21",
+          "peak_face0_records": 5672,
+          "peak_face0_pieces": 94317,
+          "peak_total_records": 5672,
+          "peak_total_pieces": 94317,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5672,
+          "updates": 344,
+          "skipped_root": 1,
+          "skipped_unrecordable": 39,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh22",
+          "peak_face0_records": 5348,
+          "peak_face0_pieces": 114777,
+          "peak_total_records": 5348,
+          "peak_total_pieces": 114777,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5348,
+          "updates": 50,
+          "skipped_root": 1,
+          "skipped_unrecordable": 176,
+          "skipped_returns_above": 90
+        },
+        {
+          "cond": "M",
+          "id": "kh23",
+          "peak_face0_records": 18052,
+          "peak_face0_pieces": 290231,
+          "peak_total_records": 18052,
+          "peak_total_pieces": 290231,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 18052,
+          "updates": 88,
+          "skipped_root": 1,
+          "skipped_unrecordable": 845,
+          "skipped_returns_above": 147
+        },
+        {
+          "cond": "M",
+          "id": "kh25",
+          "peak_face0_records": 4019,
+          "peak_face0_pieces": 67678,
+          "peak_total_records": 4019,
+          "peak_total_pieces": 67678,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4019,
+          "updates": 105,
+          "skipped_root": 1,
+          "skipped_unrecordable": 154,
+          "skipped_returns_above": 57
+        },
+        {
+          "cond": "M",
+          "id": "kh26",
+          "peak_face0_records": 150086,
+          "peak_face0_pieces": 3329910,
+          "peak_total_records": 150086,
+          "peak_total_pieces": 3329910,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 150086,
+          "updates": 2301,
+          "skipped_root": 1,
+          "skipped_unrecordable": 3234,
+          "skipped_returns_above": 967
+        },
+        {
+          "cond": "M",
+          "id": "kh27",
+          "peak_face0_records": 9367,
+          "peak_face0_pieces": 144586,
+          "peak_total_records": 9367,
+          "peak_total_pieces": 144586,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 9367,
+          "updates": 83,
+          "skipped_root": 1,
+          "skipped_unrecordable": 20,
+          "skipped_returns_above": 10
+        },
+        {
+          "cond": "M",
+          "id": "kh28",
+          "peak_face0_records": 15905,
+          "peak_face0_pieces": 355138,
+          "peak_total_records": 15905,
+          "peak_total_pieces": 355138,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 15905,
+          "updates": 246,
+          "skipped_root": 1,
+          "skipped_unrecordable": 117,
+          "skipped_returns_above": 47
+        },
+        {
+          "cond": "M",
+          "id": "kh29",
+          "peak_face0_records": 4318,
+          "peak_face0_pieces": 74321,
+          "peak_total_records": 4318,
+          "peak_total_pieces": 74321,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4318,
+          "updates": 22,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 24
+        },
+        {
+          "cond": "M",
+          "id": "kh30",
+          "peak_face0_records": 8961,
+          "peak_face0_pieces": 111837,
+          "peak_total_records": 8961,
+          "peak_total_pieces": 111837,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 8961,
+          "updates": 73,
+          "skipped_root": 1,
+          "skipped_unrecordable": 21,
+          "skipped_returns_above": 20
+        },
+        {
+          "cond": "M",
+          "id": "kh31",
+          "peak_face0_records": 169086,
+          "peak_face0_pieces": 1406580,
+          "peak_total_records": 169086,
+          "peak_total_pieces": 1406580,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 169086,
+          "updates": 25805,
+          "skipped_root": 1,
+          "skipped_unrecordable": 39462,
+          "skipped_returns_above": 10188
+        },
+        {
+          "cond": "M",
+          "id": "kh32",
+          "peak_face0_records": 11754,
+          "peak_face0_pieces": 136072,
+          "peak_total_records": 11754,
+          "peak_total_pieces": 136072,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 11754,
+          "updates": 83,
+          "skipped_root": 1,
+          "skipped_unrecordable": 368,
+          "skipped_returns_above": 163
+        },
+        {
+          "cond": "M",
+          "id": "kh33",
+          "peak_face0_records": 144,
+          "peak_face0_pieces": 1500,
+          "peak_total_records": 144,
+          "peak_total_pieces": 1500,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 144,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh34",
+          "peak_face0_records": 10125,
+          "peak_face0_pieces": 183669,
+          "peak_total_records": 10125,
+          "peak_total_pieces": 183669,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 10125,
+          "updates": 257,
+          "skipped_root": 1,
+          "skipped_unrecordable": 246,
+          "skipped_returns_above": 438
+        },
+        {
+          "cond": "M",
+          "id": "kh36",
+          "peak_face0_records": 39031,
+          "peak_face0_pieces": 1071741,
+          "peak_total_records": 39031,
+          "peak_total_pieces": 1071741,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 39031,
+          "updates": 270,
+          "skipped_root": 1,
+          "skipped_unrecordable": 418,
+          "skipped_returns_above": 96
+        },
+        {
+          "cond": "M",
+          "id": "kh37",
+          "peak_face0_records": 110814,
+          "peak_face0_pieces": 3077612,
+          "peak_total_records": 110814,
+          "peak_total_pieces": 3077612,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 110814,
+          "updates": 413,
+          "skipped_root": 1,
+          "skipped_unrecordable": 390,
+          "skipped_returns_above": 157
+        },
+        {
+          "cond": "M",
+          "id": "kh38",
+          "peak_face0_records": 3934,
+          "peak_face0_pieces": 86983,
+          "peak_total_records": 3934,
+          "peak_total_pieces": 86983,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 3934,
+          "updates": 93,
+          "skipped_root": 1,
+          "skipped_unrecordable": 42,
+          "skipped_returns_above": 50
+        },
+        {
+          "cond": "M",
+          "id": "kh39",
+          "peak_face0_records": 18632,
+          "peak_face0_pieces": 500524,
+          "peak_total_records": 18632,
+          "peak_total_pieces": 500524,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 18632,
+          "updates": 590,
+          "skipped_root": 1,
+          "skipped_unrecordable": 148,
+          "skipped_returns_above": 122
+        },
+        {
+          "cond": "M",
+          "id": "kh40",
+          "peak_face0_records": 61137,
+          "peak_face0_pieces": 1000762,
+          "peak_total_records": 61137,
+          "peak_total_pieces": 1000762,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 61137,
+          "updates": 949,
+          "skipped_root": 1,
+          "skipped_unrecordable": 44,
+          "skipped_returns_above": 121
+        },
+        {
+          "cond": "M",
+          "id": "kh41",
+          "peak_face0_records": 3302,
+          "peak_face0_pieces": 49228,
+          "peak_total_records": 3302,
+          "peak_total_pieces": 49228,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 3302,
+          "updates": 1,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh43",
+          "peak_face0_records": 5357,
+          "peak_face0_pieces": 111408,
+          "peak_total_records": 5357,
+          "peak_total_pieces": 111408,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5357,
+          "updates": 1,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "kh44",
+          "peak_face0_records": 702,
+          "peak_face0_pieces": 11203,
+          "peak_total_records": 702,
+          "peak_total_pieces": 11203,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 702,
+          "updates": 4,
+          "skipped_root": 1,
+          "skipped_unrecordable": 32,
+          "skipped_returns_above": 2
+        },
+        {
+          "cond": "M",
+          "id": "kh45",
+          "peak_face0_records": 25408,
+          "peak_face0_pieces": 404354,
+          "peak_total_records": 25408,
+          "peak_total_pieces": 404354,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 25408,
+          "updates": 178,
+          "skipped_root": 1,
+          "skipped_unrecordable": 548,
+          "skipped_returns_above": 310
+        },
+        {
+          "cond": "M",
+          "id": "kh47",
+          "peak_face0_records": 11482,
+          "peak_face0_pieces": 236377,
+          "peak_total_records": 11482,
+          "peak_total_pieces": 236377,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 11482,
+          "updates": 3,
+          "skipped_root": 1,
+          "skipped_unrecordable": 54,
+          "skipped_returns_above": 24
+        },
+        {
+          "cond": "M",
+          "id": "kh48",
+          "peak_face0_records": 57967,
+          "peak_face0_pieces": 550191,
+          "peak_total_records": 57967,
+          "peak_total_pieces": 550191,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 57967,
+          "updates": 3919,
+          "skipped_root": 1,
+          "skipped_unrecordable": 4352,
+          "skipped_returns_above": 1777
+        },
+        {
+          "cond": "M",
+          "id": "kh50",
+          "peak_face0_records": 73659,
+          "peak_face0_pieces": 1939208,
+          "peak_total_records": 73659,
+          "peak_total_pieces": 1939208,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 73659,
+          "updates": 847,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1447,
+          "skipped_returns_above": 474
+        },
+        {
+          "cond": "M",
+          "id": "kh51",
+          "peak_face0_records": 32888,
+          "peak_face0_pieces": 444750,
+          "peak_total_records": 32888,
+          "peak_total_pieces": 444750,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 32888,
+          "updates": 150,
+          "skipped_root": 1,
+          "skipped_unrecordable": 210,
+          "skipped_returns_above": 143
+        },
+        {
+          "cond": "M",
+          "id": "kh53",
+          "peak_face0_records": 4019,
+          "peak_face0_pieces": 67678,
+          "peak_total_records": 4019,
+          "peak_total_pieces": 67678,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4019,
+          "updates": 105,
+          "skipped_root": 1,
+          "skipped_unrecordable": 154,
+          "skipped_returns_above": 57
+        },
+        {
+          "cond": "M",
+          "id": "kh54",
+          "peak_face0_records": 5481,
+          "peak_face0_pieces": 66252,
+          "peak_total_records": 5481,
+          "peak_total_pieces": 66252,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5481,
+          "updates": 2,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 9
+        },
+        {
+          "cond": "M",
+          "id": "kh55",
+          "peak_face0_records": 52567,
+          "peak_face0_pieces": 390524,
+          "peak_total_records": 52567,
+          "peak_total_pieces": 390524,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 52567,
+          "updates": 9032,
+          "skipped_root": 1,
+          "skipped_unrecordable": 6219,
+          "skipped_returns_above": 1349
+        },
+        {
+          "cond": "M",
+          "id": "kh57",
+          "peak_face0_records": 1319,
+          "peak_face0_pieces": 19466,
+          "peak_total_records": 1319,
+          "peak_total_pieces": 19466,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1319,
+          "updates": 4,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh58",
+          "peak_face0_records": 4965,
+          "peak_face0_pieces": 59072,
+          "peak_total_records": 4965,
+          "peak_total_pieces": 59072,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 4965,
+          "updates": 92,
+          "skipped_root": 1,
+          "skipped_unrecordable": 164,
+          "skipped_returns_above": 68
+        },
+        {
+          "cond": "M",
+          "id": "kh59",
+          "peak_face0_records": 2469,
+          "peak_face0_pieces": 39097,
+          "peak_total_records": 2469,
+          "peak_total_pieces": 39097,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2469,
+          "updates": 47,
+          "skipped_root": 1,
+          "skipped_unrecordable": 22,
+          "skipped_returns_above": 5
+        },
+        {
+          "cond": "M",
+          "id": "kh60",
+          "peak_face0_records": 6493,
+          "peak_face0_pieces": 65139,
+          "peak_total_records": 6493,
+          "peak_total_pieces": 65139,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 6493,
+          "updates": 302,
+          "skipped_root": 1,
+          "skipped_unrecordable": 273,
+          "skipped_returns_above": 147
+        },
+        {
+          "cond": "M",
+          "id": "kh62",
+          "peak_face0_records": 378579,
+          "peak_face0_pieces": 11551455,
+          "peak_total_records": 378579,
+          "peak_total_pieces": 11551455,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 378579,
+          "updates": 2056,
+          "skipped_root": 1,
+          "skipped_unrecordable": 230,
+          "skipped_returns_above": 2010
+        },
+        {
+          "cond": "M",
+          "id": "kh63",
+          "peak_face0_records": 92677,
+          "peak_face0_pieces": 1794754,
+          "peak_total_records": 92677,
+          "peak_total_pieces": 1794754,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 92677,
+          "updates": 1357,
+          "skipped_root": 1,
+          "skipped_unrecordable": 1281,
+          "skipped_returns_above": 75
+        },
+        {
+          "cond": "M",
+          "id": "kh64",
+          "peak_face0_records": 6900,
+          "peak_face0_pieces": 133096,
+          "peak_total_records": 6900,
+          "peak_total_pieces": 133096,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 6900,
+          "updates": 95,
+          "skipped_root": 1,
+          "skipped_unrecordable": 43,
+          "skipped_returns_above": 16
+        },
+        {
+          "cond": "M",
+          "id": "kh65",
+          "peak_face0_records": 5832,
+          "peak_face0_pieces": 117377,
+          "peak_total_records": 5832,
+          "peak_total_pieces": 117377,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 5832,
+          "updates": 0,
+          "skipped_root": 1,
+          "skipped_unrecordable": 14,
+          "skipped_returns_above": 0
+        },
+        {
+          "cond": "M",
+          "id": "kh66",
+          "peak_face0_records": 17459,
+          "peak_face0_pieces": 260384,
+          "peak_total_records": 17459,
+          "peak_total_pieces": 260384,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 17459,
+          "updates": 56,
+          "skipped_root": 1,
+          "skipped_unrecordable": 198,
+          "skipped_returns_above": 125
+        },
+        {
+          "cond": "M",
+          "id": "kh69",
+          "peak_face0_records": 2703,
+          "peak_face0_pieces": 50938,
+          "peak_total_records": 2703,
+          "peak_total_pieces": 50938,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 2703,
+          "updates": 71,
+          "skipped_root": 1,
+          "skipped_unrecordable": 142,
+          "skipped_returns_above": 77
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu10",
+          "peak_face0_records": 235775,
+          "peak_face0_pieces": 3138314,
+          "peak_total_records": 235775,
+          "peak_total_pieces": 3138314,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 235775,
+          "updates": 235,
+          "skipped_root": 1,
+          "skipped_unrecordable": 721,
+          "skipped_returns_above": 40366
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu12",
+          "peak_face0_records": 457874,
+          "peak_face0_pieces": 15599026,
+          "peak_total_records": 457874,
+          "peak_total_pieces": 15599026,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 457874,
+          "updates": 273,
+          "skipped_root": 0,
+          "skipped_unrecordable": 5189281,
+          "skipped_returns_above": 3062386
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu20",
+          "peak_face0_records": 243284,
+          "peak_face0_pieces": 5585698,
+          "peak_total_records": 243284,
+          "peak_total_pieces": 5585698,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 243284,
+          "updates": 0,
+          "skipped_root": 0,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 49825
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu30",
+          "peak_face0_records": 59757,
+          "peak_face0_pieces": 1296230,
+          "peak_total_records": 59757,
+          "peak_total_pieces": 1296230,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 59757,
+          "updates": 5210,
+          "skipped_root": 1,
+          "skipped_unrecordable": 31783,
+          "skipped_returns_above": 253798
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu70",
+          "peak_face0_records": 9187,
+          "peak_face0_pieces": 271958,
+          "peak_total_records": 9187,
+          "peak_total_pieces": 271958,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 9187,
+          "updates": 13,
+          "skipped_root": 1,
+          "skipped_unrecordable": 0,
+          "skipped_returns_above": 3
+        },
+        {
+          "cond": "NS",
+          "id": "tumechu90",
+          "peak_face0_records": 127908,
+          "peak_face0_pieces": 3647371,
+          "peak_total_records": 127908,
+          "peak_total_pieces": 3647371,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 127908,
+          "updates": 2058,
+          "skipped_root": 1,
+          "skipped_unrecordable": 3151,
+          "skipped_returns_above": 10103
+        },
+        {
+          "cond": "TAIL",
+          "id": "matenro_tail1601",
+          "peak_face0_records": 1087151,
+          "peak_face0_pieces": 33173830,
+          "peak_total_records": 1087151,
+          "peak_total_pieces": 33173830,
+          "max_records_per_face": 1118481,
+          "max_pieces_per_face": 44739248,
+          "record_rotations": 0,
+          "piece_rotations": 0,
+          "inserts": 1087151,
+          "updates": 2956,
+          "skipped_root": 1,
+          "skipped_unrecordable": 2217,
+          "skipped_returns_above": 94390
+        }
+      ],
+      "tumechu12_research_reasons": [
+        {
+          "kind": "research_reasons",
+          "claim": "unbounded_proof",
+          "total": 0,
+          "no_known": 0,
+          "no_known_all_unresolved": 0,
+          "no_known_opposite_claim": 0,
+          "known_all_skipped_return": 0,
+          "known_rejected": 0,
+          "known_incomplete_or_mixed": 0,
+          "contradiction": 0,
+          "approx_immediate_win": 0,
+          "approx_immediate_draw": 0,
+          "approx_repetition": 0,
+          "approx_max_ply": 0,
+          "no_witness": 0,
+          "other": 0,
+          "raw": "msdg-diag kind=research_reasons claim=unbounded_proof total=0 no_known=0 no_known_all_unresolved=0 no_known_opposite_claim=0 known_all_skipped_return=0 known_rejected=0 known_incomplete_or_mixed=0 contradiction=0 approx_immediate_win=0 approx_immediate_draw=0 approx_repetition=0 approx_max_ply=0 no_witness=0 other=0"
+        },
+        {
+          "kind": "research_reasons",
+          "claim": "bounded_proof",
+          "total": 0,
+          "no_known": 0,
+          "no_known_all_unresolved": 0,
+          "no_known_opposite_claim": 0,
+          "known_all_skipped_return": 0,
+          "known_rejected": 0,
+          "known_incomplete_or_mixed": 0,
+          "contradiction": 0,
+          "approx_immediate_win": 0,
+          "approx_immediate_draw": 0,
+          "approx_repetition": 0,
+          "approx_max_ply": 0,
+          "no_witness": 0,
+          "other": 0,
+          "raw": "msdg-diag kind=research_reasons claim=bounded_proof total=0 no_known=0 no_known_all_unresolved=0 no_known_opposite_claim=0 known_all_skipped_return=0 known_rejected=0 known_incomplete_or_mixed=0 contradiction=0 approx_immediate_win=0 approx_immediate_draw=0 approx_repetition=0 approx_max_ply=0 no_witness=0 other=0"
+        },
+        {
+          "kind": "research_reasons",
+          "claim": "unbounded_disproof",
+          "total": 0,
+          "no_known": 0,
+          "no_known_all_unresolved": 0,
+          "no_known_opposite_claim": 0,
+          "known_all_skipped_return": 0,
+          "known_rejected": 0,
+          "known_incomplete_or_mixed": 0,
+          "contradiction": 0,
+          "approx_immediate_win": 0,
+          "approx_immediate_draw": 0,
+          "approx_repetition": 0,
+          "approx_max_ply": 0,
+          "no_witness": 0,
+          "other": 0,
+          "raw": "msdg-diag kind=research_reasons claim=unbounded_disproof total=0 no_known=0 no_known_all_unresolved=0 no_known_opposite_claim=0 known_all_skipped_return=0 known_rejected=0 known_incomplete_or_mixed=0 contradiction=0 approx_immediate_win=0 approx_immediate_draw=0 approx_repetition=0 approx_max_ply=0 no_witness=0 other=0"
+        },
+        {
+          "kind": "research_reasons",
+          "claim": "bounded_disproof",
+          "total": 1414688,
+          "no_known": 1414677,
+          "no_known_all_unresolved": 1004705,
+          "no_known_opposite_claim": 409972,
+          "known_all_skipped_return": 0,
+          "known_rejected": 0,
+          "known_incomplete_or_mixed": 11,
+          "contradiction": 0,
+          "approx_immediate_win": 0,
+          "approx_immediate_draw": 0,
+          "approx_repetition": 0,
+          "approx_max_ply": 0,
+          "no_witness": 0,
+          "other": 0,
+          "raw": "msdg-diag kind=research_reasons claim=bounded_disproof total=1414688 no_known=1414677 no_known_all_unresolved=1004705 no_known_opposite_claim=409972 known_all_skipped_return=0 known_rejected=0 known_incomplete_or_mixed=11 contradiction=0 approx_immediate_win=0 approx_immediate_draw=0 approx_repetition=0 approx_max_ply=0 no_witness=0 other=0"
+        }
+      ],
+      "tumechu12_researches_stat": 1414688
+    }
+  }
+}

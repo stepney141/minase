@@ -1,5 +1,11 @@
 use super::*;
 
+impl Table {
+    pub(in crate::search::mate) fn reserved_bytes_for_test(&self) -> usize {
+        self.entries.capacity() * size_of::<Entry>()
+    }
+}
+
 const KEY: u64 = 0x2e38_9817_4a63_3901;
 const ESTIMATE: Record = Record::unresolved(Numbers { pn: 2, dn: 3 });
 

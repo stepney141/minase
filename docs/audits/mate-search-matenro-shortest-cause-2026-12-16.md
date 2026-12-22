@@ -305,7 +305,7 @@
 
 検証が終わらなかった15通りには、追試が数千局面以下の集合で逃れを示した別の王手が含まれる。
 たとえば第2,081手の別の王手の1つは、追試では2,602局面の集合で逃れを示せたが、この測定では探索核が487万の展開で候補を出し、検証器は1,513万の訪問でも検証を終えなかった。
-検証器は、根より前に履歴がある検証では、経路上の局面へ戻る手を打ち切らず、確かめた局面の再利用もしないで、候補の木をたどる（[戻る手と下界表のADR](../adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)が定める適用範囲）。
+検証器は、根より前に履歴がある検証では、経路上の局面へ戻る手を打ち切らず、確かめた局面の再利用もしないで、候補の木をたどる（[戻る手と下界表のADR](../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)が定める適用範囲）。
 検証が終わらなかった候補が正しいかどうかは、確かめられていない。
 15通りのうち5通りは、追試で集合の局面数が0または1の別の王手である。
 これらは、別の王手そのもの、またはその直後の応手で分岐より前の作意の局面へ戻る。

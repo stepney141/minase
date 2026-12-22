@@ -44,7 +44,7 @@
 未達の原因は特定していないが、[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)で関連する事実を2点確かめた。
 第1に、3,257手の上界を得た後の探索では、どのビルドでも探索核が候補を出せないまま止まっており、検証器には届いていない。
 第2に、「摩天楼」の作意の途中の局面から始める縮小版では、最短手数の確定までの訪問数が、残り401手以上では残り手数の約1.6乗から1.9乗で増える。
-採った方式、退けた代案、および根拠は、[置換表のADR](../../adr/archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](../../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)、[不詰の戻り枝と下界表のADR](../../adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)、[最短手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)、および[履歴の表と通常置換表の解放のADR](../../adr/carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md)に移した。
+採った方式、退けた代案、および根拠は、[置換表のADR](../../adr/archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](../../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)、[不詰の戻り枝と下界表のADR](../../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)、[最短手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)、および[履歴の表と通常置換表の解放のADR](../../adr/carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md)に移した。
 
 ## 目的
 
@@ -87,7 +87,7 @@
 - [探索核の経路表のADR](../../adr/archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)：経路上の反復に依存する値を置換表に保存しないことを定める。初回出現の深さを持たせ、閉路の始点では保存する後継へ置き換える。
 - [探索器の表の確保時期のADR](../../adr/archive/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)：ネイティブ探索器が`isready`で表を確保することを定める。評価ネットと履歴表は準備済みで通常置換表だけが未確保という状態を加えた後継へ置き換える。
 
-契約を維持するADRは、[検証器と上界手順のADR](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[本手順復元の応手再利用のADR](../../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)、[上限なし詰み検証の戻り候補見送りのADR](../../adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、および[公開APIと深さ上限8,192手のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)の4本である。
+契約を維持するADRは、[検証器と上界手順のADR](../../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[本手順復元の応手再利用のADR](../../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)、[上限なし詰み検証の戻り候補見送りのADR](../../adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、および[公開APIと深さ上限8,192手のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)の4本である。
 
 比較の基準（以下、基準ビルド）は、着手時点の`master`のビルドである。
 起案時点の`master`の詰み探索は、[直前の最終測定記録](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)の最終ビルド（コミット`f0558ed9`）と同じ実装である。
@@ -271,7 +271,7 @@ Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツ
 現行の統括は、工程1から工程2へ移るときに置換表の世代を進め、工程1の値をすべて捨てる。
 工程1の探索核の値は上限なしの探索の近似を含むため、値を捨てるこの動作は保つ。
 そのうえで、反復規則が`R1`で元の開始局面より前に履歴がない場合に限り、工程1の検証を通過した直後に、検証器の`ReuseTable`が持つ詰みの記録（局面と、その局面から詰みまでの手数の上界）を、新しい世代の置換表の確定スロットへ上界として書く。
-`ReuseTable`の記録は、[検証器と上界手順のADR](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)が定める条件により、経路によらず成り立つ部分木だけである。
+`ReuseTable`の記録は、[検証器と上界手順のADR](../../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)が定める条件により、経路によらず成り立つ部分木だけである。
 書いた上界は探索核の候補として使い、検証器はそれを根拠に再生を省かない。
 工程2の中では置換表の世代を進めないので、ある上限の探索で得た上界と下界は、次の上限の探索でそのまま使える。
 

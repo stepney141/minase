@@ -7,7 +7,7 @@
 ## コンテキスト
 
 [最短手数と余詰のADR](archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)（以下、旧ADR）は、2026年12月12日に、最短の詰み手数と両者最善の本手順を求める目標`MateGoal::Shortest`と、本手順上の余詰まで検査する目標`MateGoal::ShortestAndCooks`を、4つの工程で構成すると決めた。
-詰み探索は、深さ優先証明数探索（df-pn）で詰みまたは不詰の候補を出す探索核（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）と、その候補を審判層`Game`で1手ずつ再生して確かめる検証器（[検証器と上界手順のADR](verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)）からなる。
+詰み探索は、深さ優先証明数探索（df-pn）で詰みまたは不詰の候補を出す探索核（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）と、その候補を審判層`Game`で1手ずつ再生して確かめる検証器（[検証器と上界手順のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)）からなる。
 旧ADRは、4工程の骨格に加えて、上限つきの探索が詰み探索の置換表を2種類の鍵（局面だけの鍵と、局面に残り手数を混ぜた鍵）で引くこと、第1工程の置換表の値を第2工程へ持ち越さないこと、および上限つきの不詰の検証では、現在の経路上の局面へ戻る着手をその先までたどらずに通過とする扱い（以下、戻る手の短絡）も部分木の再利用も行わないことを決めていた。
 
 この構成では、数十手から数百手の作品で第2工程が終わらないことがあった。
@@ -49,7 +49,7 @@
 書いた上界は探索核の候補として使い、検証器はそれを根拠に再生を省かない。
 
 3点目は上限つきの不詰の検証である。
-反復規則が`R1`で、検証の根より前に着手履歴がない場合、上限つきの不詰の検証は戻る手の短絡を行い、確かめた局面の「残り何手以内では詰まないか」を検証器の下界表に記録して再利用する（[不詰の戻り枝と下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)）。
+反復規則が`R1`で、検証の根より前に着手履歴がない場合、上限つきの不詰の検証は戻る手の短絡を行い、確かめた局面の「残り何手以内では詰まないか」を検証器の下界表に記録して再利用する（[不詰の戻り枝と下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)）。
 元の開始局面より前に履歴がない対局では、第2工程の検証がこの条件を満たす。
 第3工程と第4工程が本手順の途中の局面から行う検証は、根より前に本手順の履歴を持つので、従来どおり短絡も再利用も行わない。
 

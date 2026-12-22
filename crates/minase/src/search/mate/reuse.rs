@@ -180,6 +180,14 @@ mod tests {
     use super::*;
     use crate::search::mate::MateSolver;
 
+    impl ReuseTable {
+        pub(in crate::search::mate) fn capacity_for_test(&self) -> (usize, usize) {
+            let bytes = self.entries.capacity() * size_of::<Entry>()
+                + self.slots.capacity() * size_of::<u32>();
+            (self.max_entries, bytes)
+        }
+    }
+
     const BOARD: &str = "11k/12/4S7/12/12/12/12/12/12/12/12/K11";
 
     fn position(board: &str, state: &str) -> Position {
@@ -188,6 +196,13 @@ mod tests {
             .unwrap()
             .restore_position()
             .unwrap()
+    }
+
+    #[test]
+    fn budget_for_1024_mib_transposition_table_covers_1006632_records() {
+        let bytes_per_record = size_of::<Entry>() + 2 * size_of::<u32>();
+        // With a 1,024 MiB transposition table, the 3/16 share is 192 MiB.
+        assert_eq!((192 * 1024 * 1024) / bytes_per_record, 1_006_632);
     }
 
     #[test]

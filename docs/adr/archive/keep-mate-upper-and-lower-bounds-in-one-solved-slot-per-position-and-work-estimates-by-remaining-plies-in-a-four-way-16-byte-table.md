@@ -84,7 +84,7 @@ shtsumeは、確定値を全深さ共通に、未確定値を深さ別のリス�
 ## 結果
 
 1スロット16バイトと1組64バイトを保ったまま、同じ局面の上界と下界が1つのスロットに収まり、ある上限の探索で得た上界と下界を、次の上限の探索がそのまま使えるようになった。
-古典詰め中将棋の作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、[検証器の変更](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)だけを入れたビルドに対して、全問の訪問数の合計が2.76億から1.56億に減った（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
+古典詰め中将棋の作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、[検証器の変更](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)だけを入れたビルドに対して、全問の訪問数の合計が2.76億から1.56億に減った（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
 300手を超える長編7作品（置換表1,024 MiB、1作品あたりの訪問数の上限2億）で、最短手数を確定して本手順（攻め方が最短で詰め、受け方が最長で逃げる手順）を復元した作品は、1作品から3作品に増えた（[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)）。
 
 置換表の値は探索核の候補であり、結論は検証器が審判層`Game`で確かめる。
