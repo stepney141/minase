@@ -352,7 +352,7 @@ mod tests {
     }
 
     // 1歩停止も2升跳び直行も2升連結で書き、mid: Noneの移動に対応する
-    // （docs/research/protocols/usi-lishogi.md「指し手の文字列表記」第1項・第3項、[`Move`]の正準形の契約）。
+    // （docs/research/usi-lishogi.md「指し手の文字列表記」第1項・第3項、[`Move`]の正準形の契約）。
     #[test]
     fn two_square_form_maps_to_mid_none_and_rejects_zero_distance() {
         let empty = Position::empty(Color::Black);
@@ -375,12 +375,12 @@ mod tests {
         assert_eq!(text_generated(&empty, jump), "6f7d");
 
         // 距離0の2升連結は不合法であり、じっとは必ず3升連結で表す
-        // （docs/research/protocols/usi-lishogi.md「指し手の文字列表記」第4項）。
+        // （docs/research/usi-lishogi.md「指し手の文字列表記」第4項）。
         assert_eq!(parse(&empty, "6f6f"), Err(UsiError::InvalidJittoForm));
     }
 
     // 3升連結の具体例（二段捕獲6f5e6d・居喰い6i5h6i・じっと6f6g6f）が
-    // 実際の合法手として存在する（docs/research/protocols/usi-lishogi.md「指し手の文字列表記」第3項、
+    // 実際の合法手として存在する（docs/research/usi-lishogi.md「指し手の文字列表記」第3項、
     // chu-shogi.md第3条・第12条）。
     #[test]
     fn lishogi_documented_three_square_examples_are_legal_moves() {

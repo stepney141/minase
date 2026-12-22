@@ -127,7 +127,7 @@ done
 ### lishogiの対局
 
 lishogiの対局は、棋譜の着手列を`position ... moves ...`へ与えて再現する。
-途中の局面から始まる対局の開始局面は、lishogi APIの`initialSfen`欄にある（[USIとlishogi系拡張の調査](../research/protocols/usi-lishogi.md#lishogi-botブリッジ)）。
+途中の局面から始まる対局の開始局面は、lishogi APIの`initialSfen`欄にある（[USIとlishogi系拡張の調査](../research/usi-lishogi.md#lishogi-botブリッジ)）。
 規則の裁定がlishogiと食い違う対局は、`scripts/lishogi/fetch_lishogi_replays.py`の対局一覧へ加えて固定データを作り直すと、`crates/minase-core/tests/lishogi_replay.rs`が合法性と終局の裁定を照合する回帰テストになる。
 
 ### 並列探索
@@ -341,7 +341,7 @@ printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s
 探索中に`quit`を受けると、minaseは探索の結果を捨てて終了する。
 探索の結果を読むときは、上の例のように`quit`を送らずに入力を閉じるか、`bestmove`を受け取ってから`quit`を送る。
 
-独自コマンド`moves`は現局面の全合法手を返し、`state`は規則、局面、および対局の状態を返す（[USIとlishogi系拡張の調査](../research/protocols/usi-lishogi.md#minase固有のusi拡張)の「minase固有のUSI拡張」）。
+独自コマンド`moves`は現局面の全合法手を返し、`state`は規則、局面、および対局の状態を返す（[USIの独自コマンドと診断コマンド](usi-commands.md#独自のコマンド)）。
 エラーは`info string error:`で始まる行で、探索の停止理由は`info string stop`の行で返る。
 未知のコマンドには`info string error: unknown command <語>`が返るが、USI原典の`debug`と`register`は応答なしで無視される。
 

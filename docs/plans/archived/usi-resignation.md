@@ -162,7 +162,7 @@ bestmove resign
 
 - [issue #6](https://github.com/stepney141/minase/issues/6)：USIプロトコルで投了できるようにする。
 - [保存済み対局記録による投了閾値の診断](../../audits/usi-resignation-diagnosis-2026-09-23.md)：閾値ごとの費用と削減時間。
-- [USI原典仕様とlishogi系の中将棋表記](../../research/protocols/usi-lishogi.md)：`bestmove resign`と`setoption`の仕様。
+- [USI原典仕様とlishogi系の中将棋表記](../../research/usi-lishogi.md)：`bestmove resign`と`setoption`の仕様。
 - やねうら王`source/engine/yaneuraou-engine/yaneuraou-search.cpp`：`ResignValue`（既定99999、0〜99999）の判定と投了時の読み筋出力。
 - HaChu `hachu.c`：合法手がない場合だけ`resign`を出し、評価値による投了を持たない。
 - lishogi-bot `lishogi-bot.py`：`bestmove`の2語目をそのまま対局APIの着手へ送り、`resign`を特別扱いしない。

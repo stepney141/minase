@@ -705,8 +705,8 @@ mod tests {
 
     const EMPTY_BOARD: &str = "12/12/12/12/12/12/12/12/12/12/12/12";
 
-    // lishogi正準4欄の初期局面SFENはdocs/research/protocols/usi-lishogi.md「SFENの全体構文」に従う。
-    // 盤面部はdocs/research/protocols/cecp.md第7章のHaChu内蔵FENと文字列が一致する。
+    // lishogi正準4欄の初期局面SFENはdocs/research/usi-lishogi.md「SFENの全体構文」に従う。
+    // 盤面部はdocs/research/cecp.md第7章のHaChu内蔵FENと文字列が一致する。
     const LISHOGI_INITIAL_SFEN: &str = "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b - 1";
 
     fn board(rows: [&str; 12]) -> String {
@@ -720,7 +720,7 @@ mod tests {
     }
 
     // 升名は筋数字1〜12と段英字a〜lを連結し、
-    // docs/research/protocols/usi-lishogi.md「座標系」の変換式に従う。
+    // docs/research/usi-lishogi.md「座標系」の変換式に従う。
     #[test]
     fn square_names_follow_lishogi_coordinates_and_round_trip_all_144_squares() {
         use std::collections::HashSet;
@@ -772,7 +772,7 @@ mod tests {
     }
 
     // 基底駒21文字と先後の大小文字を検査する
-    // （docs/research/protocols/usi-lishogi.md「駒種の文字表記」、docs/research/protocols/hachu.md第11節）。
+    // （docs/research/usi-lishogi.md「駒種の文字表記」、docs/research/hachu.md第11節）。
     #[test]
     fn all_21_base_piece_letters_parse_and_round_trip_in_both_cases() {
         let letters = [
@@ -800,7 +800,7 @@ mod tests {
         ];
 
         for (letter, kind) in letters {
-            // 大文字が先手、小文字が後手（docs/research/protocols/usi-lishogi.md「駒種の文字表記」）。
+            // 大文字が先手、小文字が後手（docs/research/usi-lishogi.md「駒種の文字表記」）。
             for (text, color) in [
                 (letter.to_ascii_uppercase(), Color::Black),
                 (letter, Color::White),
@@ -816,7 +816,7 @@ mod tests {
             }
         }
 
-        // J・U・W・Y・Zは未割当であり拒否する（docs/research/protocols/hachu.md第11節）。
+        // J・U・W・Y・Zは未割当であり拒否する（docs/research/hachu.md第11節）。
         for letter in ['j', 'u', 'w', 'y', 'z', 'J', 'U', 'W', 'Y', 'Z'] {
             let sfen = format!("{} b", board_with_row(0, &format!("{letter}11")));
             assert!(
@@ -827,7 +827,7 @@ mod tests {
     }
 
     // 成駒18種の`+`前置と出自保存、成れない3種k・n・qへの`+`の拒否
-    // （docs/research/protocols/usi-lishogi.md「駒種の文字表記」、chu-shogi.md第17条）。引き継ぎ資産の駒文字表。
+    // （docs/research/usi-lishogi.md「駒種の文字表記」、chu-shogi.md第17条）。引き継ぎ資産の駒文字表。
     #[test]
     fn promoted_prefix_covers_18_kinds_and_unpromotable_pieces_reject_it() {
         let promoted = [
@@ -886,7 +886,7 @@ mod tests {
     }
 
     // 盤面欄の走査順（段a→段l、12筋→1筋）と空升の10進圧縮
-    // （docs/research/protocols/usi-lishogi.md「SFENの全体構文」第1項・「to_sfenへの要求事項」）。
+    // （docs/research/usi-lishogi.md「SFENの全体構文」第1項）。
     #[test]
     fn board_scan_order_and_empty_run_compression_follow_shogiops() {
         // 先頭行の左端は12a（内部file 0・rank 11）、最終行の右端は1l（内部file 11・rank 0）。
@@ -947,7 +947,7 @@ mod tests {
         ));
     }
 
-    // 手番欄はbが先手、wが後手（docs/research/protocols/usi-lishogi.md「SFENの全体構文」第2項）。
+    // 手番欄はbが先手、wが後手（docs/research/usi-lishogi.md「SFENの全体構文」第2項）。
     #[test]
     fn side_to_move_letter_maps_b_to_black_and_w_to_white() {
         assert_eq!(
@@ -975,8 +975,8 @@ mod tests {
     }
 
     // lishogi正準4欄構文と初期局面SFENの厳密一致を検査する
-    // （docs/research/protocols/usi-lishogi.md「SFENの全体構文」、chu-shogi.md第5条、
-    // docs/research/protocols/cecp.md第7章）。
+    // （docs/research/usi-lishogi.md「SFENの全体構文」、chu-shogi.md第5条、
+    // docs/research/cecp.md第7章）。
     #[test]
     fn lishogi_initial_four_field_sfen_matches_the_initial_position() {
         let setup = parse_extended_sfen(LISHOGI_INITIAL_SFEN, MoveRules::standard()).unwrap();

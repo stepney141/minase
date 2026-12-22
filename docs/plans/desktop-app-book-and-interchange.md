@@ -29,7 +29,7 @@
    - 定跡パネルによる現在局面の候補手一覧表示、手作業での候補手追加・重み編集・コメント編集・削除、および既存棋譜ファイルやフォルダ内の複数棋譜からの定跡構築（取り込み）を実装する。
    - 対局時にGUIのRustバックエンドがエンジンへ`go`を送る前に定跡を照会して着手する定跡利用（重み比例・最頻・最大評価・適用手数上限の設定）と、検討時の定跡候補参照を実装する。
 2. **外部棋譜形式との相互変換と一括変換（カテゴリ2）**
-   - **XBoard PGN（中将棋変種）**：インポートおよびエクスポートに対応する。XBoardがPGNへ保存する棋譜表記はCECPの通信表記（`e6d6,d6c6`や`@@@@`）とは異なり、既存の実機調査（[xboard-4-9-1.md](../research/protocols/xboard-4-9-1.md)）のとおり2段階移動が`Nxe10-f10`、同一升のじっとが`Nxe6`のようなSAN（標準代数式）風の表記で記録される。そのためPGN専用の構文解析と`minase-core::Game`上の局面に基づく着手解決、ならびに開始局面を示す`FEN`・`SetUp`タグや対局者・結果ヘッダの変換を実装する。
+   - **XBoard PGN（中将棋変種）**：インポートおよびエクスポートに対応する。XBoardがPGNへ保存する棋譜表記はCECPの通信表記（`e6d6,d6c6`や`@@@@`）とは異なり、既存の実機調査（[xboard-4-9-1.md](../research/xboard-4-9-1.md)）のとおり2段階移動が`Nxe10-f10`、同一升のじっとが`Nxe6`のようなSAN（標準代数式）風の表記で記録される。そのためPGN専用の構文解析と`minase-core::Game`上の局面に基づく着手解決、ならびに開始局面を示す`FEN`・`SetUp`タグや対局者・結果ヘッダの変換を実装する。
    - **lishogiの中将棋棋譜**：lishogiのエクスポート形式（ゲームNDJSON等の公開取得形式を着手時に仕様固定する）を対象としてインポートおよびエクスポートに対応する。既存の`crates/minase/tests/lishogi_import.rs`および`scripts/lishogi/`の知見を参照し、規則セット`lishogi`との対応を明示する。
    - **拡張SFEN＋USIテキスト**：インポートおよびエクスポートに対応する。
    - **一括変換ツール**：指定フォルダ内の棋譜群を別の形式（例：lishogi棋譜群やPGN群から正準棋譜形式、またはその逆）へまとめて変換し、変換成功件数と失敗ファイルおよび失敗理由を一覧報告する。
@@ -45,7 +45,7 @@
 ## 依存関係
 
 - トラック3（[desktop-app-study-and-play.md](desktop-app-study-and-play.md)）の正準棋譜モデルと分岐木、およびトラック4（[desktop-app-engines-and-customization.md](desktop-app-engines-and-customization.md)）のエンジン・連続対局・設定基盤を前提とする。
-- XBoard PGNの保存表記とCECP通信表記の違いは[XBoard 4.9.1の調査メモ](../research/protocols/xboard-4-9-1.md)および[XBoard人間対局設計書](cecp-xboard-human-play.md)を参照する。
+- XBoard PGNの保存表記とCECP通信表記の違いは[XBoard 4.9.1の調査メモ](../research/xboard-4-9-1.md)および[XBoard人間対局設計書](cecp-xboard-human-play.md)を参照する。
 - lishogi棋譜の形式と検証は`crates/minase/tests/lishogi_import.rs`および`scripts/lishogi/`の実装を参照する。
 
 ## 設計判断
@@ -94,6 +94,6 @@
 - [統括計画：中将棋デスクトップアプリとクロスプラットフォーム配布](desktop-distribution.md)
 - [トラック3：デスクトップアプリの棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md)
 - [トラック4：デスクトップアプリのエンジン管理・連続対局・カスタマイズ](desktop-app-engines-and-customization.md)
-- [XBoard 4.9.1の人間対局入力とCECP先行実装の調査](../research/protocols/xboard-4-9-1.md)
+- [XBoard 4.9.1の人間対局入力とCECP先行実装の調査](../research/xboard-4-9-1.md)
 - [XBoardでの人間対局に向けたCECP機能追加と文書整備の設計書](cecp-xboard-human-play.md)
 - [ShogiHome（sunfish-shogi/shogihome、2026年12月18日参照）](https://github.com/sunfish-shogi/shogihome)

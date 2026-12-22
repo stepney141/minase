@@ -8,7 +8,7 @@ minaseは2つの探索方式を持ち、起動引数`--search alphabeta|mcts`で
 `--search mcts`を指定すると、AlphaZero型探索のMCTS（モンテカルロ木探索）になる。
 本書で「MCTSで起動したminase」と書くときは、`--search mcts`で起動した場合を指す。
 
-USI原典のコマンド体系と基本的な使い方は、[USI原典仕様とlishogi系拡張の調査](../research/protocols/usi-lishogi.md)とそこに挙げた原典にあるため、本書では説明しない。
+USI原典のコマンド体系と基本的な使い方は、[USI原典仕様とlishogi系拡張の調査](../research/usi-lishogi.md)とそこに挙げた原典にあるため、本書では説明しない。
 エラーの文言、値の境界、および探索中の扱いを含む各コマンドの契約は、`crates/minase/src/protocol/usi.rs`のモジュールと各処理関数のdocコメントが定める。
 本書はその要点と詳しい記述の場所を示す。
 起動引数は、リポジトリの[README](../../README.md)の「Running the engine」にある。
@@ -26,7 +26,7 @@ USI原典のコマンド体系と基本的な使い方は、[USI原典仕様とl
 ## 中将棋の表記
 
 升名、指し手、およびSFEN（局面の文字列表記）は、lishogiの中将棋の表記に従う。
-文法と典拠は[調査メモの「lishogi系の中将棋表記」](../research/protocols/usi-lishogi.md#lishogi系の中将棋表記)にあり、ここでは標準の将棋のUSIとの違いだけを述べる。
+文法と典拠は[調査メモの「lishogi系の中将棋表記」](../research/usi-lishogi.md#lishogi系の中将棋表記)にあり、ここでは標準の将棋のUSIとの違いだけを述べる。
 
 ### 升名と指し手
 

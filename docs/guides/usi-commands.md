@@ -47,15 +47,26 @@ moves
 state
 ```
 
-適用中の規則、盤面、および対局の状態を、1行`state rules <規則> board <盤面> <手番> status <状態>`で返す。
-`<規則>`は規則コードの正準のコンマ区切り、`<盤面> <手番>`はSFENの最初の2欄である。
-`<状態>`は`ongoing`、`win <black|white> <理由>`、または`draw <理由>`であり、理由の語は[調査メモの「stateコマンド」](../research/protocols/usi-lishogi.md#stateコマンド)の節にある。
+適用中の規則、盤面、および対局の状態を、`state rules <規則> board <盤面> <手番> status <状態>`の1行で返す。
+`<規則>`は規則コードを正準順でコンマ区切りにした文字列、`<盤面> <手番>`はSFENの最初の2欄である。
+`<状態>`は次のいずれかをとり、`black`は先手、`white`は後手を表す。
+
+```text
+ongoing
+win black royal-capture|repetition|piece-exhaustion|bare-king|stalemate|mate
+win white royal-capture|repetition|piece-exhaustion|bare-king|stalemate|mate
+draw repetition|piece-exhaustion|bare-king
+```
+
+`piece-exhaustion`は[chu-shogi.md](../rules/chu-shogi.md)第22条の駒枯れ、`bare-king`はローカルルールE3の裸玉裁定を表し、採用する規則によっていずれか一方だけが現れる。
+現行のUSIには対局へ投了や引き分け合意を伝えるコマンドがないため、`resignation`と`agreement`は文法に含めない。
+内部状態がこれらの裁定になっていた場合は、`state`行を出さずに`info string error: ...`を返す。
 
 SFENの2欄は先獅子、成りの保留、および千日手の履歴を含まない。
 そのため、GUIは`board`から対局を復元せず、着手列を保持して`position`を送り直す。
 USIにはエンジンから終局の裁定を知らせる標準の手段がないため、minaseを審判として使うGUIはこの照会で終局を確かめる。
 
-対局中と終局後に応答し、対局の開始前にはエラーを返す。
+対局中と終局後に応答し、対局の開始前には`info string error: state requires an active or finished game`を返す。
 対局の開始前とは、起動直後、および`usinewgame`か`gameover`の後で`position`を受け付けるまでの間である。
 
 ### d

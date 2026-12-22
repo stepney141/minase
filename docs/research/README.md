@@ -3,10 +3,7 @@
 本ディレクトリは、他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモを収める。
 一次資料の引用、第三者のコードや文章を引く際の版とライセンスの明示（[教訓](../lessons/cite-quotes-with-pinned-source-and-license.md)）、監査報告や提案との分離、ならびに外部の事実が陳腐化したメモや当時の前提と切り離せない旧メモの [archived/](archived/) への移動と凍結の規則は、`docs-driven-dev` スキルの `references/research.md` に従う。
 このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/research.md` を参照する。
-minase固有の規則として次の2点を加える。
-
-- 通信プロトコルと外部エンジンの恒久的な仕様調査は [protocols/](protocols/) に置き、[protocols/README.md](protocols/README.md) を索引とする。
-- Stockfishのコミットを引用するときは、ローカルにクローンしたStockfishのリポジトリで件名と勝敗数を照合し、Eloを再計算してから書く（[未導入の棋力向上手法の調査](unplanned-strength-techniques-survey.md)の作成時に、引用したコミットの参照先と数値に誤りがあったため）。
+minase固有の規則として、Stockfishのコミットを引用するときは、ローカルにクローンしたStockfishのリポジトリで件名と勝敗数を照合し、Eloを再計算してから書く（[未導入の棋力向上手法の調査](unplanned-strength-techniques-survey.md)の作成時に、引用したコミットの参照先と数値に誤りがあったため）。
 
 ## 現役の調査メモ
 
@@ -152,7 +149,14 @@ minase以外の中将棋エンジンの思考部を、ソースと対局の記�
 
 ### 通信プロトコルと外部エンジン
 
-USI、CECP、およびHaChuの仕様調査は[protocols/](protocols/)にまとめ、[protocols/README.md](protocols/README.md)を索引とする。
+USIとCECPの通信プロトコル仕様、lishogi系の中将棋表記と接続経路、ならびに中将棋エンジンHaChuとGUIのXBoardの実装を一次資料と実機で調べた調査である。
+
+| 作成日 | 文書 | 内容 |
+|---|---|---|
+| 2026年8月10日 | [CECPプロトコルとWinBoard変則将棋拡張の調査](cecp.md) | CECPの正典仕様とWinBoardの変則将棋拡張について、コマンド体系、feature交渉、複数レグの指し手表記、12×12盤と変則`chu`の指定、`feature option`、および局面設定の形式を整理し、仕様書に明文がない事項を未確認一覧にまとめる。 |
+| 2026年8月10日 | [HaChu調査　CECPによる中将棋対局の実装例](hachu.md) | 中将棋エンジンHaChu（フォーク版0.23）のソースコードから、起動時のfeature送信、複数レグとじっと（`@@@@`転用）の送受信、`setboard`の受理形式と駒文字表、規則実装と規則コードとの対応、仕様文書との乖離、および実対局検証で判明した欠陥を記録する。 |
+| 2026年8月10日 | [USI原典仕様とlishogi系拡張の調査](usi-lishogi.md) | USI原典のコマンド体系ならびに`option`および`setoption`の仕様、shogiopsとscalashogiの座標系、駒種文字、4欄SFEN構文、および指し手表記、ならびにLishogi-Botによる接続経路と時計換算を記録する。 |
+| 2026年12月10日 | [XBoard 4.9.1の人間対局入力とCECP先行実装の調査](xboard-4-9-1.md) | XBoard 4.9.1およびWinBoard 4.9.1での人間対局に必要なCECP実装の細部（`feature highlight=1`の有効条件とクリック状態遷移、同一升1レグによるじっと入力、2段階移動の1行送信、`undo`と`remove`、思考出力、および`-firstOptions`の制限）を、XBoard 4.9.1、原作者版HaChu 0.21、Fairy-Stockfish、およびcutechessのソースとXBoard実機で確認して記録する。 |
 
 ## 凍結した調査メモ
 

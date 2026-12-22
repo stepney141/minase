@@ -691,7 +691,7 @@ impl CecpProtocol {
     /// XBoardのFENにはキャスリングなどの欄もあるため、第3欄以降は無視する。
     /// `<盤面> <SFENの手番> - 1`として解析し、先獅子の状態と成り権の保留を持たず、
     /// 次の手番号1、空の反復履歴から始める。CECPが運ばない状態の独自拡張はしない。
-    /// 制約は`docs/research/protocols/hachu.md`第12節にある。
+    /// 制約は`docs/research/hachu.md`第12節にある。
     ///
     /// 解析や局面検証の失敗は`tellusererror Illegal position`で拒否する。
     /// 解析できても終局後なら`Error (command not legal now): setboard`で拒否する。

@@ -203,4 +203,4 @@ HaChuは2,000手を超える対局で棋譜配列の上限により異常終了�
 - [HaChu対minaseの等時間GSPRT](../../measurements/match-harness/hachu-vs-search-tc60.md)
 - [HaChu対minaseの持ち時間4倍の固定局数Elo](../../measurements/match-harness/hachu-vs-search-tc-handicap-4x.md)
 - [自己対局の持ち時間感度](../../measurements/evaluation-gen1/sensitivity-time2x.md)
-- [HaChu調査](../../research/protocols/hachu.md)
+- [HaChu調査](../../research/hachu.md)

@@ -17,7 +17,7 @@
 //! `pong`までに`Illegal move`があれば、着手行との前後を問わず拒否着手とする。
 //! 着手のない結果行だけの応答は投了、応答行のない`pong`はクラッシュとする。
 //! 同期方式はオリジナル版HaChuのコミット`df26f4a`で確認している。
-//! 調査記録は`docs/research/protocols/hachu.md`にある。
+//! 調査記録は`docs/research/hachu.md`にある。
 
 use crate::harness::engine::channel::receive_until;
 use crate::harness::engine::{EngineProcess, EngineResponse, Link, ThinkRequest, ThinkResult};
@@ -374,7 +374,7 @@ for line in sys.stdin:
         }
     }
 
-    // 本モジュールのじっとの解釈と`docs/research/protocols/hachu.md`第8節に従う。
+    // 本モジュールのじっとの解釈と`docs/research/hachu.md`第8節に従う。
     #[test]
     fn cecp_null_move_selects_the_lowest_origin_canonical_jitto() {
         let low = Move {

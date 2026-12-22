@@ -244,7 +244,7 @@ Yを先読み中で、ZとYが着手として一致するなら、`ponderhit`を
 `ponderhit`には時計引数が付かない。
 
 フォークには、`go ponder`の自分側の時計が秒読みの消化中に過大になる不具合が残っている。
-通常の`go`は、自分の残り時間から`move_overhead`と経過時間を引き、送信の直前にさらに秒読みと加算を引いた値を`btime`または`wtime`に入れる（[docs/research/protocols/usi-lishogi.md](../../research/protocols/usi-lishogi.md)）。
+通常の`go`は、自分の残り時間から`move_overhead`と経過時間を引き、送信の直前にさらに秒読みと加算を引いた値を`btime`または`wtime`に入れる（[docs/research/protocols/usi-lishogi.md](../../research/usi-lishogi.md)）。
 lishogiの時計は、秒読みの消化に入った後は1手ごとに残り時間を秒読みの長さへ戻すので、サーバが知らせる残り時間には秒読みが含まれており、通常の`go`の減算はこれを取り除く役割を持つ。
 一方、先読みの開始時は、`move_overhead`と経過時間を引いた残り時間へ加算と秒読みを先に足すので、送信の直前の減算と打ち消し合い、秒読みを含んだままの値が送られる。
 このため秒読みの消化中は、実際に使える時間が秒読みだけであるのに、`go ponder`は秒読みから直前の着手の消費時間と`move_overhead`を引いた値を残り時間として、秒読みとあわせて送る。
@@ -290,7 +290,7 @@ minaseのhardの上限は「残り時間の27%と秒読みの8割の和」なの
 
 ## 参考資料
 
-- Tord Romstad「The Universal Shogi Interface」（H. G. Mullerサイト掲載版、[docs/research/protocols/usi-lishogi.md](../../research/protocols/usi-lishogi.md)の［U1］）。`go ponder`の局面の末尾が予想手であること、先読み中は詰みでも探索を抜けないこと、`stop`には先読み中でも`bestmove`を返すこと、および`USI_Ponder`の意味を定める。
+- Tord Romstad「The Universal Shogi Interface」（H. G. Mullerサイト掲載版、[docs/research/protocols/usi-lishogi.md](../../research/usi-lishogi.md)の［U1］）。`go ponder`の局面の末尾が予想手であること、先読み中は詰みでも探索を抜けないこと、`stop`には先読み中でも`bestmove`を返すこと、および`USI_Ponder`の意味を定める。
 - 将棋所「USIプロトコルとは」（<http://shogidokoro2.stars.ne.jp/usi.html>、2026年9月19日参照）。`go ponder`中は`stop`または`ponderhit`まで`bestmove`を返してはならないこと、外れた`bestmove`をGUIが無視すること、および`USI_Hash`と`USI_Ponder`を宣言の有無によらず対局開始時に送ることを記す。
 - nhamil/lishogi-bot（コミットdb18bd2）の`lishogi-bot.py`、`engine_wrapper.py`、および`engine_ctrl/usi.py`。TheYoBots/Lishogi-Bot（上記文書の［B1］）のフォークであり、先読みに関するコードは上流と同一である。
 - stepney141/lishogi-bot（コミット1cbfcb9、2026年9月19日）の`lishogi-bot.py`、`engine_wrapper.py`、および`test_ponder.py`。nhamil版のdb18bd2に先読みの修正を1コミット加えたフォークであり、`minase-lishogi-bot`が固定している。先読みの着手列、的中の判定、および`go ponder`の時計引数（`lishogi-bot.py`の`start_pondering`と`adjust_game_time`、`engine_ctrl/usi.py`の`go`）を確認した。

@@ -176,7 +176,7 @@ minaseのコードの大半は、合法手生成、規則の判定、探索、�
 minaseの境界は、USI、XBoard系の通信プロトコルであるCECP（Chess Engine Communication Protocol）、ファイル形式、実行ディレクトリの記録、本リポジトリ内の`tools/lishogi-bot/`に置くオンライン対局サイトlishogi用のBot専用ブリッジ、ならびに別リポジトリの`minase-gui`、`minase-chushogi-wasm`、および`minase-chushogi-ui`である。
 ワークスペース内のcrate間の契約のずれは、共有の型でコンパイル時に検出する。
 `tools/lishogi-bot/`と`minase`の間のUSIによる往復の契約は、`tools/lishogi-bot/tests/integration/`の統合テストでCIごとに検証する。
-USIとCECPの契約は、プロトコルの調査メモ（[research/protocols/](../research/protocols/README.md)）と保存棋譜で固定する。
+USIとCECPの契約は、プロトコルの調査メモ（[調査メモの索引](../research/README.md#通信プロトコルと外部エンジン)）と保存棋譜で固定する。
 ファイル形式は版の欄を持ち、読み手がヘッダから期待する長さを導いて検査する（[ファイル形式の一覧](file-formats.md)）。
 
 別リポジトリの`minase-gui`と`minase-chushogi-wasm`は別の周期でリリースされるが、公開crate、またはUSIと規則コードだけを使う。
@@ -254,7 +254,7 @@ minaseでは、以下の規則に従ってテストを決定的に保つ。
 ### 待機、資源分離、および乱数の規則
 
 - **条件による待機**：完了は固定時間で待たず、条件が満たされるまで待つ。エンジンの応答は`bestmove`などの行を読むまで待ち、スレッドの終了はjoinで待ち、ファイルの出現や状態の反映は上限つきのポーリングで待つ。
-- **準備完了の確認**：プロセスの起動や`usiok`の受信を準備完了とみなさない。USIでは`isready`に対する`readyok`、CECPでは[ハンドシェイクの手順](../research/protocols/README.md)の完了まで待つ。
+- **準備完了の確認**：プロセスの起動や`usiok`の受信を準備完了とみなさない。USIでは`isready`に対する`readyok`、CECPでは[CECPのハンドシェイクの手順](../research/cecp.md)の完了まで待つ。
 - **実行ディレクトリと資源の分離**：対局ハーネスの統合テストは、プロセスIDと連番から一意な実行ディレクトリを作る。書き込む資源にはテストごとに一意な名前を使い、固定の名前は読むだけのfixtureに限り、共有が避けられないテストは専用のテストバイナリに集めて直列化して全体の並列実行は止めない。
 - **一時領域の片付け**：一時領域は失敗時にも残骸が残らない形で作り、残ったものは棚卸しで掃除する。
 - **乱数の固定**：乱数生成器またはシードを引数で渡し、テストでは固定する。minaseの乱数は`XorShift64`であり、`--seed`と局番号から決定的に派生する。

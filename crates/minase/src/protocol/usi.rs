@@ -79,7 +79,7 @@
 //! checking for completion.
 
 // 診断のコマンドと未知コマンドの扱いの理由は docs/adr/show-position-evaluation-and-tt-as-usi-commands.md にある。
-// position startpos が中将棋の初期局面を指す接続の根拠は docs/research/protocols/usi-lishogi.md の「lishogi-botブリッジ」にある。
+// position startpos が中将棋の初期局面を指す接続の根拠は docs/research/usi-lishogi.md の「lishogi-botブリッジ」にある。
 // USI に終局裁定の標準手段がなく自発的な裁定通知を出さない理由は docs/adr/keep-searched-moves-out-of-the-usi-game.md にある。
 // 将棋所は先読み中に相手が投了すると stop なしで gameover を送るが、対局待ちへ移る通知なので着手を返さない。
 
@@ -1414,7 +1414,7 @@ impl UsiProtocol {
     /// [`Game::legal_moves`]の全要素を、2段階移動、居喰い、じっと、成りも含め`position`と同じUSI表記で出す。
     /// 順序は契約に含めない。対局中以外は`info string error: moves requires an active game`を返す。
     /// CECPに同等の照会はなく、Lishogi-BotとXBoardの経路も使わない。
-    /// 用途は`docs/research/protocols/usi-lishogi.md`の「minase固有のUSI拡張」にある。
+    /// 用途は`docs/guides/usi-commands.md`の「独自のコマンド」にある。
     fn handle_moves(&self, output: &mut dyn Write) -> io::Result<()> {
         if self.engine()?.lifecycle() != EngineLifecycle::InGame {
             return write_error(output, "moves requires an active game");

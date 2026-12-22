@@ -46,7 +46,7 @@
 - `minase-trainer`クレートの全モジュール（入力識別`identity.rs`、MNSD読み込みと較正、駒位置評価PSTと2駒関係補正FMおよび同時学習の規則一致検査と書き出し、差分更新型ニューラルネットワーク評価関数NNUE（Efficiently Updatable Neural Network）の学習引数とチェックポイント検証、各種診断）を更新する。
 - `tools/train/zero/`（独立CargoワークスペースのRust拡張`mnsd_reader`、AlphaZero型モンテカルロ木探索（MCTS）用のPython学習器`minase_zero`、テスト、および同梱フィクスチャ`fixtures/zero-selfplay-small.mnsd`）と`scripts/`配下の補助スクリプト（クラウドGPUサービスvast.aiでの生成と調整用の`vast/`、外部の中将棋エンジンhaitaka接続用の`haitaka/`、`hachu/`、`match/`、`bench/`）を新表記とMNSD版4へ更新する。
 - 作業機およびNAS上の既存MNSD版3ファイルを別パスへ非破壊で版4へ変換して検証する一時スクリプト`scripts/migrate_mnsd_v3_to_v4.py`（および単体テスト`scripts/test_migrate_mnsd_v3_to_v4.py`）を作成し、対象資産の変換と台帳記録を終えてからマージ前までに削除する（資産変換を別時期に行う場合は、合成データでの検証までを本ブランチで終えて削除する）。
-- 現行の規範文書および開発文書（`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/guides/`配下の各手引き、`docs/research/protocols/usi-lishogi.md`、`docs/research/protocols/xboard-4-9-1.md`、起案中または進行中の`docs/plans/*.md`、未凍結の`docs/proposals/*.md`、および[開発ロードマップ](../ROADMAP.md)）を更新し、完了時に本書の判断事項を設計判断記録（Architecture Decision Record、以下ADR）として[docs/adr/](../adr/README.md)へ移す。
+- 現行の規範文書および開発文書（`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/guides/`配下の各手引き、`docs/research/usi-lishogi.md`、`docs/research/xboard-4-9-1.md`、起案中または進行中の`docs/plans/*.md`、未凍結の`docs/proposals/*.md`、および[開発ロードマップ](../ROADMAP.md)）を更新し、完了時に本書の判断事項を設計判断記録（Architecture Decision Record、以下ADR）として[docs/adr/](../adr/README.md)へ移す。
 
 次の項目は対象外とする。
 
@@ -276,7 +276,7 @@ MNSD（`crates/minase/src/training/records.rs`、ヘッダ全長152バイト中�
 
 以上に基づき、minaseのCECP出力自体は標準仕様どおり`feature option="RuleSet -string "`を維持したうえで、文書と検証を次のとおり改める。
 
-- `docs/research/protocols/xboard-4-9-1.md`に上記のヒープ領域外への書き込み、GTK版205文字上限、およびUCI2WB 254バイト制限の事実（版、ファイル名、および行番号つき）を追記する。
+- `docs/research/xboard-4-9-1.md`に上記のヒープ領域外への書き込み、GTK版205文字上限、およびUCI2WB 254バイト制限の事実（版、ファイル名、および行番号つき）を追記する。
 - `README.md`、`docs/guides/debugging.md`、および起案中の`docs/plans/cecp-xboard-human-play.md`におけるXBoardおよびWinBoardの起動案内を、`EvalFile`は`-firstOptions "EvalFile=<パス>"`、`RuleSet`はプリセット名か明示オプション列かを問わず`-firstInitString`で`new`の前に`option RuleSet=<規則>`を置く形（POSIXシェルでは`-firstInitString $'option RuleSet=<規則>\nnew\n'`、シェル展開を使わない設定ファイルやWinBoard引数ファイルでは改行区切り文字列。minaseはCECPの`random`を無視するため省略してよい）に改め、XBoard 4.9.1では`RuleSet`に`-firstOptions`とEngine Settingsダイアログを使わない旨の注意書き、およびUCI2WB経由は対象外である旨を明記する。
 
 ### 文書とADRの更新方針
@@ -291,7 +291,7 @@ MNSD（`crates/minase/src/training/records.rs`、ヘッダ全長152バイト中�
 
 2. **規範文書、手引き、設計書、および提案**
    - ルートの`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`を更新する。
-   - `docs/guides/file-formats.md`（MNSD版4、MNPT版4、対局ハーネス`manifest.json`版9、およびフィクスチャ由来注記）、`docs/guides/usi-extensions.md`、`docs/guides/usi-commands.md`、`docs/guides/testing-minase-rules.md`、`docs/guides/testing-operations.md`、`docs/guides/debugging.md`（`random-play`の代表規則セット一覧へ`lion-counter:protected-non-lion`と`hachu`を追加）、`docs/guides/sprt.md`と`docs/guides/sprt-reference.md`（HaChu戦の`--rules hachu`化、および旧コミットとの対戦では両版に共通するプリセット（v3.0.0以降との対戦では`JCSA`と`lishogi`、v2.6.0との対戦では`lishogi`）だけがそのまま使え、非プリセット規則での比較は移行前の同一基準で測る旨の記載）、`docs/guides/alphazero-training.md`、`docs/guides/alphazero-training-reference.md`、`docs/guides/nnue-training.md`、`docs/guides/nnue-training-operations.md`、`docs/guides/pst-training.md`、ならびに`docs/research/protocols/usi-lishogi.md`を更新する。
+   - `docs/guides/file-formats.md`（MNSD版4、MNPT版4、対局ハーネス`manifest.json`版9、およびフィクスチャ由来注記）、`docs/guides/usi-extensions.md`、`docs/guides/usi-commands.md`、`docs/guides/testing-minase-rules.md`、`docs/guides/testing-operations.md`、`docs/guides/debugging.md`（`random-play`の代表規則セット一覧へ`lion-counter:protected-non-lion`と`hachu`を追加）、`docs/guides/sprt.md`と`docs/guides/sprt-reference.md`（HaChu戦の`--rules hachu`化、および旧コミットとの対戦では両版に共通するプリセット（v3.0.0以降との対戦では`JCSA`と`lishogi`、v2.6.0との対戦では`lishogi`）だけがそのまま使え、非プリセット規則での比較は移行前の同一基準で測る旨の記載）、`docs/guides/alphazero-training.md`、`docs/guides/alphazero-training-reference.md`、`docs/guides/nnue-training.md`、`docs/guides/nnue-training-operations.md`、`docs/guides/pst-training.md`、ならびに`docs/research/usi-lishogi.md`を更新する。
    - 起案中、進行中、または待機中の設計書（`docs/plans/`直下の全ファイル）および未凍結の提案（`docs/proposals/`直下の該当ファイル）に現れる現行仕様としての規則表記と依存記述を更新する。
 
 3. **ADRの整理（マイルストーン完了時、1決定1ファイル）**
@@ -320,7 +320,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 ### フェーズ0：競技規則書第18版とXBoard調査メモの改訂
 
 - `docs/rules/chu-shogi.md`を第18版へ改訂し、第29〜33条の規則オプション定義、`hachu`プリセット、本文各条の参照、および付則の新旧対応表を整備する。
-- `docs/research/protocols/xboard-4-9-1.md`へXBoard 4.9.1の文字列型オプション越境、GTK版205文字上限、およびUCI2WB 254バイト制限の調査事実を追記する。
+- `docs/research/xboard-4-9-1.md`へXBoard 4.9.1の文字列型オプション越境、GTK版205文字上限、およびUCI2WB 254バイト制限の調査事実を追記する。
 - **完了条件**：`python3 scripts/ci/check_doc_links.py`が通り、両文書の推敲を終えていること。
 
 ### フェーズ1：MNSD版4とMNPT版4の二進符号化導入および一時変換スクリプト作成
@@ -334,7 +334,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 
 - 最初に`crates/minase-core/src/rules/`の型名、列挙子名、フィールド名、`LionRule`の排他3択統合、および`Rules::HACHU`を導入して`minase-core`（関係テスト`relations/lion.rs`および`F2`の1,152対を含む）と下流クレートの型参照を更新し、続けて`RuleOption`、`RuleGroup`、`FromStr for Rules`、`RuleSetParseError`、および新しい英語`key:value`＋`+`文字列文法へ切り替えて旧`RuleCode`、`parse_rule_set`、`Rules::from_codes`を削除する。
 - `minase`全体（`Engine::new(Rules)`、`UsiProtocol`の余剰語拒否、`CecpProtocol`の改行限定除去、`SearchRepetition`、`match_runner`の`manifest.json`版9と再開時の正準一致検査、`spsa_runner`、各データ生成器、公開英語rustdoc）、`minase-trainer`全体（学習引数検査テストからの不要な実学習ステップ分離を含む）、`tools/train/zero/`、`scripts/`全体（`vast/`のテキスト期待値、`haitaka_usi.py`の厳密検査、`resign_diagnosis.py`、`hachu/`、`bench/`）、ならびに非公開モジュール名、内部型名、テスト関数名、および内部コメントの旧記号を更新する。
-- コード変更と同じコミットで整合が必要な仕様文書（`docs/guides/file-formats.md`の`manifest.json`版9行、`docs/guides/usi-extensions.md`、`docs/guides/usi-commands.md`、`docs/research/protocols/usi-lishogi.md`、`crates/minase/README.md`）を更新する。
+- コード変更と同じコミットで整合が必要な仕様文書（`docs/guides/file-formats.md`の`manifest.json`版9行、`docs/guides/usi-extensions.md`、`docs/guides/usi-commands.md`、`docs/research/usi-lishogi.md`、`crates/minase/README.md`）を更新する。
 - **完了条件**：全10,368通りの文字列往復テスト、19要素それぞれの個別対応テスト、576通りの規則関係テスト、全クレートのテストとdoctest、`mnsd_reader`のRustテスト、Python全テスト、`check_bench_unchanged.py --direct`によるαβ探索およびPV-MCTS（方策と価値のニューラルネットワークを用いるモンテカルロ木探索）の`bench`一致、複数規則での固定シード`random-play`一致、ならびに一時変換スクリプト2ファイルを除いた全コード上の旧識別子残存検査を通過すること。
 
 ### フェーズ3：残りの開発文書、手引き、他設計書、およびXBoard実機疎通の確認
@@ -369,7 +369,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
   - 層1（共通32バイト符号化モジュール、ファイルI/Oなし）：全10,368通りの往復一致、各排他群の値`1..=3`および各修飾ビット`bit 0`〜`bit 6`を1つずつ立てた既知5バイト列との一致、ならびに不正値（`0`、`4`、`255`、4バイト目の`0x80`、5〜31バイト目の各位置の非0バイト）の専用エラー拒否を検査する。
   - 層2（ファイル形式と再開の永続化境界）：最小データのMNSD版4とMNPT版4の実ファイル書き出しと再読込および旧版3ヘッダ（`MNSD\x03`、`MNPT\x03`）の版不一致拒否、独立ワークスペース`tools/train/zero/mnsd_reader`のRust単体テスト（`cargo test --manifest-path tools/train/zero/mnsd_reader/Cargo.toml`）とPython往復、同梱の`nets/{pst,pst-init,nnue-epoch0-pst}.bin`と`fixtures/zero-selfplay-small.mnsd`の復号、`match_runner`の`manifest.json`版9およびSPSAの`manifest.json`の保存と再開ならびに正準不一致拒否と旧版拒否（エンジン子プロセス起動なし）、さらに一時変換スクリプトの152バイト事前検査と既存出力パス上書き拒否を隔離一時ディレクトリの実ファイルで検査する。
 - **旧規則コードの正規表現による残存検査**：
-  - `crates/`、`tools/`、`scripts/`、`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/rules/chu-shogi.md`（付則の対応表節を除く）、`docs/guides/`、`docs/research/protocols/usi-lishogi.md`、凍結ディレクトリを除く`docs/plans/*.md`、および凍結ディレクトリを除く`docs/proposals/*.md`を対象に、次の3検査を行う。
+  - `crates/`、`tools/`、`scripts/`、`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/rules/chu-shogi.md`（付則の対応表節を除く）、`docs/guides/`、`docs/research/usi-lishogi.md`、凍結ディレクトリを除く`docs/plans/*.md`、および凍結ディレクトリを除く`docs/proposals/*.md`を対象に、次の3検査を行う。
     1. 旧公開および内部識別子`\b(RuleCode|RuleCodeParseError|RulesError|RuleSetParse|InvalidRuleSetName|InvalidEncodedRuleSetName|R1History|parse_rule_set|canonical_rule_codes|canonical_rules_text|active_rule_codes|pending_rule_codes)\b`ならびに`Rules::from_codes`の一致が0件であること（無関係な駒コード関数`position_from_codes`等を誤検出しないよう`from_codes`には型修飾を含める）。
     2. 日本語文字に隣接する箇所も取りこぼさないASCII前後否定パターン`(?<![A-Za-z0-9_])(L[0-4]|P[0-6]|R[0-3]|E[0-3])(?![A-Za-z0-9_])`で走査し、旧表記拒否テストの入力リテラル、SFEN盤面文字列、NNUE層名（`L1`、`L2`）、GPU型番（`L4`）、書誌記号（`［E1］`〜`［E6］`）、および過去版`v2.6.0`等への明示的な歴史言及として列挙した許容箇所を除き、一致が0件であること。
     3. `crates/`内のモジュール名、型名、フィールドアクセス、および条文テスト名について`(?<![a-z0-9])(r1_history|mod r1|\.(l[2-4]|p[3-6]|e1)\b|article_[0-9_]+_[lpre][0-6]\b)`の一致が0件であること。
@@ -396,7 +396,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 - [保存するファイル形式の版は1つにし、実行専用の一時ファイルだけは独自の配置を認める](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)
 - [教師データと探索を行わない対局の記録を、対局単位の連鎖で記録するMNSDの1形式にまとめる](../adr/record-teacher-data-and-unsearched-games-as-chained-games.md)
 - [王の位置で条件付けない入力特徴集合の名前をP型からA型へ改め、重みファイルの構造記述の名前も`A`にする](../adr/rename-the-p-type-input-features-to-a.md)
-- [XBoard 4.9.1およびWinBoard 4.9.1のCECP実装調査](../research/protocols/xboard-4-9-1.md)（Debian `https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`、`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、GPL-3.0-or-later、2026年12月12日参照）
+- [XBoard 4.9.1およびWinBoard 4.9.1のCECP実装調査](../research/xboard-4-9-1.md)（Debian `https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`、`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、GPL-3.0-or-later、2026年12月12日参照）
 - UCI2WB（Debian `https://sources.debian.org/src/uci2wb/4.1%2Bgit200714-1/`、版`4.1+git200714`、GPL-3.0-or-later、2026年12月12日参照）
 - Tord Romstad「The Universal Shogi Interface, draft 1 (2007-01-24)」（`http://web.archive.org/web/20150525174702/http://www.glaurungchess.com/shogi/usi.html`、第2節および第5.1〜5.3節、2026年12月12日参照）
 - Fairy-Stockfish（`https://github.com/fairy-stockfish/Fairy-Stockfish`、コミット`4779441312a5ddfbee5e340ce46a6b95d23cd421`、`src/uci.cpp`、`src/ucioption.cpp`、`src/xboard.cpp`、GPL-3.0、2026年12月12日参照）

@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(names.len(), 144);
 
         // USI 7g7dとCECP f6f9は同じMoveを表す。
-        // docs/research/protocols/cecp.md第5章「筋aの左右の向き」にある
+        // docs/research/cecp.md第5章「筋aの左右の向き」にある
         // HaChu内蔵FENとlishogi初期SFENの盤面文字列の一致から導く。
         let mv = Move {
             from: sq(5, 5),
@@ -355,7 +355,7 @@ mod tests {
                 promote: false,
             })
         );
-        // 居喰いの2レグ表記（docs/research/protocols/hachu.md第7節の実例）。
+        // 居喰いの2レグ表記（docs/research/hachu.md第7節の実例）。
         assert_eq!(
             parse(&board, "f6g7,g7f6"),
             Ok(Move {
@@ -368,7 +368,7 @@ mod tests {
 
         // レグ不連続の拒否。
         assert_eq!(parse(&board, "e6d6,c6b6"), Err(CecpError::LegDiscontinuity));
-        // docs/research/protocols/cecp.md第5章では中将棋は2レグで足り、
+        // docs/research/cecp.md第5章では中将棋は2レグで足り、
         // 関数契約も1〜2レグの解析だけを定めるため、明文の拒否規定がない
         // 3レグ以上の拒否は実装上の契約として固定する。
         assert_eq!(
@@ -409,7 +409,7 @@ mod tests {
             ["e6d6,", "d6e6"]
         );
         // 正準じっとは`@@@@`の1行であり、往復2レグ（e6f6,＋f6e6）にはならない
-        // （HaChuは往復2レグ表記を生成も受理もしない。docs/research/protocols/hachu.md第8節）。
+        // （HaChuは往復2レグ表記を生成も受理もしない。docs/research/hachu.md第8節）。
         assert_eq!(legs(canonical_jitto(sq(4, 5))), ["@@@@"]);
     }
 
@@ -446,7 +446,7 @@ mod tests {
         assert_eq!(parse(&board, "e6d6,d6c6+"), Ok(two_leg));
 
         // 非最終レグへの`+`と、HaChu式の寛容判定（改行・`=`以外をすべて成り扱い）は
-        // 採用しない（docs/research/protocols/hachu.md第6節。`+`・`=`・無印以外の接尾辞は拒否する）。
+        // 採用しない（docs/research/hachu.md第6節。`+`・`=`・無印以外の接尾辞は拒否する）。
         for invalid in ["e6d6+,d6c6", "e6d6=,d6c6", "e6d6,d6c6++", "e6d6?"] {
             assert_eq!(
                 parse(&board, invalid),
@@ -469,7 +469,7 @@ mod tests {
             parse(&empty, "@@@@,f6e6"),
             Err(CecpError::MalformedJittoInput)
         );
-        // じっとに単一レグの綴りはない（HaChuも`@@@@`で符号化する。docs/research/protocols/hachu.md第8節）。
+        // じっとに単一レグの綴りはない（HaChuも`@@@@`で符号化する。docs/research/hachu.md第8節）。
         assert_eq!(parse(&empty, "e6e6"), Err(CecpError::InvalidJittoForm));
     }
 
@@ -502,7 +502,7 @@ mod tests {
         );
 
         // 空升経由の往復2レグは正準じっとへ潰れる。HaChuが受理しない綴りをminaseは
-        // 受理して正準化する（表記差の吸収。docs/research/protocols/hachu.md第8節・第10章）。
+        // 受理して正準化する（表記差の吸収。docs/research/hachu.md第8節）。
         assert_eq!(parse(&empty, "f6g7,g7f6"), Ok(canonical_jitto(from)));
         // 相手駒経由の往復2レグは居喰いのままで、正準じっとにならない。
         assert_eq!(
