@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that settled docs/research/ notes are archived and indexed consistently.
+"""Check purity, archiving, and index consistency of docs/research/ notes.
 
 Usage:
 
@@ -8,16 +8,20 @@ Usage:
 
 Checks enforced against the repository's Markdown files:
 
-1. `docs/research/README.md` has `## 現役の調査メモ` followed by `## 決着した調査メモ`, and rows
+1. `docs/research/README.md` has `## 現役の調査メモ` followed by `## 凍結した調査メモ`, and rows
    within each table are ordered by creation date (oldest first).
 2. Every standalone research note outside `docs/research/archived/` (excluding `protocols/`
    and appendix files under `<note>/` that belong to `<note>.md`) is indexed once under
    `現役の調査メモ`, and every standalone note under `docs/research/archived/` is indexed once
-   under `決着した調査メモ`. Every note under `docs/research/protocols/` is linked from
+   under `凍結した調査メモ`. Every note under `docs/research/protocols/` is linked from
    `docs/research/protocols/README.md`.
-3. No active research note outside `docs/research/archived/` is referenced solely by settled
-   documents (`docs/plans/archived/`, `docs/proposals/archived/`, or `docs/adr/`) without any
-   incoming link from an active plan (`docs/plans/*.md`) or open proposal (`docs/proposals/*.md`).
+3. Pure primary-source notes (which do not carry the legacy coupled disclaimer
+   `本書のminaseに関する記述は`) stay active permanently even after their plans/proposals settle,
+   and must not contain project-specific diagnostic, implication, or candidate headings
+   (matching `minase`, `含意`, `示唆`, `試す順序`, `導入候補`, or `適用の可否`).
+4. Legacy coupled notes carrying `本書のminaseに関する記述は` (in the note or its appendixes)
+   may stay outside `docs/research/archived/` only while referenced by at least one active
+   plan (`docs/plans/*.md`) or open proposal (`docs/proposals/*.md`).
 """
 
 from __future__ import annotations
@@ -35,8 +39,14 @@ import check_doc_links  # noqa: E402
 RESEARCH_README = "docs/research/README.md"
 PROTOCOLS_README = "docs/research/protocols/README.md"
 ACTIVE_HEADING = "## 現役の調査メモ"
-SETTLED_HEADING = "## 決着した調査メモ"
+FROZEN_HEADING = "## 凍結した調査メモ"
+COUPLED_DISCLAIMER = "本書のminaseに関する記述は"
 DATE_RE = re.compile(r"^(\d{4})年(\d{1,2})月(\d{1,2})日$")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+PROJECT_HEADING_RE = re.compile(
+    r"(?i)(?<![a-z0-9_-])minase(?![a-z0-9_-])|含意|示唆|試す順序|導入候補|適用の可否"
+)
 
 
 def owner_research_doc(path: str, all_files: frozenset[str]) -> str | None:
@@ -60,6 +70,28 @@ def owner_research_doc(path: str, all_files: frozenset[str]) -> str | None:
         if parent_doc in all_files:
             return parent_doc
     return path
+
+
+def _iter_headings(text: str) -> list[str]:
+    """Return Markdown headings outside fenced code blocks."""
+    headings: list[str] = []
+    active_fence: str | None = None
+    for line in text.splitlines():
+        m_fence = FENCE_RE.match(line)
+        if m_fence is not None:
+            marker = m_fence.group(1)
+            if active_fence is None:
+                active_fence = marker
+                continue
+            if marker[0] == active_fence[0] and len(marker) >= len(active_fence):
+                active_fence = None
+                continue
+        if active_fence is not None:
+            continue
+        m_head = HEADING_RE.match(line)
+        if m_head is not None:
+            headings.append(m_head.group(1))
+    return headings
 
 
 def _parse_section_tables(
@@ -121,16 +153,6 @@ def _is_active_referrer(path: str) -> bool:
     )
 
 
-def _is_settled_referrer(path: str) -> bool:
-    if path.endswith("/README.md"):
-        return False
-    return (
-        path.startswith("docs/plans/archived/")
-        or path.startswith("docs/proposals/archived/")
-        or path.startswith("docs/adr/")
-    )
-
-
 def check_tree(tree: check_doc_links.Tree) -> list[str]:
     errors: list[str] = []
     readme = tree.markdown.get(RESEARCH_README)
@@ -138,26 +160,26 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
         return [f"{RESEARCH_README}: file is missing"]
 
     heading_matches = list(
-        re.finditer(r"(?m)^(## (?:現役の調査メモ|決着した調査メモ))\s*$", readme)
+        re.finditer(r"(?m)^(## (?:現役の調査メモ|凍結した調査メモ))\s*$", readme)
     )
     headings = [m.group(1) for m in heading_matches]
-    if headings != [ACTIVE_HEADING, SETTLED_HEADING]:
+    if headings != [ACTIVE_HEADING, FROZEN_HEADING]:
         return [
-            f"{RESEARCH_README}: must contain '{ACTIVE_HEADING}' and '{SETTLED_HEADING}' sections"
+            f"{RESEARCH_README}: must contain '{ACTIVE_HEADING}' and '{FROZEN_HEADING}' sections"
         ]
 
     active_body = readme[heading_matches[0].end() : heading_matches[1].start()]
-    settled_body = readme[heading_matches[1].end() :]
+    frozen_body = readme[heading_matches[1].end() :]
 
     active_indexed_list, active_errs = _parse_section_tables("現役の調査メモ", active_body)
-    settled_indexed_list, settled_errs = _parse_section_tables("決着した調査メモ", settled_body)
+    frozen_indexed_list, frozen_errs = _parse_section_tables("凍結した調査メモ", frozen_body)
     errors.extend(active_errs)
-    errors.extend(settled_errs)
+    errors.extend(frozen_errs)
 
     seen_in_index: set[str] = set()
     for section_label, expect_archived, entries in (
         ("現役の調査メモ", False, active_indexed_list),
-        ("決着した調査メモ", True, settled_indexed_list),
+        ("凍結した調査メモ", True, frozen_indexed_list),
     ):
         for doc in entries:
             if doc in seen_in_index:
@@ -174,26 +196,31 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
                 )
 
     active_indexed = set(active_indexed_list)
-    settled_indexed = set(settled_indexed_list)
+    frozen_indexed = set(frozen_indexed_list)
 
     standalone_active: list[str] = []
     standalone_archived: list[str] = []
     protocol_docs: list[str] = []
+    active_group_files: dict[str, list[str]] = {}
 
     for path in sorted(tree.files):
         owner = owner_research_doc(path, tree.files)
-        if owner is None or owner != path:
+        if owner is None:
             continue
         if path.startswith("docs/research/protocols/"):
-            protocol_docs.append(path)
+            if owner == path:
+                protocol_docs.append(path)
         elif path.startswith("docs/research/archived/"):
-            standalone_archived.append(path)
+            if owner == path:
+                standalone_archived.append(path)
         else:
-            standalone_active.append(path)
+            if owner == path:
+                standalone_active.append(path)
+            active_group_files.setdefault(owner, []).append(path)
 
     for doc in standalone_archived:
-        if doc not in settled_indexed:
-            errors.append(f"{doc}: missing from '決着した調査メモ' in {RESEARCH_README}")
+        if doc not in frozen_indexed:
+            errors.append(f"{doc}: missing from '凍結した調査メモ' in {RESEARCH_README}")
 
     for doc in standalone_active:
         if doc not in active_indexed:
@@ -211,13 +238,8 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
                 errors.append(f"{doc}: missing from {PROTOCOLS_README}")
 
     active_refs: set[str] = set()
-    settled_refs: set[str] = set()
     for src, text in tree.markdown.items():
-        if src.startswith("docs/research/"):
-            continue
-        is_act = _is_active_referrer(src)
-        is_set = _is_settled_referrer(src)
-        if not (is_act or is_set):
+        if src.startswith("docs/research/") or not _is_active_referrer(src):
             continue
         for _, raw in check_doc_links.link_targets(text):
             resolved = check_doc_links.resolve(src, raw)
@@ -230,16 +252,28 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
                 or owner.startswith("docs/research/protocols/")
             ):
                 continue
-            if is_act:
-                active_refs.add(owner)
-            if is_set:
-                settled_refs.add(owner)
+            active_refs.add(owner)
 
-    for doc in standalone_active:
-        if doc in settled_refs and doc not in active_refs:
-            errors.append(
-                f"{doc}: referenced only by settled plans/proposals/ADRs; move to docs/research/archived/"
-            )
+    for owner in standalone_active:
+        members = active_group_files.get(owner, [owner])
+        is_coupled = any(
+            COUPLED_DISCLAIMER in tree.markdown.get(member, "") for member in members
+        )
+        if is_coupled:
+            if owner not in active_refs:
+                errors.append(
+                    f"{owner}: coupled minase note has no active plan/proposal referrer; "
+                    "split minase sections out or move to docs/research/archived/"
+                )
+            continue
+
+        for member in members:
+            for heading in _iter_headings(tree.markdown.get(member, "")):
+                if PROJECT_HEADING_RE.search(heading) is not None:
+                    errors.append(
+                        f"{member}: project-specific heading '{heading}' in active research note; "
+                        "split into docs/audits/ or docs/proposals/"
+                    )
 
     return errors
 
