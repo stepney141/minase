@@ -171,6 +171,8 @@ jobs:
           python3 scripts/vast/nnue/test_generation_chain.py
           python3 scripts/vast/spsa/test_spsa.py
           python3 scripts/ci/test_check_doc_links.py
+          python3 scripts/ci/test_check_research_archive.py
+          python3 scripts/ci/check_research_archive.py
           python3 scripts/ci/test_check_workflow_tests.py
           python3 scripts/ci/check_workflow_tests.py
           python3 scripts/ci/test_check_engine_launches.py

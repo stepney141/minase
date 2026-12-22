@@ -142,6 +142,7 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 | `scripts/lishogi/select_validation_games.py` | `python3 scripts/lishogi/test_select_validation_games.py` |
 | `scripts/release/release_checks.py` | `python3 scripts/release/test_release_checks.py` |
 | `scripts/ci/check_doc_links.py`または`.githooks/pre-push` | `python3 scripts/ci/test_check_doc_links.py` |
+| `scripts/ci/check_research_archive.py`または`docs/research/` | `python3 scripts/ci/test_check_research_archive.py`および`python3 scripts/ci/check_research_archive.py` |
 | `tools/lishogi-bot/`（lishogiのBot用ブリッジ）または`crates/minase/src/protocol/usi.rs` | `python3 tools/lishogi-bot/tests/strict_run.py unit`を実行し、`cargo build --locked -p minase --bin minase`の後に`MINASE_BIN="$PWD/target/debug/minase" MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" python3 tools/lishogi-bot/tests/strict_run.py integration`を実行する。 |
 | `tools/train/progress/series_progress.py`（学習系列の進捗図の道具） | `(cd tools/train/progress && uv run --frozen python -m unittest test_series_progress)`。独立のPython環境を持つため、未導入なら先に`uv sync --frozen --project tools/train/progress`を実行する。 |
 | `tools/train/zero`、または下記の影響ファイル | [開発用のコンテナ](dev-container.md)内で`(cd tools/train/zero && uv run --frozen python -m tests.strict_run)`を実行する。GPU環境では`tests.cuda_encoding`も名指しで実行する。 |
