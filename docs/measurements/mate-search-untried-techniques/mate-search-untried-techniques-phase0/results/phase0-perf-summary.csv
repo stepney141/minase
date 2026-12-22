@@ -1,0 +1,8 @@
+case,normalized,lost,unattributed,dfpn,verifier,dfpn_attacker_movegen,dfpn_attacker_gives_check,dfpn_attacker_movegen_or_check,verifier_candidate_advice_lookup,verifier_candidate_known_stage,verifier_disproof_line_lookup,atk_movegen_pct,atk_check_pct,atk_movegen_or_check_pct,verifier_advice_pct,verifier_known_stage_pct
+matenro_any,11275,0,0,8805,2302,906,1319,2225,8,8,0,8.04%,11.70%,19.73%,0.07%,0.07%
+kh26,23919,0,1,13309,10376,1169,1984,3153,7118,7467,0,4.89%,8.29%,13.18%,29.76%,31.22%
+kh31,44640,0,2,4440,40147,351,668,1019,20418,22160,0,0.79%,1.50%,2.28%,45.74%,49.64%
+kh37,45199,0,0,31147,13574,2743,5497,8240,6569,6908,0,6.07%,12.16%,18.23%,14.53%,15.28%
+kh62,26717,0,1,13427,13092,1286,2355,3641,8225,8637,0,4.81%,8.81%,13.63%,30.79%,32.33%
+sm48,83707,0,2,9120,74471,1010,1749,2759,30181,34228,0,1.21%,2.09%,3.30%,36.06%,40.89%
+classic5_total,224182,0,6,71443,151660,6559,12253,18812,72511,79400,0,2.93%,5.47%,8.39%,32.34%,35.42%
