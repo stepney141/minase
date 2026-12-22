@@ -10,11 +10,10 @@ Checks enforced against the repository's Markdown files:
 
 1. `docs/research/README.md` has `## 現役の調査メモ` followed by `## 凍結した調査メモ`, and rows
    within each table are ordered by creation date (oldest first).
-2. Every standalone research note outside `docs/research/archived/` (excluding `protocols/`
-   and appendix files under `<note>/` that belong to `<note>.md`) is indexed once under
-   `現役の調査メモ`, and every standalone note under `docs/research/archived/` is indexed once
-   under `凍結した調査メモ`. Every note under `docs/research/protocols/` is linked from
-   `docs/research/protocols/README.md`.
+2. Every standalone research note outside `docs/research/archived/` (excluding appendix
+   files under `<note>/` that belong to `<note>.md`) is indexed once under `現役の調査メモ`,
+   and every standalone note under `docs/research/archived/` is indexed once under
+   `凍結した調査メモ`.
 3. Pure primary-source notes (which do not carry the legacy coupled disclaimer
    `本書のminaseに関する記述は`) stay active permanently even after their plans/proposals settle,
    and must not contain project-specific diagnostic, implication, or candidate headings
@@ -37,7 +36,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_doc_links  # noqa: E402
 
 RESEARCH_README = "docs/research/README.md"
-PROTOCOLS_README = "docs/research/protocols/README.md"
 ACTIVE_HEADING = "## 現役の調査メモ"
 FROZEN_HEADING = "## 凍結した調査メモ"
 COUPLED_DISCLAIMER = "本書のminaseに関する記述は"
@@ -53,10 +51,8 @@ def owner_research_doc(path: str, all_files: frozenset[str]) -> str | None:
     """Return the standalone research note owning `path`, or None if not a research note."""
     if not path.startswith("docs/research/") or not path.endswith(".md"):
         return None
-    if path in {RESEARCH_README, PROTOCOLS_README} or path.endswith("/README.md"):
+    if path == RESEARCH_README or path.endswith("/README.md"):
         return None
-    if path.startswith("docs/research/protocols/"):
-        return path
 
     prefix = (
         "docs/research/archived/"
@@ -200,17 +196,13 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
 
     standalone_active: list[str] = []
     standalone_archived: list[str] = []
-    protocol_docs: list[str] = []
     active_group_files: dict[str, list[str]] = {}
 
     for path in sorted(tree.files):
         owner = owner_research_doc(path, tree.files)
         if owner is None:
             continue
-        if path.startswith("docs/research/protocols/"):
-            if owner == path:
-                protocol_docs.append(path)
-        elif path.startswith("docs/research/archived/"):
+        if path.startswith("docs/research/archived/"):
             if owner == path:
                 standalone_archived.append(path)
         else:
@@ -226,17 +218,6 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
         if doc not in active_indexed:
             errors.append(f"{doc}: missing from '現役の調査メモ' in {RESEARCH_README}")
 
-    if protocol_docs:
-        proto_readme = tree.markdown.get(PROTOCOLS_README, "")
-        proto_linked = {
-            resolved
-            for _, raw in check_doc_links.link_targets(proto_readme)
-            if (resolved := check_doc_links.resolve(PROTOCOLS_README, raw)) is not None
-        }
-        for doc in protocol_docs:
-            if doc not in proto_linked:
-                errors.append(f"{doc}: missing from {PROTOCOLS_README}")
-
     active_refs: set[str] = set()
     for src, text in tree.markdown.items():
         if src.startswith("docs/research/") or not _is_active_referrer(src):
@@ -246,11 +227,7 @@ def check_tree(tree: check_doc_links.Tree) -> list[str]:
             if resolved is None:
                 continue
             owner = owner_research_doc(resolved, tree.files)
-            if (
-                owner is None
-                or owner.startswith("docs/research/archived/")
-                or owner.startswith("docs/research/protocols/")
-            ):
+            if owner is None or owner.startswith("docs/research/archived/"):
                 continue
             active_refs.add(owner)
 

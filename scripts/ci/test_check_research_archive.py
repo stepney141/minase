@@ -36,10 +36,6 @@ BASE_INDEX = """\
 | 2026年10月1日 | [同日の準備調査](prep.md) | 起案前の純粋な準備調査。 |
 | 2026年10月5日 | [群の中の調査](group/sub.md) | 親メモを持たない群の純粋な調査。 |
 
-### 通信プロトコル
-
-[protocols/](protocols/) にまとめ、[protocols/README.md](protocols/README.md) を索引とする。
-
 ## 凍結した調査メモ
 
 | 作成日 | 文書 | 内容 |
@@ -74,8 +70,6 @@ def valid_docs() -> dict[str, str]:
         "docs/research/group/sub.md": "# Sub\n",
         "docs/research/archived/settled.md": "# Settled\n\nSee [付録](settled/detail.md).\n",
         "docs/research/archived/settled/detail.md": "# Detail\n",
-        "docs/research/protocols/README.md": "# Protocols\n\n- [USI](usi.md)\n",
-        "docs/research/protocols/usi.md": "# USI\n",
         "docs/plans/active.md": "# Plan\n\nBased on [coupled](../research/coupled.md).\n",
         "docs/proposals/open.md": "# Proposal\n\nBased on [sub](../research/group/sub.md).\n",
         "docs/plans/archived/done.md": (
@@ -230,14 +224,6 @@ class ResearchArchiveCheckTest(unittest.TestCase):
         errors_bad = check_research_archive.check_tree(make_tree(docs_bad_date))
         self.assertEqual(len(errors_bad), 1)
         self.assertIn("2026-10-05", errors_bad[0])
-
-    def test_unindexed_protocol_doc_is_reported(self) -> None:
-        docs = valid_docs()
-        docs["docs/research/protocols/cecp.md"] = "# CECP\n"
-        self.assertEqual(
-            check_research_archive.check_tree(make_tree(docs)),
-            ["docs/research/protocols/cecp.md: missing from docs/research/protocols/README.md"],
-        )
 
     def test_missing_or_legacy_section_heading_in_research_readme_is_reported(self) -> None:
         for content in (
