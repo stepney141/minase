@@ -84,7 +84,7 @@
 審判で検証した攻めの戦略が、どの応手に対しても $U$ 手以内に勝つとき、$U$ を最短手数の**上界**と呼ぶ。
 探索を始める局面を**根**と呼ぶ。
 攻めの戦略が指定した王手を指し、受け方では検証済みの詰みまでの手数が最大の応手を選ぶ。
-同数なら[検証器の規準](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)で王手回避を優先する。
+同数なら[検証器の規準](../../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)で王手回避を優先する。
 このように選んだ最長の枝について、根から $q$ 手進めた局面を $P_q$ とする。
 受け方はこの枝に沿って応じ、攻め方が別の王手を指した時点から、後退解析や手数を限った探索で選んだ応手を使う。
 どこで分かれても通算 $U-1$ 手以内に攻め方が勝てなければ、詰みには少なくとも $U$ 手かかる。
@@ -143,7 +143,7 @@
 また、[第21条第3項](../../rules/chu-shogi.md)により、反復で引き分ける手が詰みを免れる応手になる場合がある。
 受け方がこの応手を得ても攻め方の勝ちは早まらない。
 攻め方がこの応手を得た場合も、元の裁定で詰んでいた以上、攻め方は直ちに勝つことも王駒の捕獲を避けることもできず、継続すれば次の手で受け方が勝てる。
-この場合の王駒捕獲も審判で確認する（[戻る手の設計判断](../../adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)）。
+この場合の王駒捕獲も審判で確認する（[戻る手の設計判断](../../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)）。
 
 ある履歴では反復で引き分けても、反復歴を除くと同じ手で負ける場合は、その手を逃れとして登録しない。
 ほかの応手も証明できなければ、その頂点は未解決として残す。
@@ -312,7 +312,7 @@ $H$ が4,096 MiBのとき、グラフの生成と検査に使えるのはそれ�
 現行の1件200バイトは本体192バイトと索引8バイトの和である。
 [局面の圧縮表現](../../../crates/minase/src/search/mate/packed.rs)を使って駒のある升だけを保存する案と、索引を初回登録時に初期化する案を別々に試す。
 同じ容量での保持件数と、同じ件数を保持するのに要したバイト数を測り、記録表を半分にした場合も比べる。
-履歴による除外が多い場合も、[部分木の再利用条件](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)は緩めない。
+履歴による除外が多い場合も、[部分木の再利用条件](../../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)は緩めない。
 
 余詰検査`check_cooks`は各手番で履歴を複製するため、手順長の2乗に比例する履歴を保持する。
 `Game`を1個だけ進め、`play_with_undo`が返す記録を逆順に`unplay`して、終盤から調べる順序を保つ。

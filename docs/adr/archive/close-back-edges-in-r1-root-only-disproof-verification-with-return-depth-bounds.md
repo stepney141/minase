@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月11日。[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月11日。[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)によって置き換えられた。
 
 ## コンテキスト
 

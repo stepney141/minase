@@ -1,0 +1,28 @@
+{
+  "passed": true,
+  "include_cond_d": false,
+  "failures": [],
+  "improvements": [],
+  "cond_m": {
+    "base_visits_s": 72903253,
+    "candidate_visits_s": 72903253,
+    "ratio_visits_s": 1.0,
+    "passes_visits_s": false,
+    "base_visits_l": 78362608,
+    "candidate_visits_l": 78362608,
+    "ratio_visits_l": 1.0,
+    "passes_visits_l": false,
+    "within_105_visits_l": true,
+    "base_total_visits": 203376277,
+    "candidate_total_visits": 203376277,
+    "base_cooks_visits": 125013669,
+    "candidate_cooks_visits": 125013669,
+    "delta_cooks_visits": 0,
+    "base_cooks_stage_us": 432307487,
+    "candidate_cooks_stage_us": 417484412,
+    "delta_cooks_stage_us": -14823075,
+    "same_main_line_and_cooks": true,
+    "same_main_line_and_cook_lines": true
+  },
+  "adopt_for_solving": false
+}

@@ -1,0 +1,8 @@
+id,hash_mib,sequence,name,plies,visits,time_us,raw
+matenro_tail2401,1024,1,exists,2411,2741898,9940067,info string mate-stage name=exists plies=2411 visits=2741898 time_us=9940067
+matenro_tail2401,1024,2,upper,2409,3311116,11021641,info string mate-stage name=upper plies=2409 visits=3311116 time_us=11021641
+matenro_tail2401,1024,3,upper,2401,3894816,12135364,info string mate-stage name=upper plies=2401 visits=3894816 time_us=12135364
+matenro_tail1601,1024,1,exists,1611,1802685,6150266,info string mate-stage name=exists plies=1611 visits=1802685 time_us=6150266
+matenro_tail1601,1024,2,upper,1609,2125744,6735239,info string mate-stage name=upper plies=1609 visits=2125744 time_us=6735239
+matenro_tail1601,1024,3,upper,1601,2458077,7342086,info string mate-stage name=upper plies=1601 visits=2458077 time_us=7342086
+matenro_tail1601,1024,4,shortest,1601,30024057,119061868,info string mate-stage name=shortest plies=1601 visits=30024057 time_us=119061868

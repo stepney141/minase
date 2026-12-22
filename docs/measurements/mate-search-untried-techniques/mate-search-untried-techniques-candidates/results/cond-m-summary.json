@@ -1,0 +1,340 @@
+{
+  "base": {
+    "M": {
+      "total_visits": 203376277,
+      "total_sec": 795.98,
+      "shortest_visits": 72903253,
+      "main_line_visits": 78362608,
+      "cook_only_visits": 121791723,
+      "cook_only_sec": 432.31,
+      "exact": 121,
+      "line": 121,
+      "cook": 121
+    }
+  },
+  "candidates": {
+    "cand6a": {
+      "M": {
+        "total_visits": 203491829,
+        "total_sec": 787.96,
+        "shortest_visits": 73055008,
+        "main_line_visits": 78497367,
+        "cook_only_visits": 121772516,
+        "cook_only_sec": 424.35,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 100.21,
+        "main_line_pct": 100.17,
+        "cook_only_visits_delta": -19207,
+        "cook_only_sec_delta": -7.96
+      }
+    },
+    "cand10a": {
+      "M": {
+        "total_visits": 200367405,
+        "total_sec": 537.21,
+        "shortest_visits": 70859343,
+        "main_line_visits": 76295711,
+        "cook_only_visits": 121364225,
+        "cook_only_sec": 213.32,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 97.2,
+        "main_line_pct": 97.36,
+        "cook_only_visits_delta": -427498,
+        "cook_only_sec_delta": -218.99
+      }
+    },
+    "cand4": {
+      "M": {
+        "total_visits": 203376277,
+        "total_sec": 757.53,
+        "shortest_visits": 72903253,
+        "main_line_visits": 78362608,
+        "cook_only_visits": 121791723,
+        "cook_only_sec": 417.48,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 100.0,
+        "main_line_pct": 100.0,
+        "cook_only_visits_delta": 0,
+        "cook_only_sec_delta": -14.83
+      }
+    },
+    "cand1a": {
+      "M": {
+        "total_visits": 200337161,
+        "total_sec": 670.08,
+        "shortest_visits": 76033672,
+        "main_line_visits": 81544501,
+        "cook_only_visits": 115806933,
+        "cook_only_sec": 301.63,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 104.29,
+        "main_line_pct": 104.06,
+        "cook_only_visits_delta": -5984790,
+        "cook_only_sec_delta": -130.68
+      }
+    },
+    "cand1b": {
+      "M": {
+        "total_visits": 223182252,
+        "total_sec": 898.04,
+        "shortest_visits": 84826051,
+        "main_line_visits": 90414250,
+        "cook_only_visits": 129834860,
+        "cook_only_sec": 456.55,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 116.35,
+        "main_line_pct": 115.38,
+        "cook_only_visits_delta": 8043137,
+        "cook_only_sec_delta": 24.24
+      }
+    },
+    "cand1ca": {
+      "M": {
+        "total_visits": 454804508,
+        "total_sec": 1206.53,
+        "shortest_visits": 321907093,
+        "main_line_visits": 327080637,
+        "cook_only_visits": 124852795,
+        "cook_only_sec": 342.08,
+        "exact": 119,
+        "line": 119,
+        "cook": 118,
+        "shortest_pct": 441.55,
+        "main_line_pct": 417.39,
+        "cook_only_visits_delta": 3061072,
+        "cook_only_sec_delta": -90.23
+      }
+    },
+    "cand1cb": {
+      "M": {
+        "total_visits": 193782086,
+        "total_sec": 818.21,
+        "shortest_visits": 87440656,
+        "main_line_visits": 92938528,
+        "cook_only_visits": 97343534,
+        "cook_only_sec": 304.0,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 119.94,
+        "main_line_pct": 118.6,
+        "cook_only_visits_delta": -24448189,
+        "cook_only_sec_delta": -128.31
+      }
+    },
+    "cand2a": {
+      "M": {
+        "total_visits": 195090673,
+        "total_sec": 691.61,
+        "shortest_visits": 82210316,
+        "main_line_visits": 87586265,
+        "cook_only_visits": 104633555,
+        "cook_only_sec": 310.04,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 112.77,
+        "main_line_pct": 111.77,
+        "cook_only_visits_delta": -17158168,
+        "cook_only_sec_delta": -122.27
+      }
+    },
+    "cand2b": {
+      "M": {
+        "total_visits": 176776769,
+        "total_sec": 692.26,
+        "shortest_visits": 71678115,
+        "main_line_visits": 77499861,
+        "cook_only_visits": 96297147,
+        "cook_only_sec": 242.37,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 98.32,
+        "main_line_pct": 98.9,
+        "cook_only_visits_delta": -25494576,
+        "cook_only_sec_delta": -189.94
+      }
+    },
+    "cand3a": {
+      "M": {
+        "total_visits": 218322080,
+        "total_sec": 671.01,
+        "shortest_visits": 90580270,
+        "main_line_visits": 96061648,
+        "cook_only_visits": 119394936,
+        "cook_only_sec": 314.38,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 124.25,
+        "main_line_pct": 122.59,
+        "cook_only_visits_delta": -2396787,
+        "cook_only_sec_delta": -117.93
+      }
+    },
+    "cand3b": {
+      "M": {
+        "total_visits": 197721353,
+        "total_sec": 591.73,
+        "shortest_visits": 68786241,
+        "main_line_visits": 74065522,
+        "cook_only_visits": 120379939,
+        "cook_only_sec": 320.5,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 94.35,
+        "main_line_pct": 94.52,
+        "cook_only_visits_delta": -1411784,
+        "cook_only_sec_delta": -111.81
+      }
+    },
+    "cand5a": {
+      "M": {
+        "total_visits": 166927738,
+        "total_sec": 491.03,
+        "shortest_visits": 63834803,
+        "main_line_visits": 68866875,
+        "cook_only_visits": 94982744,
+        "cook_only_sec": 217.99,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 87.56,
+        "main_line_pct": 87.88,
+        "cook_only_visits_delta": -26808979,
+        "cook_only_sec_delta": -214.32
+      }
+    },
+    "cand7": {
+      "M": {
+        "total_visits": 203459728,
+        "total_sec": 782.49,
+        "shortest_visits": 72981717,
+        "main_line_visits": 78441072,
+        "cook_only_visits": 121800609,
+        "cook_only_sec": 417.7,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 100.11,
+        "main_line_pct": 100.1,
+        "cook_only_visits_delta": 8886,
+        "cook_only_sec_delta": -14.61
+      }
+    },
+    "cand10c": {
+      "M": {
+        "total_visits": 203376277,
+        "total_sec": 658.15,
+        "shortest_visits": 72903253,
+        "main_line_visits": 78362608,
+        "cook_only_visits": 121791723,
+        "cook_only_sec": 346.82,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 100.0,
+        "main_line_pct": 100.0,
+        "cook_only_visits_delta": 0,
+        "cook_only_sec_delta": -85.49
+      }
+    },
+    "cand9a": {
+      "M": {
+        "total_visits": 182475298,
+        "total_sec": 618.07,
+        "shortest_visits": 72383595,
+        "main_line_visits": 77931678,
+        "cook_only_visits": 101402138,
+        "cook_only_sec": 292.45,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 99.29,
+        "main_line_pct": 99.45,
+        "cook_only_visits_delta": -20389585,
+        "cook_only_sec_delta": -139.86
+      }
+    },
+    "cand8": {
+      "M": {
+        "total_visits": 188966802,
+        "total_sec": 756.94,
+        "shortest_visits": 81944268,
+        "main_line_visits": 87481659,
+        "cook_only_visits": 98806927,
+        "cook_only_sec": 293.38,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 112.4,
+        "main_line_pct": 111.64,
+        "cook_only_visits_delta": -22984796,
+        "cook_only_sec_delta": -138.93
+      }
+    },
+    "cand89a": {
+      "M": {
+        "total_visits": 223279362,
+        "total_sec": 694.28,
+        "shortest_visits": 113004483,
+        "main_line_visits": 118637051,
+        "cook_only_visits": 101791445,
+        "cook_only_sec": 276.05,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 155.01,
+        "main_line_pct": 151.39,
+        "cook_only_visits_delta": -20000278,
+        "cook_only_sec_delta": -156.26
+      }
+    },
+    "cand9b": {
+      "M": {
+        "total_visits": 201131077,
+        "total_sec": 652.78,
+        "shortest_visits": 75094636,
+        "main_line_visits": 80483630,
+        "cook_only_visits": 117561294,
+        "cook_only_sec": 320.75,
+        "exact": 121,
+        "line": 121,
+        "cook": 120,
+        "shortest_pct": 103.01,
+        "main_line_pct": 102.71,
+        "cook_only_visits_delta": -4230429,
+        "cook_only_sec_delta": -111.56
+      }
+    },
+    "ctrl7h32": {
+      "M": {
+        "total_visits": 203376277,
+        "total_sec": 808.15,
+        "shortest_visits": 72903253,
+        "main_line_visits": 78362608,
+        "cook_only_visits": 121791723,
+        "cook_only_sec": 417.97,
+        "exact": 121,
+        "line": 121,
+        "cook": 121,
+        "shortest_pct": 100.0,
+        "main_line_pct": 100.0,
+        "cook_only_visits_delta": 0,
+        "cook_only_sec_delta": -14.34
+      }
+    }
+  }
+}

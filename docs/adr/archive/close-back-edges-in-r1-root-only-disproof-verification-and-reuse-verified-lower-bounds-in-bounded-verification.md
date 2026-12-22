@@ -2,21 +2,21 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月16日。
+置き換え済み。決定日は2026年12月16日。[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を置換表の8分の1の2面下界表に記録して再利用する](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)によって置き換えられた。
 
 ## コンテキスト
 
-[不詰の戻り枝のADR](archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)（以下、旧ADR）は、2026年12月11日に、反復規則`R1`（同一局面4回目の出現で継続攻撃側の負けまたは引き分け、[chu-shogi.md](../rules/chu-shogi.md)第31条）のもとで、手数の上限を持たない不詰の検証について、現在の経路上の局面へ戻る着手をその先までたどらずに通過とする扱い（以下、戻る手の短絡）と、記録表`ReuseTable`への登録を戻り先の深さで制限する規則を決めた。
+[不詰の戻り枝のADR](close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)（以下、旧ADR）は、2026年12月11日に、反復規則`R1`（同一局面4回目の出現で継続攻撃側の負けまたは引き分け、[chu-shogi.md](../../rules/chu-shogi.md)第31条）のもとで、手数の上限を持たない不詰の検証について、現在の経路上の局面へ戻る着手をその先までたどらずに通過とする扱い（以下、戻る手の短絡）と、記録表`ReuseTable`への登録を戻り先の深さで制限する規則を決めた。
 対象は、不詰を主張する検証（主張が反証の検証）のうち、開始局面から検証の根までの着手履歴（以下、固定履歴）が根の局面だけ（長さ1）のものである。
-一方、最短の詰み手数を求める工程が使う上限つきの不詰の検証（「根から指定した最大手数以内に攻め方は詰ませられない」という主張の検証）は、[最短手数と余詰の旧ADR](archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)が、着手ごとに残り手数が減って有限に止まることを理由に、戻る手の短絡も部分木の再利用も行わないと決めていた。
+一方、最短の詰み手数を求める工程が使う上限つきの不詰の検証（「根から指定した最大手数以内に攻め方は詰ませられない」という主張の検証）は、[最短手数と余詰の旧ADR](determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)が、着手ごとに残り手数が減って有限に止まることを理由に、戻る手の短絡も部分木の再利用も行わないと決めていた。
 
 この上限つきの検証が、数十手の作品で最短手数の確定を止めていた。
 古典詰め中将棋の作品集121問を置換表1,024 MiB、1問あたりの訪問数の上限6,000万で解く測定では、47手詰の`kh62`と31手詰の`sm48`の2問が、最短手数を確かめる工程の検証で上限に達した。
 `kh62`を訪問数の上限3億で解いた別の測定では、探索核が459万訪問で「46手以内では詰まない」という候補を出したのに対し、検証器は102万種類の「局面と残り手数の組」を延べ2.84億回再生し、上限に達しても終わらなかった。
-再生した局面の99.9%は、経路上で同じ局面がすでに現れた枝の下にあった（[長手数の監査報告](../audits/mate-search-long-ply-2026-12-13.md)）。
-同じ監査の前に行った試作は、短絡を入れずに残り手数つきの再利用だけを入れたが、重複の大半が経路上に同じ局面が積まれた枝の下にあって登録も再利用もできず、効かなかった（[試作の監査報告](../audits/mate-search-shortest-and-cooks-2026-12-12.md)）。
+再生した局面の99.9%は、経路上で同じ局面がすでに現れた枝の下にあった（[長手数の監査報告](../../audits/mate-search-long-ply-2026-12-13.md)）。
+同じ監査の前に行った試作は、短絡を入れずに残り手数つきの再利用だけを入れたが、重複の大半が経路上に同じ局面が積まれた枝の下にあって登録も再利用もできず、効かなかった（[試作の監査報告](../../audits/mate-search-shortest-and-cooks-2026-12-12.md)）。
 
-エンジンの開発者は、[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](../plans/archived/mate-search-shortest-scaling.md)で、上限つきの検証にも旧ADRと同じ条件で短絡を入れ、あわせて確かめ終えた局面の結果を再利用する方式を、試作の測定（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）を経て決めた。
+エンジンの開発者は、[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](../../plans/archived/mate-search-shortest-scaling.md)で、上限つきの検証にも旧ADRと同じ条件で短絡を入れ、あわせて確かめ終えた局面の結果を再利用する方式を、試作の測定（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）を経て決めた。
 本ADRは旧ADRを置き換え、上限のない検証についての決定を引き継いだうえで、上限つきの検証についての決定を加える。
 
 ## 決定
@@ -71,7 +71,7 @@
 深さが最大手数未満で対局が継続する子の局面について、下界表に局面全体が一致する記録があり、その保証残り手数が子の残り手数以上であるとき、その先の再生を省いて通過とし、統計`MateStats::reuses`に数える。
 保証残り手数が残り手数より小さい記録は使わない。
 再利用は、積んである枠に既出の枠がないときに限る。
-最短手数を確かめる工程の最後の検証は、本手順の復元に使う受け方の応手の列を記録する（[本手順復元の応手再利用のADR](reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)）。
+最短手数を確かめる工程の最後の検証は、本手順の復元に使う受け方の応手の列を記録する（[本手順復元の応手再利用のADR](../reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)）。
 この列を記録している経路の上では、その先の応手が記録されなくなるのを避けるため、下界表を再利用しない。
 その経路上の手が短絡で通過した場合は、列に残っている棄却済みの応手を除いてから通過した手を記録し、その先の記録を終える。
 
@@ -107,8 +107,8 @@
 
 ## 結果
 
-作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、検証器の変更だけで`kh62`と`sm48`の最短手数が確定し、最短手数を確定した問題が119問から121問に増え、全問の訪問数の合計が3.80億から2.76億に減った（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
-探索核の変更（[置換表のADR](archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）を合わせた最終ビルドの結果は、[最終測定記録](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)にある。
+作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、検証器の変更だけで`kh62`と`sm48`の最短手数が確定し、最短手数を確定した問題が119問から121問に増え、全問の訪問数の合計が3.80億から2.76億に減った（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
+探索核の変更（[置換表のADR](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](../track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）を合わせた最終ビルドの結果は、[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)にある。
 最終測定の全13条件で、探索核の主張と検証器の結果の食い違い（統計`contradictions`）は0件であり、小さな局面を全探索する独立の正解器との照合でも食い違いはなかった。
 
 `MateSolver::new`は、置換表と記録表に加えて、置換表の4分の1の下界表の領域を予約する。
