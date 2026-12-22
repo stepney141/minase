@@ -57,7 +57,7 @@ minaseはmasterの`936530b4`（2026年10月28日）である。
 
 やねうら王の王手判定と1手の合法性の検査を審判層へ応用する調査は[別の調査メモ](yaneuraou-check-detection-for-referee.md)にあり、その内容は審判層の削減の設計書に取り込まれて完了した。
 本書は、その調査が扱わなかった「全件生成そのものの速さ」を対象にする。
-やねうら王とminaseのビットボードの表現と利きの算法の比較は[既存エンジンとminaseのビットボードの比較](../../research/bitboard-comparison.md)にあり、本書では繰り返さない。
+やねうら王とminaseのビットボードの表現と利きの算法の比較は[既存エンジンとminaseのビットボードの比較](../../research/archived/bitboard-comparison.md)にあり、本書では繰り返さない。
 
 ## 葉の全件生成の費用の内訳
 
@@ -304,7 +304,7 @@ E2が遅くなった原因が関数の肥大によるインライン展開の変
 - [審判層の裁定が繰り返す合法手生成の削減の設計書](../../plans/archived/referee-adjudication-movegen.md)と[その測定記録](../../measurements/referee-adjudication-movegen/referee-adjudication-movegen-driver-cost.md)：本書が読み直したプロファイルの出所。
 - [乱数対局における合法手数の分布](../../measurements/adhoc/legal-move-counts-random-play.md)：成りと獅子の捕獲制限が働く着手の割合と、合法手数の分布。
 - [やねうら王の王手判定と合法手生成の使い分けを審判層の裁定へ応用する調査](yaneuraou-check-detection-for-referee.md)：審判層への応用を扱った先行の調査。
-- [既存エンジンとminaseのビットボードの比較](../../research/bitboard-comparison.md)：ビットボードと利きの算法の比較。
+- [既存エンジンとminaseのビットボードの比較](../../research/archived/bitboard-comparison.md)：ビットボードと利きの算法の比較。
 - [合法手生成の高速化計画への追加候補](movegen-speedup-ideas.md)：固定利きを移動量ごとにまとめる案の初出。
 - [歩兵と仲人の移動元は到達升の集合のシフトで選び、効果が小さいと見込まれたほかの生成とSEEの高速化は実装しない](../../adr/shift-pawn-origins-and-skip-other-low-yield-movegen-and-see-speedups.md)と[単位Eの測定記録](../../measurements/movegen-speedup/movegen-speedup-unit-e-bench-depth5.md)：棄却された候補E2の内容と条件。
 - [αβ探索の最終の残存負荷](../../measurements/movegen-speedup-2/movegen-speedup-2-final-profile-depth5.md)：αβ探索での着手ごとの判定の割合。

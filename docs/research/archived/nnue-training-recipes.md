@@ -1,15 +1,15 @@
 # 強豪のNNUE学習器の学習レシピとminaseの学習条件の比較
 
 本書のminaseに関する記述は2026年11月6日時点のものである。
-「minaseの標準学習レシピの候補」の節が先に測るとした予定の総長と書き出すネットの比較は、同日のSTCでどちらも`H0`だった（[第2世代の教師での学習率の予定と書き出すネットの比較](../measurements/nnue-generation-reset/nnue-generation-reset-gen2-cosine10.md)）。
-その後に起案した[NNUEの標準レシピv1を対局で決め、v0から世代反復をやり直す設計書](../plans/archived/nnue-standard-recipe.md)では、線形の経路の学習率、学習後の補正の要否、および直前の世代の教師の併用の3項目だけを対局で決め、ほかの学習条件は現行のまま固定する。
+「minaseの標準学習レシピの候補」の節が先に測るとした予定の総長と書き出すネットの比較は、同日のSTCでどちらも`H0`だった（[第2世代の教師での学習率の予定と書き出すネットの比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-cosine10.md)）。
+その後に起案した[NNUEの標準レシピv1を対局で決め、v0から世代反復をやり直す設計書](../../plans/archived/nnue-standard-recipe.md)では、線形の経路の学習率、学習後の補正の要否、および直前の世代の教師の併用の3項目だけを対局で決め、ほかの学習条件は現行のまま固定する。
 本書の同じ節にある「対局で測ってから決める項目」の表が候補に挙げた「周ごとに抽選する読み飛ばし」は、2026年11月20日の[局面の間引きの先行例の調査](position-thinning-prior-art.md)で根拠が弱まった。
 この候補が根拠に挙げたStockfishが読み飛ばしを入れた理由は1回のバッチに同じ対局の手を並べないことであり、エポックごとに訓練集合の全体を並べ替えるminaseの学習器はこれをすでに満たしているからである。
 
 本書は、中将棋エンジンminaseのNNUE（着手ごとに差分で更新できる小さなニューラルネット評価関数）の標準学習レシピを開発者が決める判断材料として、強豪の学習器の学習レシピとハイパーパラメーターを一次資料で調べた調査メモである。
 資料は2026年11月5日に参照した。
 本書の作成では学習、対局、および長時間の計算を行っていない。
-教師の生成は[強豪エンジンの教師生成の調査](teacher-generation-strong-engines.md)、tataraの構造と技法の転移は[将棋のNNUE学習器tataraからminaseへ移せる技法](tatara-nnue-transfer.md)、探索値と対局結果の混合比は[チェスと将棋の教師混合比](chess-shogi-teacher-mixing.md)が扱っているので、本書は学習率の予定と学習量を中心に書き、重なる項目はリンクにとどめる。
+教師の生成は[強豪エンジンの教師生成の調査](../teacher-generation-strong-engines.md)、tataraの構造と技法の転移は[将棋のNNUE学習器tataraからminaseへ移せる技法](../tatara-nnue-transfer.md)、探索値と対局結果の混合比は[チェスと将棋の教師混合比](chess-shogi-teacher-mixing.md)が扱っているので、本書は学習率の予定と学習量を中心に書き、重なる項目はリンクにとどめる。
 
 本書の語を次のとおり定める。
 周回数は、学習に流した局面の延べ数をデータの一意な局面数で割った値である。
@@ -33,10 +33,10 @@ Stockfishとnodchip氏のSPRTのEloは、記録された勝ち、負け、引き
 出典のない見積もりと設計上の含意には「推論」と付ける。
 
 minaseの現行の学習は次のとおりである。
-最適化手法はAdamW（β1=0.9、β2=0.999、ε=1e-8）で、学習率は第1層と出力部が0.001、線形の経路が0.03、重み減衰は1e-4（線形の経路は0）である（[options.rs](../../crates/minase-trainer/src/nnue/options.rs)、[adam.rs](../../crates/minase-trainer/src/nn/adam.rs)）。
-バッチは16,384局面で、予定は`cosine:3:0.1`であり、3周で倍率を0.1まで下げて以後は0.1のままとする（[schedule.rs](../../crates/minase-trainer/src/nnue/schedule.rs)）。
-検証損失が5周続けて改善しなければ止め、検証損失が最良の周の重みを書き出す（[args.rs](../../crates/minase-trainer/src/nnue/train/args.rs)）。
-λ=1.0で学習した後に、線形の経路を対局結果へ補正する（[ADR](../adr/archive/correct-the-nnue-linear-path-by-regressing-on-game-outcomes.md)。この補正は2026年11月18日に削除した）。
+最適化手法はAdamW（β1=0.9、β2=0.999、ε=1e-8）で、学習率は第1層と出力部が0.001、線形の経路が0.03、重み減衰は1e-4（線形の経路は0）である（[options.rs](../../../crates/minase-trainer/src/nnue/options.rs)、[adam.rs](../../../crates/minase-trainer/src/nn/adam.rs)）。
+バッチは16,384局面で、予定は`cosine:3:0.1`であり、3周で倍率を0.1まで下げて以後は0.1のままとする（[schedule.rs](../../../crates/minase-trainer/src/nnue/schedule.rs)）。
+検証損失が5周続けて改善しなければ止め、検証損失が最良の周の重みを書き出す（[args.rs](../../../crates/minase-trainer/src/nnue/train/args.rs)）。
+λ=1.0で学習した後に、線形の経路を対局結果へ補正する（[ADR](../../adr/archive/correct-the-nnue-linear-path-by-regressing-on-game-outcomes.md)。この補正は2026年11月18日に削除した）。
 第2世代の教師は訓練96,462,343局面、検証5,162,867局面、1周は5,888更新である。
 
 ## 要約
@@ -179,7 +179,7 @@ tataraの0.992は、nnue-pytorchに揃えた変更でありSPRTは未実施と�
 | tatara（公開実験） | なし（「fen skipping / score clamp なし」）。評価値の大きい局面を除く引数はある | [実験](https://nnue-lab.sh11235.com/t/sh11235/experiments/01JTGQISAM5AD660DC041F20F7)、[cli.rs 410〜420行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/bins/nnue_train/src/cli.rs#L410-L420) |
 | bullet | 読み込み器の関数で指定する。例は16手目以上、王手なし、評価値の絶対値1万以下、捕獲でない通常の手だけ。`advanced`は確率的な読み飛ばしも行う | [simple.rs 96〜102行](https://github.com/jw1912/bullet/blob/5d70177680437b7c0ddf958bd4722d95afa78b0c/examples/simple.rs#L96-L102) |
 | Viridithas | 6局面に5局面を読み飛ばす変更をwarmupと同時に測り、STCで+3.12 ±2.63 Elo | [1405〜1411行](https://github.com/cosmobobak/viridithas/blob/7489e701bb07ff9a7223136bac7393f417aa588e/notes/networkhistory.txt#L1405-L1411) |
-| minase | 生成時に最善手が捕獲または成りの局面を記録しない。学習時の読み飛ばしはなく、`--train-subsample`は固定の部分集合を選ぶ比較用の引数である | [teacher-generation-prior-art.md](teacher-generation-prior-art.md)、[手引き](../guides/nnue-training.md#学習する) |
+| minase | 生成時に最善手が捕獲または成りの局面を記録しない。学習時の読み飛ばしはなく、`--train-subsample`は固定の部分集合を選ぶ比較用の引数である | [teacher-generation-prior-art.md](teacher-generation-prior-art.md)、[手引き](../../guides/nnue-training.md#学習する) |
 
 Stockfishとvariant-nnue-pytorchの読み飛ばしは読むたびに抽選するので、周をまたいで別の局面を使う。
 minaseの`--train-subsample`は同じ部分集合を毎周使うので、同じ操作ではない。
@@ -196,18 +196,18 @@ minaseの`--train-subsample`は同じ部分集合を毎周使うので、同じ�
 | variant-nnue-pytorch | 別のファイルか同じファイル。1回100万局面（[train.py 39行](https://github.com/fairy-stockfish/variant-nnue-pytorch/blob/0536db20871d5d849402e1541c8a29722dc5a69d/train.py#L39)） | 毎エポック保存し、利用者が選んで対局で確かめる（[Step-by-Step Guide 41〜42行](https://github.com/fairy-stockfish/variant-nnue-pytorch/wiki/Step-by-Step-Guide/668804196697bb157ae3f066382e60a8c46f0215)） | `--resume-from-model` |
 | bullet | 任意（[settings.rs 23行](https://github.com/jw1912/bullet/blob/5d70177680437b7c0ddf958bd4722d95afa78b0c/crates/bullet_lib/src/trainer/settings.rs#L22-L23)） | 例は定期の保存と最後の保存。Viridithasはエポックを対局で選ぶ | 同じ最適化器のまま次の段へ進む例がある |
 | やねうら王の旧学習器 | `validation_set_file_name`、なければ先頭の局面の一部 | 検証損失が最良の重みへ戻しながら進み、不採用が続くと止まる（[learner.cpp 2171〜2201行](https://github.com/yaneurao/YaneuraOu/blob/15c1cc6ae0ee87998af0251149dc6f1b175d95a3/source/learn/learner.cpp#L2171-L2201)） | 既存のネットを読んで続ける |
-| minase | 対局単位で分けた約5% | 検証損失が最良の周の重み。採否は段階ゲート | 行わない。毎世代初期化する（[設計書](../plans/archived/nnue-generation-reset.md)） |
+| minase | 対局単位で分けた約5% | 検証損失が最良の周の重み。採否は段階ゲート | 行わない。毎世代初期化する（[設計書](../../plans/archived/nnue-generation-reset.md)） |
 
 ### 正則化、クリップ、量子化、因子化、および初期値
 
 | 学習器 | 重み減衰 | 勾配クリップ | 重みのクリップ | 量子化を考慮した学習 | 入力の因子化 | 第1層の初期値 |
 |---|---|---|---|---|---|---|
-| tatara | 既定0（[cli.rs 605行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/bins/nnue_train/src/cli.rs#L605-L606)、[training.rs 850行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/bins/nnue_train/src/training.rs#L850)）。公開実験の記録も0 | なし。[issue #287](https://github.com/SH11235/tatara/issues/287)の候補 | 層ごとに量子化から導く | `--qat dense`は追加学習の任意機能で棋力は未測定（[tatara調査](tatara-nnue-transfer.md)） | 既定で有効（[PR #303](https://github.com/SH11235/tatara/pull/303)） | LayerStackは半値幅√(1/入力数)、Simpleは±0.01（[init.rs 252〜254行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/crates/nnue-train/src/init.rs#L252-L254)、[PR #363](https://github.com/SH11235/tatara/pull/363)） |
+| tatara | 既定0（[cli.rs 605行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/bins/nnue_train/src/cli.rs#L605-L606)、[training.rs 850行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/bins/nnue_train/src/training.rs#L850)）。公開実験の記録も0 | なし。[issue #287](https://github.com/SH11235/tatara/issues/287)の候補 | 層ごとに量子化から導く | `--qat dense`は追加学習の任意機能で棋力は未測定（[tatara調査](../tatara-nnue-transfer.md)） | 既定で有効（[PR #303](https://github.com/SH11235/tatara/pull/303)） | LayerStackは半値幅√(1/入力数)、Simpleは±0.01（[init.rs 252〜254行](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/crates/nnue-train/src/init.rs#L252-L254)、[PR #363](https://github.com/SH11235/tatara/pull/363)） |
 | nnue-pytorch | 既定0（[config.py 24〜34行](https://github.com/official-stockfish/nnue-pytorch/blob/c625702757b58999611b006b5a03e3e1c5e142ea/model/optimizers/config.py#L24-L34)） | ノルム2.0で固定（[train.py 390行](https://github.com/official-stockfish/nnue-pytorch/blob/c625702757b58999611b006b5a03e3e1c5e142ea/train.py#L390)） | あり（[model.py 38〜46行](https://github.com/official-stockfish/nnue-pytorch/blob/c625702757b58999611b006b5a03e3e1c5e142ea/model/model.py#L38-L46)） | 活性化と重みの疑似量子化が既定で有効（[model/config.py 125〜128行](https://github.com/official-stockfish/nnue-pytorch/blob/c625702757b58999611b006b5a03e3e1c5e142ea/model/config.py#L125-L128)） | 入力の名前に`^`を付けると有効 | 未確認（バイアスは一様±√(1/入力数)、[composed_feature_transformer.py 61〜63行](https://github.com/official-stockfish/nnue-pytorch/blob/c625702757b58999611b006b5a03e3e1c5e142ea/model/modules/feature_transformer/composed_feature_transformer.py#L61-L63)） |
 | Stockfish（本番） | 因子化の層だけ4e-5（[threats.yaml 68行](https://github.com/vondele/nettest/blob/d0bacd0a2ac2cf8d37ed0839a6720bca53968c1f/threats.yaml#L68)） | 同上 | 同上 | 同上 | 有効（[47行](https://github.com/vondele/nettest/blob/d0bacd0a2ac2cf8d37ed0839a6720bca53968c1f/threats.yaml#L47)） | 同上 |
 | variant-nnue-pytorch | 0 | 未確認 | 出力に近い3つの層（[model.py 131〜135行](https://github.com/fairy-stockfish/variant-nnue-pytorch/blob/0536db20871d5d849402e1541c8a29722dc5a69d/model.py#L131-L135)） | なし | 既定の入力名による | 未確認 |
 | bullet | 0.01（[adam.rs 29行](https://github.com/jw1912/bullet/blob/5d70177680437b7c0ddf958bd4722d95afa78b0c/crates/trainer/src/optimiser/adam.rs#L29)） | 例にはない | ±1.98、層ごとに変える例あり | 例では丸めて保存するだけ | 例によって有効 | 例では正規分布（[main.rs 87行](https://github.com/jw1912/bullet/blob/5d70177680437b7c0ddf958bd4722d95afa78b0c/examples/advanced/main.rs#L87)） |
-| minase | 1e-4、線形の経路は0 | なし | あり（[model/mod.rs 569〜605行](../../crates/minase-trainer/src/nnue/model/mod.rs)） | なし。書き出し時に誤差を検査する | A型には意味がない（[tatara調査](tatara-nnue-transfer.md)） | 入力の次元Dに対して標準偏差√(1/(3D))の正規分布で、tataraとnnue-pytorchの一様分布と同じ分散（[記録](../measurements/nnue-architecture-revision/nnue-architecture-revision-init-training.md)） |
+| minase | 1e-4、線形の経路は0 | なし | あり（[model/mod.rs 569〜605行](../../../crates/minase-trainer/src/nnue/model/mod.rs)） | なし。書き出し時に誤差を検査する | A型には意味がない（[tatara調査](../tatara-nnue-transfer.md)） | 入力の次元Dに対して標準偏差√(1/(3D))の正規分布で、tataraとnnue-pytorchの一様分布と同じ分散（[記録](../../measurements/nnue-architecture-revision/nnue-architecture-revision-init-training.md)） |
 
 ## 学習率の予定を周回数と更新回数へ直した比較
 
@@ -286,7 +286,7 @@ minaseの実効の標本数は局面数の比より小さいと見込む（推�
 | 先例 | 局面数 | 学習の設定 | 対局の記録 |
 |---|---:|---|---|
 | やねうら王の2018年の例 | 2億 | SGD、`eta` 1、λ=0.5、`newbob_decay` 0.5、`batchsize` 100万、乱数から（[記事](https://yaneuraou.yaneu.com/2018/12/30/nnue%E8%A9%95%E4%BE%A1%E9%96%A2%E6%95%B0%E3%81%AE%E5%AD%A6%E7%BF%92%E6%96%B9%E6%B3%95%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/)） | 記事はelmo（WCSC27）よりR200程度弱いと書く。対局の条件は未確認 |
-| Sapling 01 | 1,000万 | 1e-3、6 superbatchごとに×0.3、24 superbatch（[log.txt 19〜24行](https://github.com/Timmoth/Sapling/blob/2b43285d97fa4a9e49ce1d08fd4155a1fa950724/src/Sapling.Engine/Resources/WeightsHistory/log.txt#L19-L24)）。約240周（推論） | 世代の伸びは[調査](teacher-generation-strong-engines/zero-chess-and-variants.md)にある。予定の比較はない |
+| Sapling 01 | 1,000万 | 1e-3、6 superbatchごとに×0.3、24 superbatch（[log.txt 19〜24行](https://github.com/Timmoth/Sapling/blob/2b43285d97fa4a9e49ce1d08fd4155a1fa950724/src/Sapling.Engine/Resources/WeightsHistory/log.txt#L19-L24)）。約240周（推論） | 世代の伸びは[調査](../teacher-generation-strong-engines/zero-chess-and-variants.md)にある。予定の比較はない |
 | Sapling 06 | 1.1億 | 1e-3、16 superbatchごとに×0.3、64 superbatch。約58周（推論） | 同上 |
 | Fairy-Stockfishの手引き | 2億（1億以上を勧める） | 1.5e-3、×0.987/エポック、10エポック（[Training data generation 38行](https://github.com/fairy-stockfish/variant-nnue-pytorch/wiki/Training-data-generation/668804196697bb157ae3f066382e60a8c46f0215)） | 手書きの評価関数に対する差は[一覧](https://github.com/fairy-stockfish/fairy-stockfish.github.io/blob/6c726ec48bbff68b09574082e432de78873c4bd1/nnue.markdown)にある（将棋系の例で`euroshogi` +601、`checkshogi` +700）。各ネットの学習の設定は未確認 |
 | tanuki- 2021年 | 1億〜5億 | SGD、`eta` 1.0、`newbob_decay` 0.5、1億局面ごとに判定、`loop` 100、λ=0.5、既存のネットから（[記事](https://nodchip.hatenablog.com/entry/2021/11/25/000000)） | 基準に対してR−43.5（1億）からR−22.1（5億）。[2022年](https://nodchip.hatenablog.com/entry/2022/04/10/000000)に40億局面で頭打ちと結論 |
@@ -330,7 +330,7 @@ minaseの1局あたりの局面数が多いことは周回数を増やす側に�
 | 第1層の初期値をfan-in | tatara、LayerStack | +31.17 ±13.79 nElo（1,220ペア） | なし | [PR #363](https://github.com/SH11235/tatara/pull/363) |
 | 因子化を有効 | tatara | +8 ±10 nElo。40 superbatchの時点は+29 Elo | なし | [PR #303](https://github.com/SH11235/tatara/pull/303) |
 | 重複の除去、静止探索の末端への置換 | tatara公開実験、固定ノード | HalfKPで+29 ±15、+111 ±15 nElo、幅1536で−2 ±15、−5 ±15 nElo | なし | [リリース](https://github.com/SH11235/rshogi/releases/tag/nnue-experiments-202607) |
-| 同じデータの予定の比較（cosineと一定） | minase、STC | 281ペアで`H1`（候補の得点は[記録](../measurements/nnue-lr-schedule/nnue-lr-schedule-cosine-stc.md)のペンタノミアル度数[42, 2, 138, 3, 96]） | 幅128、先読みの教師の時代の比較である。現行の幅256、出力部、および教師では測っていない | [ADR](../adr/archive/anneal-the-nnue-learning-rate-with-a-cosine-schedule.md) |
+| 同じデータの予定の比較（cosineと一定） | minase、STC | 281ペアで`H1`（候補の得点は[記録](../../measurements/nnue-lr-schedule/nnue-lr-schedule-cosine-stc.md)のペンタノミアル度数[42, 2, 138, 3, 96]） | 幅128、先読みの教師の時代の比較である。現行の幅256、出力部、および教師では測っていない | [ADR](../../adr/archive/anneal-the-nnue-learning-rate-with-a-cosine-schedule.md) |
 
 ### 慣習にすぎない設定
 
@@ -350,9 +350,9 @@ minaseの1局あたりの局面数が多いことは周回数を増やす側に�
 | BulletOuの下限1e-5 | CLIの既定値。公開実験は2.4e-4を指定した | [4943行](https://github.com/yaneurao/BulletOu/blob/bc0a32348b06efa9cda67510322f5ae021f838f7/examples/bulletou.rs#L4943-L4944) |
 | Stockfishの1周期の係数（warmup 5%、終端の除数1,000） | 導入は上の表の複合の変更に含まれ、係数を他の値と比べた採用の記録は見つからない | [threats.yaml](https://github.com/vondele/nettest/blob/d0bacd0a2ac2cf8d37ed0839a6720bca53968c1f/threats.yaml#L91-L92) |
 | やねうら王の`eta` 1.0、`newbob_decay` 0.5 | 記事は推奨値の理由を十分に書いていない。`eta`は「発散する」値を避ける目安である | [記事](https://yaneuraou.yaneu.com/2018/12/30/nnue%E8%A9%95%E4%BE%A1%E9%96%A2%E6%95%B0%E3%81%AE%E5%AD%A6%E7%BF%92%E6%96%B9%E6%B3%95%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6/) |
-| minaseの余弦の総長3周（T=3） | [設計書](../plans/archived/nnue-lr-schedule.md)の探索の範囲は事前に固定したものであり、最適性は確かめていない。T=3は当時の早期終了より前に下限へ届くように選んだ | [設計判断](../plans/archived/nnue-lr-schedule.md) |
+| minaseの余弦の総長3周（T=3） | [設計書](../../plans/archived/nnue-lr-schedule.md)の探索の範囲は事前に固定したものであり、最適性は確かめていない。T=3は当時の早期終了より前に下限へ届くように選んだ | [設計判断](../../plans/archived/nnue-lr-schedule.md) |
 | minaseの下限×0.1（f=0.1） | 一定の倍率の最小値に揃えた | 同上 |
-| minaseの重み減衰1e-4 | 対局で比べた記録は見つからない | [options.rs](../../crates/minase-trainer/src/nnue/options.rs) |
+| minaseの重み減衰1e-4 | 対局で比べた記録は見つからない | [options.rs](../../../crates/minase-trainer/src/nnue/options.rs) |
 
 ### 検証損失が初期に最良になる現象についての記述
 
@@ -371,7 +371,7 @@ tataraの作者は、公開実験の結果について「少なくとも本実�
 
 対照として、tataraの公開実験の検証損失の最良はHalfKPで[157 superbatch](https://nnue-lab.sh11235.com/t/sh11235/experiments/01JTGQISAM5AD660DC041F20F7)、SFNN-1536で[159 superbatch](https://nnue-lab.sh11235.com/t/sh11235/experiments/01JTJ1J6LP022C3207CAC821EB)、bullet-shogiで[153 superbatch](https://nnue-lab.sh11235.com/t/sh11235/experiments/01JTGAVEA12B1E035D6A1BD06A)であり、いずれも学習の終わりの近くである。
 これは同じ2周でも、外部の棋譜を検証に使い、更新回数がminaseの80倍以上ある条件での結果である。
-minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons/game-constant-target-memorization.md)という別の機構も報告されているが、第2世代はλ=1.0なのでこの機構は当たらない。
+minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../../lessons/game-constant-target-memorization.md)という別の機構も報告されているが、第2世代はλ=1.0なのでこの機構は当たらない。
 
 ## minaseの現行の設定との差分
 
@@ -391,8 +391,8 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 | 重み減衰 | 1e-4 | 0が多数。Stockfishは因子化の層だけ4e-5、bulletは0.01 | 第1層に減衰を掛ける先例はbulletの既定だけである |
 | 勾配クリップ | なし | Stockfishはノルム2.0、tataraはなし | 効果の記録はない |
 | 量子化を考慮した学習 | なし | Stockfishは既定で有効、tataraは任意 | StockfishにSTC +4.38、LTC +1.76 Eloの採用の記録があるが、量子化方式の変更と同時である。tataraの任意の機能は未測定である |
-| λ | 1.0、学習後に線形の経路を補正 | 0.667、1.0→0.7→1.0、1.0など | [設計書](../plans/archived/nnue-generation-reset.md)の2026年11月5日の決定による。線形の経路を学習後に補正する先例は[tatara調査](tatara-nnue-transfer.md)でも見つかっていない |
-| 損失 | 二値交差エントロピー | 差の2〜2.75乗 | [tatara調査](tatara-nnue-transfer.md)が扱う |
+| λ | 1.0、学習後に線形の経路を補正 | 0.667、1.0→0.7→1.0、1.0など | [設計書](../../plans/archived/nnue-generation-reset.md)の2026年11月5日の決定による。線形の経路を学習後に補正する先例は[tatara調査](../tatara-nnue-transfer.md)でも見つかっていない |
+| 損失 | 二値交差エントロピー | 差の2〜2.75乗 | [tatara調査](../tatara-nnue-transfer.md)が扱う |
 | 局面の間引き | 生成時だけ | Stockfishは1/4に間引き、variantも既定で1/4、tatara公開実験はなし | 周をまたいで別の局面を使う操作はminaseにない |
 | 検証 | 対局単位の分割 | 局面単位か外部の棋譜 | minaseのほうが厳密である |
 | 書き出すネット | 検証損失の最良 | 最後のネット、または対局で選ぶ | 標準とするのは調べた範囲でminaseだけである。やねうら王の旧学習器とBulletOuの`plateau`は採否を判定しながら学習率を下げる |
@@ -412,7 +412,7 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 - バッチを16,384局面とする。tatara、variant-nnue-pytorch、およびnnue-pytorchの既定と同じであり、Stockfishの131,072局面は処理速度のための変更と読める（推論）。
 - AdamWのβ1=0.9、β2=0.999、ε=1e-8とする。Stockfishの本番と同じ値である。
 - 倍率を更新ごとに連続で変える。Stockfishの本番と同じ方式であり、階段にする根拠がない。
-- 第1層の初期値をfan-in則と同じ分散とする。tataraの+31.17 ±13.79 nEloの記録があり、minaseも[採用済み](../measurements/nnue-architecture-revision/nnue-architecture-revision-init-training.md)である。
+- 第1層の初期値をfan-in則と同じ分散とする。tataraの+31.17 ±13.79 nEloの記録があり、minaseも[採用済み](../../measurements/nnue-architecture-revision/nnue-architecture-revision-init-training.md)である。
 - 層ごとの重みの切り詰めを保つ。調べたすべての学習器が持つ。
 - 検証を対局単位で分ける。先行実装より厳密である。
 - 採否を段階ゲートで決め、検証損失を学習器の不具合と収束の点検に使う。tataraの[手引き](https://github.com/SH11235/tatara/blob/87f19551ceeffa072b8274d5bec88981ab33ffe1/docs/held-out-validation.ja.md?plain=1#L5-L9)とnnue-pytorchのwikiの考え方に一致する。
@@ -423,7 +423,7 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 
 次の比較はいずれも同じ教師、初期値、およびシードで学び、`fit-linear`の後のネットをSTCのGSPRTで比べる案である。
 費用が小さい順に並べる。
-1周は作業機のRTX 3060 Tiで約3分（1更新約30 ms、[記録](../measurements/nnue-generation-reset/nnue-generation-reset-chain-trial.md)）、生成機のRTX 5090で1分未満（1更新3.2 ms）である。
+1周は作業機のRTX 3060 Tiで約3分（1更新約30 ms、[記録](../../measurements/nnue-generation-reset/nnue-generation-reset-chain-trial.md)）、生成機のRTX 5090で1分未満（1更新3.2 ms）である。
 
 | 項目 | 比較の案 | 根拠 | 読み方 |
 |---|---|---|---|
@@ -433,10 +433,10 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 | 重み減衰 | 第1層と出力部の重み減衰を1e-4と0で比べる | tatara公開実験、Stockfish（因子化の層以外）、およびSaplingの前提は0か未確認である。minaseの値の根拠は記録されていない | 予定を決めた後に測る |
 | 基準の学習率 | 第1層と出力部を1e-3と5e-4で比べる。総長は上の結論に揃える | tanuki-の4分の1は判定不能、Viridithasの10倍は大敗。Stockfishの4e-4はバッチが大きい | 予定の総長と交絡するので順序を後にする |
 | 追加学習の段 | 学んだネットに、`constant:0.1`を5周足した候補と比べる | tanuki-とStockfishとViridithasに採用の記録がある。同じ予定の下限の区間と重なる | 再開時に予定を変えられないので、学習器に重みだけを読む引数が要る。下限の結果を見てから決める |
-| 局面の間引き | 周ごとに抽選する読み飛ばしを実装してから、4局面に1局面の予定を同じ更新回数で比べる。固定の部分集合での予備的な比較は`--train-subsample positions:4:<r>`でできる | Stockfishは本番のレシピで使い（学習器の既定は0）、Fairy-Stockfishの学習器は既定で使う。minaseには同じ局面数なら多くの対局から疎に採るほうが検証損失が低い記録がある（[記録](../measurements/nnue-early-best-epoch/nnue-train-subsample.md)） | [記録の間引きの設計書](../plans/archived/sparse-teacher-recording.md)と重なるので、どちらで扱うかを先に決める |
-| 損失の形 | 二値交差エントロピーと、sigmoid後の差の2乗を比べる | [tatara調査](tatara-nnue-transfer.md)の第5段階を参照 | 学習器の改修が要る |
+| 局面の間引き | 周ごとに抽選する読み飛ばしを実装してから、4局面に1局面の予定を同じ更新回数で比べる。固定の部分集合での予備的な比較は`--train-subsample positions:4:<r>`でできる | Stockfishは本番のレシピで使い（学習器の既定は0）、Fairy-Stockfishの学習器は既定で使う。minaseには同じ局面数なら多くの対局から疎に採るほうが検証損失が低い記録がある（[記録](../../measurements/nnue-early-best-epoch/nnue-train-subsample.md)） | [記録の間引きの設計書](../../plans/archived/sparse-teacher-recording.md)と重なるので、どちらで扱うかを先に決める |
+| 損失の形 | 二値交差エントロピーと、sigmoid後の差の2乗を比べる | [tatara調査](../tatara-nnue-transfer.md)の第5段階を参照 | 学習器の改修が要る |
 | 最適化手法 | Rangerと比べる | 同じ調査の第5段階を参照。StockfishはRanger系からAdamWへ移り、tataraとBulletOuの差は交絡している | 実装の費用が大きいので後に置く |
-| 量子化を考慮した学習 | 実数の順伝播へ丸めを入れて勾配を素通しする形で比べる | Stockfishは既定で有効で、導入時の採用の記録がある（[313ea4ab](https://github.com/official-stockfish/Stockfish/commit/313ea4ab0410872e99f0668c74edc7e49e9a0b6a)）。隠れ層を持つ現行の構成では対象がある（[tatara調査](tatara-nnue-transfer.md)の修正の節） | 学習器の改修が要るので予定の後に置く。量子化方式の変更と同時の記録なので、中将棋の構成での利得は分からない |
+| 量子化を考慮した学習 | 実数の順伝播へ丸めを入れて勾配を素通しする形で比べる | Stockfishは既定で有効で、導入時の採用の記録がある（[313ea4ab](https://github.com/official-stockfish/Stockfish/commit/313ea4ab0410872e99f0668c74edc7e49e9a0b6a)）。隠れ層を持つ現行の構成では対象がある（[tatara調査](../tatara-nnue-transfer.md)の修正の節） | 学習器の改修が要るので予定の後に置く。量子化方式の変更と同時の記録なので、中将棋の構成での利得は分からない |
 | 勾配クリップ | ノルム2.0を入れて比べる | Stockfishは固定で使うが効果の記録はない | 不安定さが観測されるまで測らない案もある |
 
 暫定の標準として現行の`cosine:3:0.1`を残すか、`cosine:10:0.1`へ変えるかは、対局の結果が出るまで決められない。
@@ -444,13 +444,13 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 
 ### minaseには当てはまらない項目
 
-- 0.992という値は、1億局面単位の階段の値なので当てはまらない。minaseの1周に換算すると半減に86周かかり、前の[設計書](../plans/archived/nnue-lr-schedule.md)が見送った理由のとおりである。
+- 0.992という値は、1億局面単位の階段の値なので当てはまらない。minaseの1周に換算すると半減に86周かかり、前の[設計書](../../plans/archived/nnue-lr-schedule.md)が見送った理由のとおりである。
 - 固定局面数のエポックは当てはまらない。データが数千億局面ある学習の都合であり、minaseは全局面を毎周並べ替えるので周回数がそのまま読める。
 - BulletOuのエポックごとに学習率を戻す形は当てはまらない。第2世代のように2周で頭打ちになる条件で学習率を戻す根拠が見つからない。
-- λ<1とλの周期は扱わない。[設計書](../plans/archived/nnue-generation-reset.md)の2026年11月5日の決定により、第1世代のλ=0.75が第0世代に`H0`（得点率28.4%）だったことを受けて対象外とした。
-- 入力の因子化はA型には意味を持たない（[tatara調査](tatara-nnue-transfer.md)）。HalfKP-hm-b8用の仮想行は実装済みである。
-- Stockfishのlc0の評価による付け直しと、段ごとに別のデータを使う学習は、自分より強い評価器も別系統の教師データもないので当てはまらない（[調査](teacher-generation-strong-engines.md)）。
-- 既存のネットから続けて学ぶ追加学習は、世代のやり直しの方針と衝突する。`--base`は探索用駒価値と尺度だけを読み、毎世代初期化する（[設計書](../plans/archived/nnue-generation-reset.md)）。
+- λ<1とλの周期は扱わない。[設計書](../../plans/archived/nnue-generation-reset.md)の2026年11月5日の決定により、第1世代のλ=0.75が第0世代に`H0`（得点率28.4%）だったことを受けて対象外とした。
+- 入力の因子化はA型には意味を持たない（[tatara調査](../tatara-nnue-transfer.md)）。HalfKP-hm-b8用の仮想行は実装済みである。
+- Stockfishのlc0の評価による付け直しと、段ごとに別のデータを使う学習は、自分より強い評価器も別系統の教師データもないので当てはまらない（[調査](../teacher-generation-strong-engines.md)）。
+- 既存のネットから続けて学ぶ追加学習は、世代のやり直しの方針と衝突する。`--base`は探索用駒価値と尺度だけを読み、毎世代初期化する（[設計書](../../plans/archived/nnue-generation-reset.md)）。
 - Stockfishの本番の更新回数と総局面数は当てはまらない。同じ延べ局面数を1億局面で流すと約6,700周になる（推論）。
 
 ## 未確認の事項
@@ -458,11 +458,11 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 - Stockfishの本番の一意な局面数は確認できなかった。公開文の1,000億超という記述と、`README`の約700 GB、wikiの800 GB超という容量だけがある。したがって周回数は未確定とした。
 - 微調整段の学習率を10分の1にした学習で、再開時に1周期の学習率がどう適用されたかはコードで確かめていない。
 - Sapling、Viridithas、およびBulletOuの公開実験以外の、各ネットのバッチと1 superbatchの更新回数は、既定値からの推論である。明示の記載があるのはSaplingの25.5億局面のネットだけである。
-- Saplingの各ネットを乱数から学び直したか前のネットから続けたかは記載がない。これは[付録](teacher-generation-strong-engines/zero-chess-and-variants.md)と同じ状況である。
+- Saplingの各ネットを乱数から学び直したか前のネットから続けたかは記載がない。これは[付録](../teacher-generation-strong-engines/zero-chess-and-variants.md)と同じ状況である。
 - Fairy-Stockfishの[一覧](https://github.com/fairy-stockfish/fairy-stockfish.github.io/blob/6c726ec48bbff68b09574082e432de78873c4bd1/nnue.markdown)の各ネットを作った局面数と設定は書かれていない。手引きの例と実際のネットが同じかは分からない。
 - Zevra 2の学習器は非公開であり、学習率の予定は確認できなかった。
 - BulletOu-minishogiは、手元の`cc202f3`のブランチとファイル名に小将棋に固有のものが見当たらなかった。小将棋のレシピは確認できなかった。
-- nnue-pytorchの現行の第1層の重みの初期値の行は確かめていない。tataraのPRと[minaseの記録](../measurements/nnue-architecture-revision/nnue-architecture-revision-init-training.md)の記述に依る。
+- nnue-pytorchの現行の第1層の重みの初期値の行は確かめていない。tataraのPRと[minaseの記録](../../measurements/nnue-architecture-revision/nnue-architecture-revision-init-training.md)の記述に依る。
 - tanuki-の2026年の新規学習のλは記事に書かれていない。
 - やねうら王の旧学習器の`nn_batch_size`と更新回数の関係は、削除前の[evaluate_nnue_learner.cpp](https://github.com/yaneurao/YaneuraOu/blob/cc73ac44ad1433463df73fc6c97c06fd27c5d266/source/eval/nnue/evaluate_nnue_learner.cpp#L180-L186)の読み取りまでであり、実際の更新回数は記録がない。
 - 検証損失がごく初期で最良になる現象について、Discordなどの非公開の場の議論は調べていない。
@@ -470,4 +470,4 @@ minaseの過去の記録には、λ<1で[対局の勝敗を覚える](../lessons
 ## ライセンス
 
 本書は式、手順、および短い引用だけを扱う。
-学習器へコードを写す場合の条件は[tatara調査](tatara-nnue-transfer.md)のライセンスの節に従う。
+学習器へコードを写す場合の条件は[tatara調査](../tatara-nnue-transfer.md)のライセンスの節に従う。

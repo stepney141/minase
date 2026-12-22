@@ -305,7 +305,7 @@ Stockfishの開発者が使うDiscordの記録は調べていない。
 
 tanuki-の記事が使った進行度の定義は確かめられなかった。
 tataraとbulletには、進行度や手数による重み付けが見つからなかった。
-nnue-pytorchの間引きは、[学習に使う局面の間引きの調査](position-thinning-prior-art.md)が別の観点で扱っている。
+nnue-pytorchの間引きは、[学習に使う局面の間引きの調査](archived/position-thinning-prior-art.md)が別の観点で扱っている。
 
 ## 見つからなかったもの
 

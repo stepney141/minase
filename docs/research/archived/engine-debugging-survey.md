@@ -1,17 +1,17 @@
 # エンジン開発のデバッグ手法の調査
 
 本書のminaseに関する記述は2026年9月27日時点のものである。
-結論でminaseが持たないとした局面と評価値の表示、置換表の照会、入出力のログ、および探索統計は、同日の[デバッグ機能の整備の設計書](../plans/archived/debugging-tools.md)により、USIの独自コマンド`d`、`eval`、`tt`、起動引数`--io-log`、およびCargoフィーチャ`search-stats`として加わった。
-評価関数は2026年10月12日にNNUEへ替わり、[A型のNNUEは左右鏡映の対で第1層の重みを半幅だけ回して共有する](../adr/archive/share-p-type-mirror-weights-by-half-width-rotation.md)ので、「minaseへの適用の可否」の第3点と異なり、現行の評価は左右鏡映でも変わらない。
+結論でminaseが持たないとした局面と評価値の表示、置換表の照会、入出力のログ、および探索統計は、同日の[デバッグ機能の整備の設計書](../../plans/archived/debugging-tools.md)により、USIの独自コマンド`d`、`eval`、`tt`、起動引数`--io-log`、およびCargoフィーチャ`search-stats`として加わった。
+評価関数は2026年10月12日にNNUEへ替わり、[A型のNNUEは左右鏡映の対で第1層の重みを半幅だけ回して共有する](../../adr/archive/share-p-type-mirror-weights-by-half-width-rotation.md)ので、「minaseへの適用の可否」の第3点と異なり、現行の評価は左右鏡映でも変わらない。
 「PV-MCTS型エンジンのデバッグ」の節と、「minaseへの適用の可否」の第4点および第5点は2026年11月16日に加えたもので、そこでのminaseに関する記述は同日時点のものである。
-2026年11月17日に、[PV-MCTSのデバッグ道具の設計書](../plans/archived/mcts-debugging-tools.md)の起案のためにふかうら王のソースを読み直し、`DebugMessage`の出力についての記述を訂正した。
+2026年11月17日に、[PV-MCTSのデバッグ道具の設計書](../../plans/archived/mcts-debugging-tools.md)の起案のためにふかうら王のソースを読み直し、`DebugMessage`の出力についての記述を訂正した。
 第5点でminaseにないとした3つの道具は、同日に同書により、USIのオプション`VerboseMoveStats`、フィーチャ`invariants`の下の探索木の検査`Tree::validate`、および`--search mcts`で起動したときの`bench`として加わった。
 
 本書は、Chess Programming Wiki（以下CPW）の「Debugging」頁とその関連頁および引用投稿、ならびにStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースを調べ、エンジン開発で使われるデバッグ手法を整理した調査メモである。
 2026年11月16日には、ニューラルネット（以下ネット）で着手の方策と局面の価値を求めるモンテカルロ木探索のエンジンを調べて加えた。
 本書では、この型の探索をPV-MCTSと呼び、ネットを使わないものも含めた総称をMCTSと書く。
 調べたのは、チェスのlc0（Leela Chess Zero）、Monty、およびCeres、囲碁のKataGoとLeela Zero、ならびに将棋のdlshogiとふかうら王のソースと、OpenSpielとAlphaZero.jlの試験、および関連する投稿である。
-[デバッグ機能の整備](../plans/archived/debugging-tools.md)の設計書が方式の根拠として参照し、[デバッグの手引き](../guides/debugging.md)が手法の出典として参照する。
+[デバッグ機能の整備](../../plans/archived/debugging-tools.md)の設計書が方式の根拠として参照し、[デバッグの手引き](../../guides/debugging.md)が手法の出典として参照する。
 αβ探索の部分の調査日は2026年9月27日であり、PV-MCTSの部分の調査日は2026年11月16日である。
 
 ## 結論
@@ -288,7 +288,7 @@ lc0、Ceres、およびふかうら王のbenchは時間で区切る速度の測�
 依存ライブラリ（グローバルアロケータのmimallocなど）はこの宣言の対象外である。
 共有置換表とLazy SMPは原子操作だけで状態を共有するので、自作のコードのデータ競合は言語が排除しており、残る論理的な競合はサニタイザでは見つからない。
 
-第2に、minaseはperftの数値をテストの正しさの基準にしない方針をとり、perftは`bin/perft`の計測とデバッグの道具として残している（[movegen.md](../plans/archived/movegen.md)の9節）。
+第2に、minaseはperftの数値をテストの正しさの基準にしない方針をとり、perftは`bin/perft`の計測とデバッグの道具として残している（[movegen.md](../../plans/archived/movegen.md)の9節）。
 perftの既知値照合は適用せず、divideによる絞り込みだけが使える。
 
 第3に、minaseの評価で成り立つ対称性は「段反転と陣営交換」だけであり、この性質は`crates/minase/src/eval/pst/tests.rs`と`crates/minase/src/eval/pst/features.rs`のテストが、手で置いた局面と初期局面について検査している。
@@ -297,9 +297,9 @@ perftの既知値照合は適用せず、divideによる絞り込みだけが使
 PV-MCTSの手法をminaseの現状と照らすと、さらに次の2点が言える。
 
 第4に、ネットの入出力の照合と探索の単体試験については、先行エンジンと同じ役割のものをminaseがすでに持つ。
-USIの独自コマンド`nn-eval`は固定の288局面の推論結果を書き出し、その結果をPyTorchの出力と照合する（[ネットの出力の照合の手引き](../guides/alphazero-network-check.md)）。
+USIの独自コマンド`nn-eval`は固定の288局面の推論結果を書き出し、その結果をPyTorchの出力と照合する（[ネットの出力の照合の手引き](../../guides/alphazero-network-check.md)）。
 この照合はCPUとTensorRTのFP16をバッチの大きさ1、7、および256で実行するので、KataGoの`testgpuerror`とバッチ化の試験に近い役割を兼ねる。
-`eval`は、MCTSで起動したminaseでは価値と、合法手ごとのlogitおよび事前確率を表示し、KataGoの`kata-raw-nn`やMontyの`policy`にあたる（[USIの独自コマンドと診断コマンド](../guides/usi-commands.md#eval)）。
+`eval`は、MCTSで起動したminaseでは価値と、合法手ごとのlogitおよび事前確率を表示し、KataGoの`kata-raw-nn`やMontyの`policy`にあたる（[USIの独自コマンドと診断コマンド](../../guides/usi-commands.md#eval)）。
 logitは、softmaxで正規化する前の方策の値である。
 MCTSの単体試験（`crates/minase/src/search/mcts/tests.rs`）は、衝突と取消しの後の仮想損失の復元、逆伝播での勝率の反転、および確定した勝敗の伝播の試験を含む。
 同じ試験は、Gumbel AlphaZeroの選択規則を、DeepMindのMCTSの実装であるmctxの参照値とも照合する。
@@ -311,4 +311,4 @@ MCTSの探索器は終了時に`SearchEvent::Finished`だけを送るので（`c
 回帰の検出に試験用の評価器を使う場合、`test-util`フィーチャの評価器（`crates/minase/src/nn/test_util.rs`）は、全ての手のlogitを0にするものと先頭の手のlogitだけを上げるものの2つで、どちらも価値を0.5に固定する。
 このため、lc0の`random`のように局面のハッシュから方策と価値を作る評価器と比べると、通る探索の経路が偏ると考えられる。
 並列化については、MCTSのオプション`Threads`が1だけを受け付けるので、dlshogiのような並列探索での節点の展開の競合は現状では生じない。
-第5点の3つの道具を加える計画は、[PV-MCTSのデバッグ道具の設計書](../plans/archived/mcts-debugging-tools.md)にある。
+第5点の3つの道具を加える計画は、[PV-MCTSのデバッグ道具の設計書](../../plans/archived/mcts-debugging-tools.md)にある。

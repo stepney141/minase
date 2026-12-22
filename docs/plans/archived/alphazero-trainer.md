@@ -64,7 +64,7 @@ RLの各サイクルでは、直前のサイクルまでのネットを、直近
 学習器はPyTorchで書き、学習したネットをONNXへ出力する。
 minaseの学習器`crates/minase-trainer`はRustで書かれ、NNUE、PST、およびFMの学習を評価関数ごとのパイプラインとして持ち、NNUEのGPUカーネルをCUDA C++（NVRTCによる実行時コンパイル）で実装している（[Rust製NNUE学習器](nnue-trainer-rust.md)、[Python学習器の撤去](python-trainer-retirement.md)）。
 ただし、本計画のResNetに必要な畳み込み、バッチ正規化、大域プーリング、およびそれらの逆伝播のカーネルは持たず、これらをNVRTCで独自に実装して検証する作業は本計画の範囲を超える。
-NNUEの学習器がRustで得た速さは疎な入力特徴の収集と逆索引の設計に由来するものであり（[research/nnue-trainer-speed.md](../../research/nnue-trainer-speed.md)）、入力が密なResNetの学習にはそのまま当てはまらない。
+NNUEの学習器がRustで得た速さは疎な入力特徴の収集と逆索引の設計に由来するものであり（[research/archived/nnue-trainer-speed.md](../../research/archived/nnue-trainer-speed.md)）、入力が密なResNetの学習にはそのまま当てはまらない。
 このため、cuDNNを通じてこれらの演算を備えるPyTorchを使う。
 作業機では、撤去前のPythonの学習器がPyTorch 2.13とCUDA 13で動いた実績があり、dlshogiと技巧もPyTorchからONNXまたはTensorRTへ出力する経路を実運用している。
 lczero-trainingはTensorFlowでlc0固有の形式に結びついており、JAXは参照した将棋系の実装に採用例がない。

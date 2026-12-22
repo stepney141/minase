@@ -1,8 +1,8 @@
 # 探索と時間管理の係数の関数形に関する既存実装との比較
 
 本書のminaseに関する記述は2026年10月17日時点のものである。
-本書が示した構造の差は、[探索の関数形の見直しの統括計画](../plans/archived/search-forms.md)の7本のサブタスクで扱い、2026年10月23日までにすべて採用した。
-本書が棄却済みと記したaspiration windowsのfail high時の減深と反対側の端を寄せる形も、[aspiration windowsの幅と窓の移し方の見直しの設計書](../plans/archived/aspiration-window-forms.md)でStockfishの形として採用した。
+本書が示した構造の差は、[探索の関数形の見直しの統括計画](../../plans/archived/search-forms.md)の7本のサブタスクで扱い、2026年10月23日までにすべて採用した。
+本書が棄却済みと記したaspiration windowsのfail high時の減深と反対側の端を寄せる形も、[aspiration windowsの幅と窓の移し方の見直しの設計書](../../plans/archived/aspiration-window-forms.md)でStockfishの形として採用した。
 
 ## 結論
 
@@ -21,7 +21,7 @@ minaseがSPSAで調整する探索と時間管理の係数（`crates/minase/src/
 違いのうち、late move reductionsのhistory補正を段差にしたこと、aspiration windowsで外れた側だけを広げること、correction historyを駒種別の枚数で引いて探索ごとに初期化することは、ADRで意図して選んだ形である。
 ただし、それらの判断の多くはPSTとFMを既定の評価関数としていた時期のもので、STCの到達深さが今より浅い条件で測られている。
 この比較は、2026年10月17日に現行の形のまま探索と時間管理の38係数をNNUEに合わせてSPSAで調整し直したとき、`ReverseFutilityMargin`が開始値428から下限0まで動き、`RazoringMargin1`と`RazoringMargin2`が範囲の上限（razoringが事実上働かない値）の近くまで動いたことを受けて行った。この調整は、後続の関数形の見直しで全係数を調整し直すので、反映せずに中止した。
-形を変える候補は[探索の枝刈りとLMRの関数形の見直し](../plans/archived/search-pruning-forms.md)が扱う。
+形を変える候補は[探索の枝刈りとLMRの関数形の見直し](../../plans/archived/search-pruning-forms.md)が扱う。
 
 ## 調査の範囲
 
@@ -56,7 +56,7 @@ Stockfishの歩兵価値は208（`src/types.h:199`）、YaneuraOuは90（`source
 
 StockfishとYaneuraOuは、reverse futility pruningとrazoringの判定に、補正後の評価を置換表の値で上書きした値を使い、null move pruningを試す条件と減深量には補正後の静的評価を使う（Stockfish `search.cpp:860-865, 1037-1044`、YaneuraOu `yaneuraou-search.cpp:3236`）。
 minaseのreverse futility pruning、razoring、null move、およびimprovingの判定は、補正前の評価を使う（`negamax.rs:24-35, 119-166`）。
-[段階4の診断](../measurements/strength-stage4/strength-stage4-pruning-bench.md)では、reverse futility pruningの深さ別の余裕値が3つの深さとも候補の最小値になっており、共通の余裕値は深さごとの差を測れないまま決まった可能性がある。
+[段階4の診断](../../measurements/strength-stage4/strength-stage4-pruning-bench.md)では、reverse futility pruningの深さ別の余裕値が3つの深さとも候補の最小値になっており、共通の余裕値は深さごとの差を測れないまま決まった可能性がある。
 
 ## late move reductions、aspiration windows、静止探索
 
@@ -69,9 +69,9 @@ minaseのreverse futility pruning、razoring、null move、およびimprovingの
 | delta pruning（`DeltaMargin`） | `stand-pat + 取る駒の価値 + 余裕値 ≤ α`なら読まない。stand-patは補正前の評価（`quiesce.rs:76-97, 144-148`） | 補正後の評価に定数を足した基準を使い、余裕値をSEEの閾値にも入れ、読まない手の値で最善値を更新する。王手になる手、直前の到達升への手、成る手を除く（Stockfish `search.cpp:1794-1843`） | 同型（付随部分に差） | 余裕値は埋まる |
 | 静止探索の手数制限（`QsearchMoveLimit`） | 実際に読んだ捕獲手が4手に達したら残りを読まない（`quiesce.rs:154-169`） | 生成順の位置が2手を超えたら読まない。王手になる手、直前の到達升への手、成る手を例外にし、王手を受けている局面では使わない（Stockfish `search.cpp:1816-1826`） | 適用条件の違い | 埋まらない |
 
-aspiration windowsでfail high時に深さを浅くする方式と反対側の端を寄せる方式は、[ADR](../adr/archive/widen-only-the-failed-side-of-aspiration-windows.md)で棄却済みである（fail high時の減深は、STCで改善を示せない`H0`だった）。
+aspiration windowsでfail high時に深さを浅くする方式と反対側の端を寄せる方式は、[ADR](../../adr/archive/widen-only-the-failed-side-of-aspiration-windows.md)で棄却済みである（fail high時の減深は、STCで改善を示せない`H0`だった）。
 返った値を基準に窓を移す形は、そのADRの代案に含まれていない。
-history補正を連続量にする案は、[late move reductionsのADR](../adr/archive/reduce-lmr-by-log-table-history-steps-and-stockfish-terms.md)が自由度の増加を理由に棄却している。
+history補正を連続量にする案は、[late move reductionsのADR](../../adr/archive/reduce-lmr-by-log-table-history-steps-and-stockfish-terms.md)が自由度の増加を理由に棄却している。
 同じADRは、上限3と段差の補正をSTCの到達深さが5〜6だった時期の判断としている。
 
 ## historyとcorrection history
@@ -84,7 +84,7 @@ history補正を連続量にする案は、[late move reductionsのADR](../adr/a
 | capture history（`CaptureHistoryLimit`、`CaptureHistoryScale`） | 並べ替えで駒価値に最大で歩兵価値の4倍ぶんを加える。静止探索では同じ価値の群の中だけで使う（`capture_history.rs:59-120`、`ordering.rs:232-241`、`quiesce.rs:472-493`） | 並べ替えの点数は`capture history + 7×駒価値`。捕獲手のfutility、SEEの余裕値、およびLMRにも使う（Stockfish `movepick.cpp:225-226`、`search.cpp:1208-1225, 1371-1373`） | 同型（加算）、対応なし（並べ替え以外の用途） | 加算の大きさは範囲を広げれば埋まる。用途は埋まらない |
 | correction history（`CorrectionCap`、`CorrectionWeight`） | 駒種別の枚数の鍵1つで、探索ごとに初期化する。補正はfutility pruningの判定にだけ加える（`correction.rs:31-104`、`negamax.rs:174-184`） | pawn、minor、非pawn、continuationの複数の表の重み付き和を、すべての枝刈り、improving、静止探索に使い、補正量の大きさで余裕値とLMRも変える。表は対局内で持ち越す（Stockfish `search.cpp:95-143, 860-1034, 1353, 1754-1776`、`history.h:152-214`） | 適用条件の違い、依存変数の欠落 | 上限と重みの水準は埋まる。適用先、鍵、寿命は埋まらない |
 
-correction historyを駒種別の枚数で引き、futility pruningにだけ使い、探索ごとに初期化することは、[ADR](../adr/archive/key-correction-history-by-material.md)が診断に基づいて決めた。
+correction historyを駒種別の枚数で引き、futility pruningにだけ使い、探索ごとに初期化することは、[ADR](../../adr/archive/key-correction-history-by-material.md)が診断に基づいて決めた。
 ただし、表の持ち越しを見送った根拠の発動率（STC相当で0.69%）は、補正をfutility pruningにだけ使う前提で測った値であり、補正の適用先を広げれば結論が変わり得る。
 複数の表の補正を足し合わせる形は、同じADRが未測定と記している。
 butterfly historyの学習率が小さいため、minaseでは重力式による忘却がほとんど働かず、根の探索ごとの減衰が忘却の役割をほぼ担っていると推測される。
@@ -101,20 +101,20 @@ butterfly historyの学習率が小さいため、minaseでは重力式による
 | 探索の不安定さによる伸縮（係数なし） | 最善手が4反復続いたら判定を厳しくする二値の短縮だけ（`time.rs:33-65`） | 目安時間に、評価値の下落、最善手の変化回数、最善手の変化からの深さ、最善手のノード占有率の4因子を掛け、両方向に連続で伸縮させる（Stockfish `search.cpp:592-613`、YaneuraOu `yaneuraou-search.cpp:1969-1990`） | 依存変数の欠落 | 埋まらない |
 
 minaseは秒読みのない時計では上限時間で中断した反復の結果を捨てるので（`team.rs:246`、`root.rs:116-118`）、上限時間の倍率は、中断した反復の結果も使うStockfishの倍率と同じ意味の値ではない。
-延長方向の時間配分は、[ADR](../adr/scale-the-soft-limit-by-search-instability-and-keep-the-stable-best-move-rule.md)に記録された二値の延長がSTCで`H0`だった。4因子の積は、[持ち時間の効率的な使用](../plans/archived/time-management-efficiency.md)の第3段階でStockfishの定数に正規化定数0.48を掛けた形で実装した（[事前判定](../measurements/time-management-efficiency/time-management-efficiency-stage3-bench.md)）。ただし、途中結果の採用と予算の再定義を積んだ再構成の一部としてSTCで`H0`となったものであり、単独では測っていない。続く分解測定は、負けの原因を途中結果の採用と予算の再定義に絞っている。
+延長方向の時間配分は、[ADR](../../adr/scale-the-soft-limit-by-search-instability-and-keep-the-stable-best-move-rule.md)に記録された二値の延長がSTCで`H0`だった。4因子の積は、[持ち時間の効率的な使用](../../plans/archived/time-management-efficiency.md)の第3段階でStockfishの定数に正規化定数0.48を掛けた形で実装した（[事前判定](../../measurements/time-management-efficiency/time-management-efficiency-stage3-bench.md)）。ただし、途中結果の採用と予算の再定義を積んだ再構成の一部としてSTCで`H0`となったものであり、単独では測っていない。続く分解測定は、負けの原因を途中結果の採用と予算の再定義に絞っている。
 Stockfishは相手との持ち時間の差でも目安時間を下げるが（`src/timeman.cpp:151-156`）、minaseの時計の入力には相手の残り時間がない（`crates/minase/src/search/limits.rs:145-155`）。
 
 ## 候補の扱い
 
-構造の差のうち、[探索の枝刈りとLMRの関数形の見直し](../plans/archived/search-pruning-forms.md)が扱うのは、reverse futility pruningの形と深さの上限、補正後の評価の適用先、late move pruningのimprovingの項、およびlate move reductionsの定数項、improving、PVノード、上限である。
+構造の差のうち、[探索の枝刈りとLMRの関数形の見直し](../../plans/archived/search-pruning-forms.md)が扱うのは、reverse futility pruningの形と深さの上限、補正後の評価の適用先、late move pruningのimprovingの項、およびlate move reductionsの定数項、improving、PVノード、上限である。
 これらは、新しい係数の開始値を現行と同じ挙動になる値に設定できるので、形だけを変えたコミットを探索ノード数の一致で検証できる。
 残りの差は、次の6本の設計書がこの順の連鎖として扱う。順序は提案であり、各設計書は1つ前の設計書の完了後のmasterを起点とする。
-[浅い前向き枝刈りの深さと対象の拡張](../plans/archived/shallow-pruning-extensions.md)は、futility pruning、late move pruning、SEEによる枝刈り、およびrazoringの深さの上限、捕獲手のfutility pruningと静かな手のSEEによる枝刈り、SEEの余裕値のcapture historyの項、null moveを試す条件、およびreverse futility pruningの返り値を扱う。
-[historyの更新量の形とcontinuation history](../plans/archived/history-forms.md)は、butterfly historyの更新量と更新の条件、continuation history、LMRのhistory補正の連続化、およびLMRの捕獲手とkiller手への拡張を扱う。
-[correction historyの表の追加と持ち越し](../plans/archived/correction-history-tables.md)は、駒配置を鍵にした表、continuation correction history、表の持ち越し、および補正量の余裕値とLMRへの利用を扱う。
-[静止探索の補正と枝刈りの形](../plans/archived/qsearch-forms.md)は、stand-patへの補正、delta pruningの余裕値のSEEへの利用、手数の数え方、および取り返しの例外を扱う。
-[aspiration windowsの幅と窓の移し方](../plans/archived/aspiration-window-forms.md)は、初期の幅、窓の中心、窓を使い始める深さ、および外れたときの窓の移し方を扱う。
-[探索の不安定さに応じた持ち時間の伸縮](../plans/archived/time-instability-scaling.md)は、評価値の下落、最善手の安定と変化、最善手のノード占有率、および相手との持ち時間の差による目安時間の伸縮を扱う。
+[浅い前向き枝刈りの深さと対象の拡張](../../plans/archived/shallow-pruning-extensions.md)は、futility pruning、late move pruning、SEEによる枝刈り、およびrazoringの深さの上限、捕獲手のfutility pruningと静かな手のSEEによる枝刈り、SEEの余裕値のcapture historyの項、null moveを試す条件、およびreverse futility pruningの返り値を扱う。
+[historyの更新量の形とcontinuation history](../../plans/archived/history-forms.md)は、butterfly historyの更新量と更新の条件、continuation history、LMRのhistory補正の連続化、およびLMRの捕獲手とkiller手への拡張を扱う。
+[correction historyの表の追加と持ち越し](../../plans/archived/correction-history-tables.md)は、駒配置を鍵にした表、continuation correction history、表の持ち越し、および補正量の余裕値とLMRへの利用を扱う。
+[静止探索の補正と枝刈りの形](../../plans/archived/qsearch-forms.md)は、stand-patへの補正、delta pruningの余裕値のSEEへの利用、手数の数え方、および取り返しの例外を扱う。
+[aspiration windowsの幅と窓の移し方](../../plans/archived/aspiration-window-forms.md)は、初期の幅、窓の中心、窓を使い始める深さ、および外れたときの窓の移し方を扱う。
+[探索の不安定さに応じた持ち時間の伸縮](../../plans/archived/time-instability-scaling.md)は、評価値の下落、最善手の安定と変化、最善手のノード占有率、および相手との持ち時間の差による目安時間の伸縮を扱う。
 王駒に相手の利きが届くノードを枝刈りから除く条件は、関数形の差ではなく中将棋の規則から来る判断なので、どの設計書でも変えない。
 
 ## 参考資料

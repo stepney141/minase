@@ -1,8 +1,8 @@
 # 評価値を勝率へ換算する尺度Kの決め方に関する既存実装の調査
 
 本書のminaseに関する記述は2026年10月15日時点のものである。
-本書が設計書で決めるとして残した教師の尺度の扱いは、2026年10月16日に[勝率尺度を重みファイルの1定数とし、教師の勝率尺度は較正コマンドで求めて学習の引数で与える](../adr/archive/hold-cp-per-logit-in-the-weight-header-and-pass-the-teacher-scale-explicitly.md)で決まり、本書の出力Kは勝率尺度、教師Kは教師の勝率尺度と呼ぶことになった。
-教師の勝率尺度は学習ごとの推定と較正ファイルのどちらでも与えられ、[NNUEの標準レシピv1を対局で決め、v0から世代反復をやり直す設計書](../plans/archived/nnue-standard-recipe.md)では学習ごとの推定を使う。
+本書が設計書で決めるとして残した教師の尺度の扱いは、2026年10月16日に[勝率尺度を重みファイルの1定数とし、教師の勝率尺度は較正コマンドで求めて学習の引数で与える](../../adr/archive/hold-cp-per-logit-in-the-weight-header-and-pass-the-teacher-scale-explicitly.md)で決まり、本書の出力Kは勝率尺度、教師Kは教師の勝率尺度と呼ぶことになった。
+教師の勝率尺度は学習ごとの推定と較正ファイルのどちらでも与えられ、[NNUEの標準レシピv1を対局で決め、v0から世代反復をやり直す設計書](../../plans/archived/nnue-standard-recipe.md)では学習ごとの推定を使う。
 
 2026年10月15日に、チェスと将棋のエンジンおよび学習器の公開ソースと開発者の説明を確認した。
 対象は、評価値（センチポーン）を `sigmoid(v / K)` で勝率へ換算するときの尺度Kが、手で決めた定数か、データから推定した値か、最適化によって更新される学習対象のパラメータかという点である。
@@ -19,7 +19,7 @@ minaseの学習器は、教師の探索値を勝率へ換算する尺度（教�
 3. 実行ごとにデータから推定する値。Etherealのチューナーと、dlshogiの `--use_evalfix` がこれに当たる。いずれも学習の前に1回推定し、学習中は固定する。
 
 minaseの教師Kは3番目の型であり、分類ごとに推定する点でdlshogiの `--use_evalfix`（教師ファイルごとに推定）に最も近い。
-一方、ネットの出力をセンチポーンへ換算する出力Kは、[ADR](../adr/archive/fix-the-output-k-of-trained-weights.md)により2026年9月14日から1072.65の定数である。
+一方、ネットの出力をセンチポーンへ換算する出力Kは、[ADR](../../adr/archive/fix-the-output-k-of-trained-weights.md)により2026年9月14日から1072.65の定数である。
 主流の慣行は定数であり、実行ごとに推定すると、教師値の基準が訓練集合の分割や間引きの違いに左右される。
 一方、minaseの教師データは世代や探索ノード数の異なる複数の生成器に由来し、記録された教師Kは分類間で758から1218まで開きがあるので、単一の定数で一律に換算すると一部の分類の教師値の尺度が歪む。
 両方の要請を両立させる運用は「分類を作った時点で1回推定し、その値をデータの由来とともに記録し、以後は定数として学習器に与える」ことであり、これはTexel法の原著者の実践とdlshogiの既定と同じ型である。
@@ -30,10 +30,10 @@ minaseの教師Kは3番目の型であり、分類ごとに推定する点でdls
 minaseのKは2つある。
 将棋の600系統のponanza定数は、この2つの役割を1つの定数で兼ねたものに当たる（後述）。
 
-- 出力Kは、ネットの出力（勝率のロジット）をセンチポーンへ換算する尺度である。学習の初期値として与えた重みファイルのヘッダの値を使い、データから推定し直さない（[ADR](../adr/archive/fix-the-output-k-of-trained-weights.md)）。
+- 出力Kは、ネットの出力（勝率のロジット）をセンチポーンへ換算する尺度である。学習の初期値として与えた重みファイルのヘッダの値を使い、データから推定し直さない（[ADR](../../adr/archive/fix-the-output-k-of-trained-weights.md)）。
 - 教師Kは、教師の探索値を勝率へ換算する尺度である。教師の分類ごとに、訓練集合の探索値から終局結果を予測する二値交差エントロピーを黄金分割探索で最小化して求める（`crates/minase-trainer/src/data/teacher.rs` の `estimate_k`、分類ごとの呼び出しは `crates/minase-trainer/src/data/mnsd.rs` の `estimate_teacher_ks`）。推定は学習の前に1回行い、勾配計算の対象には含まれない。
 
-記録された教師Kは次のとおりである（単位はセンチポーン/ロジット、[先読み教師の診断](../measurements/lookahead-teacher/lookahead-teacher-diag.md)、[世代3の学習](../measurements/pst-gen3/pst-gen3-training.md)、[形式統一の照合](../measurements/file-format-consolidation/file-format-consolidation-equivalence.md)）。
+記録された教師Kは次のとおりである（単位はセンチポーン/ロジット、[先読み教師の診断](../../measurements/lookahead-teacher/lookahead-teacher-diag.md)、[世代3の学習](../../measurements/pst-gen3/pst-gen3-training.md)、[形式統一の照合](../../measurements/file-format-consolidation/file-format-consolidation-equivalence.md)）。
 
 | 教師の分類 | 探索値のK | 先読み教師のK |
 |---|---:|---:|
@@ -46,9 +46,9 @@ minaseのKは2つある。
 世代0から世代3は1局面10万ノードの教師である。
 世代1だけが大きいのは、当時は出力Kも学習ごとに再推定しており、世代1のネットの評価値の目盛りが広がっていたためである。
 2万ノードの教師のKが10万ノードの教師より大きいのは、浅い探索値ほど終局結果との対応が弱いことを示し、dlshogiの作者が述べる「読みの深さによって変わる」と合う。
-分類ごとに推定する仕組みは、この目盛りの違いを教師側で吸収するために導入された（[教師データの分類のADR](../adr/archive/classify-teacher-data-by-provenance-files.md)）。
+分類ごとに推定する仕組みは、この目盛りの違いを教師側で吸収するために導入された（[教師データの分類のADR](../../adr/archive/classify-teacher-data-by-provenance-files.md)）。
 学習ごとの再推定に伴う制約は、他の設計書にも現れている。
-[学習率スケジュールの設計書](../plans/archived/nnue-lr-schedule.md)は、間引きの影響だけを比較できるようにするため、間引く前の訓練集合全体から教師Kを推定する規定を置き、[out-of-coreシャッフルの設計書](../plans/archived/out-of-core-shuffle.md)は、bucket数によらず教師Kをビット単位で一致させる条件を課している。
+[学習率スケジュールの設計書](../../plans/archived/nnue-lr-schedule.md)は、間引きの影響だけを比較できるようにするため、間引く前の訓練集合全体から教師Kを推定する規定を置き、[out-of-coreシャッフルの設計書](../../plans/archived/out-of-core-shuffle.md)は、bucket数によらず教師Kをビット単位で一致させる条件を課している。
 
 ## 比較表
 

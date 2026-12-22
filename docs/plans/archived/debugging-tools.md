@@ -3,7 +3,7 @@
 ## 先に読む要約
 
 本マイルストーンは、minaseの不具合を見つけて原因の箇所まで絞り込む道具のうち、先行エンジンが持ちminaseに欠けているものを追加する。
-道具の選定は、Chess Programming Wiki（以下CPW）の「Debugging」頁と関連資料、およびStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースを調べた[調査メモ](../../research/engine-debugging-survey.md)に基づく。
+道具の選定は、Chess Programming Wiki（以下CPW）の「Debugging」頁と関連資料、およびStockfish、YaneuraOu、Fairy-Stockfish、HaChuのソースを調べた[調査メモ](../../research/archived/engine-debugging-survey.md)に基づく。
 追加する道具は次の4種類である。
 
 1. **表示コマンド**：USIの独自コマンド`d`、`eval`、`tt`で、現局面、評価値の内訳、置換表の項目を表示する。`d`が出力する局面を`bin/perft`へそのまま渡せるようにする。
@@ -65,7 +65,7 @@ minaseの開発者（人間とエージェント）が、合法手生成、探�
 **表示はUSIの独自コマンドに置く**：局面、評価値、置換表の表示は、USIエンジンとして起動したminaseへ`position`に続けて送るコマンドにする。
 置換表は探索が終わった後も`UsiProtocol`が保持しているので、同じプロセスで`go`の後に局面を進めながら照会できる。
 別の実行ファイルにすると、探索を実行したプロセスの置換表を照会できない。
-YaneuraOuとStockfishも`d`と`eval`を同じ層に置いている（[調査メモ](../../research/engine-debugging-survey.md)）。
+YaneuraOuとStockfishも`d`と`eval`を同じ層に置いている（[調査メモ](../../research/archived/engine-debugging-survey.md)）。
 
 **`eval`と`tt`の各行は`info string`で始める**：USIのクライアントは`info string`の行を注釈として扱うので、開発用GUIや対局ハーネスが誤ってこの出力を受け取っても、状態機械が乱れない。
 minaseはlishogiのBotブリッジや開発用GUIなど複数のクライアントに接続されるので、安全側を採る。
@@ -293,6 +293,6 @@ minaseの置換表の項目は2語16バイトの固定形式であり（[lazy-sm
 
 ## 参考資料
 
-- [エンジン開発のデバッグ手法の調査](../../research/engine-debugging-survey.md)
+- [エンジン開発のデバッグ手法の調査](../../research/archived/engine-debugging-survey.md)
 - [Chess Programming Wiki「Debugging」](https://www.chessprogramming.org/Debugging)
 - [Chess Programming Wiki「Search Statistics」](https://www.chessprogramming.org/Search_Statistics)

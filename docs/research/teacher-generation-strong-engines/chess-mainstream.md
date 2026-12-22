@@ -5,7 +5,7 @@
 ここでは、チェスの主流エンジンであるStockfishとLeela Chess Zero（以下lc0）が、評価関数の教師データをどう生成してきたかを一次資料で調べた結果である。
 特に、自分の評価関数で作った教師から次の評価関数を学ぶ反復の中で、評価の誤りや偏りが強化されるのをどの仕組みで防いでいるかに重点を置いた。
 参照日は2026年10月25日であり、調べた版は末尾の表にまとめた。
-探索値と対局結果の混合比λとlc0の学習アルゴリズムの概要は、minaseのリポジトリの`docs/research/chess-evaluation-targets.md`と`docs/research/alphazero-prior-art.md`で扱われているので、本書では繰り返さずに参照する。
+探索値と対局結果の混合比λとlc0の学習アルゴリズムの概要は、minaseのリポジトリの`docs/research/archived/chess-evaluation-targets.md`と`docs/research/alphazero-prior-art.md`で扱われているので、本書では繰り返さずに参照する。
 NNUE（efficiently updatable neural network）は着手ごとに第1層を差分更新できる小さなニューラルネットであり、WDLは勝ち・引き分け・負けの3分類を指す。
 
 ## 結論
@@ -152,7 +152,7 @@ pを計算する勝率モデルは、fishtestの長時間対局の統計に当�
 2022年2月の採用コミットは、「we now use lambda=1.0 instead of lambda=0.8 (previous nets), because tests show that WDL-skipping introduced by vondele performs better with lambda=1.0」と記す（[cb9c2594](https://github.com/official-stockfish/Stockfish/commit/cb9c2594fcedc881ae8f8bfbfdf130cf89840e4c)）。
 対局結果を教師値へ混ぜるのではなく、結果と矛盾する教師を捨てるために使うという使い分けであり、既存の調査が扱ったλの値とは別の結果の使い方である。
 その後の採用ネットは再び結果を混ぜる設定を使っており、2022年5月以降はλを学習中に1.0から0.75や0.7へ下げる設定とWDL選別を併用した（[c079acc2](https://github.com/official-stockfish/Stockfish/commit/c079acc26f93acc2eda08c7218c60559854f52f0)）。
-現行のレシピもWDL選別を無効にしておらず、λの扱いはminaseの`docs/research/chess-evaluation-targets.md`のとおりである。
+現行のレシピもWDL選別を無効にしておらず、λの扱いはminaseの`docs/research/archived/chess-evaluation-targets.md`のとおりである。
 
 WDL選別は、外部のデータが持つ偏りへの対策にも使われた。
 2023年12月の採用コミットは、選別を強めた理由として、Stockfishが終盤の評価の誤りで指し損なうという報告が繰り返し寄せられたことを挙げ、その原因がlc0の終盤の弱さが教師データに反映されたことにある可能性を述べる（[f12035c8](https://github.com/official-stockfish/Stockfish/commit/f12035c88c58a5fd568d26cde9868f73a8d7b839)）。
@@ -293,7 +293,7 @@ lc0のwikiは、KLDによる打ち切りを「This allows selfplay to spend more
 
 ### 価値の目標と付け直し
 
-lc0の方策の目標は探索の訪問分布、価値の目標は対局結果と探索後の評価を`q_ratio`で混ぜたものであり、その式と既定値はminaseの`docs/research/chess-evaluation-targets.md`にある。
+lc0の方策の目標は探索の訪問分布、価値の目標は対局結果と探索後の評価を`q_ratio`で混ぜたものであり、その式と既定値はminaseの`docs/research/archived/chess-evaluation-targets.md`にある。
 `q_ratio`を導入したtest52は、test51とおおむね同じ強さだったと報告されている。
 
 対局結果の目標は、学習の前にrescorerで2種類の付け直しを受ける。

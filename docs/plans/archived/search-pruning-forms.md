@@ -3,7 +3,7 @@
 ## 先に読む要約
 
 本書は、探索の前向き枝刈り（読む価値が低いと見込んだ手やノードを読まずに済ませる枝刈り）と減深の式を、チェスのStockfishの形へ寄せ、現行のmasterより強くなるかを確かめる。
-[係数の関数形の比較](../../research/search-coefficient-forms-prior-art.md)によれば、minaseの探索の係数の多くはStockfishや将棋のYaneuraOu（やねうら王）と違う形で使われている。
+[係数の関数形の比較](../../research/archived/search-coefficient-forms-prior-art.md)によれば、minaseの探索の係数の多くはStockfishや将棋のYaneuraOu（やねうら王）と違う形で使われている。
 その差は、係数の値をSPSA（simultaneous perturbation stochastic approximation、全係数を同時に少しずらした2つの設定を対局させて係数を動かす調整法）で選び直しても埋まらない。
 2026年10月17日の利用者の決定により、Stockfishにある項目は入れ、式の形や値はStockfishに合わせ、係数はStockfishの値を換算した値から始める。
 中将棋の診断や測定で決めたminaseの既存の仕組みは残し、Stockfishの仕組みを並べて足す。
@@ -123,7 +123,7 @@ reverse futility pruningの余裕値の補正量の項はF1が持ち、[correcti
 | 検証の方法 | 2026年10月17日の利用者の決定により、探索を変えない移行の3コミットだけは、`minase dev bench`の全15局面を深さ3、5、7で探索して、探索ノード数、評価値、および最善手が直前のコミットと一致することを確かめる。探索を変えるコミットでは、同じbenchの探索ノード数の直前のコミットからの変化を記録する。開始値で現行と同じ探索になることは求めない。 |
 | cutNodeとallNodeの区別（F0） | 2026年10月17日の利用者の決定により、探索の再帰でcutNodeを受け渡し、Stockfishの受け渡しの規則に従う。F0は区別を受け渡すだけで、F0のコミットではどの判定も区別を使わないので、探索ノード数の一致で検証できる。Stockfishは`search`のテンプレート引数でPVノードを区別するが、minaseは窓の幅で区別する。このため、窓の幅が1になったPVノードを、StockfishはPVノードのまま扱って先頭の子をPVノードとして読み、minaseは零窓のノードとして扱って子に零窓の規則を当てる。この差は起こる頻度が低いので、規則を変えて合わせることはしない。 |
 | SPSAの対象 | 起点の調整対象の38係数（`FmScale`を除く）から廃する`ReverseFutilityMargin`を除き、新しい31係数を加えた68係数とする。新しい係数だけを調整する案は、既存の係数との相互作用を検証の外に置くので採らない（先例のADRと同じ理由）。時間管理の6係数を含めるので、本番の前に時間切れの事前確認を行う。 |
-| SPSAの設定 | [SPSAの手引き](../../guides/spsa.md)の既定の設定を流用する。3,750反復、1反復8ペアの計30,000ペアを、調整機で行う。持ち時間は測定機の10秒＋0.1秒を[統括計画](search-forms.md#持ち時間の換算)の方式で換算した値、同時対局数は[統括計画](search-forms.md#同時対局数とメモリ)が調整機ごとに決める数とする。最後の反復の摂動幅`c_end`は範囲の1/6、最後の反復の学習率`r_end`は0.002である。30,000ペアは候補を1つ作るための予算であり、最終値を最適値とは呼ばない。総ペア数は、[利得と規模のADR](../../adr/decay-spsa-gains-over-30000-pair-sessions.md)が定める標準の30,000ペアである。30,000ペアで68係数を十分に調整できるかは未検証であり、不採用はこの予算と設定で改善を示さなかったことを意味する。予算を変える場合は開始前に決め、途中で延長しない（[反復予算の調査](../../research/spsa-iteration-budget.md)）。 |
+| SPSAの設定 | [SPSAの手引き](../../guides/spsa.md)の既定の設定を流用する。3,750反復、1反復8ペアの計30,000ペアを、調整機で行う。持ち時間は測定機の10秒＋0.1秒を[統括計画](search-forms.md#持ち時間の換算)の方式で換算した値、同時対局数は[統括計画](search-forms.md#同時対局数とメモリ)が調整機ごとに決める数とする。最後の反復の摂動幅`c_end`は範囲の1/6、最後の反復の学習率`r_end`は0.002である。30,000ペアは候補を1つ作るための予算であり、最終値を最適値とは呼ばない。総ペア数は、[利得と規模のADR](../../adr/decay-spsa-gains-over-30000-pair-sessions.md)が定める標準の30,000ペアである。30,000ペアで68係数を十分に調整できるかは未検証であり、不採用はこの予算と設定で改善を示さなかったことを意味する。予算を変える場合は開始前に決め、途中で延長しない（[反復予算の調査](../../research/archived/spsa-iteration-budget.md)）。 |
 | reverse futility pruningの余裕値の形（F1） | 2026年10月17日の利用者の決定により、Stockfishの`mult × depth − (2789 × improving + 335 × opponentWorsening) × mult/1024 + std::abs(correctionValue)/198435`と`mult = min(45 + 4 × depth, 85) − 20 × [置換表にない]`の形（`src/search.cpp:1025-1030`）を、歩兵価値で換算した係数で表す。`mult`の定数は評価値の単位なので歩兵価値に対する百分率へ換算する。improvingとopponentWorseningの項は`mult`の倍数なので、`mult`に対する百分率へ換算する。補正量の項は、`correctionValue`を131072で割ったものが評価値の補正量なので（`src/search.cpp:116-117`）、補正量の絶対値に対する百分率66（131072/198435）へ換算する。`mult`の上限85は上限なので、歩兵価値の41%に固定する。深さの傾き4/208は1.92%を2%に丸めるので約4%ずれるが、SPSAで調整するので許容する。 |
 | reverse futility pruningの条件（F1） | 2026年10月17日の利用者の決定により、Stockfishの条件（`src/search.cpp:1022-1023`）に合わせる。「判定用の評価値 ≥ β」を独立の条件として持つ。余裕値はimprovingの項で負になり得るので、この条件がないとβ未満の値を返して打ち切ることになる。ttPvでないノードに限り、置換表の手がないか、置換表の手が捕獲手であるノードに限る。深さの上限はStockfishの`depth < (seekMate ? 6 : 19)`と同じく、残り深さ18以下、詰みを探す局面では5以下に固定する。Stockfishはこの値を詰みの発見のために調整しない値としている（`src/search.cpp:1021`）。αとβが詰み帯と専用の帯の外であること、および王駒に利きが届かないことという現行の条件は残す。前者はStockfishの`!is_loss(beta) && !is_win(eval)`に当たる。返り値は判定用の評価値とし、βとの混合はshallow-pruning-extensions.mdが加える。 |
 | ttPvの導入（F1の準備） | 2026年10月17日の利用者の決定（Stockfishにある項目は入れる）により、置換表のエントリにPVの印を加え、F1とF4で使う。印は、エントリの2つの64ビット値のうち`critical`の予約領域（58〜63ビット）の1ビットに置くので、エントリの大きさ16バイトは変わらない。置換表へ保存する3か所（`negamax.rs`、`root.rs`、`quiesce.rs`）に印を渡し、手数ごとのttPvを探索器に持つ。印の付け方はStockfishに従う（`src/search.cpp:842, 1651-1652, 1657, 1741, 1908`）。印を読む判定はF1とF4だけなので、印を記録するコミットは探索を変えず、探索ノード数の一致で検証する。 |
@@ -539,7 +539,7 @@ LTCの判定保留は、手引きのとおり`--resume`と`--target-pairs`で延
 
 ## 参考資料
 
-- [探索と時間管理の係数の関数形に関する既存実装との比較](../../research/search-coefficient-forms-prior-art.md)。
+- [探索と時間管理の係数の関数形に関する既存実装との比較](../../research/archived/search-coefficient-forms-prior-art.md)。
 - Stockfish（コミット5c4cef0b）の`src/search.cpp`。LMRの表は80〜82行、補正の値は95〜118行と832行、反復の初期化は309行、`seekMate`は394〜395行、根の呼び出しは412行、cutNodeとallNodeの定義は742〜766行、ttPvは842行と1651〜1657行、静的評価と判定用の評価値は846〜870行、improvingとopponentWorseningは883〜884行、置換表の打ち切りは894〜934行、razoringは1017〜1018行、reverse futility pruningは1020〜1033行、null moveは1045〜1048行、improvingの更新は1080行、IIRは1085行、late move pruningは1199行、LMRは1183〜1192行、1345〜1420行、および1917〜1920行、LMRをしない手の減深は1428〜1436行、前の反復の主変化を辿るノードは791〜794行、子への受け渡しは1395〜1455行、子のβ打ち切り数は829行と1562行、静止探索のPVの印は1741行と1908行。歩兵価値208は`src/types.h:199`。
 - YaneuraOu（コミットc1b80eaa）の`source/engine/yaneuraou-engine/yaneuraou-search.cpp`。LMRの表は2169行、reverse futility pruningは3217〜3227行、late move pruningは3593行、LMRは3573〜3574行、3879〜3941行、3978〜4000行、4017〜4029行、および5148〜5151行。歩兵価値90は`source/evaluate.h:78`。
 - [不採用だった探索部の改良の再調整](search-revival-spsa.md)と[一括採用のADR](../../adr/adopt-revived-search-items-as-a-bundle.md)。

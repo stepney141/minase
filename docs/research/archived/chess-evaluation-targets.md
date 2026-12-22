@@ -1,9 +1,9 @@
 # チェス評価関数の教師と混合比
 
 本書のminaseに関する記述は2026年9月22日時点のものである。
-評価関数は2026年10月12日に[探索が使う評価関数をNNUEの1つにし、PSTとFMのコードは比較用に残す](../adr/archive/use-nnue-as-the-only-search-evaluation.md)でNNUEへ置き換わった。
-NNUEは[NNUEは先読みを使わない探索値だけの教師と二値交差エントロピーで学ぶ](../adr/archive/train-the-nnue-on-search-value-teachers-without-lookahead.md)のとおりλ=1.0で学ぶので、本書が扱う教師の混合比75:25は、[PST全体を学び直すときは、教師の混合比を0.75に保つ](../adr/keep-the-mixing-ratio-at-0-75-for-pst-retraining.md)が定めるPSTの再学習にだけ残る。
-2026年11月5日には、世代反復の第1世代をλ=0.75で学んだNNUEが第0世代の手書きの評価関数v0に`H0`となり、同じ教師をλ=1.0で学んだNNUEは`H1`だった（[世代反復の第1世代と第0世代のSTC](../measurements/nnue-generation-reset/nnue-generation-reset-gen1-stc.md)）。
+評価関数は2026年10月12日に[探索が使う評価関数をNNUEの1つにし、PSTとFMのコードは比較用に残す](../../adr/archive/use-nnue-as-the-only-search-evaluation.md)でNNUEへ置き換わった。
+NNUEは[NNUEは先読みを使わない探索値だけの教師と二値交差エントロピーで学ぶ](../../adr/archive/train-the-nnue-on-search-value-teachers-without-lookahead.md)のとおりλ=1.0で学ぶので、本書が扱う教師の混合比75:25は、[PST全体を学び直すときは、教師の混合比を0.75に保つ](../../adr/keep-the-mixing-ratio-at-0-75-for-pst-retraining.md)が定めるPSTの再学習にだけ残る。
+2026年11月5日には、世代反復の第1世代をλ=0.75で学んだNNUEが第0世代の手書きの評価関数v0に`H0`となり、同じ教師をλ=1.0で学んだNNUEは`H1`だった（[世代反復の第1世代と第0世代のSTC](../../measurements/nnue-generation-reset/nnue-generation-reset-gen1-stc.md)）。
 
 2026年9月22日に、公開コード、開発者の説明、および採用ネットの学習記録を確認した。
 対象は、minaseの「探索値75%と対局結果25%」に対応する教師の作り方であり、学習器の既定値、実際の学習設定、および混合比を変えた比較を区別する。
@@ -178,7 +178,7 @@ Stockfishの公式資料は、この手順と、得た係数を改めて対局�
 Viridithasの実験は、学習基点と追加学習量をそろえ、独立した対局で比率を比べる具体例になる。
 
 Stockfishの係数を移す前には、教師の由来の違いも考慮する必要がある。
-minaseの[段階9の分析](../plans/archived/strength-stage9.md#目的)は、教師の探索値にも王の危険を捉えない問題があると述べる。
+minaseの[段階9の分析](../../plans/archived/strength-stage9.md#目的)は、教師の探索値にも王の危険を捉えない問題があると述べる。
 別の大きなネットの評価で教師を付け直すStockfishの条件はこれと異なるため、同じ75%でも、継承する情報の質は同じとは限らない。
 これは比率の変更だけでminaseの問題が解けるという結論でもなく、比率と教師の質を別々に確認すべきだという含意である。
 

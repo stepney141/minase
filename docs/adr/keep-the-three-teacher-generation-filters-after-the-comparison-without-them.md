@@ -14,7 +14,7 @@ NNUEの教師の生成器は、2026年11月14日の[ADR](exclude-checks-screen-o
 世代反復の第3世代のネットは、この3つの処理で生成した教師から学んだネットであり、v3系のminaseが使う。
 v3系のminaseは、外部の中将棋エンジンHaChuとの対局で、駒得差（歩兵1枚を100とした盤上の駒価値の差）が+1,500に達してからHaChuが投了するまでの手数（以下、寄せの手数）がv2.6.0より長かった（[調査報告](../audits/mating-speed-against-hachu-2026-11-25.md)）。
 打ち切った対局では勝勢が決まった後の局面が教師に入らないので、3つの処理がその原因である可能性があった。
-先行するエンジンでも、打ち切りの扱いは分かれている（[先行調査](../research/teacher-generation-filters-prior-art.md)）。
+先行するエンジンでも、打ち切りの扱いは分かれている（[先行調査](../research/archived/teacher-generation-filters-prior-art.md)）。
 
 そこで、[設計書](../plans/archived/nnue-teacher-without-adjudication.md)の作業では、第3世代の教師を生成したときと同じ第2世代のネットとシードを使い、3つの処理だけを外して教師ファイル129本を生成した（[生成の記録](../measurements/nnue-teacher-without-adjudication/nnue-teacher-without-adjudication-generation.md)）。
 その教師から、第3世代と同じ標準レシピv4（シード1）で候補のネットを学び（[学習の記録](../measurements/nnue-teacher-without-adjudication/nnue-teacher-without-adjudication-candidate-training.md)）、第3世代のネットと2つの比較で比べた。

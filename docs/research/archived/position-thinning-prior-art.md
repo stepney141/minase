@@ -5,7 +5,7 @@
 本書は、将棋とチェスのエンジン、学習器、および論文が、対局の棋譜から学習の局面を採るときに局面を間引いているかを一次資料で調べた調査メモである。
 調査の動機は、中将棋エンジンminaseの評価関数NNUE（差分更新可能なニューラルネットワーク）の教師データで、同じ対局の局面どうしの相関が強かったことにある。
 教師データは、自己対局の局面に探索値と対局結果を付けた学習データであり、以下では単に教師と呼ぶ。
-探索値を勝率に換算して対局内の平均を引いた値の相関係数は、1手離れた局面で0.989、32手離れた局面で0.816だった（[測定記録](../measurements/adhoc/tatara-p-generalization.md)）。
+探索値を勝率に換算して対局内の平均を引いた値の相関係数は、1手離れた局面で0.989、32手離れた局面で0.816だった（[測定記録](../../measurements/adhoc/tatara-p-generalization.md)）。
 同じ記録では、訓練局面数と更新回数を揃えたとき、14,048局から疎に採ったモデルが3,425局から密に採ったモデルに対して+205.6 Eloだった。
 本書は、この対策の候補である局面の間引きについて、先行例の方式、作者が述べる理由、および効果の測定値を集める。
 調査日は2026年11月20日である。
@@ -25,7 +25,7 @@
 調査は、将棋、チェスのNNUEとAlphaZero型、およびNNUE以前のチェスと論文の3つに分けて行い、ソースコードはコミットを固定したURLで、文章は作者本人の投稿、wiki、または論文で確かめた。
 表の「再照合」の列に「済」とある項目は、調査の後に別の手順で原文を取得し直し、引用した字句と数値が原文にあることを確かめたものである。
 「未」の項目は、調査の時点で原文を開いて確かめたが、取得し直していない。
-既存の調査メモが扱った実装は、[学習レシピの比較](nnue-training-recipes.md)の「局面の間引き」の節と[AlphaZero型の学習の局面の選び方](alphazero-training-sample-selection.md)にあり、本書は新しく分かった事実と測定値を中心に書く。
+既存の調査メモが扱った実装は、[学習レシピの比較](nnue-training-recipes.md)の「局面の間引き」の節と[AlphaZero型の学習の局面の選び方](../alphazero-training-sample-selection.md)にあり、本書は新しく分かった事実と測定値を中心に書く。
 
 ## 結論
 
@@ -64,7 +64,7 @@ Rはレーティングの差、nEloは引き分けの多さによらず比べら
 | 将棋版のnnue-pytorch（nodchip） | 学習時の読み飛ばしは使われていない | `--random-fen-skipping`の既定は0である（[train.py 62〜63行](https://github.com/nodchip/nnue-pytorch/blob/39e504acec8518879e0d90da4126cb1b90c119cf/train.py#L62-L63)）。バッチの読み込み`fill`は局面をまとめて読み、読み飛ばしの判定を呼ばない（[nnue_training_data_stream.h 76〜143行](https://github.com/nodchip/nnue-pytorch/blob/39e504acec8518879e0d90da4126cb1b90c119cf/lib/nnue_training_data_stream.h#L76-L143)）。 | この版とこの経路では、0以外を渡しても読み飛ばしは働かない。 | 済 |
 | Aperyとelmo | 間引きなし | 開始局面の集合から1つを選び、乱数の手を加えて対局を始め、以後の各手を記録して対局の単位で書き出す（[Apery usi.cpp 439〜499行](https://github.com/HiraokaTakuya/apery/blob/d14471fc879062bfabbd181eaa91e90c7cc28a71/src/usi.cpp#L439-L499)、[elmo usi.cpp 389〜446行](https://github.com/mk-takizawa/elmo_for_learn/blob/f825ff057165826c421d2d7ca9a841bdac2b9088/src/usi.cpp#L389-L446)）。elmoの手順書は、生成した教師をシャッフルしてから結合する（[README 58〜86行](https://github.com/mk-takizawa/elmo_for_learn/blob/f825ff057165826c421d2d7ca9a841bdac2b9088/README.md#L58-L86)）。 | 測定はない。 | 未 |
 | dlshogi | 重複除去とシャッフル（任意） | 自己対局は通常の手をすべて記録する。学習器の`--use_average`は、同じ局面の方策、勝敗、および評価値を平均して1件にする。既定は無効である（[train.py 60行](https://github.com/TadaoYamaoka/DeepLearningShogi/blob/1efd02ba94cad2749229c0f40f54b5bc41b484d5/dlshogi/train.py#L60)）。 | 重複が8.4%の教師500万局面では、平均化で価値の一致率が63.932%から64.498%へ上がり、方策の一致率は36.485%から36.266%へ下がった（[記事](https://tadaoyamaoka.hatenablog.com/entry/2021/04/17/182108)）。重複が0.14%の教師では傾向が見えなかった（[追試](https://tadaoyamaoka.hatenablog.com/entry/2021/05/09/181044)）。 | 未 |
-| rshogiとtatara | 重複除去とシャッフル | rshogiの生成器は既出の局面を約6,700万枠の表で除く（[gensfen.rs 337〜345行](https://github.com/SH11235/rshogi/blob/e406dcb87b957a7898ff2ced4d5a37824466af38/crates/tools/src/bin/gensfen.rs#L337-L345)）。tataraの公開実験は学習時の読み飛ばしを使わない。 | 重複除去の対局での効果は、[tataraから移せる技法の調査](tatara-nnue-transfer.md)にある（HalfKPで+29 ±15 nElo、幅1536のLayerStackで−2 ±15 nElo）。 | 未 |
+| rshogiとtatara | 重複除去とシャッフル | rshogiの生成器は既出の局面を約6,700万枠の表で除く（[gensfen.rs 337〜345行](https://github.com/SH11235/rshogi/blob/e406dcb87b957a7898ff2ced4d5a37824466af38/crates/tools/src/bin/gensfen.rs#L337-L345)）。tataraの公開実験は学習時の読み飛ばしを使わない。 | 重複除去の対局での効果は、[tataraから移せる技法の調査](../tatara-nnue-transfer.md)にある（HalfKPで+29 ±15 nElo、幅1536のLayerStackで−2 ±15 nElo）。 | 未 |
 | Bonanza（2014年の論文） | 重複除去とシャッフル | 同じ局面と棋譜の手の組を、1回の反復で高々1回だけ使う（[Hoki and Kaneko, JAIR 2014](https://www.jair.org/index.php/jair/article/download/10871/25935/20279) 3.5.6節）。 | 序盤に同じ局面と手が重なることを理由に挙げる。測定はない。 | 未 |
 
 将棋で重複除去について測られた値は、完全に同じ局面を除く効果であり、隣り合う別の局面を間引く効果ではない。
@@ -83,7 +83,7 @@ Leela Chess Zero（以下lc0）はAlphaZero型のチェスエンジンであり�
 | Viridithas | 学習時の読み飛ばしと全体シャッフルの比較 | ネット`fizz`は基準のネット`stalker`の読み飛ばしの値を0.75にした。`dagger`は`stalker`に、6局面に5局面の読み飛ばしと1,600バッチのウォームアップを加えた。`vega`は`dagger`と同じ条件で、全体をシャッフルした形式のデータを読み飛ばさずに学んだ（[networkhistory.txt 1381〜1419行](https://github.com/cosmobobak/viridithas/blob/7489e701bb07ff9a7223136bac7393f417aa588e/notes/networkhistory.txt#L1381-L1419)）。 | `fizz`は`stalker`に−14.31 ±2.64 Elo（20,022局）、`dagger`は`stalker`に+3.12 ±2.63 Elo（20,016局）、`vega`は`dagger`に+3.87 ±2.63 Elo（20,030局）だった。`stalker`の元の読み飛ばしの値はこの記録にない。`dagger`の差はウォームアップと分けられない。 | 済 |
 | McGrathらによるAlphaZeroの再学習 | 部分抽出 | 直近100万局面のリプレイバッファから学び、1局から採る局面を平均で高々30にする（[arXiv:2111.09259](https://arxiv.org/pdf/2111.09259) 3.2節）。 | 「positions on subsequent moves are strongly correlated, and including all of them may lead to increased overfitting」と書く。30局面と全局面の比較はない。 | 済 |
 | ZahavyらによるAlphaZeroの再学習 | 生成時の間引き | 標準の設定は、自己対局の局面の10%を無作為に選んでリプレイバッファへ入れ、残りを捨てる。速い設定は全局面を入れる（[arXiv:2308.09175](https://arxiv.org/pdf/2308.09175)）。 | 速い設定は弱かったが、同時にバッチの大きさなども変えているので、10%の効果は分からない。 | 済 |
-| Leela Chess Zero | 学習時の読み飛ばし | 旧い学習器は各局面を確率1/32で採る（[学習の局面の選び方の調査](alphazero-training-sample-selection.md)）。2018年には、新しい局面1つあたり平均14.2回を学習に使っていた（[開発wiki](https://lczero.org/dev/wiki/large-elo-fluctuations-starting-from-id253/)）。 | 開発wikiは「we sample too many positions from the same game」と書き、強さの乱高下の最大の要因を過学習と結論する。読み飛ばしの率だけを変えた測定はない。 | 済 |
+| Leela Chess Zero | 学習時の読み飛ばし | 旧い学習器は各局面を確率1/32で採る（[学習の局面の選び方の調査](../alphazero-training-sample-selection.md)）。2018年には、新しい局面1つあたり平均14.2回を学習に使っていた（[開発wiki](https://lczero.org/dev/wiki/large-elo-fluctuations-starting-from-id253/)）。 | 開発wikiは「we sample too many positions from the same game」と書き、強さの乱高下の最大の要因を過学習と結論する。読み飛ばしの率だけを変えた測定はない。 | 済 |
 | Stockfishの`generate_training_data`とnodchip版の`gensfen` | 重複除去とシャッフル | 16手目から記録し、既出の局面を記録しない。間隔や確率で記録を減らす引数はない（[generate_training_data.md 45〜61行](https://github.com/official-stockfish/Stockfish/blob/9a4c7cf4e311f8d9526b79295b80c4d0464c07cf/docs/generate_training_data.md#L45-L61)）。 | 測定はない。 | 未 |
 | Stockfishの`generate_training_data_nonpv` | 生成時の間引き（探索木から） | 探索の途中で評価した局面を既定で1%の確率で採り、後で浅い探索で値を付け直す（[仕様 15〜25行](https://github.com/official-stockfish/Stockfish/blob/9a4c7cf4e311f8d9526b79295b80c4d0464c07cf/docs/generate_training_data_nonpv.md#L15-L25)）。対局で指した手の100分の1を残す方式ではない。 | 測定はない。 | 未 |
 | bullet | 学習時の読み飛ばし（呼び出す側が指定） | 読み込み器に渡すフィルタで指定する。既定の確率は0である。`examples/advanced`は確率0.15で局面を捨てる（[filter.rs 48〜76行](https://github.com/jw1912/bullet/blob/5d70177680437b7c0ddf958bd4722d95afa78b0c/examples/advanced/filter.rs#L48-L76)）。標準の前処理は、ファイルごとのシャッフルと複数ファイルの混ぜ合わせである（[3-data.md 3〜20行](https://github.com/jw1912/bullet/blob/5d70177680437b7c0ddf958bd4722d95afa78b0c/docs/3-data.md#L3-L20)）。 | 測定はない。 | 未 |
@@ -151,13 +151,13 @@ minaseの学習の標準の条件（標準レシピv3）が、全局面を学べ
 
 Stockfishの学習時の読み飛ばしの理由は、minaseではすでに満たされている。
 Stockfishは対局の順に並んだファイルを順に読むので、読み飛ばしでバッチの中の対局の種類を増やす。
-minaseの学習器は周ごとに訓練集合の全体を並べ替えるので（[設計判断の記録](../adr/shuffle-the-whole-training-set-per-epoch-with-rao-sandelius-buckets.md)）、1回のバッチに同じ対局の局面が固まらない。
+minaseの学習器は周ごとに訓練集合の全体を並べ替えるので（[設計判断の記録](../../adr/shuffle-the-whole-training-set-per-epoch-with-rao-sandelius-buckets.md)）、1回のバッチに同じ対局の局面が固まらない。
 
-[記録する局面の間引きの設計書](../plans/archived/sparse-teacher-recording.md)の方式は、KataGoと技巧に先行例があるが、探索値を教師とするNNUEでの効果は誰も測っていない。
+[記録する局面の間引きの設計書](../../plans/archived/sparse-teacher-recording.md)の方式は、KataGoと技巧に先行例があるが、探索値を教師とするNNUEでの効果は誰も測っていない。
 AlphaGoとKataGoが問題にしたのは、1局の全局面が同じ対局結果を教師として共有することである。
 minaseの標準の教師は局面ごとの探索値だけであり（教師値のうち探索値が占める割合λが1.0）、教師値そのものは局面ごとに異なるので、この理由はそのままでは当てはまらない。
 minaseの測定では、モデルの予測と教師の探索値との誤差の相関係数は1手離れた局面で0.678、32手離れた局面で0.030であり、探索値の相関（0.989と0.816）より速く減る。
-したがって、対局数を増やす利益が探索値の教師でどれだけ残るかは、[先読みなしの教師での間引きの比較](../plans/archived/nnue-subsample-no-lookahead.md)とこの設計書の測定で確かめる必要がある。
+したがって、対局数を増やす利益が探索値の教師でどれだけ残るかは、[先読みなしの教師での間引きの比較](../../plans/archived/nnue-subsample-no-lookahead.md)とこの設計書の測定で確かめる必要がある。
 CrazyAraが同じ方式を試して採らなかった例は、少ないノード数の探索で指す手の質が教師の質を下げうることを示す。
 
 ## 確かめられなかった事項

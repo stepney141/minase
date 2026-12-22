@@ -31,7 +31,7 @@ tanuki-には、WCSC33に別名で出場したLíと、評価関数の名前で�
 | [tanuki-の学習データ][hf-tanuki] | Hugging Faceのリポジトリ`59fd246d`（2024年12月3日） | tanuki-の生成条件 |
 
 次の事実は既存の調査が扱っているので、ここでは調べ直さず参照する。
-GenSfenとtataraの生成と加工は[教師生成の先行調査](../teacher-generation-prior-art.md)、elmo、やねうら王、dlshogi、AobaZeroの探索値と対局結果の混合比は[教師混合比の調査](../chess-shogi-teacher-mixing.md)、dlshogiの事前学習と強化学習の基本構成とGumbel dlshogiは[AlphaZero型の先行調査](../alphazero-prior-art.md)、評価値と勝率の換算係数は[勝率尺度の先行調査](../win-rate-scale-k-prior-art.md)にある。
+GenSfenとtataraの生成と加工は[教師生成の先行調査](../archived/teacher-generation-prior-art.md)、elmo、やねうら王、dlshogi、AobaZeroの探索値と対局結果の混合比は[教師混合比の調査](../archived/chess-shogi-teacher-mixing.md)、dlshogiの事前学習と強化学習の基本構成とGumbel dlshogiは[AlphaZero型の先行調査](../alphazero-prior-art.md)、評価値と勝率の換算係数は[勝率尺度の先行調査](../archived/win-rate-scale-k-prior-art.md)にある。
 以下で「R」はアピール文書やブログに記されたレーティング差、「有意」は記録した本人の判定である。
 
 ## 比較表
@@ -236,7 +236,7 @@ WCSC35の文書は、既存の教師データでResNet 80×512を学習し、そ
 
 作者は2017年5月27日のブログで、elmoの評価関数が1月3日以降まったく強くならない理由を「2周目の雑巾を絞れない」問題として論じた[^yb2017]。
 記事は書きかけと明記されており、深さ8で7.5億局面を4周生成した比較では、勝敗項の寄与を小さくした設定の方が強くなったと作者は書く。
-混合比の正規化は[教師混合比の調査](../chess-shogi-teacher-mixing.md)が扱っている。
+混合比の正規化は[教師混合比の調査](../archived/chess-shogi-teacher-mixing.md)が扱っている。
 
 ## BURNING BRIDGES
 

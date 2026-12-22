@@ -100,7 +100,7 @@ Stockfishは線形の経路を非退行の試験で削除し、やねうら王�
 
 ## 先行実装
 
-対局結果へのロジスティック回帰は、Texelの作者が自分の対局64,000局から約880万局面を採って約400個の係数を調整した方法と同種である（[調査](../../research/handcrafted-evaluation-selfplay.md)）。
+対局結果へのロジスティック回帰は、Texelの作者が自分の対局64,000局から約880万局面を採って約400個の係数を調整した方法と同種である（[調査](../../research/archived/handcrafted-evaluation-selfplay.md)）。
 ネットの微調整を対局結果で行った例として、Astraは対局結果だけの微調整で+47.35 ± 7.76 Eloを記録し、tanuki-は60手目以降を対局結果だけにする設定で、付け直した値だけの設定よりR+41.4強かった（[調査](../../research/teacher-generation-strong-engines.md)）。
 どちらもネット全体を学ぶ方法である。
 tataraの線形の経路も非線形の経路と同じ損失で同時に学ぶ（[調査](../../research/tatara-nnue-transfer.md)）。
@@ -314,6 +314,6 @@ LTCのシードは、STCの基本シードからペア数以上離れた値と�
 - [全駒種の配置の集計](../../measurements/adhoc/piece-placement-census.md)
 - 配置の偏りの計画（起案のまま取り下げた）
 - [自己対局の閉ループが生む偏りと盲点の先行事例](../../research/self-play-bias-prior-art.md)
-- [評価項目の自己対局による調整の調査（Texelの方法）](../../research/handcrafted-evaluation-selfplay.md)
+- [評価項目の自己対局による調整の調査（Texelの方法）](../../research/archived/handcrafted-evaluation-selfplay.md)
 - [NNUEは先読みを使わない探索値だけの教師で学ぶADR](../../adr/archive/train-the-nnue-on-search-value-teachers-without-lookahead.md)
 - [NNUEの出力を駒価値で初期化した線形の経路と直接内積の和にするADR](../../adr/archive/compose-the-nnue-of-a-piece-value-initialized-linear-path-and-a-direct-screlu-head.md)

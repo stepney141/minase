@@ -1,13 +1,13 @@
 # 前向き枝刈りの第3層に関する既存実装の調査
 
 本書のminaseに関する記述は2026年9月19日時点のものである。
-SEE pruningとcorrection historyは[棋力向上段階8（前向き枝刈りの第3層）の設計書](../plans/archived/strength-stage8.md)で採用した。
-improvingは2026年10月4日に[不採用だった探索部の改良をSPSAで調整し直す計画の設計書](../plans/archived/search-revival-spsa.md)で、history pruningは2026年10月19日に[historyの更新量の形とcontinuation historyの設計書](../plans/archived/history-forms.md)で導入した。
+SEE pruningとcorrection historyは[棋力向上段階8（前向き枝刈りの第3層）の設計書](../../plans/archived/strength-stage8.md)で採用した。
+improvingは2026年10月4日に[不採用だった探索部の改良をSPSAで調整し直す計画の設計書](../../plans/archived/search-revival-spsa.md)で、history pruningは2026年10月19日に[historyの更新量の形とcontinuation historyの設計書](../../plans/archived/history-forms.md)で導入した。
 history pruningは、減点で負の値もとるStockfishの形のhistoryを前提にしており、結論の最後の項の「履歴値が非負の本エンジン」は調査時点の実装を指す。
 
 ## 結論
 
-[棋力向上段階8](../plans/archived/strength-stage8.md)が扱う4項目について、StockfishとYaneuraOuのソースを調べた結論は次のとおりである。
+[棋力向上段階8](../../plans/archived/strength-stage8.md)が扱う4項目について、StockfishとYaneuraOuのソースを調べた結論は次のとおりである。
 
 - 静的評価の補正（correction history）は、両エンジンとも「王手を受けているノード」と「最善手が捕獲手であるノード」では更新しない。捕獲手による駒得は評価の偏りではなく戦術上の利得であり、これを取り込むと補正が駒得の期待値を学習してしまうためである。段階8の起案時の設計にはこの除外がなく、フェーズ1の診断で観測した差の平均絶対値が歩兵12枚分と大きいことと符合する。
 - 更新の向きの条件は段階8の設計と同じである。最善手がある（下限または正確な値）ノードは探索値が静的評価より高いときだけ、最善手がない（上限）ノードは探索値が静的評価以下のときだけ更新する。

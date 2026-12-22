@@ -559,7 +559,7 @@ USIのオプションは増やさず、統計の項目を1つ足す。
 
 - 「検証」節の王駒2枚のテストがすべて通る。
 - 条件Aで詰みが121問以上かつ不詰が15問以上、条件Bで詰みが120問以上かつ不詰が19問以上、条件Cで確定が326局面以上である。
-- 条件Bで、minaseとfmcsの一方が詰み、他方が不詰と結論した問題があれば、その食い違いを規則の差で説明できることを、問題ごとに確かめる。説明できない食い違いがない。比べるfmcsの値は、fmcsが探索する長さの上限を、minaseの最大手数に近い255手にした測定のものである。規則の差で説明できるとは、両者の手順が分かれる着手を特定し、その着手の扱いの違いが、[fmcsの調査](../../research/fm-fmcs-survey.md)に記録した規則の差のいずれかに当たることを、審判`Game`で手順を再生して確かめたことをいう。記録した規則の差は、じっと（駒が隣の升へ進んで元の升へ戻る、駒を取らない着手）、付け喰いの除外、成り権を保留した駒、反復、駒枯れ、および合法手のない局面の扱いである。
+- 条件Bで、minaseとfmcsの一方が詰み、他方が不詰と結論した問題があれば、その食い違いを規則の差で説明できることを、問題ごとに確かめる。説明できない食い違いがない。比べるfmcsの値は、fmcsが探索する長さの上限を、minaseの最大手数に近い255手にした測定のものである。規則の差で説明できるとは、両者の手順が分かれる着手を特定し、その着手の扱いの違いが、[fmcsの調査](../../research/archived/fm-fmcs-survey.md)に記録した規則の差のいずれかに当たることを、審判`Game`で手順を再生して確かめたことをいう。記録した規則の差は、じっと（駒が隣の升へ進んで元の升へ戻る、駒を取らない着手）、付け喰いの除外、成り権を保留した駒、反復、駒枯れ、および合法手のない局面の扱いである。
 - 現行が条件Bで詰みを確定した89問のすべてで詰みを確定し、訪問数の合計が6,242,924を超えない。
 
 kh24、kh69、およびsm45の結果は、解けたかどうかにかかわらず記録する。
@@ -682,7 +682,7 @@ fmcsは、じっと、反復、および駒枯れの扱いがminaseの規則と�
 - [詰み探索へのdf-pnの改良の試作と、詰め中将棋の作品集150問での効果](../../audits/mate-search-dfpn-improvements-2026-12-11.md)。本書の変更のうち閾値の余裕、手数の順の検証、節点単位の再探索、および検証結果の再利用（条件が本書と異なる）の試作と測定である。
 - [minaseの詰み探索が詰め中将棋の作品集を解けない原因の調査](../../audits/mate-search-stagnation-2026-12-11.md)。探索核の停滞と検証の訪問数の超過を切り分けている。
 - [詰め中将棋の作品集150問による`go mate`とfmcsの比較](../../measurements/adhoc/go-mate-vs-fmcs-tsume-collection.md)。条件Bの現行の値とfmcsの値の出所である。
-- [詰み探索（df-pn）の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../../research/fm-fmcs-survey.md)。fmcsの閾値の式と王手の定義は後者にある。
+- [詰み探索（df-pn）の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../../research/archived/fm-fmcs-survey.md)。fmcsの閾値の式と王手の定義は後者にある。
 - J. Pawlewicz, Ł. Lew, "Improving Depth-first PN-Search: 1 + ε Trick," Computers and Games 2006（<https://www.mimuw.edu.pl/~pan/papers/lm-pns.pdf>）。閾値に余裕を持たせる方式の原典である。
 - A. Kishimoto, M. Müller, "A General Solution to the Graph History Interaction Problem," AAAI 2004（<https://cdn.aaai.org/AAAI/2004/AAAI04-102.pdf>）。反復を検出せずに得た結果だけが経路に依存しないことと、経路に依存する結果を現在の経路で確かめ直す方式を示している。
 - A. Kishimoto, "Dealing with Infinite Loops, Underestimation, and Overestimation of Depth-First Proof-Number Search," AAAI 2010。本書が採らなかったTCAとSNDAの原典である。

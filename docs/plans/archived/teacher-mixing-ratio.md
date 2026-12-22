@@ -116,7 +116,7 @@ minaseの探索値は10万ノード（深さ約6）の浅い探索の値であ�
 
 ## 参考資料
 
-- [チェス評価関数の教師と混合比](../../research/chess-evaluation-targets.md)。Texel、Ethereal、Stockfish、Viridithas、bullet、Leela Chess Zeroの教師の作り方と混合比の比較例を記す。
+- [チェス評価関数の教師と混合比](../../research/archived/chess-evaluation-targets.md)。Texel、Ethereal、Stockfish、Viridithas、bullet、Leela Chess Zeroの教師の作り方と混合比の比較例を記す。
 - [評価関数](evaluation.md)の「教師値と損失」。λ=0.75の初期値と、世代0で1回だけ比較して固定するという当初の計画を記す。
 - [先読み教師値](lookahead-teacher.md)。本書の基点の候補と、学習時の変換を教師の分類に記録する方式を記す。
 - [棋力向上段階7](strength-stage7.md)。候補の学習設定の出所である。

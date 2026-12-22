@@ -91,7 +91,7 @@ tataraは2026年10月22日のコミット`1046cb7`で設計記録`docs/decisions
 | やねうら王 | `c1b80eaa`（2026年9月14日） | 手元の複製 |
 | nodchip氏の記事6本 | 2026年1月21日から4月5日 | 取得した本文。URLは付録にある |
 
-[将棋の教師生成と学習ツールの調査](teacher-generation-prior-art.md)は、版`536beb6`のtataraの教師形式、付け直し、損失、および検証を扱っている。
+[将棋の教師生成と学習ツールの調査](archived/teacher-generation-prior-art.md)は、版`536beb6`のtataraの教師形式、付け直し、損失、および検証を扱っている。
 本書はそれらを繰り返さず、対局の記録と、それ以降に変わった点だけを書く。
 たとえば同書が引く`docs/decisions/`は現在の版にはなく、教師のシャッフルに使う窓（メモリへ読み込む区間）は2026年8月の[v0.7.1](https://github.com/SH11235/tatara/releases/tag/v0.7.1)で既定の設定から外れた。
 
@@ -325,7 +325,7 @@ tataraはMITなので式とカーネルの設計を参照でき、作業は1〜2
 
 (b) tataraの中に効果の比較はない。
 公開の標準レシピは対局結果を1/3混ぜ（[記事](https://note.com/ramu_shogi_dev/n/ndb0d9f2f2187)）、nodchip氏の2026年2月の記事は探索値だけで学ぶ。
-Stockfishの2026年9月の設定はλを1から0.7へ下げて1へ戻すが、単独の効果は分離されていない（[チェス評価関数の教師と混合比](chess-evaluation-targets.md) 59〜78行）。
+Stockfishの2026年9月の設定はλを1から0.7へ下げて1へ戻すが、単独の効果は分離されていない（[チェス評価関数の教師と混合比](archived/chess-evaluation-targets.md) 59〜78行）。
 
 (c) minaseはλ<1を、同じ対局の全局面で同じ値を取る対局結果をネットが対局ごとに覚えてしまう過学習（対局の記憶）を理由に、対局で測らずに退けた（[ADR](../adr/archive/train-the-nnue-on-search-value-teachers-without-lookahead.md) 27行、[教訓](../lessons/game-constant-target-memorization.md)）。
 旧ADRは、混合の比を変える提案は対局で測って決めると書いている（[旧ADR](../adr/archive/train-the-nnue-on-search-value-lookahead-teachers.md)の結果の節）。
@@ -407,7 +407,7 @@ tataraのシャッフルの窓は、高速な記憶装置では0.43〜6.41%遅�
 (c) minaseの全体シャッフルと対局単位の検証分割はtataraより厳密である（[ADR](../adr/shuffle-the-whole-training-set-per-epoch-with-rao-sandelius-buckets.md)）。
 対局の間の重複の割合は確認していない。
 minaseは静止探索の末端への置換を、PSTの学習の不採用と元の局面と末端の値の差（静かな局面でも平均185.8 cp）を理由に退けているが（[旧ADR](../adr/archive/train-the-nnue-on-search-value-lookahead-teachers.md)）、この理由は成り立たなかった。その後のA型の幅128での[比較](../measurements/nnue-qsearch-leaf/nnue-qsearch-leaf-stc.md)は`H0`だった（[ADR](../adr/do-not-replace-nnue-teacher-positions-with-qsearch-leaves.md)）。
-minaseの生成器は最善手が捕獲または成りの局面を既に除いており、役割が一部重なる（[調査](teacher-generation-prior-art.md)の表）。
+minaseの生成器は最善手が捕獲または成りの局面を既に除いており、役割が一部重なる（[調査](archived/teacher-generation-prior-art.md)の表）。
 
 (d) minaseのネットは隠れ層がないので、効果の大きかったHalfKPに近い可能性があるものの、隠れ層の有無が効果を分けたとは確かめられていない（推論）。
 再生成か再生の工程を要するので、順序では後に置く。
@@ -441,7 +441,7 @@ SWA（stochastic weight averaging）は[issue #268](https://github.com/SH11235/t
 
 ### held-out検証
 
-tataraの検証の方法は[既存の調査](teacher-generation-prior-art.md)が扱っており、対局単位に分けるminaseのほうが厳密である。
+tataraの検証の方法は[既存の調査](archived/teacher-generation-prior-art.md)が扱っており、対局単位に分けるminaseのほうが厳密である。
 1つだけ追加すると、公開の標準実験は学習と別の出所の強豪の対局856,923局面で符号一致率を測っている（[実験のリリース](https://github.com/SH11235/rshogi/releases/tag/nnue-experiments-202607)）。
 minaseなら人間の棋譜をこの診断の物差しに使える（強くする手段には使わない）。
 ただし符号一致率は棋力を予測しないので、採否には使わない。

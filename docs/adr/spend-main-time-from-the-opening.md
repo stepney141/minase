@@ -10,11 +10,11 @@ lishogiと対局ハーネスの時計は、持ち時間が残る間は思考時�
 minaseの予算式は、秒読みの分担を毎手の土台とし、持ち時間の分担を序盤から上乗せする。
 [現行の診断](../measurements/time-management-efficiency/time-management-efficiency-diag.md)では、5分と秒読み10秒の自己対局で、持ち時間は先手が37手目、後手が36手目に尽きた。
 issue #7を受けて、持ち時間が秒読みを十分に上回る間は予算から秒読みの項を外し、残り時間が秒読みに近づいてから秒読みの予算へ移る温存の方式が代案に挙がった。
-既存エンジンの調査では、対局全体で持ち時間を温存するエンジンは調べた7本に1本もなく、対数の価値モデルから配分を導くKataGoはminaseより速い消費を最適としていた（[秒読みつき時間制御における既存エンジンの持ち時間配分](../research/time-management-byoyomi-survey.md)）。
+既存エンジンの調査では、対局全体で持ち時間を温存するエンジンは調べた7本に1本もなく、対数の価値モデルから配分を導くKataGoはminaseより速い消費を最適としていた（[秒読みつき時間制御における既存エンジンの持ち時間配分](../research/archived/time-management-byoyomi-survey.md)）。
 
 ## 決定
 
-持ち時間は、YaneuraOuと同じく序盤から残り手数の見積りで分担して使い、後半の手のために温存しない（[同じ調査](../research/time-management-byoyomi-survey.md)）。
+持ち時間は、YaneuraOuと同じく序盤から残り手数の見積りで分担して使い、後半の手のために温存しない（[同じ調査](../research/archived/time-management-byoyomi-survey.md)）。
 持ち時間が序盤で尽きること自体は、この配分の帰結として受け入れる。
 最初の数手の長考は、温存ではなく[秒読みの項にだけ掛ける序盤の係数](scale-only-the-byoyomi-term-in-the-opening.md)で抑える。
 

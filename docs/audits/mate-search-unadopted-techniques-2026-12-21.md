@@ -76,7 +76,7 @@ TCA単独では探索核が結論を出せない問題が8問、先端節点の�
 ### 一律の二重カウント抑制（WPNSと和の上限切り替え）
 
 合流のある有向非巡回グラフ（DAG、directed acyclic graph）では、2つの子孫が同じ局面へ合流していても通常のdf-pnが両方の証明数または反証数を足し合わせるため、必要な探索量を二重に数えて過大評価する。
-合流を検出せずに計算式だけでこれを抑える手法として、Uedaらの2008年論文によるWPNSは将棋の詰将棋ソルバshtsumeと同様に和を「子の最大値 + 未確定の子の数 − 1」へ置き換え、詰中将棋ソルバfmcsは子の和が1,000万を超えた時点で子の最大値へ切り替える（[fmcsの調査](../research/fm-fmcs-survey.md)）。
+合流を検出せずに計算式だけでこれを抑える手法として、Uedaらの2008年論文によるWPNSは将棋の詰将棋ソルバshtsumeと同様に和を「子の最大値 + 未確定の子の数 − 1」へ置き換え、詰中将棋ソルバfmcsは子の和が1,000万を超えた時点で子の最大値へ切り替える（[fmcsの調査](../research/archived/fm-fmcs-survey.md)）。
 
 同じ2026年12月11日の試作で測定したところ、単独では探索核の未解決が現行の43問に対しWPNSで51問、fmcs式の切り替えで39問にとどまった。
 閾値の余裕に重ねた条件では、両条件とも探索核が結論を出した146問の展開数がWPNSで9.3%減、fmcs式で0.3%減となったものの、現行検証器での検証通過数はWPNSが詰み112問と不詰5問へ減少し、fmcs式は詰み114問と不詰5問で変化がなかった。
@@ -256,8 +256,8 @@ minaseでは`MateSolver`の公開インターフェースを対局探索から�
 
 - [`crates/minase/src/search/mate/`](../../crates/minase/src/search/mate/mod.rs)は、現行の詰み探索器（探索核`dfpn.rs`、置換表`tt.rs`、検証器`verifier.rs`、部分木記録表`reuse.rs`、下界表`lower_bound.rs`）の実装である。
 - [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)、付録の[理論文献](../research/mate-search-prior-art/theory.md)、および[既存実装](../research/mate-search-prior-art/implementations.md)は、df-pn系アルゴリズムの一次文献と将棋の詰将棋ソルバ6実装をまとめた調査である。
-- [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](../research/fm-fmcs-survey.md)は、中将棋専用の先行ソルバfmcsの探索方式と規則差を調べた記録である。
-- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../research/mate-shortest-and-cook-prior-art.md)と[最短の詰み手数を機械的に証明した規模の実績と、巡回を含む不詰の証明に関する調査](../research/mate-shortest-proof-scale-and-cyclic-disproof-prior-art.md)は、最短証明と巡回不詰に関する先行実装の調査である。
+- [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](../research/archived/fm-fmcs-survey.md)は、中将棋専用の先行ソルバfmcsの探索方式と規則差を調べた記録である。
+- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../research/archived/mate-shortest-and-cook-prior-art.md)と[最短の詰み手数を機械的に証明した規模の実績と、巡回を含む不詰の証明に関する調査](../research/mate-shortest-proof-scale-and-cyclic-disproof-prior-art.md)は、最短証明と巡回不詰に関する先行実装の調査である。
 - [対局探索から詰み探索を呼ぶ方式の先行実装と効果測定の調査](../research/mate-search-in-game-search-prior-art.md)は、αβ探索とPV-MCTSからの詰み探索の呼び出しに関する先行実装の調査である。
 - [詰み探索へのdf-pnの改良の試作と、詰め中将棋の作品集150問での効果](mate-search-dfpn-improvements-2026-12-11.md)は、1+εトリックの変形、TCA、WPNS、fmcs式の和の上限切り替え、および検証器の改良を試作した記録である。
 - [3,257手詰の詰め中将棋「摩天楼」で最短手数を確定できない原因の調査](mate-search-matenro-shortest-cause-2026-12-16.md)は、最短手数を確定する工程での展開の偏り、作業スロットの奪い合い、反復に依存する不詰の破棄数、および経路ハッシュ表の測定記録である。

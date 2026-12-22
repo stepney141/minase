@@ -93,7 +93,7 @@ $`Y`$ に対する勾配は $`2\bigl(\sigma - \tau\bigr)\,\sigma\,(1 - \sigma)\,
 活性化の切り詰め関数 $`C(x) = \min(1, \max(0, x))`$（[LayerStackの実数による定義](evaluation-nnue.md#実数による定義)、評価値の上限±28,999の`clip`とは別）の微分は、0と1の境界では0とする。
 
 指数は2に固定する。
-先行のエンジンでは、bullet、tatara、およびvariant-nnue-pytorchが2乗を、nnue-pytorch、Stockfish、およびtanuki-が2.4〜2.75乗を使う（[学習レシピの調査](../research/nnue-training-recipes.md)）。
+先行のエンジンでは、bullet、tatara、およびvariant-nnue-pytorchが2乗を、nnue-pytorch、Stockfish、およびtanuki-が2.4〜2.75乗を使う（[学習レシピの調査](../research/archived/nnue-training-recipes.md)）。
 2026年11月14日より前の学習器は、予測のロジット $`z`$ に対する二値交差エントロピー $`\log(1 + \exp(z)) - \tau z`$ を損失にしていたので、それ以前の学習の損失とは値を比べられない。
 教師の勝率尺度の推定は、今も二値交差エントロピーで行う。
 

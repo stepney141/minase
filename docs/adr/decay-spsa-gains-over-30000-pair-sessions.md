@@ -11,12 +11,12 @@
 この模擬比較は、係数ごとの2次関数で交互作用のない目的関数を仮定していた。
 実対局での裏付けは、22係数のセッション（[記録](../measurements/spsa-gain-calibration/spsa-stage9-20260925-c5.md)）と29係数のセッション（[記録](../measurements/search-revival-spsa/search-revival-t.md)）の値が、それぞれ段階ゲートで`H1`となった2例だけである。
 
-2026年10月17日に、探索の関数形をStockfishとYaneuraOuの形へ寄せる7本の設計書を起案した（[係数の関数形の比較](../research/search-coefficient-forms-prior-art.md)）。
+2026年10月17日に、探索の関数形をStockfishとYaneuraOuの形へ寄せる7本の設計書を起案した（[係数の関数形の比較](../research/archived/search-coefficient-forms-prior-art.md)）。
 これらをすべて採用すると、調整する係数の数は約95になり、3,000ペアで足りることを示す材料はない。
 SPSAは全係数を同時に摂動させるので、1反復の費用は係数の数によらないが、各係数の勾配の推定にはほかの係数の影響が雑音として混ざる。
 このため、係数が増えるほど、同じ精度を得るのに必要な反復数が増える。
 
-公開されている調整の規模は、[チェスエンジンのSPSA調整で使われた対局数](../research/chess-engine-spsa-session-sizes.md)によれば、Stockfishの22係数で約5万ペア、OpenBench上の8〜14係数で約8万ペアである。
+公開されている調整の規模は、[チェスエンジンのSPSA調整で使われた対局数](../research/archived/chess-engine-spsa-session-sizes.md)によれば、Stockfishの22係数で約5万ペア、OpenBench上の8〜14係数で約8万ペアである。
 手元のStockfishの履歴（コミット5c4cef0b）では、探索の調整を反映した最近のコミットが100〜170個の定数を一度に変えている。
 コミット90c83c38では、約124個の定数を非常に長い持ち時間の12.5万局（約6.25万ペア）で調整した。
 時間管理の定数だけを調整したコミット0f01a516と738ac2a1も、6〜11個の定数に3.5万局と7万局を使っている。
@@ -30,7 +30,7 @@ SPSAは全係数を同時に摂動させるので、1反復の費用は係数の
 
 標準のセッションを3,750反復×8ペアの30,000ペアとする。
 これは2026年10月17日のエンジンの開発者の決定である。
-総反復数は摂動幅と学習率の式に入るので、規模は開始前に決め、途中で延長しない（[反復予算の調査](../research/spsa-iteration-budget.md)）。
+総反復数は摂動幅と学習率の式に入るので、規模は開始前に決め、途中で延長しない（[反復予算の調査](../research/archived/spsa-iteration-budget.md)）。
 
 ## 検討した代案
 

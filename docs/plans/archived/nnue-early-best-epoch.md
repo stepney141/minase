@@ -224,7 +224,7 @@ D0bと同じ学習コマンドに`--train-subsample`、`--epochs 8 --patience 8`
 - [教師の探索値を同じ対局の将来の探索値の幾何加重平均に置き換えるADR](../../adr/use-lookahead-teacher-values.md)
 - [NNUEは探索値だけの先読み教師と二値交差エントロピーで学ぶADR](../../adr/archive/train-the-nnue-on-search-value-lookahead-teachers.md)
 - [対局内で一定な教師成分は関係を表せるモデルに記憶されるという教訓](../../lessons/game-constant-target-memorization.md)
-- [将棋の教師生成と学習ツールの調査](../../research/teacher-generation-prior-art.md)
+- [将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)
 - variant-nnue-pytorch（コミット`749db94f8682c95d66204e7b921e4e47f57579bb`）の`train.py`と`README.md`
 - YaneuraOu（`source/learn/`を削除する直前のコミット`15c1cc6ae0ee87998af0251149dc6f1b175d95a3`）の`source/learn/learner.cpp`
 - variant-nnue-tools（コミット`7c8cc75fb60ef579930937821eacaee48fde2a2a`）の`src/tools/training_data_generator.cpp`

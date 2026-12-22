@@ -235,5 +235,5 @@ GitHubの2つのリポジトリは、本文に示したコミット時点のフ�
 ## 参照
 
 - [Onsite Fairy Mateの詰め中将棋資料](k7ro-tsume-chu-shogi-survey.md)は、本書が対象から除いた資料の調査である。
-- [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](fm-fmcs-survey.md)は、古典3冊の入力データを同梱するソルバの調査である。
+- [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](archived/fm-fmcs-survey.md)は、古典3冊の入力データを同梱するソルバの調査である。
 - [詰中将棋「摩天楼」（3,257手詰）の公開検証プログラムと証明主張の調査](matenro-3257-proof-verification.md)は、山口成夫氏の第16図とすうせい氏の検証記事を扱う。

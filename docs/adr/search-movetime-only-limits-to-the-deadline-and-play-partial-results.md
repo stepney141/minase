@@ -8,7 +8,7 @@
 
 USIの`go movetime <ms>`で1手の思考時間を固定した探索は、lishogiのBotの通信対局（1手300秒、4スレッド）、Botの通常対局の初手（1,000 ms）、および開発用GUIでUSIのエンジンと指す固定時間の対局で使われる。
 従来のこの探索は、softとhardをともに`movetime`としながら、予測した完了時刻が`movetime`に収まるときだけ次の反復を始め（[固定倍の予測のADR](predict-next-iteration-by-fixed-ratio.md)）、`movetime`で打ち切った反復の結果を捨てていた。
-Botの通信対局では、minase 2.5.0の探索の47%が300秒で打ち切られ、主ワーカーが最後に反復を完了した時刻は平均192秒だった（[調査メモ](../research/movetime-prior-art-and-correspondence-usage.md)）。
+Botの通信対局では、minase 2.5.0の探索の47%が300秒で打ち切られ、主ワーカーが最後に反復を完了した時刻は平均192秒だった（[調査メモ](../research/archived/movetime-prior-art-and-correspondence-usage.md)）。
 
 固定倍の予測は、予測が過大でも使わなかった時間が時計に残り、後の手に回ることを前提にしている。
 固定時間の探索では使い残した時間が後の手へ回らず、この構造は、使わなかった秒読みを持ち越せない秒読み期と同じである。

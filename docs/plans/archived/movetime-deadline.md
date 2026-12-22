@@ -5,7 +5,7 @@
 本書は、USIの`go movetime <ms>`で1手の思考時間を固定した探索（以下、固定時間の探索）で、minaseが指定された時間を使い切らず、探索に使った時間の一部も着手に反映されていない問題を解決するマイルストーンの設計書である。
 固定時間の探索を使うのは、lishogiのBotの通信対局（1手300秒、4スレッド）、Botの通常対局の初手（1,000 ms）、および開発用GUIでUSIのエンジンと指す固定時間の対局である。
 minaseは反復深化（iterative deepening）で探索の深さを1段ずつ増やすが、現行の固定時間の探索では、次の反復を始めるのは予測した完了時刻が指定時間に収まるときだけであり、指定時間で打ち切った反復の結果は捨てる。
-Botの通信対局では、minase 2.5.0の探索の47%が300秒で打ち切られ、主な探索スレッド（主ワーカー）が最後に反復を完了した時刻は平均192秒だった（[調査メモ](../../research/movetime-prior-art-and-correspondence-usage.md)）。
+Botの通信対局では、minase 2.5.0の探索の47%が300秒で打ち切られ、主な探索スレッド（主ワーカー）が最後に反復を完了した時刻は平均192秒だった（[調査メモ](../../research/archived/movetime-prior-art-and-correspondence-usage.md)）。
 StockfishとYaneuraOuは、固定時間の探索では指定時間まで反復を続け、打ち切った反復で読み終えた手が直前の最善手を上回れば、その手を指す。
 本書は、minaseが秒読み期（持ち時間を使い切った後の手）にだけ使っている「締切まで反復を始め、打ち切った反復の途中結果（partial result）で指す」規則を、時計と併用しない`movetime`の探索にも適用する。
 途中結果とは、打ち切った反復で直前の最善手を読み終えていた場合に、その反復で読み終えた手から選ぶ最善の手であり、直前の最善手と同じこともある。
@@ -38,7 +38,7 @@ lishogiのBotでは、通信対局の思考時間の上限（現行300秒）を�
 - `crates/minase/src/search/alphabeta/`の時間予算（`time.rs`）、反復の開始判定（`deepening.rs`）、先読みの的中後の判定（`searcher.rs`）、および途中結果を有効にする条件（`team.rs`）のうち、時計と併用しない`movetime`の探索に関わる部分。
 - 対局ハーネスの固定時間の思考制限`movetime=`（`crates/minase/src/harness/limit.rs`、`clock.rs`、USIエンジンの`go`の組み立て、および実行条件の記録）と、[棋力測定の手引き](../../guides/sprt.md)への記載。
 - 予算と停止の契約テスト（`crates/minase/src/search/alphabeta/tests/`）とハーネスのテスト。
-- 診断のスクリプト（`scripts/movetime_deadline/`）と、[調査メモ](../../research/movetime-prior-art-and-correspondence-usage.md)の集計スクリプト。
+- 診断のスクリプト（`scripts/movetime_deadline/`）と、[調査メモ](../../research/archived/movetime-prior-art-and-correspondence-usage.md)の集計スクリプト。
 
 対象外は次のとおりである。
 
@@ -55,7 +55,7 @@ lishogiのBotでは、通信対局の思考時間の上限（現行300秒）を�
 - [固定倍の予測のADR](../../adr/predict-next-iteration-by-fixed-ratio.md)が、現行の反復の開始判定の正である。
 - [Lazy SMP](lazy-smp.md)と[深さを飛ばす補助ワーカーのADR](../../adr/diversify-lazy-smp-workers-by-skipping-depths.md)が、ワーカー間の結果の選択の正である。
 - 採否測定は[棋力測定の手引き](../../guides/sprt.md)の統計契約に従う。思考制限と測定の順序だけを本書で定める。
-- [固定時間の探索の調査メモ](../../research/movetime-prior-art-and-correspondence-usage.md)が、先行実装の確認とBotのログの集計の正である。
+- [固定時間の探索の調査メモ](../../research/archived/movetime-prior-art-and-correspondence-usage.md)が、先行実装の確認とBotのログの集計の正である。
 
 ## 設計判断
 
@@ -75,7 +75,7 @@ GSPRT、LLR、`H0`、`H1`、STC、LTC、煙試験、および破棄ペアは、[
 
 | 判断 | 内容 |
 |---|---|
-| 損失の所在 | Botの通信対局のログ（[調査メモ](../../research/movetime-prior-art-and-correspondence-usage.md)、2026年10月24日12時UTCまで）では、2.5.0の探索205件のうち97件が300秒で打ち切られ、108件は反復の完了時に平均56秒を使い残して止まった。打ち切られた97件のうち、補助ワーカーの結果を指さなかった61件では、主ワーカーの最後の完了反復から300秒までの平均172秒の探索が着手に反映されなかった。残る36件は補助ワーカーのより深い結果を指しており、その反復の完了時刻はログから分からない。300秒を、主ワーカーの最後の完了反復の平均時刻（192秒）で割った比は1.56、2.4.0では1.89である。この比は、打ち切った反復を捨てずに指定時間まで使えた場合に、主ワーカーの計算のうち着手に反映される時間が何倍になり得るかの上限であり、期待値ではない。思考時間を増やせば強くなると考える根拠は2つある。短い持ち時間の自己対局で持ち時間2倍が約+216 Eloに当たったこと（[sensitivity-time2x](../../measurements/evaluation-gen1/sensitivity-time2x.md)）と、通信対局で主ワーカーの150秒時点の最善手と指した手が19.5%（2.5.0）異なったことである。後者は着手が変わり得ることだけを示し、変わった手が良いことは示さない。 |
+| 損失の所在 | Botの通信対局のログ（[調査メモ](../../research/archived/movetime-prior-art-and-correspondence-usage.md)、2026年10月24日12時UTCまで）では、2.5.0の探索205件のうち97件が300秒で打ち切られ、108件は反復の完了時に平均56秒を使い残して止まった。打ち切られた97件のうち、補助ワーカーの結果を指さなかった61件では、主ワーカーの最後の完了反復から300秒までの平均172秒の探索が着手に反映されなかった。残る36件は補助ワーカーのより深い結果を指しており、その反復の完了時刻はログから分からない。300秒を、主ワーカーの最後の完了反復の平均時刻（192秒）で割った比は1.56、2.4.0では1.89である。この比は、打ち切った反復を捨てずに指定時間まで使えた場合に、主ワーカーの計算のうち着手に反映される時間が何倍になり得るかの上限であり、期待値ではない。思考時間を増やせば強くなると考える根拠は2つある。短い持ち時間の自己対局で持ち時間2倍が約+216 Eloに当たったこと（[sensitivity-time2x](../../measurements/evaluation-gen1/sensitivity-time2x.md)）と、通信対局で主ワーカーの150秒時点の最善手と指した手が19.5%（2.5.0）異なったことである。後者は着手が変わり得ることだけを示し、変わった手が良いことは示さない。 |
 | 先行実装 | Stockfish（コミット5c4cef0b）は、持ち時間がなければ時間管理を使わず（`src/search.h:183`）、経過時間が`movetime`に達した時点で打ち切る（`src/search.cpp:2158-2159`）。根の手の評価値を読み終えた時点で更新し、停止時は更新せず戻り（`src/search.cpp:1468`）、窓ごとに安定に整列するので（`src/search.cpp:420, 514`）、打ち切った反復で直前の最善手を上回った手が指される。YaneuraOu（コミットc1b80eaa）は`movetime`の指定で時間管理を外し（`source/search.h:198`、`source/timeman.cpp:189-191`）、同じ規則で打ち切りと途中結果を扱う（`yaneuraou-search.cpp:5541-5549`ほか）。両者に共通するのは、通常の時間管理を外して指定時間まで探索し、打ち切った反復の結果を使う点である。例外として、両者とも、打ち切った反復で先頭の手が負けの評価値を持てば前の反復の結果へ戻す（Stockfishは`src/search.cpp:526-560`、YaneuraOuは`yaneuraou-search.cpp:1864`）。Stockfishは、前の反復で見つけた詰みの評価値を失った場合も戻す。YaneuraOuは、詰みを読み切ると時間管理と無関係に反復を打ち切る（`yaneuraou-search.cpp:1900-1914`）。HaChu（Debianのソース、コミット822d512）は逆に、CECPの`st`で固定時間のモードに入ると、`time`で通知された時間の0.16倍を過ぎたら次の反復を始めず、約0.98倍で打ち切る（`hachu.c:2397, 2816-2819, 2903, 3030`）。本書はStockfishとYaneuraOuの共通点に倣う。 |
 | 締切 | 対象の探索では、softとhardをともに`movetime`とし（現行と同じ値）、経過時間が`movetime`未満なら次の反復を始める。予測完了時刻による開始の制限と、先読みの的中時に進行中の反復が予算に収まるかを予測して打ち切る処理は適用しない。最善手安定時の早期終了、詰みを見つけたときの早期終了、および合法手が1つのときの上限は、現行の`movetime`の探索でも働かず、本書でも加えない。Stockfishも`movetime`ではこれらを適用しない。YaneuraOuの詰みによる打ち切りは、現行のminaseにない機構を加えることになるので採らない。 |
 | 締切から余裕を引かない理由 | StockfishとYaneuraOuは`movetime`に達した時点で打ち切り、余裕を引かない。通信の余裕は呼び出し側が確保し、エンジン側では追加で差し引かない。Lishogi-Botは通信対局で、残り時間から`move_overhead`（1,900 ms）と処理の経過時間を引いた値と上限300秒の小さい方を`movetime`として送る（`lishogi-bot.py:363`）。対局ハーネスは時間切れの判定に`timemargin`を足す（後述）。現行のhardも`movetime`そのものであり、打ち切りの時刻は変わらない。 |
@@ -224,7 +224,7 @@ benchは深さ固定の探索なので、対象の探索の変更はノード数
 
 ### フェーズ4　配備の確認と文書
 
-採用した場合は、masterへ統合し、次のリリースを利用者が配備した後、Botの通信対局のログを[調査メモ](../../research/movetime-prior-art-and-correspondence-usage.md)のスクリプトで、配備の時刻以降に範囲を限って集計する。
+採用した場合は、masterへ統合し、次のリリースを利用者が配備した後、Botの通信対局のログを[調査メモ](../../research/archived/movetime-prior-art-and-correspondence-usage.md)のスクリプトで、配備の時刻以降に範囲を限って集計する。
 配備後の通信対局の探索100件以上について、300秒で打ち切られた探索の割合、途中結果を採った割合、途中結果が着手を変えた割合、および補助ワーカーの結果を指した割合を記録する。
 採否の決定をADRに書き、[秒読み期の締切と途中結果のADR](../../adr/search-to-the-byoyomi-deadline-and-play-partial-results.md)からリンクする。
 規則の詳細は`time.rs`の`time_budget`と`root.rs`の`RootResults`のdocコメントへ移す。
@@ -247,7 +247,7 @@ benchは深さ固定の探索なので、対象の探索の変更はノード数
 
 ## 参考資料
 
-- [固定時間（movetime）の探索の先行実装とlishogi通信対局での使われ方](../../research/movetime-prior-art-and-correspondence-usage.md)
+- [固定時間（movetime）の探索の先行実装とlishogi通信対局での使われ方](../../research/archived/movetime-prior-art-and-correspondence-usage.md)
 - [秒読みつき時計での持ち時間と秒読みの活用](byoyomi-time-usage.md)
 - [lishogi実戦における持ち時間と秒読みの使い方](../../audits/lishogi-byoyomi-time-usage-2026-10-06.md)
 - Stockfish `src/search.h`、`src/search.cpp`（`iterative_deepening`、`search<Root>`の根の手の更新、`check_time`）、`src/thread.cpp`（`get_best_thread`）、コミット5c4cef0b、2026年10月24日参照

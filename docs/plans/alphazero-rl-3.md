@@ -29,7 +29,7 @@ GPUを借りるサービスvast.aiの費用上限を合計100米ドルとし、�
 今回は既存の重みを引き継ぐため、ランダム初期化から学習した過去2回との差を、新しい設定だけの効果とは解釈しない。
 今回は複数の変更を組み合わせる実験であり、個々の変更の因果効果を分離する実験でもない。
 
-[2系列の調査](../research/alphazero-rl-2-efficiency.md)では、1回目より2回目の学習量が少ないことから、作ったデータに比べて学習が不足している可能性を挙げた。
+[2系列の調査](../audits/alphazero-rl-2-efficiency-2026-11-17.md)では、1回目より2回目の学習量が少ないことから、作ったデータに比べて学習が不足している可能性を挙げた。
 [追加学習の実験](../measurements/alphazero-rl-2/alphazero-rl-2-c100-extra-training.md)では、新しい自己対局を生成せず、サイクル100のネット構造と全履歴のリプレイバッファを保ち、約9,043万標本を追加で学習した。
 同じ開始局面から固定のαβ探索と各100ペア（200局）を指した結果、得点率は6.5%から20.5%へ上がり、相手に対するEloの点推定は−463から−235へ約230上がった。
 この結果は、既存データによる追加学習が棋力改善に有効だったことを示す。
@@ -393,7 +393,7 @@ CPUの試験に加え、実機ではGPU4枚、ミクロバッチ64、16ビット
 - Silverら, [Mastering the game of Go without human knowledge, Nature 550](https://ai6034.mit.edu/wiki/images/Nature24270_AlphaGoZero.pdf)。MethodsのOptimizationとSelf-playに、直近50万局と1反復2万5,000局を記す。
 - Tianら, [ELF OpenGo補足資料, ICML 2019](https://proceedings.mlr.press/v97/tian19a/tian19a-supp.pdf)。A.3とA.4に、25個を超えるモデルの対局が混ざる50万局のバッファを記す。
 - KataGo, [shuffle.py](https://github.com/lightvector/KataGo/blob/d91ea855110dae533f0aada947b2b7d78cc8a4e1/python/shuffle.py#L414-L435), コミット`d91ea855110dae533f0aada947b2b7d78cc8a4e1`。累計局面数から履歴の範囲を求めるべき乗の式を実装する。
-- [2系列の学習効率の調査](../research/alphazero-rl-2-efficiency.md)。生成量、学習量、履歴の古さ、および価値予測の差を扱う。
+- [2系列の学習効率の調査](../audits/alphazero-rl-2-efficiency-2026-11-17.md)。生成量、学習量、履歴の古さ、および価値予測の差を扱う。
 - [サイクル100からの追加学習](../measurements/alphazero-rl-2/alphazero-rl-2-c100-extra-training.md)。固定αβ探索に対する改善、損失との不一致、および対局の所要時間を扱う。
 - Loshchilov and Hutter, [SGDR, arXiv:1608.03983v5](https://arxiv.org/html/1608.03983v5)。重みを引き継ぐコサイン減衰と再始動を扱う。
 - Heら, [Bag of Tricks, arXiv:1812.01187v2](https://arxiv.org/html/1812.01187v2)。ResNetのコサイン減衰と、残差の最後の正規化の倍率を0にする初期化を扱う。

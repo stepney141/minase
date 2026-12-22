@@ -16,7 +16,7 @@ WCSCは世界コンピュータ将棋選手権、floodgateはコンピュータ�
 出典のない見積もりには「推論」と付け、グラフから読んだ値には「目視」と付ける。
 
 既存の調査に書かれた事実は再掲を避け、次の文書を参照先として示す。
-[alphazero-prior-art.md](../../research/alphazero-prior-art.md)、[alphazero-rl-training-efficiency.md](../../research/alphazero-rl-training-efficiency.md)、[shogi-resnet-transfer-sources.md](../../research/shogi-resnet-transfer-sources.md)、および[teacher-generation-strong-engines/shogi.md](../../research/teacher-generation-strong-engines/shogi.md)である。
+[alphazero-prior-art.md](../../research/alphazero-prior-art.md)、[alphazero-rl-training-efficiency.md](../../research/alphazero-rl-training-efficiency.md)、[shogi-resnet-transfer-sources.md](../archived/shogi-resnet-transfer-sources.md)、および[teacher-generation-strong-engines/shogi.md](../../research/teacher-generation-strong-engines/shogi.md)である。
 
 ## 結論
 
@@ -103,7 +103,7 @@ minaseの37.0万局はこの局数に当たるが、最初の2サイクルの10.
 ### dlshogiの大会ごとのネットと強さ
 
 dlshogiは、精度が飽和するたびにネットを大きくしてきた（[30ブロックの記事](https://tadaoyamaoka.hatenablog.com/entry/2022/11/12/142026)）。
-次の表の順位は[既存の調査](../../research/shogi-resnet-transfer-sources.md) 172〜174行による。
+次の表の順位は[既存の調査](../archived/shogi-resnet-transfer-sources.md) 172〜174行による。
 
 | 大会 | ネット | 使用した計算機 | 成績 | 出典 |
 |---|---|---|---|---|

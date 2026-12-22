@@ -1,7 +1,7 @@
 # デバッグの手引き
 
 本書は、minaseの不具合を調べる開発者（人間とエージェント）に向けて、症状の再現、原因となる局面と処理の絞り込み、および修正の確認までの標準手順を定める。
-各手順が使う道具の出典と他のエンジンとの比較は[エンジン開発のデバッグ手法の調査](../research/engine-debugging-survey.md)にあり、道具を追加する計画は[デバッグ機能の整備](../plans/archived/debugging-tools.md)にある。
+各手順が使う道具の出典と他のエンジンとの比較は[エンジン開発のデバッグ手法の調査](../research/archived/engine-debugging-survey.md)にあり、道具を追加する計画は[デバッグ機能の整備](../plans/archived/debugging-tools.md)にある。
 本書は、リポジトリに実装済みの道具だけを記す。
 
 | したいこと | 読む場所 |

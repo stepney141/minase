@@ -1,13 +1,13 @@
 # 評価項目が依存する土台の調査
 
 本書のminaseに関する記述は2026年9月22日時点のものである。
-土台Cにあたる升ごとの利き数の表は、段階9の開始時の版に比べて速度が0.816倍となって条件を満たさず、2026年9月23日に[升ごとの利き数の表を差分更新で持たず、利きに基づく評価特徴を入れない](../adr/omit-the-incremental-attack-count-table.md)で採らないことに決まった。
-その後、評価関数は2026年10月12日に[探索が使う評価関数をNNUEの1つにし、PSTとFMのコードは比較用に残す](../adr/archive/use-nnue-as-the-only-search-evaluation.md)でNNUEへ置き換わり、静的評価は2026年10月21日の[置換表のエントリを16バイトの2語の原子値に保ち、補正前の静的評価と探索値なしの記録を持たせる](../adr/store-static-evals-and-eval-only-records-in-two-word-tt-entries.md)で置換表に保存するようになった。
+土台Cにあたる升ごとの利き数の表は、段階9の開始時の版に比べて速度が0.816倍となって条件を満たさず、2026年9月23日に[升ごとの利き数の表を差分更新で持たず、利きに基づく評価特徴を入れない](../../adr/omit-the-incremental-attack-count-table.md)で採らないことに決まった。
+その後、評価関数は2026年10月12日に[探索が使う評価関数をNNUEの1つにし、PSTとFMのコードは比較用に残す](../../adr/archive/use-nnue-as-the-only-search-evaluation.md)でNNUEへ置き換わり、静的評価は2026年10月21日の[置換表のエントリを16バイトの2語の原子値に保ち、補正前の静的評価と探索値なしの記録を持たせる](../../adr/store-static-evals-and-eval-only-records-in-two-word-tt-entries.md)で置換表に保存するようになった。
 
 ## 結論
 
-[評価項目の調査](../proposals/archived/evaluation-terms-survey.md)が順位づけた10段階の評価項目について、先行エンジンがその項目をどのデータ構造の上で、どの時点の費用として得ているかを調べ、minaseの現状と照合した。
-調査の動機は、[棋力向上段階9](../plans/archived/strength-stage9.md)が王の周囲の攻撃域と守備駒を升ごとの利きの逆引きで実装し、毎秒の探索ノード数が82.2%下がったことである（[費用の測定](../measurements/strength-stage9/strength-stage9-cost-bench.md)）。
+[評価項目の調査](../../proposals/archived/evaluation-terms-survey.md)が順位づけた10段階の評価項目について、先行エンジンがその項目をどのデータ構造の上で、どの時点の費用として得ているかを調べ、minaseの現状と照合した。
+調査の動機は、[棋力向上段階9](../../plans/archived/strength-stage9.md)が王の周囲の攻撃域と守備駒を升ごとの利きの逆引きで実装し、毎秒の探索ノード数が82.2%下がったことである（[費用の測定](../../measurements/strength-stage9/strength-stage9-cost-bench.md)）。
 
 結論は4点ある。
 
@@ -142,11 +142,11 @@ Cが持つのは升ごとの利きの数であり、利いている駒の識別�
 | 量 | 値 | 出典 |
 |---|---|---|
 | `sliding_control` 1回 | 中央値6.21 ns | masterの測定記録 magic-bitboard-prototype |
-| `attackers_to_by` 1回 | 約22 nsから33 ns | [strength-stage9-cost-bench](../measurements/strength-stage9/strength-stage9-cost-bench.md) |
+| `attackers_to_by` 1回 | 約22 nsから33 ns | [strength-stage9-cost-bench](../../measurements/strength-stage9/strength-stage9-cost-bench.md) |
 | 1ノードの時間 | 約0.47 μs | 同上 |
-| 静的評価1回（追加特徴なし） | ノードの時間の0.24% | [strength-stage6-eval-cost-bench](../measurements/strength-stage6/strength-stage6-eval-cost-bench.md) |
-| 静的交換評価の逆引きの空振り | 8方向の90.1%に該当する走り駒がいない | [movegen-speedup-3](../plans/archived/movegen-speedup-3.md) |
-| 置換表の照合 | 約58 ns | [movegen-speedup-2-diagnostics-depth5](../measurements/movegen-speedup-2/movegen-speedup-2-diagnostics-depth5.md) |
+| 静的評価1回（追加特徴なし） | ノードの時間の0.24% | [strength-stage6-eval-cost-bench](../../measurements/strength-stage6/strength-stage6-eval-cost-bench.md) |
+| 静的交換評価の逆引きの空振り | 8方向の90.1%に該当する走り駒がいない | [movegen-speedup-3](../../plans/archived/movegen-speedup-3.md) |
+| 置換表の照合 | 約58 ns | [movegen-speedup-2-diagnostics-depth5](../../measurements/movegen-speedup-2/movegen-speedup-2-diagnostics-depth5.md) |
 
 マジックビットボードの試作は、横の利きで現行比−11.26%、斜めの利きで−9.26%であり、関数が大きくなってインライン展開が失われたことが原因だった（masterの調査メモ magic-bitboard-feasibility）。
 `unsafe` は不許可であり、PEXTの命令は通常の関数から呼べない。
@@ -193,7 +193,7 @@ minaseで土台Bを使うには、評価値の保存や、王の近傍へ届き�
 この2つにより、探索の側の費用を減らす余地がある。
 この余地も未測定である。
 
-持ち時間2倍で+216 Eloという感度（[sensitivity-time2x](../measurements/evaluation-gen1/sensitivity-time2x.md)）を目安にすると、速度が0.9倍になる損失は約33 Elo、0.8倍は約70 Elo、0.7倍は約111 Eloに当たる。
+持ち時間2倍で+216 Eloという感度（[sensitivity-time2x](../../measurements/evaluation-gen1/sensitivity-time2x.md)）を目安にすると、速度が0.9倍になる損失は約33 Elo、0.8倍は約70 Elo、0.7倍は約111 Eloに当たる。
 土台と特徴を合わせた速度の低下は、特徴がもたらす棋力の向上がこの損失を上回る範囲に収める必要がある。
 
 ## 設計への含意
@@ -217,5 +217,5 @@ minaseで土台Bを使うには、評価値の保存や、王の近傍へ届き�
 - [Stockfish](https://github.com/official-stockfish/Stockfish/tree/17a6c8f1eb0da45c2ca405321919519bf4e211ba)
 - [やねうら王](https://github.com/yaneurao/YaneuraOu/tree/c1b80eaa09fe13d5f12b1599d1ae4d53c224de30)
 - [HaChu（Debian収録版）](https://salsa.debian.org/debian/hachu/-/tree/822d512180b7d94bb85a55f871445b30393f7f8a)
-- [評価項目の調査](../proposals/archived/evaluation-terms-survey.md)
-- [棋力向上段階9の設計書](../plans/archived/strength-stage9.md)
+- [評価項目の調査](../../proposals/archived/evaluation-terms-survey.md)
+- [棋力向上段階9の設計書](../../plans/archived/strength-stage9.md)

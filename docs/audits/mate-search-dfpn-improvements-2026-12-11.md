@@ -369,5 +369,5 @@ MATE_PROBE_NO_UNIQUE=1 MATE_EPS_BEST_DIV=10 MATE_DEPTH_ORDER=1 MATE_NODE_RESEARC
 
 - [minaseの詰み探索が詰め中将棋の作品集を解けない原因の調査](mate-search-stagnation-2026-12-11.md)は、本書が出発点にした停滞と検証の訪問数の観測である。
 - [詰め中将棋の作品集150問による`go mate`とfmcsの比較](../measurements/adhoc/go-mate-vs-fmcs-tsume-collection.md)は、現行のminaseとfmcsの値の出どころであり、1問5分の測定のスクリプトもここにある。
-- [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../research/fm-fmcs-survey.md)は、試作した変更の典拠である。
+- [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../research/archived/fm-fmcs-survey.md)は、試作した変更の典拠である。
 - [詰み探索（df-pn）の設計書](../plans/archived/mate-search.md)には、初版に含めなかった技法と、検証器が審判で証明木と反証木を再生する設計の理由が記されている。

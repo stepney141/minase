@@ -43,7 +43,7 @@
 投了で終わった割合も、1回目のサイクル32は5.79%、2回目のサイクル100は69.44%だった。
 このため、既存の2系列から個々の変更の因果効果は取り出せず、同じ重みから分岐する比較が必要になる。
 
-![生成局面、学習標本、更新数で比較した固定棋譜の診断](alphazero-rl-2-efficiency/comparison.png)
+![生成局面、学習標本、更新数で比較した固定棋譜の診断](alphazero-rl-2-efficiency-2026-11-17/comparison.png)
 
 図の上段は対局結果に対する2値交差エントロピー、下段は人間の着手との一致率である。
 横軸は左の図から順に保存局面、学習標本、更新数である。
@@ -90,7 +90,7 @@
 これは実際の抽出列を再生した測定ではなく、抽出規則からの期待値であり、未使用の局面が将来も使われないという意味ではない。
 
 比較候補は、同じ標本数、学習率、バッチで、全100サイクルと直近16サイクルを学ぶ2群である。
-16は最適値の主張ではなく、将棋の[Gumbel dlshogi](https://github.com/TadaoYamaoka/gumbel-dlshogi/blob/master/gumbel_dlshogi/run.py)が持つ対象期間の調整と、[既存調査に記録した1、2、4、8、16サイクルの先例](alphazero-training-sample-selection.md)を出発点にした試験値である。
+16は最適値の主張ではなく、将棋の[Gumbel dlshogi](https://github.com/TadaoYamaoka/gumbel-dlshogi/blob/master/gumbel_dlshogi/run.py)が持つ対象期間の調整と、[既存調査に記録した1、2、4、8、16サイクルの先例](../research/alphazero-training-sample-selection.md)を出発点にした試験値である。
 対象期間を1サイクルだけに縮めると、数千局の勝敗を記憶する危険があるため、期間を絞る試験では訓練に使わない直近の対局と固定棋譜の両方で改善を確かめる。
 最新データの反映が遅いという仮説が正しければ、同じ学習量でも直近の教師への適合と対局成績が改善するはずである。
 
@@ -186,12 +186,12 @@ KataGoの訪問回数から教師を作る方式向けのpolicy target pruning�
 
 ## 集計の再現
 
-数値の再計算には、[集計スクリプト](alphazero-rl-2-efficiency/analyze.py)、[サイクルごとの集計](alphazero-rl-2-efficiency/cycles.csv)、および[要約と入力のハッシュ](alphazero-rl-2-efficiency/summary.json)を残した。
+数値の再計算には、[集計スクリプト](alphazero-rl-2-efficiency-2026-11-17/analyze.py)、[サイクルごとの集計](alphazero-rl-2-efficiency-2026-11-17/cycles.csv)、および[要約と入力のハッシュ](alphazero-rl-2-efficiency-2026-11-17/summary.json)を残した。
 原記録の学習済みサイクル数が変わった場合はスクリプトが停止し、本調査で固定した比較範囲を自動では広げない。
 リポジトリの根で次のコマンドを実行すると、集計と図を作り直せる。
 
 ```console
-uv run --frozen --project tools/train/progress python docs/research/alphazero-rl-2-efficiency/analyze.py --records-root /mnt/synology_nas/minase/alphazero
+uv run --frozen --project tools/train/progress python docs/audits/alphazero-rl-2-efficiency-2026-11-17/analyze.py --records-root /mnt/synology_nas/minase/alphazero
 ```
 
 時間の集計は原記録の生成、学習、および照合の工程に限り、計算機の準備、転送、固定棋譜の外部診断、対局測定、および工程外の待ち時間を含まない。

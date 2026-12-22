@@ -2,7 +2,7 @@
 
 ## 目的
 
-minase v3.4.0の詰み探索（USIプロトコルの`go mate`）と詰中将棋ソルバfmcs 0.03.003（[調査メモ](../../research/fm-fmcs-survey.md)）に、fmcsに付属する詰め中将棋の作品集144問を、同じ測定機で続けて実行し、制限時間、性能コアへの固定の方法、並列数、および手数の上限を揃えて解かせ、解けた問題の数と所要時間を3つの課題ごとに比べる。
+minase v3.4.0の詰み探索（USIプロトコルの`go mate`）と詰中将棋ソルバfmcs 0.03.003（[調査メモ](../../research/archived/fm-fmcs-survey.md)）に、fmcsに付属する詰め中将棋の作品集144問を、同じ測定機で続けて実行し、制限時間、性能コアへの固定の方法、並列数、および手数の上限を揃えて解かせ、解けた問題の数と所要時間を3つの課題ごとに比べる。
 3つの課題は、詰みを1つ示すこと、最短の詰み手数を確定すること、および余詰（作意と異なる攻め方の手で詰む別の手順）の検査まで終えることである。
 
 これまでの比較（[最初の比較測定](go-mate-vs-fmcs-tsume-collection.md)、[詰み探索の改良の最終測定](../mate-search-dfpn-improvements/mate-search-dfpn-improvements-final.md)、および[最短の手数と余詰の検査の最終測定](../mate-search-shortest-and-cooks/mate-search-shortest-and-cooks-final.md)）は、fmcsの値に別の日の記録を使っていた。

@@ -2,12 +2,12 @@
 
 ## 目的
 
-詰中将棋ソルバfmcs（[調査メモ](../../research/fm-fmcs-survey.md)）の解答能力を知るため、配布物に付属する作品集3本の全150問を1問5分の制限時間で解かせ、解けた問題の数と所要時間を数え、手数が作品集と一致するかどうかを調べる。
+詰中将棋ソルバfmcs（[調査メモ](../../research/archived/fm-fmcs-survey.md)）の解答能力を知るため、配布物に付属する作品集3本の全150問を1問5分の制限時間で解かせ、解けた問題の数と所要時間を数え、手数が作品集と一致するかどうかを調べる。
 minaseの[詰み探索（df-pn）](../../plans/archived/mate-search.md)の照合相手としてfmcsを使えるかどうかを判断する材料にする。
 
 ## コマンドライン
 
-作品集の問題ファイルは、規則名（最善詰）の行と盤面の行が分かれていると配布されたバイナリが異常終了するので（[再現手順](../../research/fm-fmcs-survey/reproduction.md)）、[prep.py](fmcs-tsume-collection/prep.py)で1問1ファイルに分け、規則名、攻め方の駒列、受け方の駒列、および手数`#n`を1行にまとめた。
+作品集の問題ファイルは、規則名（最善詰）の行と盤面の行が分かれていると配布されたバイナリが異常終了するので（[再現手順](../../research/archived/fm-fmcs-survey/reproduction.md)）、[prep.py](fmcs-tsume-collection/prep.py)で1問1ファイルに分け、規則名、攻め方の駒列、受け方の駒列、および手数`#n`を1行にまとめた。
 問題ファイルの`//XK`と`//XZ`（駒名の表記）は残し、`//L2`は除いた。
 各問題は[run_one.sh](fmcs-tsume-collection/run_one.sh)を使い、wineのコンソール出力を受けるための疑似端末（`script`）の中で次のように実行して、8問ずつ並列に解かせた。
 
@@ -28,7 +28,7 @@ WINEPREFIX=$B/wineprefix WINEDEBUG=-all /usr/bin/time -v -o time.txt timeout 420
 ## エンジン
 
 fmcs.exe 0.03.003（fmcs.zip、2025年4月25日、SHA-256 `35be94c3bfde3206ebbd2ff2fab987f598d6f552fdd53e8a71834b0d24328029`）を書き換えずに使い、wine 11.17で動かした。
-規則はfmcsに組み込まれたものを使った。chu-shogi.mdとの差（じっとを生成しない、付け喰いの除外が広い、成保留駒の最奥段の成りがない、反復と駒枯れの裁定がない、など）は[調査メモ](../../research/fm-fmcs-survey.md)の「規則の実装」の節にある。
+規則はfmcsに組み込まれたものを使った。chu-shogi.mdとの差（じっとを生成しない、付け喰いの除外が広い、成保留駒の最奥段の成りがない、反復と駒枯れの裁定がない、など）は[調査メモ](../../research/archived/fm-fmcs-survey.md)の「規則の実装」の節にある。
 
 問題は付属の『中将棊指南抄』（sns、30問）、『中将棊作物』（sm、50問）、および『中将棊絹篩』（kh、70問）である。
 駒の並びと手数が同じ図は5組（sns27とsns28とkh68、sm19とsm20、kh01とkh35、sns15とkh56、sns29とkh70）あり、各組の2問目以降の6問を除くと144問になる。

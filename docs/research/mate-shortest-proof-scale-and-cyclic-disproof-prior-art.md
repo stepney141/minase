@@ -7,7 +7,7 @@
 調査日は2026年12月16日である。
 
 本書は、既存の3本の調査メモに書かれていない事項を扱う。
-最短を保証する実装の有無と方式は、[最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](mate-shortest-and-cook-prior-art.md)にある。
+最短を保証する実装の有無と方式は、[最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](archived/mate-shortest-and-cook-prior-art.md)にある。
 df-pn（depth-first proof-number search、深さ優先の証明数探索）の文献と実装は、[詰み探索（df-pn）の先行研究と既存実装の調査](mate-search-prior-art.md)にある。
 「摩天楼」の公開検証が証明している範囲は、[公開検証プログラムと証明主張の調査](matenro-3257-proof-verification.md)にある。
 

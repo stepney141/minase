@@ -1,13 +1,13 @@
 # NNUE学習器の速度の調査：tataraが速い理由と現行学習器の律速
 
 本書のminaseに関する記述は2026年10月12日時点のものである。
-本書が遅さの原因を測ったPython学習器は、本書を根拠とした[Rust製NNUE学習器（GPU）の設計書](../plans/archived/nnue-trainer-rust.md)の完了後、2026年10月13日に[Pythonの学習器は一度だけ照合した後に撤去し、Rustの学習器だけを正とする](../adr/retire-the-python-trainer-after-a-one-time-cross-check.md)で撤去された。
-GPU時間の65〜69%を占めた駒除去差分の補助損失も、2026年10月16日に[NNUEの学習器から駒除去差分の補助損失を外し、書き出し時に符号反転の割合を記録する](../adr/drop-the-piece-removal-auxiliary-loss-from-the-nnue-trainer.md)で学習器から外された。
+本書が遅さの原因を測ったPython学習器は、本書を根拠とした[Rust製NNUE学習器（GPU）の設計書](../../plans/archived/nnue-trainer-rust.md)の完了後、2026年10月13日に[Pythonの学習器は一度だけ照合した後に撤去し、Rustの学習器だけを正とする](../../adr/retire-the-python-trainer-after-a-one-time-cross-check.md)で撤去された。
+GPU時間の65〜69%を占めた駒除去差分の補助損失も、2026年10月16日に[NNUEの学習器から駒除去差分の補助損失を外し、書き出し時に符号反転の割合を記録する](../../adr/drop-the-piece-removal-auxiliary-loss-from-the-nnue-trainer.md)で学習器から外された。
 
 本書は、将棋のNNUE学習器tatara（SH11235/tatara、コミット`db08ed2`、MITライセンス）がなぜ高速に学習できるのかをソースコードと設計記録から解明し、minaseの現行のPython学習器（`tools/train`の`train-nnue`）がなぜ遅いのかをプロファイラで測った結果をまとめる。
 調査は2026年10月12日に、Claudeのサブエージェント2本とcodexがそれぞれ独立に行い、結論は一致した。
 相違は1点だけで、codexが「特徴分解を`simple`構成に適用しないとする設計記録（`docs/decisions/2026-06-12-ft-factorizer.md`）は現状と異なり、現行コードでは`simple`でも既定で有効である（`bins/nnue_train/src/training.rs`2271行）」と指摘した。
-本書の結論は、[Rust製NNUE学習器の設計書](../plans/archived/nnue-trainer-rust.md)の根拠として使う。
+本書の結論は、[Rust製NNUE学習器の設計書](../../plans/archived/nnue-trainer-rust.md)の根拠として使う。
 
 ## 結論
 
@@ -143,4 +143,4 @@ HalfKP-hm-b8がA型より177 ms遅い内訳は、numpyの特徴番号の計算�
 - tatara: `README.ja.md`、`docs/decisions/2026-05-09-cuda-oxide-adoption.md`、`2026-05-09-fused-kernel-strategy.md`、`2026-06-12-ft-factorizer.md`、`2026-07-18-native-cuda-backend.md`、`2026-07-30-native-backend-default.md`、`2026-08-09-windowed-teacher-shuffle.md`、`crates/nnue-train/src/dataloader.rs`、`crates/cuda-native-runtime/kernels/native_kernels.cu`、`bins/nnue_train/src/trainer_common.rs`、`bins/nnue_train/src/trainer_layerstack.rs`、`bins/nnue_train/src/trainer_simple.rs`
 - bullet（BulletOu同梱のフォーク、HEAD `cc202f3`）: `crates/gpu/src/pointwise/write.rs`、`crates/gpu/src/runtime/cuda.rs`、`crates/trainer/src/optimiser/adam.rs`、`crates/trainer/src/run.rs`、`crates/bulletou_lib/src/value/loader.rs`
 - variant-nnue-pytorch（HEAD `749db94`、作業ツリーに未コミットの変更あり）: `feature_transformer.py`、`training_data_loader.cpp`、`docs/nnue.md`
-- minase: `tools/train/src/minase_train/nnue/train.py`、`nnue/model.py`、`pst/removal.py`、[学習の記録](../measurements/nnue-replacement/nnue-replacement-training.md)
+- minase: `tools/train/src/minase_train/nnue/train.py`、`nnue/model.py`、`pst/removal.py`、[学習の記録](../../measurements/nnue-replacement/nnue-replacement-training.md)

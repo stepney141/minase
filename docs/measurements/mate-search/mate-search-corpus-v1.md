@@ -39,7 +39,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 docs/measurements/mate-search/mate-search-corp
 対象は、`mate-search`ブランチのコミット`e4bcf58e`を`cargo build --release -p minase --bin minase`（`rustc 1.100.0`）でビルドしたバイナリである。
 規則セットは局面ごとに上記の採用規則へ切り替えた。
 αβ探索との比較診断には評価ネット`415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin`を用いた（詰み探索自体は評価ネットを参照しない）。
-外部ソルバとの診断照合には、Wine 11.22上で動かした`fmcs.exe` 0.03.003（64ビットWindows用、[調査メモ](../../research/fm-fmcs-survey.md)）を用いた。
+外部ソルバとの診断照合には、Wine 11.22上で動かした`fmcs.exe` 0.03.003（64ビットWindows用、[調査メモ](../../research/archived/fm-fmcs-survey.md)）を用いた。
 
 ## 環境
 

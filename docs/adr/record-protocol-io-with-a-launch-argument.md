@@ -8,7 +8,7 @@
 
 GUI、lishogiのBotブリッジ、または対局ハーネスとの間でだけ起きる不具合を調べるには、エンジンが受け取った行と送った行の記録が要る。
 対局ハーネスは子エンジンの送受信を保存しない。
-StockfishはUCIのオプションでログのファイルを指定し、標準入出力を複写する（[調査メモ](../research/engine-debugging-survey.md)）。
+StockfishはUCIのオプションでログのファイルを指定し、標準入出力を複写する（[調査メモ](../research/archived/engine-debugging-survey.md)）。
 minaseを起動する側の対局ハーネス、Botブリッジ、および開発用GUIは、いずれも起動引数を指定できる。
 時間切れの調査では、エンジンが`go`を受けてから`bestmove`を返すまでの時間を、エンジン側の記録から読みたい。
 この判断は[デバッグ機能の整備](../plans/archived/debugging-tools.md)で下した。

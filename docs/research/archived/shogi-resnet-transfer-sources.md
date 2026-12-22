@@ -1,8 +1,8 @@
 # 将棋のResNet系公開モデルを中将棋のネットへ転移する実験台の調査
 
-本書の結論の第4項は、人間の対局を含み得るfloodgateの棋譜で学んだGCT電竜とpython-dlshogi2の重みを実験台に挙げるが、これらを初期値にしてminaseのネットを強くすることは、本書より前の2026年10月25日に決めた[強くする手段に人間の棋譜を使わない](../adr/do-not-use-human-games-to-strengthen-the-engine.md)の趣旨に合わない。
+本書の結論の第4項は、人間の対局を含み得るfloodgateの棋譜で学んだGCT電竜とpython-dlshogi2の重みを実験台に挙げるが、これらを初期値にしてminaseのネットを強くすることは、本書より前の2026年10月25日に決めた[強くする手段に人間の棋譜を使わない](../../adr/do-not-use-human-games-to-strengthen-the-engine.md)の趣旨に合わない。
 この決定の下で強くする目的に残る候補は、自己対局だけで学んだAobaZeroのw4577より前の重みと、nshogiのWCSC35版である。
-また、[AlphaZero型探索と深層強化学習の統括計画](../plans/alphazero.md)の本線はランダムな初期値から自己対局だけで学ぶので、どの候補からの転移も本線とは別の系列の実験になる。
+また、[AlphaZero型探索と深層強化学習の統括計画](../../plans/alphazero.md)の本線はランダムな初期値から自己対局だけで学ぶので、どの候補からの転移も本線とは別の系列の実験になる。
 
 本書は、9×9の本将棋で学習された強いResNet系のネットの重みを初期値にして、minaseのAlphaZero型探索のネット（12×12の中将棋）を学習する実験について、実験台になるプログラムと公開モデルを一次資料で調べた調査メモである。
 このように、別の課題で学習した重みを初期値にして目的の課題の学習を続けることを、以下では転移学習と呼ぶ。
@@ -10,7 +10,7 @@
 候補ごとに、minaseのネットの入力層、残差ブロック、価値ヘッド、および方策ヘッドのどこへ重みを載せられるかを判定し、そこから実験台の向き不向きを述べる。
 採否は利用者が決めるので、推薦は根拠とともに条件ごとに書き分ける。
 調査日は2026年10月31日である。
-学習アルゴリズムは[AlphaZero型の先行調査](alphazero-prior-art.md)と[学習効率の調査](alphazero-rl-training-efficiency.md)で、将棋エンジンの教師生成は[将棋の教師生成の調査](teacher-generation-strong-engines/shogi.md)で扱ったので、本書では調べ直さない。
+学習アルゴリズムは[AlphaZero型の先行調査](../alphazero-prior-art.md)と[学習効率の調査](../alphazero-rl-training-efficiency.md)で、将棋エンジンの教師生成は[将棋の教師生成の調査](../teacher-generation-strong-engines/shogi.md)で扱ったので、本書では調べ直さない。
 出典のない見積もりと設計上の含意には「推論」と付ける。
 
 以下では、世界コンピュータ将棋選手権をWCSC、世界将棋AI電竜戦を電竜戦、バッチ正規化（batch normalization）をBN、GNU General Public LicenseをGPLと書く。
@@ -87,7 +87,7 @@ minaseの記述は、master のac2b3f3e（2026年10月31日）による。
 
 接合先になるminaseのネットは、2026年10月31日の2本のADR（設計判断の記録、architecture decision record）で入力と価値ヘッドが改められた。
 それ以前の入力は95面、価値ヘッドの1×1畳み込みは1チャネルであった。
-現在の構成は次のとおりである（[入力のADR](../adr/encode-zero-network-inputs-as-159-planes-with-pseudo-control-from-the-side-to-move.md)、[構成のADR](../adr/archive/start-the-zero-network-as-a-10-block-128-channel-resnet-with-global-pooling-and-a-32-channel-value-head.md)、`tools/train/zero/minase_zero/net.py` 66〜118行）。
+現在の構成は次のとおりである（[入力のADR](../../adr/encode-zero-network-inputs-as-159-planes-with-pseudo-control-from-the-side-to-move.md)、[構成のADR](../../adr/archive/start-the-zero-network-as-a-10-block-128-channel-resnet-with-global-pooling-and-a-32-channel-value-head.md)、`tools/train/zero/minase_zero/net.py` 66〜118行）。
 
 入力は手番側から見た12×12の盤の159面である。
 内訳は、両陣営について47種類の駒の状態を1面ずつ割り当てた94面、先獅子の升（直前の着手で獅子以外の駒が相手の獅子を取った升、RULES.md第15条）の1面、および両陣営について29の駒種ごとの利き29面と利き数が1以上、2以上、3以上の升の3面を割り当てた64面である。
@@ -160,7 +160,7 @@ GCT電竜のモデルは、開発者の加納邦彦氏の意向で山岡氏の�
 学習データについて、WCSC31のアピール文書は、elmo（WCSC27版）が深さ8で生成した4.9億局面で事前学習し、その後に自己対局の強化学習を行ったと書く（[dlshogi with GCT アピール文章](https://www.apply.computer-shogi.org/wcsc31/appeal/dlshogi_with_GCT/dlshogi_with_GCT_appeal_wcsc31.pdf) 5.1節、5.2節）。
 強化学習では、オープンソースの既存の将棋プログラムを1/8の割合で対局相手に加えている（同4.10節）。
 2017年から2018年6月のfloodgateのレート3500以上の棋譜は、学習ではなく損失と一致率の評価に使っている（同5.2.2節）。
-自己対局の開始局面は、2021年9月の時点ではfloodgateの棋譜の16手目までで出現頻度が高い局面から作っていた（[将棋の教師生成の調査](teacher-generation-strong-engines/shogi.md)の「開始局面と乱数」の節）。
+自己対局の開始局面は、2021年9月の時点ではfloodgateの棋譜の16手目までで出現頻度が高い局面から作っていた（[将棋の教師生成の調査](../teacher-generation-strong-engines/shogi.md)の「開始局面と乱数」の節）。
 GCT電竜について、山岡氏はdlshogiの自己対局の棋譜を一部共有していると書く（[第2回電竜戦の結果報告](https://tadaoyamaoka.hatenablog.com/entry/2021/11/23/192358)）。
 加納氏の覚え書きは、GCTの学習データとして、floodgateの2008年から2019年の棋譜、elmo_for_learnの生成局面、AobaZeroの自己対局の棋譜、およびdlshogiの自己対局のデータを挙げる（[GCTの覚え書き](https://gist.github.com/lvisdd/9b49ab88600fa242f2138fad4eb06caf)、改訂8d7a7f3c、2021年3月30日）。
 floodgateの棋譜の訓練データは、最大手数512、最大評価値5000で絞り、最小レーティングの条件を外している。
@@ -188,7 +188,7 @@ dlshogiの系列はその後、dlshogi with HEROZとしてWCSC32とWCSC33で優�
 ふかうら王は自前のモデルを配布していない。
 リリースの資産はエンジンとGPUのライブラリであり、wikiは利用者がdlshogiなどのモデルを`eval`フォルダに`model.onnx`として置く手順を書く（同ページの「ふかうら王のモデルファイルの配置方法」の節）。
 大きなリリースの7zの中身は開いていないので、この判断は資産の名前と手順書による。
-ふかうら王の学習のページは、dlshogiの学習器で教師あり学習する経験則を書き、[学習効率の調査](alphazero-rl-training-efficiency.md)が既に読んでいる。
+ふかうら王の学習のページは、dlshogiの学習器で教師あり学習する経験則を書き、[学習効率の調査](../alphazero-rl-training-efficiency.md)が既に読んでいる。
 したがって、ふかうら王は重みの供給元ではなく、dlshogi形式のONNXを読むもう1つの実装として位置づけられる。
 
 ### AobaZero
@@ -280,7 +280,7 @@ dlshogiで作成した教師局面が自作か、dlshogiのチームの公開デ
 これが配布物の15bと同じモデルかは分からない。
 floodgateの2025年10月30日から2026年10月30日の集計では、`DLsuisho15b_randply16_100k`というアカウントが45勝62敗でR3722である（[floodgateのレーティング表](https://wdoor.c.u-tokyo.ac.jp/shogi/x/rating/players-floodgate-20261030.html)）。
 このアカウントの運用者と機材は確かめていない。
-DL水匠は、NNUE系の強豪が評価値の付け直しの教師に使っており、その記録は[将棋の教師生成の調査](teacher-generation-strong-engines/shogi.md)にある。
+DL水匠は、NNUE系の強豪が評価値の付け直しの教師に使っており、その記録は[将棋の教師生成の調査](../teacher-generation-strong-engines/shogi.md)にある。
 
 ### nshogi
 
@@ -560,7 +560,7 @@ DL水匠15bは配布物にライセンスのファイルも利用条件の文言
 
 minaseの側の条件は次のとおりである。
 ac2b3f3eのCargo.tomlは、minase-coreとminase-trainerをMIT、エンジンのcrates/minaseをGPL-3.0-or-laterとし、READMEは`docs/`などそれ以外のファイルに許諾を与えていない。
-また、到達の判定に使うネットは`crates/minase/nets/`に置いてバイナリへ埋め込む（[ネットの指定のADR](../adr/archive/select-zero-networks-by-startup-argument-and-embed-only-the-judged-one.md)）。
+また、到達の判定に使うネットは`crates/minase/nets/`に置いてバイナリへ埋め込む（[ネットの指定のADR](../../adr/archive/select-zero-networks-by-startup-argument-and-embed-only-the-judged-one.md)）。
 
 学習器`tools/train/zero/`で候補の重みを読むこと自体は、候補のコードを写さずにできる（推論）。
 ONNXは学習器が既に依存するonnxで、npzはNumPyで、PyTorchのcheckpointはPyTorchで読め、AobaZeroの文字形式は1行目が版番号、以後1行に1つのテンソルを空白区切りで並べた単純な形式なので、自前の読み取りで足りる（`src/common/nnet.cpp` 100〜131行）。

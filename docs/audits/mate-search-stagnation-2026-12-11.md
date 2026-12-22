@@ -147,4 +147,4 @@ MATE_TRACE_ROOT=2 /tmp/minase-mate-probe/target/release/examples/mate_probe data
 
 - [詰め中将棋の作品集150問による`go mate`とfmcsの比較](../measurements/adhoc/go-mate-vs-fmcs-tsume-collection.md)は、本書が調べた問題の出どころである。
 - [詰み探索（df-pn）の設計書](../plans/archived/mate-search.md)には、閾値に余裕を持たせる1+εトリックやTCAなど初版に含めなかった技法と、無限ループへの対策を後回しにした判断が記されている。
-- [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../research/fm-fmcs-survey.md)は、本書の閾値の式と無限ループの典拠である。
+- [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../research/archived/fm-fmcs-survey.md)は、本書の閾値の式と無限ループの典拠である。

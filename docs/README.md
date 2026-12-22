@@ -16,5 +16,8 @@
 | [lessons/](lessons/README.md) | 作業で詰まった箇所から得た汎用的な教訓。1つの教訓につき1ファイルで置く。 |
 | [guides/](guides/README.md) | 人間とエージェントが手順どおりに実行する操作の手引きに加え、本プロジェクトでは外部プロトコルやファイル形式の参照資料と、評価関数の技術解説も置く。個々のファイル形式や実装上の契約はコードのコメントを正とする。 |
 | [audits/](audits/README.md) | ある時点のコード、テスト、棋譜、教師データ、重み、または文書を対象にした監査報告と原因の調査報告。作成後は凍結する。 |
-| [research/](research/README.md) | 他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモ。通信プロトコルと外部エンジンの調査は [research/protocols/](research/protocols/README.md) にまとめる。 |
+| [research/](research/README.md) | 他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモ。通信プロトコルと外部エンジンの恒久的な仕様調査は [research/protocols/](research/protocols/README.md) に置き、それ以外の基礎資料を除き、検討が決着して現役の設計書や未決の提案から参照されなくなったものは凍結して `research/archived/` へ移す。 |
 | [proposals/](proposals/README.md) | 調査メモや監査報告を根拠に、試す候補と順序を示す提案。未決の候補がなくなったら凍結して `proposals/archived/` へ移す。 |
+
+`plans/archived/`、`proposals/archived/`、`research/archived/`、および `adr/archive/` に置かれた文書は過去の凍結記録であり、現行の仕様や未決の検討対象としては扱わない。
+新しい調査、提案、または設計を行うときは、凍結されていない現役の文書、現行のコード、および承認済みのADRを参照し、凍結記録はADRや設計書から過去の根拠を辿るときにだけ読む。

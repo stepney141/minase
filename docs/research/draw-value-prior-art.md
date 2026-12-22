@@ -1,5 +1,8 @@
 # 引き分けの評価値（contempt）の既存実装と測定の調査
 
+本書のminaseに関する記述は2026年10月15日時点のものである。
+同日の[引き分けの評価値の設計書](../plans/archived/draw-value.md)と設計判断の記録（ADR）「[千日手の引き分けの値は利用者がUSIオプションで固定値を与え、根の手番側に＋、相手側に−の符号で返す](../adr/set-the-draw-value-by-usi-option-signed-from-the-root-side.md)」により、既定値を0とするUSIオプション`DrawValue`を導入した。
+
 本書は、探索が千日手などの引き分けに返す評価値を0以外に設定する仕組み（一般名はcontempt）について、主要エンジンの実装と、その効果を測った記録を調べた結果である。
 [引き分けの評価値の設計書](../plans/archived/draw-value.md)の設計判断の根拠に用いる。
 反復の判定そのものと引き分け値の揺らぎは、[探索内の反復の扱いに関する既存実装の調査](search-repetition-prior-art.md)が扱っているので、本書では扱わない。

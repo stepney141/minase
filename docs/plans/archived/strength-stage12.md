@@ -324,7 +324,7 @@ STCは1,346有効ペアで`H0`（得点率49.1%、LLR −2.95）となったの�
 
 ## 参考資料
 
-- 調査：[未導入の棋力向上手法の調査](../../research/unplanned-strength-techniques-survey.md)、[前向き枝刈りの第3層に関する既存実装の調査](../../research/forward-pruning-prior-art.md)
+- 調査：[未導入の棋力向上手法の調査](../../research/unplanned-strength-techniques-survey.md)、[前向き枝刈りの第3層に関する既存実装の調査](../../research/archived/forward-pruning-prior-art.md)
 - 設計書：[棋力向上の段階計画](../strength-stages.md)、[段階3](strength-stage3.md)、[段階4](strength-stage4.md)、[段階5](strength-stage5.md)、[段階6](strength-stage6.md)、[段階8](strength-stage8.md)、[SPSA](spsa.md)
 - 測定手順：[docs/guides/sprt.md](../../guides/sprt.md)
 - 教訓：[measure-feature-activation-before-sprt.md](../../lessons/measure-feature-activation-before-sprt.md)、[select-thresholds-by-recall-loss.md](../../lessons/select-thresholds-by-recall-loss.md)、[validate-diagnostic-rule-on-current-config.md](../../lessons/validate-diagnostic-rule-on-current-config.md)、[measure-conservative-guard-coverage.md](../../lessons/measure-conservative-guard-coverage.md)、[qsearch-dag-without-tt.md](../../lessons/qsearch-dag-without-tt.md)、[staged-generation-fixed-cost.md](../../lessons/staged-generation-fixed-cost.md)

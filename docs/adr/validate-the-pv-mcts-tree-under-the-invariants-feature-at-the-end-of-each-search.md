@@ -8,7 +8,7 @@
 
 PV-MCTSの探索木では、辺ごとに訪問回数、勝率の和、および評価を待つ間に一時的に負けとして数える仮想損失を持ち、シミュレーションのたびに経路の辺を更新する。
 この更新を誤っても、誤った統計は手の選び方を変えるだけで、探索を止めるエラーにはならないので、誤りが表に出にくい。
-先行エンジンでは、チェスのCeresが木の全体を検査する`validate-store`を、チェスのlc0が節点の操作ごとの`assert`を持つ（[エンジン開発のデバッグ手法の調査](../research/engine-debugging-survey.md)）。
+先行エンジンでは、チェスのCeresが木の全体を検査する`validate-store`を、チェスのlc0が節点の操作ごとの`assert`を持つ（[エンジン開発のデバッグ手法の調査](../research/archived/engine-debugging-survey.md)）。
 minaseは、重い整合検査をCargoのフィーチャ`invariants`の下に置き、`cargo test`では常に有効にしている（[整合検査のADR](enable-invariant-checks-in-tests-by-feature.md)）。
 判断の詳細は[PV-MCTSのデバッグ道具の設計書](../plans/archived/mcts-debugging-tools.md)の「探索木の検査」の節にある。
 

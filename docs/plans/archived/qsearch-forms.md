@@ -4,7 +4,7 @@
 
 本書は、静止探索（quiescence search、読みの末端で捕獲手だけを読み進め、駒の取り合いの途中で評価しないための探索）の評価と枝刈りの式を、チェスのStockfishの形へそろえ、現行のmasterより強くなるかを確かめる。
 将棋のYaneuraOu（やねうら王）も同じ形を持ち、両エンジンで形や値が違う点はStockfishに合わせる。
-[係数の関数形の比較](../../research/search-coefficient-forms-prior-art.md)によれば、minaseの静止探索は、stand-pat（何も指さずに現局面の静的評価を探索値の下限として採る選択肢）とdelta pruning（取る駒の価値と余裕値を足してもαに届かない捕獲手を読まない枝刈り）に補正前の静的評価を使い、1ノードで読む捕獲手の数を両エンジンと違う数え方で制限している。
+[係数の関数形の比較](../../research/archived/search-coefficient-forms-prior-art.md)によれば、minaseの静止探索は、stand-pat（何も指さずに現局面の静的評価を探索値の下限として採る選択肢）とdelta pruning（取る駒の価値と余裕値を足してもαに届かない捕獲手を読まない枝刈り）に補正前の静的評価を使い、1ノードで読む捕獲手の数を両エンジンと違う数え方で制限している。
 本書が変えるのは7つである。
 1つ目に、correction history（探索値と静的評価のずれを学習して静的評価を補正する手法）の補正を、stand-patとdelta pruningの基準に等倍で加える。
 2つ目に、SEE（static exchange evaluation、到達升での駒の取り合いの損得の見積り）による枝刈りを、delta pruningの余裕値を使う閾値と、小さな損を許す下限の2段にする。
@@ -169,7 +169,7 @@ minaseにあってStockfishにない既存の仕組みのうち、中将棋の�
 | 評価値の単位を持つ係数の3つの値 | 歩兵価値に対する百分率で、Stockfishの換算値、YaneuraOuの換算値、minaseの起点の値を並べる。`DeltaMargin`は147（306/208、`src/search.cpp:1794`）、364（328/90、`yaneuraou-search.cpp:4837`）、499である。開始値のStockfishの換算値147は、YaneuraOuの364の約0.40倍、起点の499の約0.29倍である。`QsearchSeeMargin`は36（74/208、`src/search.cpp:1851`）、81（73/90、`yaneuraou-search.cpp:4989`）、0（現行の静止探索は損のある捕獲を読まない）である。範囲はどちらも3つの値を含む。 |
 | `DeltaMargin`の範囲 | 起点の50〜500のままとする。起点の値499は上限の直下にあり、SPSAのたびに上がってきたが、それは入口のdelta pruningがあり免除のない起点の形での結果であり、Q1からQ5で形が変わった後の最適値も大きいことを示すものではない。範囲を50〜1000へ広げる案は、最後の反復の摂動幅`c_end`（範囲の1/6）を75から158へ倍にする。`k`回目の反復の摂動幅は`c_end × (3,750/k)^0.101`（`crates/minase/src/bin/minase/spsa_runner/model.rs`）であり、最初の反復では`c_end`の約2.3倍になる。開始値147では、範囲が50〜500でも最初の反復の摂動幅約172の下側は下限50で切り詰められる。範囲を広げると摂動幅は約2.1倍の約364になり、中心値が開始値の近くにとどまる間は下側の摂動が長く切り詰められて、対称な摂動を前提とする勾配の推定が偏り得る。学習率も`c_end`の2乗に比例するので、範囲を広げると更新の幅も変わる。最終値が上限に達した場合は、その旨を測定記録に書き、範囲を広げるかを後続のサブタスクの着手時に利用者が決める。 |
 | SPSAの対象 | 起点の表の調整対象の89係数（`FmScale`を除く）に新しい1係数を加えた90係数とする。`DeltaMargin`は開始値をStockfishの換算値に置き直す。`QsearchMoveLimit`は意味と範囲を変えた既存の係数として含める。そのほかの係数は起点の値から始める。新しい係数だけを調整する案は、既存の係数との相互作用を検証の外に置くので採らない（先例のADRと同じ理由）。時間管理の係数を含むので、本番の前に時間切れの事前確認を行う。 |
-| SPSAの設定 | 既定の設定を流用する。3,750反復、1反復8ペア（計30,000ペア）、調整機での実行、持ち時間は測定機の10秒＋0.1秒を[統括計画](search-forms.md#持ち時間の換算)の方式で換算した値、同時対局数は[統括計画](search-forms.md#同時対局数とメモリ)が調整機ごとに決める数、`c_end`（最後の反復の摂動幅）は範囲の1/6、`r_end`（最後の反復の学習率）は0.002である（[SPSAの手引き](../../guides/spsa.md)）。30,000ペアは候補を1つ作るための予算であり、最終値を最適値とは呼ばない。総ペア数は、[利得と規模のADR](../../adr/decay-spsa-gains-over-30000-pair-sessions.md)が定める標準の30,000ペアである。30,000ペアで90係数を十分に調整できるかは未検証である。予算を変える場合は開始前に決め、途中で延長しない（[反復予算の調査](../../research/spsa-iteration-budget.md)）。 |
+| SPSAの設定 | 既定の設定を流用する。3,750反復、1反復8ペア（計30,000ペア）、調整機での実行、持ち時間は測定機の10秒＋0.1秒を[統括計画](search-forms.md#持ち時間の換算)の方式で換算した値、同時対局数は[統括計画](search-forms.md#同時対局数とメモリ)が調整機ごとに決める数、`c_end`（最後の反復の摂動幅）は範囲の1/6、`r_end`（最後の反復の学習率）は0.002である（[SPSAの手引き](../../guides/spsa.md)）。30,000ペアは候補を1つ作るための予算であり、最終値を最適値とは呼ばない。総ペア数は、[利得と規模のADR](../../adr/decay-spsa-gains-over-30000-pair-sessions.md)が定める標準の30,000ペアである。30,000ペアで90係数を十分に調整できるかは未検証である。予算を変える場合は開始前に決め、途中で延長しない（[反復予算の調査](../../research/archived/spsa-iteration-budget.md)）。 |
 
 ## 変更の内容
 
@@ -436,7 +436,7 @@ STCは、事前対局と同じ調整機で、同じ同時対局数で行う。
 
 ## 参考資料
 
-- [探索と時間管理の係数の関数形に関する既存実装との比較](../../research/search-coefficient-forms-prior-art.md)。
+- [探索と時間管理の係数の関数形に関する既存実装との比較](../../research/archived/search-coefficient-forms-prior-art.md)。
 - Stockfish（コミット5c4cef0b）の`src/search.cpp`。補正値は95〜118行、最大plyの返り値は1729〜1730行、静止探索の補正後の評価は1754〜1776行、stand-patの返り値は1780〜1789行、`futilityBase`は1794行、`prevSq`は1799行、王手の判定は1813行、手数の数え方、免除、枝刈り、および最善値の引き上げは1816〜1853行、βを超えた最善値の寄せと保存は1903〜1910行、置換表の照会と打ち切りは1734〜1746行、通常探索の静的評価の読み出しと探索値なしの記録は856〜874行、通常探索の結果の保存は1657行、置換表の静的評価と値の利用は1756〜1770行、stand-patでの記録の書き込みは1785〜1787行。王手の判定は`src/position.cpp`の731〜774行。歩兵価値208は`src/types.h`の199行。
 - YaneuraOu（コミットc1b80eaa）の`source/engine/yaneuraou-engine/yaneuraou-search.cpp`。静止探索の補正後の評価は4730行と4791行、stand-patの返り値は4817行、`futilityBase`は4837行、`prevSq`は4851行、手数の数え方と枝刈りは4897〜4989行、βを超えた最善値の寄せは5094行。成る手の免除は`#if STOCKFISH`の中にあり（4916〜4921行）、通常のビルドでは`source/config.h`の337行のとおり無効である。歩兵価値90は`source/evaluate.h`の78行。
 - [手数制限のADR](../../adr/archive/limit-searched-captures-in-qsearch.md)、[correction historyの鍵と適用先のADR](../../adr/archive/sum-material-placement-and-continuation-correction-histories-in-stockfish-form.md)、[delta pruningに成り益を加えないADR](../../adr/archive/keep-delta-pruning-without-promotion-gain.md)、[入口の判定のADR](../../adr/archive/check-tt-after-stand-pat-and-trim-lion-captures-in-qsearch.md)、[静的評価を置換表に保存しないADR](../../adr/archive/do-not-store-static-eval-in-tt.md)、[静止探索の結果を深さ0で保存するADR](../../adr/archive/store-quiescence-results-at-depth-zero.md)、[2語の置換表のADR](../../adr/archive/use-atomic-two-word-transposition-entries.md)、[SEEとcapture futilityの余裕値のADR](../../adr/archive/prune-captures-and-quiet-moves-by-see-and-capture-futility-with-depth-scaled-margins.md)、[段階生成のADR](../../adr/generate-qsearch-captures-by-value-group-per-piece.md)、および[王手の判定のADR](../../adr/judge-gives-check-on-the-post-move-occupancy-without-precomputation.md)。

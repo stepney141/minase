@@ -8,10 +8,10 @@ Google Cloud（GCP）の安い地域のSpot仮想マシンを使えば、既存�
 ## 比較の基準
 
 比較対象は、NNUEの重みを更新する学習ではなく、自己対局と探索によって教師局面を生成する処理である。
-minaseの[生成器](../../crates/minase/src/bin/minase/selfplay_gen/generate.rs)は、自己対局をCPU上で並列に実行する。
+minaseの[生成器](../../../crates/minase/src/bin/minase/selfplay_gen/generate.rs)は、自己対局をCPU上で並列に実行する。
 教師生成だけであれば、GPUを含まない仮想マシンで比較できる。
 
-費用換算の基準には、2026年11月5日の[第2世代の生成記録](../measurements/nnue-generation-reset/nnue-generation-reset-gen2-training.md)を使う。
+費用換算の基準には、2026年11月5日の[第2世代の生成記録](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-training.md)を使う。
 同記録の101,625,210局面、約6.5時間、および3.203 USD/時間から、生成速度は約4,343局面/秒、生成の計算料金は約20.82 USD、1億局面あたりでは約20.49 USDとなる。
 記録にある実費23.64 USDには学習と補正も含まれるため、教師生成だけの比較にはそのまま使わない。
 このvast.aiの単価は過去に借りた1台の実績であり、現在の最安出品を示すものではない。
@@ -74,7 +74,7 @@ Sydneyの`c3d-highcpu-360`は1.759680 USD/時間であり、30 vCPUの12倍で�
 終了処理の猶予は最大30秒のベストエフォートであり、作成時に120秒の事前通知を指定できるが、通知だけに依存して長い計算を完了させることはできない。
 停止した仮想マシンの計算料金は止まる一方、保持した永続ディスクの料金は続く。
 
-現行の[生成スクリプト](../../scripts/vast/generation_worker.py)は、教師ファイル全体の生成に成功してから一時ファイルを完成ファイルへ置き換える。
+現行の[生成スクリプト](../../../scripts/vast/generation_worker.py)は、教師ファイル全体の生成に成功してから一時ファイルを完成ファイルへ置き換える。
 生成器には未完成ファイルからの再開機能がないため、中断時にはそのファイルを作り直す前提になる。
 完成ファイルを仮想マシンの外に保存できることと、未完成の1ファイルを作り直す費用が小さいことが、Spotの価格差を実費の節約につなげる条件である。
 ジョブ管理に[Google Cloud Batch](https://cloud.google.com/batch/pricing)を使う場合、Batch自体の追加料金はなく、仮想マシン、保存、および通信などに課金される。
@@ -83,7 +83,7 @@ Sydneyの`c3d-highcpu-360`は1.759680 USD/時間であり、30 vCPUの12倍で�
 C3Dは[Balanced Persistent Diskに対応する](https://docs.cloud.google.com/compute/docs/general-purpose-machines#c3d_machine_types)。
 Sydneyの[同ディスクの料金](https://cloud.google.com/compute/disks-image-pricing)は0.000184932 USD/GiB/時間なので、50 GiBを81.9時間使うと約0.76 USDである。
 
-教師ファイルの容量は、[vast.aiの試走](../measurements/vast-selfplay/vast-selfplay-trial.md)の25,122,368バイトと2,748,180記録局面から比例換算すると、1億局面あたり約0.91 GBとなる。
+教師ファイルの容量は、[vast.aiの試走](../../measurements/vast-selfplay/vast-selfplay-trial.md)の25,122,368バイトと2,748,180記録局面から比例換算すると、1億局面あたり約0.91 GBとなる。
 この容量をSydneyの[Cloud Storage Standard](https://cloud.google.com/storage/pricing)で1か月保存する料金は約0.02 USD、日本へ1回取り出す転送料は約0.10 USDである。
 換算には、Standardの0.000031507 USD/GiB/時間と、アジア宛て転送の最初の10 TiBに対する0.12 USD/GiBを使った。
 ファイル容量は局面の選別条件で変わり、これらの料金にはリクエスト、外部IPアドレス、および構成に応じた通信の料金を含めていない。

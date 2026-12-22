@@ -40,7 +40,7 @@
 第1の発見は費用である。
 王の周囲の攻撃域と守備駒を、升ごとに「その升へ届く駒」を逆引きする計算で実装したところ、重みがすべて0の構成でもNPSが82.2%下がり、0.18倍になった。
 逆引きは1回あたり約22 nsから33 nsかかり、現行の1ノードの時間は約0.47 μsなので、低下を10%以内に収めるには逆引きを1評価あたり2回程度までしか使えない。
-[土台の調査](../../research/evaluation-infrastructure-survey.md)によれば、先行エンジンは同じ項目を費用なしで得ているのではなく、Fairy-Stockfishは評価の中で駒ごとの利きを1回ずつ作って複数の項で使い回し、やねうら王は着手のたびに升ごとの利き数の表を差分更新し、HaChuは1手ごとに利きマップを作り直して手生成と共有する。
+[土台の調査](../../research/archived/evaluation-infrastructure-survey.md)によれば、先行エンジンは同じ項目を費用なしで得ているのではなく、Fairy-Stockfishは評価の中で駒ごとの利きを1回ずつ作って複数の項で使い回し、やねうら王は着手のたびに升ごとの利き数の表を差分更新し、HaChuは1手ごとに利きマップを作り直して手生成と共有する。
 minaseにはこのどれもない。
 自己対局の測定では、持ち時間を2倍にすると棋力が216 Elo上がった（[sensitivity-time2x](../../measurements/evaluation-gen1/sensitivity-time2x.md)）。
 同じ持ち時間で探索できるノード数はNPSに比例するので、NPSがr倍になることを持ち時間がr倍になることと同じとみなし、棋力が持ち時間の対数に比例すると仮定すると、損失は216×log2(1/r) Eloと換算できる。
@@ -53,7 +53,7 @@ minaseにはこのどれもない。
 敗局の174手目から182手目の局面は評価値が序中盤の端点でほぼ決まるので、追加特徴の寄与は−19から−28センチポーンにとどまった。
 教師の探索値は現行の学習PSTによる100,000ノードの探索の値であり、敗因と同じ盲点を持つ。
 追加特徴の重みは学習PSTの予測と教師値の残差に対してだけ学習されるので、教師が危険を見ていなければ重みは小さくなる。
-[将棋の教師生成と学習ツールの調査](../../research/teacher-generation-prior-art.md)によれば、将棋の教師の質は、強い評価関数による1手1,000,000ノードの探索、自分より強い評価器による教師値の付け替え、および外部の開始局面集で作られているが、どれも評価関数が既に王の危険を知っていることを前提にしており、minaseには教師値を付け替えられるほど強い別の評価器がない。
+[将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)によれば、将棋の教師の質は、強い評価関数による1手1,000,000ノードの探索、自分より強い評価器による教師値の付け替え、および外部の開始局面集で作られているが、どれも評価関数が既に王の危険を知っていることを前提にしており、minaseには教師値を付け替えられるほど強い別の評価器がない。
 したがって、minaseの教師へ新しい情報を持ち込める源は、深い探索、人間の実戦棋譜の対局結果、および人間が作った配置から始めた自己対局の対局結果に限られる。
 
 第3の発見は、この2つが互いに依存することである。
@@ -102,7 +102,7 @@ minaseにはこのどれもない。
 教師値の定義、教師Kの推定、および生成時の3つの除外は[評価関数](evaluation.md)が、鏡映の重み共有、出力Kの固定、学習重みの保存範囲への射影、および学習後の診断の基準は[段階7](strength-stage7.md)が定める。
 疑似利きの逆引き `attackers_to_by` は[段階3](strength-stage3.md)が導入し、[合法手生成と利き計算の高速化（第2期）](movegen-speedup-2.md)が現行の実装を定める。本書は、利き数の表の正しさを確かめる独立の参照として使う。
 [高速化（第3期）](movegen-speedup-3.md)の段階1は、方向ごとの走り駒の集合を局面に持たせて静的交換評価の逆引きの空振りを省く案であり、本書の走りの方向の表と対象が重なる。どちらかが先に採用された時点で、他方は診断をやり直し、効果を重複して数えない。
-項目の選定と順位の根拠は[評価項目の調査](../../proposals/archived/evaluation-terms-survey.md)が、先行エンジンの土台の一次情報とminaseの部品の棚卸しは[土台の調査](../../research/evaluation-infrastructure-survey.md)が、将棋の教師の作り方は[将棋の教師生成と学習ツールの調査](../../research/teacher-generation-prior-art.md)が持ち、本書は繰り返さない。
+項目の選定と順位の根拠は[評価項目の調査](../../proposals/archived/evaluation-terms-survey.md)が、先行エンジンの土台の一次情報とminaseの部品の棚卸しは[土台の調査](../../research/archived/evaluation-infrastructure-survey.md)が、将棋の教師の作り方は[将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)が持ち、本書は繰り返さない。
 lishogiの棋譜の取得方法と取得時の落とし穴は、2026年8月26日の全棋譜照合の作業で確認済みであり、取得の道具はリポジトリに収録されていないので作り直す。
 
 ## 設計判断
@@ -561,8 +561,8 @@ Gだけで判定すると、両方の群で予測が悪化していても、悪�
 ## 参考資料
 
 - [評価項目の追加候補の調査](../../proposals/archived/evaluation-terms-survey.md)。項目の順位、先行実装の式と行番号、NNUEを範囲外にした理由を記す。
-- [評価項目が依存する土台の調査](../../research/evaluation-infrastructure-survey.md)。先行エンジンが費用を払う場所、評価項目と土台の対応、minaseの部品の棚卸しを記す。
-- [将棋の教師生成と学習ツールの調査](../../research/teacher-generation-prior-art.md)。やねうら王の教師生成の道具GenSfenと、NNUEの学習器tataraについて、開始局面の取り方、実戦棋譜の教師への変換、付け直した値を別ファイルで持つ方式、利きの入力特徴、および検証の指標を記す。
+- [評価項目が依存する土台の調査](../../research/archived/evaluation-infrastructure-survey.md)。先行エンジンが費用を払う場所、評価項目と土台の対応、minaseの部品の棚卸しを記す。
+- [将棋の教師生成と学習ツールの調査](../../research/archived/teacher-generation-prior-art.md)。やねうら王の教師生成の道具GenSfenと、NNUEの学習器tataraについて、開始局面の取り方、実戦棋譜の教師への変換、付け直した値を別ファイルで持つ方式、利きの入力特徴、および検証の指標を記す。
 - [lishogi対局 yO464dzl の敗因分析](../../audits/lishogi-game-yO464dzl-loss-analysis-2026-09-22.md)。検証局面と再現手順を記す。
 - [HaChuとMinaseの勝ち方・負け方](../../audits/hachu-minase-playing-style-analysis-2026-09-05.md)。
 - 前提とする測定の記録。[発火率の診断](../../measurements/strength-stage9/strength-stage9-activation-diag.md)、[逆引きの費用の測定](../../measurements/strength-stage9/strength-stage9-cost-bench.md)、[項目1の学習と診断](../../measurements/strength-stage9/strength-stage9-shelter-training.md)、[教師値の成分ごとの残差の診断](../../measurements/strength-stage9/teacher-quality-residual-diag.md)。

@@ -37,7 +37,7 @@
 やねうら王は、手元のクローン（`/home/stepney141/board-games/YaneuraOu`、コミット`c1b80eaa09fe13d5f12b1599d1ae4d53c224de30`、2026年9月14日、改変なし）を参照した。
 行番号はすべてこのコミットの`source/`以下のものである。
 minaseはmasterの`e206a8e7`（2026年10月28日）である。
-やねうら王のビットボードと局面の派生構造をminaseと比べた調査は[既存エンジンとminaseのビットボードの比較](../../research/bitboard-comparison.md)にあり、本書はその「局面の表現と派生構造」の節を審判層の裁定の観点から掘り下げる。
+やねうら王のビットボードと局面の派生構造をminaseと比べた調査は[既存エンジンとminaseのビットボードの比較](../../research/archived/bitboard-comparison.md)にあり、本書はその「局面の表現と派生構造」の節を審判層の裁定の観点から掘り下げる。
 やねうら王のソースの読解は、王手情報と合法性判定、および合法手生成と利きライブラリの2つの範囲に分けて別々に行い、本書で突き合わせた。
 引用した行は本書の執筆時に改めて確認し、別のエージェント（codex）のレビューでソースとの事実関係を照合した。
 
@@ -229,6 +229,6 @@ R2とR3の禁止手の除外、候補手ごとの即時の裁定、および試�
 
 - やねうら王（コミット`c1b80eaa`）：`source/position.h`、`source/position.cpp`、`source/movegen.h`、`source/movegen.cpp`、`source/movepick.cpp`、`source/thread.cpp`、`source/config.h`、`source/extra/long_effect.h`、`source/extra/long_effect.cpp`、`source/mate/mate1ply_without_effect.cpp`、`source/engine/yaneuraou-engine/yaneuraou-search.cpp`（GPL-3.0）。[GitHubのリポジトリ](https://github.com/yaneurao/YaneuraOu/tree/c1b80eaa09fe13d5f12b1599d1ae4d53c224de30)。
 - [審判層の裁定が繰り返す合法手生成の削減の設計書](../../plans/archived/referee-adjudication-movegen.md)：本書の反映先。
-- [既存エンジンとminaseのビットボードの比較](../../research/bitboard-comparison.md)：王手とピンの派生構造を持たない理由。
+- [既存エンジンとminaseのビットボードの比較](../../research/archived/bitboard-comparison.md)：王手とピンの派生構造を持たない理由。
 - [MCTSは新しい節点を審判層の裁定で終局させるADR](../../adr/archive/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)：合法性の検査を省く軽いAPIを先送りした条件。
 - [探索木の終局判定共有に伴う費用の測定記録](../../measurements/alphazero-audit-remediation/alphazero-audit-remediation-driver-cost.md)：設計書が起点とする測定。

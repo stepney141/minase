@@ -32,5 +32,5 @@ late move pruningは、浅いノードで順序付けの後方にある静かな
 
 基数と傾きは`crates/minase/src/search/alphabeta/params.rs`の`LmpBase`と`LmpSlope`であり、数え方の詳細は`pruning.rs`の`late_move_limit`と`negamax.rs`の`negamax`のdocコメントにある。
 killer手は数える対象にならないので、枝刈りもされない。
-StockfishとYaneuraOuの上限式にあるimprovingの項は、improvingを別の項目として戻したので含めていない（[既存実装の調査](../../research/forward-pruning-prior-art.md)）。
+StockfishとYaneuraOuの上限式にあるimprovingの項は、improvingを別の項目として戻したので含めていない（[既存実装の調査](../../research/archived/forward-pruning-prior-art.md)）。
 全深さへ適用を広げる変更は、未測定の候補として残る。

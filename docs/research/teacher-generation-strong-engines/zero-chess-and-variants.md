@@ -5,7 +5,7 @@
 本書は、外部の強い教師に頼らずに評価関数を育てたチェスエンジンと、Fairy-Stockfishの変種用NNUEについて、教師データの生成手順を一次資料で確かめた結果である。
 NNUEは、差分更新できる小さなニューラルネット評価関数を指す。
 参照日は2026年10月25日である。
-探索値と対局結果の混合比、Viridithasのbasilisk群・eleison・noumenaの比較、およびFairy-Stockfishの手引きが挙げる「少なくとも1億局面」の目安は、minaseの既存の調査 `docs/research/chess-evaluation-targets.md`、`docs/research/chess-shogi-teacher-mixing.md`、`docs/proposals/archived/nnue-architecture-discussion.md` が扱っているので、本書では参照するだけにとどめる。
+探索値と対局結果の混合比、Viridithasのbasilisk群・eleison・noumenaの比較、およびFairy-Stockfishの手引きが挙げる「少なくとも1億局面」の目安は、minaseの既存の調査 `docs/research/archived/chess-evaluation-targets.md`、`docs/research/archived/chess-shogi-teacher-mixing.md`、`docs/proposals/archived/nnue-architecture-discussion.md` が扱っているので、本書では参照するだけにとどめる。
 
 ## 結論
 
@@ -166,7 +166,7 @@ READMEとリリース説明は、生成器の不具合で教師の値が壊れ�
 
 Saplingのネットの履歴 `log.txt` は、乱数のバイト列をそのまま重みとした00番から21番までの学習条件を残している。
 [log.txt](https://github.com/Timmoth/Sapling/blob/2b43285d97fa4a9e49ce1d08fd4155a1fa950724/src/Sapling.Engine/Resources/WeightsHistory/log.txt)
-WDLの欄はbulletの対局結果側の重みであり、その向きは既存の調査 `docs/research/chess-evaluation-targets.md` が確かめている。
+WDLの欄はbulletの対局結果側の重みであり、その向きは既存の調査 `docs/research/archived/chess-evaluation-targets.md` が確かめている。
 
 | ネット | 局面数 | 対局結果の重み | 備考 |
 |---|---|---|---|

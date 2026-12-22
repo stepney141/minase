@@ -136,7 +136,7 @@ shtsumeは確定値を全深さ共通に、未確定値を深さ別のリスト�
 本書の探索核の変更は、この2つの原理を、持ち駒のない中将棋向けに16バイトのスロットへ収めるものである（[先行研究の付録「既存実装」](../../research/mate-search-prior-art/implementations.md)）。
 最短手数を保証する実装であるKomoringHeights、rshogi、およびfmcsは、上限を縮めて探索し直す反復で最短を決める。
 やねうら王の`Mate::Dfpn`とtanuki-詰将棋エンジン、およびoslmateは、最短手数を保証する反復を持たない。
-Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツールのcutechess-cliとfastchessには、USIの`go mate`に相当するdf-pnソルバがない（[最短手数と余詰の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)）。
+Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツールのcutechess-cliとfastchessには、USIの`go mate`に相当するdf-pnソルバがない（[最短手数と余詰の調査メモ](../../research/archived/mate-shortest-and-cook-prior-art.md)）。
 千手を超える作品で「最短手数より短い上限では詰まない」ことまで機械的に示した記録は、調査した先行実装と文献にはなかった。
 
 ## 各論
@@ -455,6 +455,6 @@ WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリ�
 - [「詰み探索の既定の目標と上界の手順における受け方の応手選択の改良」の最終測定](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)：既存の11条件の定義と基準の値。
 - [詰中将棋「摩天楼」（3,257手詰）の公開検証プログラムと証明主張の調査](../../research/matenro-3257-proof-verification.md)：最短手数3,257手の証明書の構成と検査の記録。
 - [詰み探索（df-pn）の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)と[付録「既存実装」](../../research/mate-search-prior-art/implementations.md)：KomoringHeights（コミット`f1627f48`）、やねうら王とtanuki-詰将棋エンジン（コミット`c1b80eaa`）、shtsume（コミット`c48a8fa9`）、およびoslmate（コミット`ed13b2de`）の置換表と反復の扱い。
-- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../../research/mate-shortest-and-cook-prior-art.md)：KomoringHeights、rshogi（コミット`92edb02`）、fmcs（0.03.003）、tanuki-詰将棋エンジン（コミット`360caa07`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（コミット`47794413`）、HaChu（コミット`822d5121`）、cutechess-cli（v1.5.1）、およびfastchess（v1.8.3-alpha）の調査結果。
+- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../../research/archived/mate-shortest-and-cook-prior-art.md)：KomoringHeights、rshogi（コミット`92edb02`）、fmcs（0.03.003）、tanuki-詰将棋エンジン（コミット`360caa07`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（コミット`47794413`）、HaChu（コミット`822d5121`）、cutechess-cli（v1.5.1）、およびfastchess（v1.8.3-alpha）の調査結果。
 - A. Nagai, H. Imai, "Proof for the Equivalence between Some Best-First Algorithms and Depth-First Algorithms for AND/OR Trees," IEICE Transactions on Information and Systems, Vol. E85-D, No. 10, pp. 1645–1653, 2002：df-pnの原典。
 - A. Kishimoto, M. Müller, "A General Solution to the Graph History Interaction Problem," AAAI-04, pp. 644–649, 2004：反復を含むグラフの探索で置換表の値が経路に依存する問題の原典。

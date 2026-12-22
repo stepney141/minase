@@ -1,5 +1,9 @@
 # 詰み探索（df-pn）の先行研究と既存実装の調査
 
+本書のminaseに関する記述は2026年10月11日時点のものである。
+その後、[詰み探索の設計書](../plans/archived/mate-search.md)に続く改修により、現行の探索核と専用置換表の設計判断は設計判断の記録（ADR）「[詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](../adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)」およびADR「[詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](../adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)」に移った。
+本文が参照する規則書`RULES.md`は、その後[chu-shogi.md](../rules/chu-shogi.md)へ改名した。
+
 本書は、[詰み探索の設計書](../plans/archived/mate-search.md)の根拠として、証明数探索（proof-number search）の系統、とくに深さ優先の証明数探索df-pn（depth-first proof-number search）の一次文献と、公開されている詰将棋ソルバの実装を調べた結果をまとめる。
 調査日は2026年10月11日である。
 文献ごとの書誌と式の写しは[付録「理論文献」](mate-search-prior-art/theory.md)に、実装ごとのソースの引用は[付録「既存実装」](mate-search-prior-art/implementations.md)に置き、本書は結論と設計への含意だけを記す。
@@ -44,7 +48,7 @@ KomoringHeightsは経路ハッシュの千日手テーブルで、OSLは`twin_li
 
 Seoらの"The PN*-search algorithm"（AI 129, 2001）、Nagaiの学位論文（2002）、Uedaら（2008）の本文は、本調査では直接読めず、書誌と二次資料で確認した。
 「Df-pn and the problem of infinite loops」という題の論文は確認できず、無限ループの典拠はKishimoto & Müller（CG 2008）とKishimoto（AAAI 2010）である。
-詰み手数の最短性をdf-pnの枠内で扱う学術論文は見つからず、確認できた方式はKomoringHeights v1.0.0の「M手以下で詰む、かつM−2手以下で詰まない」の反復と、詰中将棋ソルバfmcsの「手数上限で解を得てから上限を2手ずつ縮めて再探索する」手順（[fmcsの調査](fm-fmcs-survey.md)）の2つである。
+詰み手数の最短性をdf-pnの枠内で扱う学術論文は見つからず、確認できた方式はKomoringHeights v1.0.0の「M手以下で詰む、かつM−2手以下で詰まない」の反復と、詰中将棋ソルバfmcsの「手数上限で解を得てから上限を2手ずつ縮めて再探索する」手順（[fmcsの調査](archived/fm-fmcs-survey.md)）の2つである。
 
 ## 既存実装の要点
 
@@ -57,7 +61,7 @@ Seoらの"The PN*-search algorithm"（AI 129, 2001）、Nagaiの学位論文（2
 | tsumeshogi-solver（Rust） | 長井・今井の擬似コードを写した素のdf-pn | 局面・表・探索の3トレイト | 展開前に閾値を置換表へ書く論文方式 | Rustの層の分け方の参考。GPL v3 |
 | OSL（oslmate、cshogi `osl_dfpn.cpp`） | df-pnに手コストとfrontier平均を加算 | `unordered_map`に盤面キーごとのレコード、`node_count`によるSmallTreeGC | `PathEncoding`と`twin_list`、LoopDetectionは置換表に書かない | 節点上限を256から段階的に広げるドライバと、GCが半分未満しか消せなければ中断する設計 |
 | HaChu、Fairy-Stockfish | 専用のソルバなし | なし | なし | HaChuの`tsume`はαβの裁定フィルタであり、王駒2枚を「two kings is no king」として王手判定を省く |
-| fmcs（神無次郎、ｆｍ／fmza系、[調査](fm-fmcs-survey.md)） | 手数上限つきdf-pn。閾値は`pn2 + 1 + pn1/10`、和は1,000万で最大値へ切替 | 攻受2本の連結リスト表（各2^21バケット）。キーは攻受のZobristと深さ | 攻め方の手が経路上の局面を再現したら削除。受け方側の判定とGHI対策はない | 唯一の中将棋専用ソルバ。王手を最後の王駒への脅威と定義し、受け方の王駒2枚は獅子系の2枚取りだけを王手とする。じっと非生成、先獅子はL0＋L4、駒枯れなし |
+| fmcs（神無次郎、ｆｍ／fmza系、[調査](archived/fm-fmcs-survey.md)） | 手数上限つきdf-pn。閾値は`pn2 + 1 + pn1/10`、和は1,000万で最大値へ切替 | 攻受2本の連結リスト表（各2^21バケット）。キーは攻受のZobristと深さ | 攻め方の手が経路上の局面を再現したら削除。受け方側の判定とGHI対策はない | 唯一の中将棋専用ソルバ。王手を最後の王駒への脅威と定義し、受け方の王駒2枚は獅子系の2枚取りだけを王手とする。じっと非生成、先獅子はL0＋L4、駒枯れなし |
 
 どの実装も、攻め方の手を王手に、受け方の手を回避手に限る二分法で手を生成する。
 中将棋では王手放置が合法なので、受け方の手は全合法手になり、ソルバが攻め方に許す「王手」の定義も「相手の最後の王駒を次に取れる状態にする着手」へ変わる。
@@ -68,7 +72,7 @@ Seoらの"The PN*-search algorithm"（AI 129, 2001）、Nagaiの学位論文（2
 
 中将棋を直接扱う既存のソルバは、調査の時点ではfmcsだけである。
 fmcsは将棋のソルバと同じdf-pnの骨格を持ちながら、王手の定義、王駒2枚、獅子の2段階移動を中将棋の規則から定義しており、本書の含意の多くを独立に裏づける。
-詳細と規則の差は[fmcsの調査](fm-fmcs-survey.md)にある。
+詳細と規則の差は[fmcsの調査](archived/fm-fmcs-survey.md)にある。
 
 1. アルゴリズムは標準df-pn（Nagai & Imai 2002）から始める。1+ε、df-pn+、GC、並列化は、置換表の容量不足や無限ループが実測で問題になってから加える。
 2. 置換表は盤面キーだけで引く。持ち駒がないので、(盤面キー, 持ち駒)の2層や優越関係の参照は不要である。先獅子状態（第24条第1項c）はminase-coreのzobristに含まれており、成り権の保留（同項d）は`rights_zobrist`にあるので、探索キーはαβ探索と同じ`zobrist ^ rights_zobrist`でよい。

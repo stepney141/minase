@@ -39,7 +39,7 @@ GCPのSpot VMやvast.aiの中断可能インスタンスのように、いつ止
 - **生成の要約**は、生成器が終了時に標準出力へ「欄の名前: 値」の形で出す集計であり（`generate.rs`の`print_generation_summary`）、生成チェーンが本の検査に使う。
 
 教師生成の計算料金は、いつ止められてもよい代わりに安い計算機を使えば下げられる見込みがある。
-[GCPでのNNUE教師生成の費用の調査](../../research/nnue-teacher-gcp-cost.md)は、Google Cloud（GCP）のSydneyの地域にあるC3D系列の30 vCPUのSpot VMを例に試算した。
+[GCPでのNNUE教師生成の費用の調査](../../research/archived/nnue-teacher-gcp-cost.md)は、Google Cloud（GCP）のSydneyの地域にあるC3D系列の30 vCPUのSpot VMを例に試算した。
 Spot VMは、空いた資源を割安で貸す代わりに、GCPがいつでも停止または削除できる仮想マシンであり、この機械は1時間0.14664米ドルである。
 既存の生成機は第2世代で約4,343局面/秒を生成したので、論理スレッドあたりの速度が同じなら、30 vCPUの機械は4,343×30÷384で約339局面/秒を生成する。
 この仮定で、1億局面の計算料金は約12.0米ドルとなる。
@@ -314,6 +314,6 @@ minaseでは、本がシードの単位であり、学習器が訓練用と検�
 
 - [AlphaZero型の自己対局を塊ごとに確定させるADR](../../adr/archive/commit-zero-self-play-in-fixed-game-chunks-up-to-the-first-prefix-reaching-the-target-positions.md)と、その[前のADR](../../adr/archive/commit-zero-self-play-cycles-in-fixed-game-chunks.md)。
 - [第2世代の生成記録](../../measurements/nnue-generation-reset/nnue-generation-reset-gen2-training.md)。1本の所要時間と、本の末尾の計算資源の測定を含む。
-- [GCPでのNNUE教師生成の費用の調査](../../research/nnue-teacher-gcp-cost.md)。
+- [GCPでのNNUE教師生成の費用の調査](../../research/archived/nnue-teacher-gcp-cost.md)。
 - KataGo、コミット`d91ea855110dae533f0aada947b2b7d78cc8a4e1`の[`cpp/dataio/trainingwrite.cpp`](https://github.com/lightvector/KataGo/blob/d91ea855110dae533f0aada947b2b7d78cc8a4e1/cpp/dataio/trainingwrite.cpp)と[`cpp/program/selfplaymanager.cpp`](https://github.com/lightvector/KataGo/blob/d91ea855110dae533f0aada947b2b7d78cc8a4e1/cpp/program/selfplaymanager.cpp)。
 - Stockfish、toolsブランチのコミット`9a4c7cf4e311f8d9526b79295b80c4d0464c07cf`の[`src/tools/sfen_writer.h`](https://github.com/official-stockfish/Stockfish/blob/9a4c7cf4e311f8d9526b79295b80c4d0464c07cf/src/tools/sfen_writer.h)。

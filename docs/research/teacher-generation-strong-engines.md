@@ -21,7 +21,7 @@
 - [付録「自己生成で育てたチェスエンジンと変種」](teacher-generation-strong-engines/zero-chess-and-variants.md)は、外部の教師を使わずに育てたAstra、Zevra 2、Sapling、Viridithasなどと、Fairy-Stockfishの変種用NNUEを扱う。
 - [付録「将棋」](teacher-generation-strong-engines/shogi.md)は、水匠、tanuki-、やねうら王の公式チーム、BURNING BRIDGES、dlshogi、およびAobaZeroを扱う。
 
-探索値と対局結果の混合比λは[チェスと将棋の教師混合比](chess-shogi-teacher-mixing.md)と[チェス評価関数の教師と混合比](chess-evaluation-targets.md)、やねうら王のGenSfenとtataraは[将棋の教師生成と学習ツールの調査](teacher-generation-prior-art.md)、lc0とdlshogiの学習アルゴリズムは[AlphaZero型の先行実装調査](alphazero-prior-art.md)が扱っており、本書は調べ直していない。
+探索値と対局結果の混合比λは[チェスと将棋の教師混合比](archived/chess-shogi-teacher-mixing.md)と[チェス評価関数の教師と混合比](archived/chess-evaluation-targets.md)、やねうら王のGenSfenとtataraは[将棋の教師生成と学習ツールの調査](archived/teacher-generation-prior-art.md)、lc0とdlshogiの学習アルゴリズムは[AlphaZero型の先行実装調査](alphazero-prior-art.md)が扱っており、本書は調べ直していない。
 NNUEは着手ごとに差分で更新できる小さなニューラルネット評価関数、PSTは駒の種類と升ごとの点数表、cpは歩兵（チェスではポーン）の価値の1/100を単位とする評価値、Eloとレーティング差Rは対局から推定した強さの差を表す。
 
 ## 結論

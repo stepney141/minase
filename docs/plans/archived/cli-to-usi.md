@@ -700,7 +700,7 @@ perftとbenchについては、次を確かめる。
 ## 参考資料
 
 - [USI原典仕様とlishogi系拡張の調査](../../research/protocols/usi-lishogi.md)。USIの`option`の宣言と`setoption`の構文、およびLishogi-Botが送るコマンドを扱う。
-- [エンジンのデバッグ機能の調査](../../research/engine-debugging-survey.md)。Stockfishとやねうら王の診断のコマンドを扱う。
+- [エンジンのデバッグ機能の調査](../../research/archived/engine-debugging-survey.md)。Stockfishとやねうら王の診断のコマンドを扱う。
 - Stockfish、コミット5c4cef0bfe61fb3249178b2bcf21f5673557efe7。`src/uci.cpp`、`src/engine.cpp`。
 - やねうら王、コミット3b8d53fa8b976bf6d54656de43026e03f28722ce。`source/usi.cpp`。
 - Lishogi-Botの`engine_wrapper.py`の`USIEngine`。`usi`、オプションの設定、`isready`の順で送る。

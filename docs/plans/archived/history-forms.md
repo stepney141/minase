@@ -3,7 +3,7 @@
 ## 先に読む要約
 
 本書は、手の成績を学習する表（history）の更新と使い方をチェスのStockfishの形へそろえ、現行のmasterより強くなるかを確かめる。
-minaseのbutterfly history（手番、移動元、移動先ごとの静かな手の成績の表）は、β打ち切り（ある手の値が探索窓の上端βに達し、残りの手を読まずに打ち切ること）のたびに深さの2乗に比例して加減点するので、1回の更新が表の上限に占める割合は、深さ10でStockfishの約半分、深さ2で約7分の1と小さい（[係数の関数形の比較](../../research/search-coefficient-forms-prior-art.md)）。
+minaseのbutterfly history（手番、移動元、移動先ごとの静かな手の成績の表）は、β打ち切り（ある手の値が探索窓の上端βに達し、残りの手を読まずに打ち切ること）のたびに深さの2乗に比例して加減点するので、1回の更新が表の上限に占める割合は、深さ10でStockfishの約半分、深さ2で約7分の1と小さい（[係数の関数形の比較](../../research/archived/search-coefficient-forms-prior-art.md)）。
 本書が変えるのは5つである。
 1つ目に、加点と減点の量をStockfishの上限つき1次式に置き換え、表の上限と値の尺度をStockfishと同じにする（history bonus/malus）。
 2つ目に、historyを更新する場面を、最善手がαを上げたノード、置換表（探索結果を局面ごとに保存する表）による打ち切り、fail low（全手がα以下）のノードへ至った手、および静的評価の変化へ広げる。
@@ -148,7 +148,7 @@ SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../
 | 根での更新 | Stockfishは根も同じ探索関数で読むので、根でも最善手がαを上げればhistoryを更新する。本書は`search_root`にも同じ更新を加える。根には直前の手がないので、直前の手を使う更新は行わない。 |
 | 重みが0のときの処理 | 係数が0でも、表の参照と更新、および置換表の手の合法性の確認を省かない。省く分岐を置くと、フェーズ1で測る探索速度に、SPSAで係数が動いた後の費用が現れないからである。 |
 | SPSAの対象 | 起点の表のすべての係数（`FmScale`を除く71係数）から、廃する4係数（`HistoryBonusScale`、`HistoryMalusScale`、`HistoryLimit`、`CaptureHistoryLimit`）を除き、新しい15係数を加えた82係数とする。新しい係数だけを調整する案は、既存の係数との相互作用を検証の外に置くので採らない（先例のADRと同じ理由）。時間管理の係数を含むので、本番の前に時間切れの事前確認を行う。 |
-| SPSAの設定 | 既定の設定を流用する。3,750反復、1反復8ペア（計30,000ペア）、調整機での実行、持ち時間は測定機の10秒＋0.1秒を[統括計画](search-forms.md#持ち時間の換算)の方式で換算した値、同時対局数は[統括計画](search-forms.md#同時対局数とメモリ)が調整機ごとに決める数、`c_end`（最後の反復の摂動幅）は範囲の1/6、`r_end`（最後の反復の学習率）は0.002である（[SPSAの手引き](../../guides/spsa.md)）。30,000ペアで82係数を十分に調整できるかは未検証である。予算を変える場合は開始前に決め、途中で延長しない（[反復予算の調査](../../research/spsa-iteration-budget.md)）。最終値を最適値とは呼ばない。総ペア数は、[利得と規模のADR](../../adr/decay-spsa-gains-over-30000-pair-sessions.md)が定める標準の30,000ペアである。 |
+| SPSAの設定 | 既定の設定を流用する。3,750反復、1反復8ペア（計30,000ペア）、調整機での実行、持ち時間は測定機の10秒＋0.1秒を[統括計画](search-forms.md#持ち時間の換算)の方式で換算した値、同時対局数は[統括計画](search-forms.md#同時対局数とメモリ)が調整機ごとに決める数、`c_end`（最後の反復の摂動幅）は範囲の1/6、`r_end`（最後の反復の学習率）は0.002である（[SPSAの手引き](../../guides/spsa.md)）。30,000ペアで82係数を十分に調整できるかは未検証である。予算を変える場合は開始前に決め、途中で延長しない（[反復予算の調査](../../research/archived/spsa-iteration-budget.md)）。最終値を最適値とは呼ばない。総ペア数は、[利得と規模のADR](../../adr/decay-spsa-gains-over-30000-pair-sessions.md)が定める標準の30,000ペアである。 |
 | 新しい係数の範囲 | 2026年10月17日の利用者の決定により、範囲は開始値を含み、両エンジンの値と現行の値の両方を含むように取る。現行の値は、新しい仕組みがない状態（追加の更新の強さ、LMRの補正の強さ、王手と脅威の項は0、減点の逓減は1024、上限は表の上限）に当たる値とする。continuation historyによる枝刈りの閾値だけは、枝刈りがない現行の状態が閾値の無限大に当たるので、範囲に含められない。 |
 
 メモリは、continuation historyの約140 MB、全ワーカーで共有するpawn historyの約17 MB×（ワーカー数以上の最小の2のべき）、およびワーカーごとのlow ply historyの約0.2 MBが増え、`Threads`が1なら1プロセスで約157 MBになる。
@@ -535,10 +535,10 @@ STCは、事前対局と同じ調整機で、同じ同時対局数で行う。
 
 ## 参考資料
 
-- [探索と時間管理の係数の関数形に関する既存実装との比較](../../research/search-coefficient-forms-prior-art.md)。
+- [探索と時間管理の係数の関数形に関する既存実装との比較](../../research/archived/search-coefficient-forms-prior-art.md)。
 - [手の順序付けの改善](move-ordering.md)と、counter move historyとcontinuation historyの再診断を含む[診断の記録](../../measurements/move-ordering/move-ordering-diag.md)。
 - 根の探索ごとに初期化する表での発動率の記録（[counter move history](../../measurements/strength-stage5/strength-stage5-cmh-bench.md)、[continuation history](../../measurements/strength-stage5/strength-stage5-continuation-bench.md)）と、その表の設計を記した[棋力向上段階5](strength-stage5.md)。
 - Stockfish（コミット5c4cef0b）の`src/search.cpp`。lmrDepthの除数は55〜58行、low ply historyの初期化は339行、butterfly historyの根ごとの減衰は341〜343行、文脈の表の設定は688〜700行、表の初期化は713〜727行、探索済みの手の列の上限は75行と1578行、静的評価の変化による更新は1001〜1012行、置換表の打ち切りでの更新は902〜910行、文脈の表の配列は1140〜1142行、continuation historyによる枝刈りとlmrDepthへの項は1227〜1240行、statScoreとLMRの補正は1371〜1381行、LMRの適用条件は1395行、LMRの後のcontinuation historyの更新は1423行、最善手があるときの更新は1602〜1608行、fail lowの加点は1611〜1643行、加点と減点は2004〜2042行、continuation historyの更新は2049〜2073行、静かな手の表の更新は2077〜2089行。`src/movepick.cpp`の静かな手の並べ替えは233〜251行。`src/history.h`の重力式は70〜76行、表の型と上限は128〜146行、共有の表は198〜225行。`src/types.h`の歩兵価値は199行。
 - YaneuraOu（コミットc1b80eaa）の`source/engine/yaneuraou-engine/yaneuraou-search.cpp`。low ply historyの初期化は1540行、置換表の打ち切りでの更新は2735〜2748行、静的評価の変化による更新は3126〜3132行、continuation historyによる枝刈りは3646〜3661行、LMRのhistory補正は3925〜3937行、fail lowの加点は4311〜4339行、加点と減点は5308〜5350行。
 - [不採用だった探索部の改良の再調整](search-revival-spsa.md)と[一括採用のADR](../../adr/adopt-revived-search-items-as-a-bundle.md)。
-- [SPSAによる係数調整の手引き](../../guides/spsa.md)、[SPRTによる棋力測定の手引き](../../guides/sprt.md)、および[SPSAの反復予算の調査](../../research/spsa-iteration-budget.md)。
+- [SPSAによる係数調整の手引き](../../guides/spsa.md)、[SPRTによる棋力測定の手引き](../../guides/sprt.md)、および[SPSAの反復予算の調査](../../research/archived/spsa-iteration-budget.md)。

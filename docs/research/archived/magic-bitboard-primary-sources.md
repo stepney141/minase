@@ -2,7 +2,7 @@
 
 本書のminaseに関する記述は2026年9月21日時点のものである。
 「minaseで比較する候補」の節で勧めた線ごとの表のうち、横線の小表と斜線の乗算magicは同日の試作で現行の算術方式を上回らず、採用候補へ進めなかった。
-試作の構成と判断は[12×12盤へのmagic bitboardの適用](../proposals/archived/magic-bitboard-feasibility.md)に、差分と速度は[Magic bitboard試作の実現可能性と速度](../measurements/adhoc/magic-bitboard-prototype.md)にある。
+試作の構成と判断は[12×12盤へのmagic bitboardの適用](../../proposals/archived/magic-bitboard-feasibility.md)に、差分と速度は[Magic bitboard試作の実現可能性と速度](../../measurements/adhoc/magic-bitboard-prototype.md)にある。
 
 12×12盤へ適用するなら、飛車や角の全方向を1表にまとめる方式より、縦線、横線、各斜線へ分割する方式を先に比較する価値がある。
 大盤用のFairy-Stockfishにも表の分割例があり、Stockfishとやねうら王には表を使わず減算で利きを求める実装もある。
@@ -30,7 +30,7 @@ Fairy-Stockfishの大盤用実装は12×10盤を128ビットで表すため、mi
 ソース中では、分割しない大盤用の表は100 MBを超え得ると説明しており、占有ビット数に対する指数的な表の増大を避ける設計である。
 乗算を使う経路では128ビットの積から添字を取り出すため、PEXTと同様、64ビットの式を無変更で使っているわけではない。[表の分割](https://github.com/fairy-stockfish/Fairy-Stockfish/blob/2e591089558a5afa72ab5a22192208e71848a30c/src/bitboard.cpp#L62-L72)、[128ビットの添字計算](https://github.com/fairy-stockfish/Fairy-Stockfish/blob/2e591089558a5afa72ab5a22192208e71848a30c/src/bitboard.h#L121-L145)
 
-minaseの[ビットボード](../../crates/minase-core/src/board/bitboard.rs)は、16ビット幅の段を4段ずつ3ワードへ格納する。
+minaseの[ビットボード](../../../crates/minase-core/src/board/bitboard.rs)は、16ビット幅の段を4段ずつ3ワードへ格納する。
 この配置から、横線はシフトとマスクで12ビットへ取り出せる一方、縦線と斜線は最大3ワードから占有ビットを集める必要がある。
 上記の連結方式を3ワードへ拡張すればPEXTで添字を作れるが、抽出回数と表の参照コストを含めた比較が必要になる。
 3ワードを単純な論理和で重ねると別の段が同じ位置へ写るため、その操作だけでは占有情報を保存できない。
