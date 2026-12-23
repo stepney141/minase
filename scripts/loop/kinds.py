@@ -13,6 +13,8 @@ class KindConfigError(ValueError):
 
 class Strategy(StrEnum):
     SINGLE_GATE = "single_gate"
+    STACKED_GATE = "stacked_gate"
+    STACKED_REVIEW = "stacked_review"
 
 
 @dataclass(frozen=True)
@@ -48,15 +50,26 @@ def load_kind_file(path: Path) -> Kind:
                 raise ValueError(f"invalid {key}")
             rules[key] = tuple(entries)
         integers = {"stc_max_pairs", "ltc_initial_max_pairs", "ltc_extend_step_pairs"}
-        unknown = values.keys() - integers - {"max_resource_ratio"}
+        minimums = {"max_resource_ratio": 1}
+        if strategy != Strategy.SINGLE_GATE:
+            integers.add("bench_rounds")
+            minimums["max_parent_nps_width"] = 0
+        if strategy == Strategy.STACKED_GATE:
+            minimums.update(min_cumulative_nps_gain=0, min_remaining_gate_hours=0)
+        if strategy == Strategy.STACKED_REVIEW:
+            integers = {"bench_rounds", "max_kept_commits"}
+            minimums = {"max_parent_nps_width": 0, "min_baseline_nps_ratio": 0}
+        unknown = values.keys() - integers - minimums.keys()
         if unknown:
             raise ValueError(f"unknown keys: {', '.join(sorted(unknown))}")
         for key in sorted(integers):
             if type(values[key]) is not int or values[key] < 1:
                 raise ValueError(f"{key} must be a positive integer")
-        ratio = values["max_resource_ratio"]
-        if type(ratio) not in (int, float) or not isfinite(ratio) or ratio < 1:
-            raise ValueError("invalid max_resource_ratio")
+        for key, minimum in minimums.items():
+            value = values[key]
+            if (type(value) not in (int, float) or not isfinite(value) or value < minimum
+                    or key == "min_baseline_nps_ratio" and value == 0):
+                raise ValueError(f"invalid {key}")
         return Kind(name, order, strategy, settings=values, **rules)
     except (OSError, KeyError, ValueError, TypeError, OverflowError) as error:
         raise KindConfigError(f"{path}: {error}") from error

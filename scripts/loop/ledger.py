@@ -56,6 +56,7 @@ class Proposal:
     ltc_seed: int | None = None
     target_pairs: int | None = None
     match_seconds: float = 0
+    constituent_commits: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -72,6 +73,11 @@ class RunState:
     out_of_scope_ideas: list[dict] = field(default_factory=list)
     disabled_kinds: set[str] = field(default_factory=set)
     kind_seconds: dict[str, float] = field(default_factory=dict)
+    kind_baselines: dict[str, str] = field(default_factory=dict)
+    completed_kinds: set[str] = field(default_factory=set)
+    kept_proposals: dict[str, list[str]] = field(default_factory=dict)
+    bench_attempts: dict[str, list[dict]] = field(default_factory=dict)
+    invalid_width_streaks: dict[str, int] = field(default_factory=dict)
     measurements_started: set[tuple[str, str]] = field(default_factory=set)
 
 
@@ -177,7 +183,12 @@ class RunLedger(EventLog):
                     state.pending_branch_intents[event["proposal_id"]] = event
                 elif kind == "branch_advanced":
                     pid = event["proposal_id"]
-                    state.proposals[pid].status = "adopted"
+                    proposal = state.proposals[pid]
+                    if event.get("stacked"):
+                        proposal.status = "kept"
+                        state.kept_proposals.setdefault(proposal.kind, []).append(pid)
+                    else:
+                        proposal.status = "adopted"
                     state.pending_branch_intents.pop(pid, None)
                 elif kind == "intent_vast_create":
                     state.pending_vast_intents[event["reservation_id"]] = event
@@ -205,15 +216,42 @@ class RunLedger(EventLog):
                     proposal.match_seconds = cumulative
                     proposal.workstation_seconds += delta
                     state.kind_seconds[proposal.kind] = state.kind_seconds.get(proposal.kind, 0) + delta
+                elif kind == "stack_started":
+                    state.kind_baselines[event["kind"]] = event["baseline_commit"]
+                elif kind == "kind_completed":
+                    state.completed_kinds.add(event["kind"])
+                elif kind == "bench_attempt":
+                    pid = event["proposal_id"]
+                    proposal = state.proposals[pid]
+                    attempts = state.bench_attempts.setdefault(pid, [])
+                    attempts.append(event)
+                    decision = event["decision"]
+                    if not bench_should_retry(attempts):
+                        name = proposal.kind
+                        state.invalid_width_streaks[name] = (
+                            state.invalid_width_streaks.get(name, 0) + 1 if decision == "invalid_width" else 0
+                        )
                 elif kind == "kind_time_recorded":
                     name = event["kind"]
                     seconds = _amount(event["workstation_seconds"])
                     state.kind_seconds[name] = state.kind_seconds.get(name, 0) + seconds
+                    if "proposal_id" in event:
+                        state.proposals[event["proposal_id"]].workstation_seconds += seconds
                 else:
                     raise LedgerError(f"unknown run event: {kind}")
         except (KeyError, TypeError, ValueError) as error:
             raise LedgerError(f"{self.path}: {error}") from error
         return state
+
+
+def bench_should_retry(attempts):
+    if not attempts:
+        return True
+    decision = attempts[-1]["decision"]
+    return (
+        decision in ("invalid_width", "measurement_failed")
+        and sum(attempt["decision"] == decision for attempt in attempts) == 1
+    )
 
 
 def _amount(value):
@@ -246,16 +284,19 @@ class SharedLedger(EventLog):
         return parent
 
     def check_submission_allowed(self, *, patch_id, parent_proposal_id, diagnosis,
-                                 run_name=None, registered_parents=None):
+                                 run_name=None, registered_parents=None, proposal_id=None):
         started, outcomes = {}, {}
         for event in self.read_events():
             if event["event_type"] not in ("measurement_started", "proposal_outcome"):
                 continue
             key = f'{event["run_name"]}:{event["proposal_id"]}'
             if event["event_type"] == "measurement_started":
-                if event["patch_id"] == patch_id:
+                if event["patch_id"] == patch_id and (
+                    proposal_id is None or (event["run_name"], event["proposal_id"]) != (run_name, proposal_id)
+                ):
                     return SubmissionVerdict(False, "patch already measured")
-                started[key] = event
+                if event["stage"] != "bench":
+                    started[key] = event
             elif event["stage"] == "stc":
                 outcomes[key] = event["outcome"]
         if parent_proposal_id is None:
@@ -291,7 +332,7 @@ class SharedLedger(EventLog):
             return SubmissionVerdict(False, "lineage has exhausted its two resubmissions")
         return SubmissionVerdict(True)
 
-    def record_measurement_started(self, *, run_name, proposal_id, parent_proposal_id, patch_id, stage):
+    def record_measurement_started(self, *, run_name, proposal_id, parent_proposal_id, patch_id, stage, stack_members=()):
         event = dict(event_type="measurement_started", run_name=run_name, proposal_id=proposal_id,
                      parent_proposal_id=self.normalize_parent(parent_proposal_id, run_name),
                      patch_id=patch_id, stage=stage)
@@ -303,7 +344,10 @@ class SharedLedger(EventLog):
                     if row != event:
                         raise LedgerError("conflicting measurement start")
                     return
-            elif row["patch_id"] == patch_id:
+            elif row["patch_id"] == patch_id and not (
+                row["stage"] == "bench" and row["run_name"] == run_name
+                and row["proposal_id"] in stack_members
+            ):
                 raise LedgerError("patch already measured")
         self.append(event)
 

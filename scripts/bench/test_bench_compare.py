@@ -56,7 +56,7 @@ class BenchTests(unittest.TestCase):
                          "--parent", "parent", "--eval-file", str(network), "--rounds", "1", "--threads", "2",
                          "--json", str(report)]
 
-            def measure(binary, depth, threads, repetitions, eval_file):
+            def measure(binary, depth, threads, repetitions, eval_file, *, cpu=None):
                 self.assertEqual(eval_file, network)
                 if repetitions != 1:
                     # Speed sampling should not be consulted for position comparisons.
@@ -89,6 +89,89 @@ class BenchTests(unittest.TestCase):
                         digests.append(hashlib.sha256(content).hexdigest())
                 self.assertEqual({path.name for path in (root / "reference").glob("*.txt")},
                                  {f"bench-depth5-threads2-{digest}.txt" for digest in digests})
+
+    def test_cpu_pinning_wraps_only_search_launch_with_taskset_and_rejects_negative_cpu(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            engine = root / "engine"
+            engine.write_text(f"#!{sys.executable}\nprint({OUTPUT!r}, end='')\n")
+            engine.chmod(0o755)
+            observed_commands: list[list[str]] = []
+
+            def fake_run(cmd, **kwargs):
+                observed_commands.append(list(cmd))
+                return subprocess.CompletedProcess(cmd, 0, stdout=OUTPUT, stderr="")
+
+            with patch("bench_usi.subprocess.run", side_effect=fake_run):
+                bench.run_bench(engine, 5, 1, 3, Path("/net.bin"))
+                bench.run_bench(engine, 5, 1, 3, Path("/net.bin"), cpu=4)
+
+            self.assertEqual(observed_commands[0], [str(engine), "--protocol", "usi"])
+            self.assertEqual(observed_commands[1], ["taskset", "-c", "4", str(engine), "--protocol", "usi"])
+
+            network = root / "network.bin"
+            network.write_bytes(b"weights")
+            for commit in ("reference", "baseline", "parent"):
+                (root / commit).mkdir()
+            build_calls: list[str] = []
+            bench_cpus: list[int | None] = []
+
+            def record_build_commit(_root, commit):
+                build_calls.append(f"commit:{commit}")
+                return root / commit / "target/release/minase"
+
+            def record_build_worktree(_root):
+                build_calls.append("worktree")
+                return root / "target/release/minase"
+
+            def record_run_bench(binary, depth, threads, repetitions, eval_file, *, cpu=None):
+                bench_cpus.append(cpu)
+                return OUTPUT
+
+            arguments = [
+                "bench_compare.py",
+                "--reference",
+                "reference",
+                "--baseline",
+                "baseline",
+                "--parent",
+                "parent",
+                "--eval-file",
+                str(network),
+                "--rounds",
+                "1",
+                "--cpu",
+                "6",
+            ]
+            with (
+                patch.object(sys, "argv", arguments),
+                patch.object(bench, "run", return_value=str(root)),
+                patch.object(bench, "resolve_commit", side_effect=lambda _r, spec: spec),
+                patch.object(bench, "build_commit", side_effect=record_build_commit),
+                patch.object(bench, "build_worktree", side_effect=record_build_worktree),
+                patch.object(bench, "run_bench", side_effect=record_run_bench),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(bench.main(), 0)
+            self.assertEqual(len(build_calls), 4)
+            self.assertTrue(bench_cpus and all(c == 6 for c in bench_cpus))
+
+            with patch("bench_compare.subprocess.run") as cargo_run:
+                cargo_run.return_value = subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
+                bench.build_worktree(root)
+            self.assertEqual(
+                cargo_run.call_args_list[0].args[0],
+                ["cargo", "build", "--release", "--bin", "minase"],
+            )
+
+            bad_args = [*arguments[:-1], "-1"]
+            with (
+                patch.object(sys, "argv", bad_args),
+                redirect_stdout(io.StringIO()),
+            ):
+                with self.assertRaises(SystemExit) as bad_exit:
+                    bench.main()
+                self.assertNotEqual(bad_exit.exception.code, 0)
 
 
 if __name__ == "__main__":

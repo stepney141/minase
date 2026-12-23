@@ -901,6 +901,7 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                         "worktree": str(data_loop / "r-sbudget" / "session-crashed1"),
                         "session_dir": str(crash_sdir),
                         "parent": parent_commit,
+                        "branch_heads": {"refs/heads/loop/r-sbudget": parent_commit},
                     }
                 )
                 data = json.loads(st_path.read_text())
@@ -1008,6 +1009,7 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                         "worktree": str(data_loop / "r-nocost" / "session-crashedfin"),
                         "session_dir": str(nc_sdir),
                         "parent": nc_parent,
+                        "branch_heads": {"refs/heads/loop/r-nocost": nc_parent},
                     }
                 )
                 lr_nc.finish()

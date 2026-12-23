@@ -1,0 +1,24 @@
+name = "speed"
+order = 2
+strategy = "stacked_gate"
+commit_types = ["perf"]
+allowed_paths = [
+    "crates/minase/src/search/alphabeta/",
+    "crates/minase/src/search/params.rs",
+    "crates/minase-core/src/movegen/",
+    "crates/minase-core/src/attacks/",
+    "crates/minase-core/src/board/",
+    "crates/minase-core/src/piece/",
+    "crates/minase-core/src/position/",
+]
+excluded_paths = ["crates/minase/src/search/alphabeta/time.rs"]
+forbid_time_params_in = ["crates/minase/src/search/params.rs"]
+
+bench_rounds = 5
+max_parent_nps_width = 0.01
+min_cumulative_nps_gain = 0.035
+min_remaining_gate_hours = 38.0
+stc_max_pairs = 3000
+ltc_initial_max_pairs = 100000
+ltc_extend_step_pairs = 20000
+max_resource_ratio = 1.25

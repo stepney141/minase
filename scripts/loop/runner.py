@@ -1,11 +1,12 @@
 """Execute the improvement loop and reconcile durable operation intents."""
 
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import fcntl
 from hashlib import file_digest, sha256
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import re
@@ -25,6 +26,69 @@ else:
     import ledger
     import match_exec
     import session
+
+
+@dataclass(frozen=True)
+class BenchCompareReport:
+    mismatches: tuple[dict, ...]
+    parent_nps_width: float
+    candidate_nps_increment_vs_parent: float
+    candidate_vs_baseline_nps: float
+
+
+def read_bench_compare_json(path: Path) -> BenchCompareReport:
+    try:
+        return _parse_bench_compare_report(json.loads(path.read_text()))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+def _parse_bench_compare_report(data):
+    try:
+        mismatches = data["mismatches"]
+        width = data["parent_nps_width"]
+        increment = data["candidate_nps_increment_vs_parent"]
+        ratio = data["candidate_vs_baseline"]["nps"]
+        if not isinstance(mismatches, list) or any(not isinstance(item, dict) for item in mismatches):
+            raise ValueError("invalid mismatches")
+        if any(type(value) not in (int, float) or not isfinite(value)
+               for value in (width, increment, ratio)):
+            raise ValueError("invalid NPS numbers")
+        if width < 0 or increment <= -1 or ratio <= 0:
+            raise ValueError("NPS numbers out of range")
+        return BenchCompareReport(tuple(mismatches), float(width), float(increment), float(ratio))
+    except (KeyError, TypeError, OverflowError) as error:
+        raise ValueError("invalid bench report") from error
+
+
+def decide_speed_bench(report: BenchCompareReport, *, max_parent_nps_width: float) -> str:
+    if report.mismatches:
+        return "mismatch"
+    if report.parent_nps_width > max_parent_nps_width:
+        return "invalid_width"
+    return "keep" if report.candidate_nps_increment_vs_parent > report.parent_nps_width else "reject"
+
+
+def should_run_speed_staged_gate(*, candidate_vs_baseline_nps: float,
+                                 remaining_workstation_hours: float, remaining_deadline_hours: float,
+                                 min_cumulative_nps_gain: float, min_remaining_gate_hours: float) -> bool:
+    return (candidate_vs_baseline_nps >= 1.0 + min_cumulative_nps_gain
+            and min(remaining_workstation_hours, remaining_deadline_hours) >= min_remaining_gate_hours)
+
+
+def decide_cleanup_bench(report: BenchCompareReport, *, kept_commits_so_far: int,
+                         max_parent_nps_width: float, min_baseline_nps_ratio: float,
+                         max_kept_commits: int) -> str:
+    if report.mismatches:
+        return "mismatch"
+    if kept_commits_so_far >= max_kept_commits:
+        return "cap_reached"
+    if report.parent_nps_width > max_parent_nps_width:
+        return "invalid_width"
+    if (report.candidate_nps_increment_vs_parent >= -report.parent_nps_width
+            and report.candidate_vs_baseline_nps >= min_baseline_nps_ratio):
+        return "keep"
+    return "reject"
 
 
 class MatchInterrupted(KeyboardInterrupt):
@@ -91,9 +155,25 @@ def _name(value):
     return value
 
 
-def _remove_worktree(repo, path):
+def _registered_worktree(repo, path):
     registered = _git(repo, "worktree", "list", "--porcelain", "-z").split("\0")
-    if f"worktree {path}" in registered:
+    return f"worktree {path}" in registered
+
+
+def _bench_worktree_reusable(repo, checkout):
+    git_file = checkout / ".git"
+    if (checkout.is_symlink() or not _registered_worktree(repo, checkout.resolve())
+            or git_file.is_symlink() or not git_file.is_file()):
+        return False
+    try:
+        return Path(_git(checkout, "rev-parse", "--show-toplevel")).resolve() == checkout.resolve()
+    except subprocess.CalledProcessError:
+        return False
+
+
+def _remove_worktree(repo, path):
+    path = path.parent.resolve() / path.name
+    if _registered_worktree(repo, path):
         _git(repo, "worktree", "remove", "--force", str(path))
     elif path.is_dir() and not path.is_symlink():
         shutil.rmtree(path)
@@ -141,7 +221,7 @@ class LoopRunner:
             raise ValueError("session time and cost limits must be positive")
         if config["vast_budget_usd"] > 0 and not config["notify_cmd"]:
             raise ValueError("--notify-cmd is required with a positive vast budget")
-        for command in ("git", "cargo", "cargo-nextest", "compute", "omp", "systemd-run", "systemctl", "lscpu", "ps", config["hachu_bin"], config["clock_python"]):
+        for command in ("git", "cargo", "cargo-nextest", "compute", "omp", "systemd-run", "systemctl", "lscpu", "ps", "taskset", config["hachu_bin"], config["clock_python"]):
             if not shutil.which(command):
                 raise ValueError(f"required executable not found: {command}")
         if config["notify_cmd"] and not shutil.which(shlex.split(config["notify_cmd"])[0]):
@@ -206,18 +286,55 @@ class LoopRunner:
         self.run_ledger.append(dict(event_type=event_type, **fields))
 
     def _status(self, status, **fields):
+        if status == "completed":
+            _remove_worktree(self.repo_root, self.directory / "bench-worktree")
         self._event("run_status", status=status, **fields)
 
     def _update(self, proposal, **fields):
         self._event("proposal_updated", proposal_id=proposal.proposal_id, **fields)
 
+    def _kind_branch(self, kind):
+        if self.kind_defs[kind].strategy == kinds.Strategy.SINGLE_GATE:
+            return self.branch
+        return f"{self.branch}-{kind}"
+
+    def _ensure_stack(self, kind, state):
+        branch = self._kind_branch(kind)
+        ref = f"refs/heads/{branch}"
+        if kind not in state.kind_baselines:
+            baseline = _git(self.repo_root, "rev-parse", f"refs/heads/{self.branch}")
+            self._event("stack_started", kind=kind, baseline_commit=baseline)
+            state = self.run_ledger.derive_state()
+        baseline = state.kind_baselines[kind]
+        kept = state.kept_proposals.get(kind, [])
+        expected = state.proposals[kept[-1]].proposal_commit if kept else baseline
+        current = _run(self.repo_root, "git", "rev-parse", "--verify", ref, check=False)
+        if current.returncode and not kept:
+            _git(self.repo_root, "update-ref", ref, baseline, "")
+        elif current.returncode or current.stdout.strip() != expected:
+            raise ledger.LedgerError(f"stack branch does not match the ledger: {ref}")
+        return baseline
+
     def enqueue_prepared_proposal(self, *, kind, proposal_commit, perspective, claim, diagnosis,
                                   parent_proposal_id=None):
         if kind not in self.kind_defs:
             raise ValueError(f"unknown kind: {kind}")
-        pid = self.run_ledger.next_proposal_id()
-        baseline = _git(self.repo_root, "rev-parse", f"refs/heads/{self.branch}")
+        state = self.run_ledger.derive_state()
+        branch = self._kind_branch(kind)
+        if branch != self.branch:
+            if kind in state.completed_kinds or any(
+                item.kind == kind and item.constituent_commits for item in state.proposals.values()
+            ):
+                raise ValueError(f"kind closed to submissions: {kind}")
+            earlier = {name for name, definition in self.kind_defs.items()
+                       if definition.order < self.kind_defs[kind].order}
+            if (earlier - state.completed_kinds
+                    or any(item.kind in earlier and item.status == "pending" for item in state.proposals.values())):
+                raise ValueError(f"earlier kinds must finish before starting {kind}")
+            self._ensure_stack(kind, state)
+        baseline = _git(self.repo_root, "rev-parse", f"refs/heads/{branch}")
         commit = _git(self.repo_root, "rev-parse", "--verify", proposal_commit + "^{commit}")
+        pid = self.run_ledger.next_proposal_id()
         self._event("proposal_registered", proposal_id=pid, kind=kind, proposal_commit=commit,
                     baseline_commit=baseline, perspective=perspective, claim=claim,
                     diagnosis=asdict(diagnosis),
@@ -234,7 +351,6 @@ class LoopRunner:
             raise ledger.LedgerError(f"proposal ref does not match the ledger: {ref}")
 
     def _reconcile_sessions(self, state):
-        ref = f"refs/heads/{self.branch}"
         for pid, proposal in state.proposals.items():
             self._ensure_proposal_ref(pid, proposal.proposal_commit)
         for session_id, event in state.pending_session_intents.items():
@@ -248,10 +364,17 @@ class LoopRunner:
                 or event["scope"] != scope
             ):
                 raise ledger.LedgerError("invalid session intent paths or scope")
+            branch_heads = event["branch_heads"]
+            if not isinstance(branch_heads, dict) or not branch_heads or any(
+                not isinstance(branch, str) or not isinstance(head, str)
+                for branch, head in branch_heads.items()
+            ):
+                raise ledger.LedgerError("invalid session intent branch_heads")
             session.stop_scope(scope)
             _remove_worktree(self.repo_root, checkout)
             cost, verified = session.recover_session_cost(session_dir)
-            if self._session_branch_changed(ref, event["parent"]):
+            if any(self._session_branch_changed(branch, head) for branch, head in
+                   branch_heads.items()):
                 self._status("needs_investigation", reason="loop branch changed during session")
             if not verified:
                 self._status("needs_investigation", reason="unverified omp session cost")
@@ -261,16 +384,19 @@ class LoopRunner:
             )
 
     def _reconcile_branches(self, state):
-        ref = f"refs/heads/{self.branch}"
         for pid, event in state.pending_branch_intents.items():
             proposal = state.proposals[pid]
             target = event["target_commit"]
-            if event["branch"] != self.branch or target != proposal.proposal_commit:
+            stacked = self._kind_branch(proposal.kind) != self.branch and not proposal.constituent_commits
+            branch = self._kind_branch(proposal.kind) if stacked else self.branch
+            ref = f"refs/heads/{branch}"
+            if event["branch"] != branch or target != proposal.proposal_commit:
                 raise ledger.LedgerError("branch advance does not match the proposal")
             current = _git(self.repo_root, "rev-parse", ref)
             if current != target:
                 _git(self.repo_root, "update-ref", ref, target, proposal.baseline_commit)
-            self._event("branch_advanced", proposal_id=pid)
+            self._event("branch_advanced", proposal_id=pid, stacked=stacked,
+                        constituent_commits=proposal.constituent_commits)
 
     def reconcile_startup(self):
         self._reconcile_sessions(self.run_ledger.derive_state())
@@ -278,6 +404,13 @@ class LoopRunner:
         if state.run_status == "needs_investigation":
             return
         self._reconcile_branches(state)
+        state = self.run_ledger.derive_state()
+        for kind in state.kind_baselines:
+            try:
+                self._ensure_stack(kind, state)
+            except ledger.LedgerError as error:
+                self._status("needs_investigation", reason=str(error))
+                return
         for pid, event in state.pending_match_intents.items():
             path = self._match_path(pid, event["stage"])
             if path != Path(event["match_run_dir"]):
@@ -475,6 +608,9 @@ class LoopRunner:
         self.shared_ledger.record_measurement_started(
             run_name=self.name, proposal_id=pid, parent_proposal_id=proposal.parent_proposal_id,
             patch_id=diff.patch_id, stage=stage,
+            stack_members=(
+                state.kept_proposals[proposal.kind] if proposal.constituent_commits else ()
+            ),
         )
         if key not in state.measurements_started:
             self._event("match_started", proposal_id=pid, stage=stage)
@@ -627,8 +763,11 @@ class LoopRunner:
 
     def _run_session(self, state, kind, budget, omp):
         session_id = uuid4().hex
-        ref = f"refs/heads/{self.branch}"
-        parent = _git(self.repo_root, "rev-parse", ref)
+        ref = f"refs/heads/{self._kind_branch(kind)}"
+        refs = {f"refs/heads/{self.branch}", ref}
+        refs.update(f"refs/heads/{self._kind_branch(name)}" for name in state.kind_baselines)
+        branch_heads = {branch: _git(self.repo_root, "rev-parse", branch) for branch in refs}
+        parent = branch_heads[ref]
         prompt = session.build_session_prompt(
             kind=self.kind_defs[kind],
             ledger_summary=session.summarize_ledger_for_prompt(state, kind_name=kind),
@@ -640,7 +779,7 @@ class LoopRunner:
         scope = f"minase-loop-{session_id}.scope"
         self._event(
             "intent_session_start", session_id=session_id, kind=kind, scope=scope,
-            worktree=str(checkout), session_dir=str(session_dir), parent=parent,
+            worktree=str(checkout), session_dir=str(session_dir), parent=parent, branch_heads=branch_heads,
         )
         with _worktree(self.repo_root, checkout, parent):
             deadline_remaining = self._deadline_remaining()
@@ -661,7 +800,8 @@ class LoopRunner:
             output = result.output
             failure = result.failure
             commit = None
-            branch_changed = self._session_branch_changed(ref, parent)
+            branch_changed = any(self._session_branch_changed(branch, head)
+                                 for branch, head in branch_heads.items())
             if branch_changed:
                 failure = session.SessionOutputError("loop branch changed during session")
                 output = None
@@ -701,56 +841,271 @@ class LoopRunner:
             elif output.outcome == "needs_user":
                 self._status("needs_investigation", reason=output.reason)
 
+    def _bench_proposal(self, proposal, definition, diff, state):
+        pid = proposal.proposal_id
+        kind = proposal.kind
+        if guards.detect_existing_test_modification(diff.files):
+            self._update(proposal, status="held", reason="modifies existing tests")
+            return
+        baseline = self._ensure_stack(kind, state)
+        branch = self._kind_branch(kind)
+        if _git(self.repo_root, "rev-parse", f"refs/heads/{branch}") != proposal.baseline_commit:
+            self._update(proposal, status="rejected", reason="proposal parent is no longer the stack head")
+            return
+        settings = definition.settings
+        attempts = state.bench_attempts.get(pid, [])
+        while ledger.bench_should_retry(attempts):
+            while attempts and self._external_measurement():
+                state_now = self.run_ledger.derive_state()
+                if self._must_stop(self._remaining_seconds(state_now)):
+                    raise MatchInterrupted
+                if state_now.run_status != "waiting_for_machine":
+                    self._status("waiting_for_machine")
+                time.sleep(1)
+            if self._must_stop(self._remaining_seconds(self.run_ledger.derive_state())):
+                raise MatchInterrupted
+            output = self.directory / f"{pid}-bench-{len(attempts) + 1}.json"
+            output.unlink(missing_ok=True)
+            command = (
+                "compute", sys.executable, str(self.directory / "bench/bench_compare.py"),
+                "--reference", baseline, "--baseline", baseline, "--parent", proposal.baseline_commit,
+                "--rounds", str(settings["bench_rounds"]), "--cpu", str(self.config["bench_cpu"]),
+                "--eval-file", self.config["eval_file"], "--json", str(output),
+            )
+            checkout = self.directory / "bench-worktree"
+            if _bench_worktree_reusable(self.repo_root, checkout):
+                _git(checkout, "checkout", "--detach", "--force", proposal.proposal_commit)
+                _git(checkout, "clean", "-fdx", "-e", "target")
+                (checkout / "target/release/minase").unlink(missing_ok=True)
+            else:
+                _remove_worktree(self.repo_root, checkout)
+                _git(self.repo_root, "worktree", "add", "--detach", str(checkout), proposal.proposal_commit)
+            self._status("running")
+            result = self._run_timed_bench(checkout, kind, command, proposal_id=pid)
+            messages = result.stdout + "\n" + result.stderr
+            record = {}
+            mismatches = None
+            try:
+                data = json.loads(output.read_text())
+                if isinstance(data, dict):
+                    mismatches = data.get("mismatches")
+                report = _parse_bench_compare_report(data)
+            except (OSError, ValueError) as error:
+                report = None
+                record["error"] = str(error)
+            if (isinstance(mismatches, list) and mismatches or "MISMATCH:" in messages
+                    or "bench position lists differ" in messages):
+                decision = "mismatch"
+            elif result.returncode or report is None:
+                decision = "measurement_failed"
+                record.update(returncode=result.returncode, output=messages.strip())
+            elif definition.strategy == kinds.Strategy.STACKED_GATE:
+                decision = decide_speed_bench(report, max_parent_nps_width=settings["max_parent_nps_width"])
+            else:
+                decision = decide_cleanup_bench(
+                    report, kept_commits_so_far=len(state.kept_proposals.get(kind, [])), **{
+                        key: settings[key] for key in
+                        ("max_parent_nps_width", "min_baseline_nps_ratio", "max_kept_commits")
+                    },
+                )
+            if report is not None:
+                record.update(asdict(report))
+            if decision == "mismatch":
+                record.update(mismatches=mismatches, output=messages.strip())
+            if decision in ("keep", "reject", "mismatch", "cap_reached"):
+                self.shared_ledger.record_measurement_started(
+                    run_name=self.name, proposal_id=pid, parent_proposal_id=proposal.parent_proposal_id,
+                    patch_id=diff.patch_id, stage="bench",
+                )
+            record["decision"] = decision
+            self._event("bench_attempt", proposal_id=pid, **record)
+            attempts = [*attempts, record]
+        decision = attempts[-1]["decision"]
+        if decision == "keep":
+            self._event("intent_branch_advance", proposal_id=pid, branch=branch,
+                        target_commit=proposal.proposal_commit)
+            self.reconcile_startup()
+        elif decision == "measurement_failed":
+            self._investigate(proposal, "bench measurement failed after retry")
+        else:
+            self._update(proposal, status="rejected", reason=decision)
+            if (decision == "invalid_width"
+                    and self.run_ledger.derive_state().invalid_width_streaks[kind] >= 2):
+                self._status("needs_investigation", reason=f"two invalid bench widths for {kind}")
+
+    def _run_timed_bench(self, checkout, kind, command, **fields):
+        remaining = self._remaining_seconds(self.run_ledger.derive_state())
+        if self._must_stop(remaining):
+            raise MatchInterrupted
+        started = time.monotonic()
+        terminated = False
+
+        def request_stop(_signum, _frame):
+            nonlocal terminated
+            terminated = True
+
+        previous = signal.signal(signal.SIGTERM, request_stop)
+        try:
+            with subprocess.Popen(command, cwd=checkout, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, start_new_session=True) as process:
+                try:
+                    while not terminated and not self._must_stop(remaining - (time.monotonic() - started)):
+                        try:
+                            stdout, stderr = process.communicate(timeout=0.2)
+                        except subprocess.TimeoutExpired:
+                            continue
+                        if not terminated:
+                            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                    raise MatchInterrupted
+                except (MatchInterrupted, KeyboardInterrupt):
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    raise
+        except OSError as error:
+            return subprocess.CompletedProcess(command, 1, "", str(error))
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+            self._event("kind_time_recorded", kind=kind,
+                        workstation_seconds=time.monotonic() - started, **fields)
+
+    def _finish_kind(self, definition, state):
+        kind = definition.name
+        kept = state.kept_proposals.get(kind, [])
+        gate = next((item for item in state.proposals.values()
+                     if item.kind == kind and item.constituent_commits), None)
+        if gate is not None:
+            self._event("kind_completed", kind=kind, decision=gate.status)
+            return
+        if not kept:
+            self._event("kind_completed", kind=kind, decision="empty")
+            return
+        baseline = self._ensure_stack(kind, state)
+        commits = [state.proposals[pid].proposal_commit for pid in kept]
+        self._status("running")
+        result = self._run_timed_bench(self.repo_root, kind, (
+            "compute", sys.executable, str(self.directory / "bench/check_bench_unchanged.py"),
+            "--direct", baseline, commits[-1],
+        ))
+        if result.returncode:
+            self._status("needs_investigation",
+                         reason=f"{kind} search results check failed: {(result.stdout + result.stderr)[-4096:]}")
+            return
+        if definition.strategy == kinds.Strategy.STACKED_REVIEW:
+            self._event("kind_completed", kind=kind, decision="review")
+            return
+        ratio = state.bench_attempts[kept[-1]][-1]["candidate_vs_baseline_nps"]
+        state = self.run_ledger.derive_state()
+        if not should_run_speed_staged_gate(
+            candidate_vs_baseline_nps=ratio,
+            remaining_workstation_hours=self._remaining_seconds(state) / 3600,
+            remaining_deadline_hours=self._deadline_remaining() / 3600,
+            min_cumulative_nps_gain=definition.settings["min_cumulative_nps_gain"],
+            min_remaining_gate_hours=definition.settings["min_remaining_gate_hours"],
+        ):
+            self._event("kind_completed", kind=kind, decision="gate_skipped",
+                        candidate_vs_baseline_nps=ratio,
+                        skip_reason=("insufficient_gain"
+                                     if ratio < 1.0 + definition.settings["min_cumulative_nps_gain"]
+                                     else "insufficient_time"))
+            return
+        pid = self.run_ledger.next_proposal_id()
+        self._event(
+            "proposal_registered", proposal_id=pid, kind=kind, proposal_commit=commits[-1],
+            baseline_commit=baseline, perspective="stacked_gate",
+            claim=f"{kind} stack staged gate", parent_proposal_id=None, constituent_commits=commits,
+            diagnosis=asdict(ledger.Diagnosis("bench", str(ratio), "cumulative NPS ratio")),
+        )
+        self._ensure_proposal_ref(pid, commits[-1])
+
+    def _stack_gate_diff(self, proposal):
+        patch = subprocess.run(
+            ["git", "diff", "--no-ext-diff", "--no-textconv", proposal.baseline_commit,
+             proposal.proposal_commit], cwd=self.repo_root, check=True, capture_output=True,
+        ).stdout
+        patch_id = subprocess.run(
+            ["git", "patch-id", "--stable"], cwd=self.repo_root, input=patch,
+            check=True, capture_output=True,
+        ).stdout.split()
+        if not patch_id:
+            raise ledger.LedgerError("stack gate has an empty patch")
+        return guards.ProposalDiff(True, patch_id=patch_id[0].decode("ascii"))
+
     def run(self, *, max_proposals=None, session_runner=None):
         with acquire_loop_lock(self.data_loop_dir):
             try:
                 self.reconcile_startup()
+                if self.run_ledger.derive_state().run_status == "interrupted":
+                    self._status("ready")
                 completed = 0
                 while max_proposals is None or completed < max_proposals:
                     state = self.run_ledger.derive_state()
                     if state.run_status in ("needs_investigation", "completed"):
                         return
-                    undecided = any(item.status == "pending" for item in state.proposals.values())
+                    undecided = (
+                        any(item.status == "pending" for item in state.proposals.values())
+                        or any(state.kept_proposals.get(name) for name in self.kind_defs.keys() - state.completed_kinds)
+                    )
                     if (self.directory / "STOP").exists():
                         self._status("interrupted")
                         return
                     if self._expired() or sum(state.kind_seconds.values()) >= self.config["workstation_budget_hours"] * 3600:
-                        self._status("interrupted" if undecided else "completed")
+                        if undecided:
+                            self._status("interrupted")
+                            return
+                        self._status("completed")
                         return
-                    proposal = next((item for item in state.proposals.values() if item.status == "pending"), None)
                     if self._external_measurement():
                         if state.run_status != "waiting_for_machine":
                             self._status("waiting_for_machine")
                         time.sleep(1)
                         continue
+                    proposal = None
+                    budget = round(self.config["session_budget_usd"] - state.session_cost_usd, 12)
+                    for kind, definition in self.kind_defs.items():
+                        proposal = next((item for item in state.proposals.values()
+                                         if item.kind == kind and item.status == "pending"), None)
+                        if proposal is not None:
+                            break
+                        if kind not in state.completed_kinds:
+                            break
+                    else:
+                        self._status("completed" if session_runner is None else "ready")
+                        return
                     if proposal is None:
-                        if self._deadline_remaining() < 1:
-                            self._status("completed")
-                            return
-                        limits = self.config["kind_limits"]
-                        eligible = [
-                            kind for kind in self.kind_defs
-                            if kind not in state.disabled_kinds and kind not in state.exhausted_kinds
-                            and (kind not in limits
-                                 or limits[kind] * 3600 - state.kind_seconds.get(kind, 0) >= 1)
-                        ]
-                        if session_runner is None:
-                            budget = round(self.config["session_budget_usd"] - state.session_cost_usd, 12)
-                            if not eligible or budget <= 0:
-                                self._status("completed")
-                                return
-                            kind = eligible[0]
-                            self._run_session(state, kind, budget, session.OmpSessionRunner())
-                            continue
-                        for kind in eligible:
+                        limit = self.config["kind_limits"].get(kind, float("inf")) * 3600
+                        cap = definition.settings.get("max_kept_commits", float("inf"))
+                        may_submit = (
+                            kind not in state.disabled_kinds and kind not in state.exhausted_kinds
+                            and not any(item.kind == kind and item.constituent_commits
+                                        for item in state.proposals.values())
+                            and limit - state.kind_seconds.get(kind, 0) >= 1
+                            and len(state.kept_proposals.get(kind, [])) < cap
+                            and (session_runner is not None or budget > 0)
+                            and self._deadline_remaining() >= 1
+                        )
+                        if may_submit:
+                            if definition.strategy != kinds.Strategy.SINGLE_GATE:
+                                self._ensure_stack(kind, state)
+                                state = self.run_ledger.derive_state()
+                            if session_runner is None:
+                                self._run_session(state, kind, budget, session.OmpSessionRunner())
+                                continue
+                            refs = {f"refs/heads/{self.branch}", *(
+                                f"refs/heads/{self._kind_branch(name)}" for name in state.kind_baselines
+                            )}
+                            heads = {ref: _git(self.repo_root, "rev-parse", ref) for ref in refs}
                             with self._guard_session_ledger():
                                 submission = session_runner(self, kind)
+                            if any(self._session_branch_changed(ref, head) for ref, head in heads.items()):
+                                self._status("needs_investigation", reason="loop branch changed during session")
+                                return
                             if submission is not None:
                                 self.enqueue_prepared_proposal(kind=kind, **submission)
-                                break
-                        else:
-                            self._status("ready")
-                            return
+                                continue
+                            self._event("session_finished", kind=kind, outcome="exhausted")
+                        self._finish_kind(definition, state)
                         continue
                     try:
                         self._check_cargo(self.repo_root)
@@ -766,11 +1121,14 @@ class LoopRunner:
                         return
                     self._status("running")
                     definition = self.kind_defs[proposal.kind]
-                    diff, reason = self._check_proposal(proposal, definition)
-                    if reason is None and proposal.stage == "queued":
+                    if proposal.constituent_commits:
+                        diff, reason = self._stack_gate_diff(proposal), None
+                    else:
+                        diff, reason = self._check_proposal(proposal, definition)
+                    if reason is None and proposal.stage == "queued" and not proposal.constituent_commits:
                         verdict = self.shared_ledger.check_submission_allowed(
                             patch_id=diff.patch_id, parent_proposal_id=proposal.parent_proposal_id,
-                            diagnosis=proposal.diagnosis, run_name=self.name,
+                            diagnosis=proposal.diagnosis, run_name=self.name, proposal_id=proposal.proposal_id,
                             registered_parents={
                                 f"{self.name}:{item.proposal_id}": self.shared_ledger.normalize_parent(
                                     item.parent_proposal_id, self.name)
@@ -787,8 +1145,10 @@ class LoopRunner:
                                     reason = _preflight_error(failure)
                     if reason is not None:
                         self._update(proposal, status="rejected", reason=reason)
-                    else:
+                    elif proposal.constituent_commits or definition.strategy == kinds.Strategy.SINGLE_GATE:
                         self._measure(proposal, definition, diff)
+                    else:
+                        self._bench_proposal(proposal, definition, diff, state)
                     updated = self.run_ledger.derive_state()
                     if updated.run_status in ("interrupted", "needs_investigation"):
                         return
@@ -846,6 +1206,8 @@ class LoopRunner:
             for proposal in state.proposals.values():
                 if proposal.status in ("pending", "needs_investigation"):
                     self._update(proposal, status="unadopted_on_finish")
+            for kind in state.kept_proposals.keys() - state.completed_kinds:
+                self._event("kind_completed", kind=kind, decision="unadopted_on_finish")
             self._status("completed")
 
     def status(self):
