@@ -1,0 +1,492 @@
+diff -ruN orig/crates/minase/src/search/mcts/driver.rs mod/crates/minase/src/search/mcts/driver.rs
+--- orig/crates/minase/src/search/mcts/driver.rs	2026-12-22 17:54:21.000000000 +0900
++++ mod/crates/minase/src/search/mcts/driver.rs	2026-12-22 19:06:38.199660466 +0900
+@@ -562,7 +562,8 @@
+ }
+ 
+ /// 勝率を0.001〜0.999に丸め、検査済みの勝率尺度で対数オッズをcpへ写して通常評価値帯（±EVALUATION_LIMIT）に丸める。
+-pub(super) fn probability_to_score(value: f32, cp_per_logit: f32) -> i32 {
++#[doc(hidden)]
++pub fn probability_to_score(value: f32, cp_per_logit: f32) -> i32 {
+     let p = f64::from(value).clamp(0.001, 0.999);
+     let limit = f64::from(crate::eval::nnue::EVALUATION_LIMIT);
+     (f64::from(cp_per_logit) * (p / (1.0 - p)).ln())
+diff -ruN orig/crates/minase/src/search/mcts/engine.rs mod/crates/minase/src/search/mcts/engine.rs
+--- orig/crates/minase/src/search/mcts/engine.rs	2026-12-22 17:54:21.000000000 +0900
++++ mod/crates/minase/src/search/mcts/engine.rs	2026-12-22 19:06:38.209660607 +0900
+@@ -494,6 +494,69 @@
+         self.duplicate_history.clear();
+     }
+ 
++    #[doc(hidden)]
++    pub fn set_diag_option(
++        &mut self,
++        name: &str,
++        value: SearchOptionValue,
++    ) -> Result<(), SetOptionError> {
++        self.set_option(name, value)
++    }
++
++    #[doc(hidden)]
++    pub fn prepare_for_diag(&mut self) -> Result<(), PrepareError> {
++        self.prepare()
++    }
++
++    #[doc(hidden)]
++    pub fn clear_nn_cache(&mut self) {
++        if let Some(ev) = &mut self.evaluator {
++            ev.cache = new_cache();
++            ev.time_per_leaf = Duration::ZERO;
++        }
++    }
++
++    #[doc(hidden)]
++    pub fn diag_search(
++        &mut self,
++        snapshot: SearchSnapshot,
++        nodes: u64,
++        clear_cache: bool,
++    ) -> Result<(&Driver, u64, Duration), SearchJoinError> {
++        self.clear();
++        if clear_cache {
++            self.clear_nn_cache();
++        }
++        let limits = SearchLimits::new(None, Some(nodes), None, None)
++            .expect("valid positive node limit");
++        self.prepare_driver(snapshot, limits)
++            .map_err(SearchJoinError::Mcts)?;
++        let driver = self.driver.as_mut().expect("prepared driver");
++        let evaluator = self.evaluator.as_mut().expect("prepared evaluator");
++        let profile = self.profile.get_or_insert_with(Box::default);
++        #[expect(clippy::disallowed_methods, reason = "診断用の固定ノード探索の所要時間を計測する")]
++        let clock = MonotonicClock::new();
++        let hit_ns = AtomicU64::new(0);
++        let stop = AtomicBool::new(false);
++        run(
++            driver,
++            evaluator.inner.as_mut(),
++            &mut evaluator.cache,
++            evaluator.input_buffers.as_mut(),
++            &self.config,
++            limits,
++            &mut evaluator.time_per_leaf,
++            &clock,
++            &hit_ns,
++            &stop,
++            profile,
++            None,
++        )?;
++        let elapsed = clock.elapsed();
++        let collisions = profile.collection_ends[CollectionEnd::Collision as usize];
++        Ok((self.driver.as_deref().unwrap(), collisions, elapsed))
++    }
++
+     #[expect(
+         clippy::result_large_err,
+         reason = "探索開始に失敗した呼び出し側へ、再試行できるよう探索器の所有権を返す"
+@@ -644,7 +707,8 @@
+ // 2本目以降の未訪問の辺はdlshogiと同じく値を持たない。
+ // ふかうら王の勝率0.5は根拠のない値なので採らない。
+ // 理由は`docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`にある。
+-pub(super) fn pv_lines(tree: &Tree, count: usize, score: i32, cp_per_logit: f32) -> Vec<PvLine> {
++#[doc(hidden)]
++pub fn pv_lines(tree: &Tree, count: usize, score: i32, cp_per_logit: f32) -> Vec<PvLine> {
+     tree.root()
+         .ranked_edges()
+         .into_iter()
+diff -ruN orig/crates/minase/src/search/mcts/mod.rs mod/crates/minase/src/search/mcts/mod.rs
+--- orig/crates/minase/src/search/mcts/mod.rs	2026-12-22 17:54:21.000000000 +0900
++++ mod/crates/minase/src/search/mcts/mod.rs	2026-12-22 19:06:38.206327227 +0900
+@@ -17,7 +17,8 @@
+ //! the root evaluation, and ranked root variations placed in `lines`.
+ 
+ pub mod driver;
+-mod engine;
++#[doc(hidden)]
++pub mod engine;
+ mod error;
+ pub mod gumbel;
+ pub(crate) mod move_stats;
+diff -ruN orig/crates/minase/src/search/mcts/puct.rs mod/crates/minase/src/search/mcts/puct.rs
+--- orig/crates/minase/src/search/mcts/puct.rs	2026-12-22 17:54:21.000000000 +0900
++++ mod/crates/minase/src/search/mcts/puct.rs	2026-12-22 19:06:38.216327372 +0900
+@@ -5,8 +5,166 @@
+ //! Virtual losses increment only visit counts (treating in-flight visits as 0-value outcomes), and
+ //! selected edge priors accumulate into [`Node::visited_policy`].
+ 
++use std::cell::{Cell, RefCell};
++
+ use super::tree::{Node, NodeState, Outcome, TreeError};
+ 
++#[doc(hidden)]
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum FpuSumMode {
++    Cumulative,
++    PerChildIncludingPending,
++    PerChildExcludingPending,
++}
++
++#[doc(hidden)]
++#[derive(Clone, Debug)]
++pub struct FineHist {
++    pub max_val: f64,
++    pub bins: Vec<u64>,
++    pub count: u64,
++    pub sum: f64,
++    pub min_seen: f64,
++    pub max_seen: f64,
++}
++
++impl FineHist {
++    pub fn new(max_val: f64, num_bins: usize) -> Self {
++        Self {
++            max_val,
++            bins: vec![0; num_bins + 1],
++            count: 0,
++            sum: 0.0,
++            min_seen: f64::INFINITY,
++            max_seen: f64::NEG_INFINITY,
++        }
++    }
++
++    pub fn record(&mut self, v: f64) {
++        self.count += 1;
++        self.sum += v;
++        if v < self.min_seen {
++            self.min_seen = v;
++        }
++        if v > self.max_seen {
++            self.max_seen = v;
++        }
++        let n = self.bins.len() - 1;
++        let idx = if v <= 0.0 {
++            0
++        } else if v >= self.max_val {
++            n
++        } else {
++            ((v / self.max_val) * (n as f64)) as usize
++        };
++        self.bins[idx.min(n)] += 1;
++    }
++}
++
++#[doc(hidden)]
++#[derive(Clone, Debug)]
++pub struct InteriorFpuDiag {
++    pub total_interior_selections: u64,
++    pub proven_win_shortcut_selections: u64,
++    pub a_hist: FineHist,
++    pub d_incl_hist: FineHist,
++    pub d_excl_hist: FineHist,
++    pub q_hist: FineHist,
++    pub unvisited_hist: Vec<u64>,
++    pub unvisited_sum: u64,
++    pub vl_hist: Vec<u64>,
++    pub vl_sum: u64,
++    pub replace_incl_080: u64,
++    pub replace_incl_120: u64,
++    pub replace_excl_080: u64,
++    pub replace_excl_120: u64,
++    pub conv_incl_hist: FineHist,
++    pub conv_excl_hist: FineHist,
++    pub conv_all_pos_d_incl_hist: FineHist,
++    pub conv_all_pos_d_excl_hist: FineHist,
++}
++
++impl Default for InteriorFpuDiag {
++    fn default() -> Self {
++        Self {
++            total_interior_selections: 0,
++            proven_win_shortcut_selections: 0,
++            a_hist: FineHist::new(50.0, 500_000),
++            d_incl_hist: FineHist::new(1.0, 100_000),
++            d_excl_hist: FineHist::new(1.0, 100_000),
++            q_hist: FineHist::new(1.0, 100_000),
++            unvisited_hist: vec![0; 501],
++            unvisited_sum: 0,
++            vl_hist: vec![0; 65],
++            vl_sum: 0,
++            replace_incl_080: 0,
++            replace_incl_120: 0,
++            replace_excl_080: 0,
++            replace_excl_120: 0,
++            conv_incl_hist: FineHist::new(10.0, 1_000_000),
++            conv_excl_hist: FineHist::new(10.0, 1_000_000),
++            conv_all_pos_d_incl_hist: FineHist::new(10.0, 1_000_000),
++            conv_all_pos_d_excl_hist: FineHist::new(10.0, 1_000_000),
++        }
++    }
++}
++
++thread_local! {
++    static DIAG_MODE: Cell<(FpuSumMode, bool)> = const { Cell::new((FpuSumMode::Cumulative, false)) };
++    static DIAG_ACCUM: RefCell<InteriorFpuDiag> = RefCell::new(InteriorFpuDiag::default());
++}
++
++#[doc(hidden)]
++pub fn set_diag_fpu_mode(mode: FpuSumMode, observe: bool) {
++    DIAG_MODE.with(|c| c.set((mode, observe)));
++}
++
++#[doc(hidden)]
++pub fn reset_interior_fpu_diag() {
++    DIAG_ACCUM.with(|acc| *acc.borrow_mut() = InteriorFpuDiag::default());
++}
++
++#[doc(hidden)]
++pub fn take_interior_fpu_diag() -> InteriorFpuDiag {
++    DIAG_ACCUM.with(|acc| std::mem::take(&mut *acc.borrow_mut()))
++}
++
++fn pick_with_unvisited_q(
++    node: &Node,
++    c: f32,
++    sqrt_sum: f32,
++    init_u: f32,
++    unvisited_q: f32,
++) -> Option<(usize, bool)> {
++    let mut best = None;
++    let mut best_is_unvis = false;
++    let mut best_score = f32::NEG_INFINITY;
++    for (index, edge) in node.edges.iter().enumerate() {
++        if let Some(child) = &edge.child
++            && let NodeState::Proven(proof) = child.state
++        {
++            match proof.outcome {
++                Outcome::Win => continue,
++                Outcome::Loss => return Some((index, false)),
++            }
++        }
++        let n_u64 = u64::from(edge.visits) + u64::from(edge.virtual_loss);
++        let (q, u) = if n_u64 == 0 {
++            (unvisited_q, init_u)
++        } else {
++            let n = n_u64 as f32;
++            (edge.value_sum as f32 / n, sqrt_sum / (1.0 + n))
++        };
++        let score = q + c * u * edge.policy;
++        if score > best_score {
++            best = Some(index);
++            best_is_unvis = n_u64 == 0;
++            best_score = score;
++        }
++    }
++    best.map(|idx| (idx, best_is_unvis))
++}
++
+ /// Exploration and first-play urgency (FPU) coefficients for root and interior PUCT selection.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub struct PuctConfig {
+@@ -69,7 +227,23 @@
+         .sum::<u64>() as f32;
+     let sum_win = node.edges.iter().map(|edge| edge.value_sum).sum::<f64>() as f32;
+     let c = ((sum + base + 1.0) / base).ln() + init;
+-    let fpu = fpu_factor * node.visited_policy.sqrt();
++    let (fpu_mode, observe) = DIAG_MODE.with(Cell::get);
++    let policy_sum = match fpu_mode {
++        FpuSumMode::Cumulative => node.visited_policy,
++        FpuSumMode::PerChildIncludingPending => node
++            .edges
++            .iter()
++            .filter(|e| u64::from(e.visits) + u64::from(e.virtual_loss) > 0)
++            .map(|e| e.policy)
++            .sum(),
++        FpuSumMode::PerChildExcludingPending => node
++            .edges
++            .iter()
++            .filter(|e| e.visits > 0)
++            .map(|e| e.policy)
++            .sum(),
++    };
++    let fpu = fpu_factor * policy_sum.sqrt();
+     let parent_q = if sum_win > 0.0 {
+         (sum_win / sum - fpu).max(0.0)
+     } else {
+@@ -77,6 +251,116 @@
+     };
+     let sqrt_sum = sum.sqrt();
+     let init_u = if sum == 0.0 { 1.0 } else { sqrt_sum };
++
++    if observe && !is_root {
++        let a = node.visited_policy;
++        let mut d_incl = 0.0_f32;
++        let mut d_excl = 0.0_f32;
++        let mut unvis_cnt = 0usize;
++        let mut has_vis_or_vl = false;
++        let mut total_vl = 0u64;
++        let mut has_proven_win_for_parent = false;
++        for edge in &node.edges {
++            total_vl += u64::from(edge.virtual_loss);
++            if let Some(child) = &edge.child
++                && let NodeState::Proven(proof) = child.state
++            {
++                match proof.outcome {
++                    Outcome::Win => {
++                        if u64::from(edge.visits) + u64::from(edge.virtual_loss) > 0 {
++                            d_incl += edge.policy;
++                        }
++                        if edge.visits > 0 {
++                            d_excl += edge.policy;
++                        }
++                        continue;
++                    }
++                    Outcome::Loss => {
++                        has_proven_win_for_parent = true;
++                    }
++                }
++            }
++            let n_u64 = u64::from(edge.visits) + u64::from(edge.virtual_loss);
++            if n_u64 > 0 {
++                d_incl += edge.policy;
++                has_vis_or_vl = true;
++            } else {
++                unvis_cnt += 1;
++            }
++            if edge.visits > 0 {
++                d_excl += edge.policy;
++            }
++        }
++        let raw_q = if sum_win > 0.0 { sum_win / sum } else { 0.0 };
++        DIAG_ACCUM.with(|acc_cell| {
++            let mut acc = acc_cell.borrow_mut();
++            acc.total_interior_selections += 1;
++            acc.a_hist.record(f64::from(a));
++            acc.d_incl_hist.record(f64::from(d_incl));
++            acc.d_excl_hist.record(f64::from(d_excl));
++            acc.q_hist.record(f64::from(raw_q));
++            acc.unvisited_hist[unvis_cnt.min(500)] += 1;
++            acc.unvisited_sum += unvis_cnt as u64;
++            acc.vl_hist[(total_vl as usize).min(64)] += 1;
++            acc.vl_sum += total_vl;
++            if has_proven_win_for_parent {
++                acc.proven_win_shortcut_selections += 1;
++                return;
++            }
++            if unvis_cnt > 0 && has_vis_or_vl && raw_q > 0.0 {
++                let base_unvis_q = parent_q;
++                let (_, base_is_unvis) =
++                    pick_with_unvisited_q(node, c, sqrt_sum, init_u, base_unvis_q).unwrap();
++                if base_unvis_q == 0.0 && !base_is_unvis {
++                    for &(d_val, is_incl) in &[(d_incl, true), (d_excl, false)] {
++                        let q080 = raw_q - 0.80 * d_val.sqrt();
++                        if q080 > 0.0
++                            && pick_with_unvisited_q(node, c, sqrt_sum, init_u, q080)
++                                .unwrap()
++                                .1
++                        {
++                            if is_incl {
++                                acc.replace_incl_080 += 1;
++                            } else {
++                                acc.replace_excl_080 += 1;
++                            }
++                        }
++                        let q120 = raw_q - 1.20 * d_val.sqrt();
++                        if q120 > 0.0
++                            && pick_with_unvisited_q(node, c, sqrt_sum, init_u, q120)
++                                .unwrap()
++                                .1
++                        {
++                            if is_incl {
++                                acc.replace_incl_120 += 1;
++                            } else {
++                                acc.replace_excl_120 += 1;
++                            }
++                        }
++                    }
++                }
++                let (_, zero_deduct_unvis) =
++                    pick_with_unvisited_q(node, c, sqrt_sum, init_u, raw_q).unwrap();
++                let (_, full_deduct_unvis) =
++                    pick_with_unvisited_q(node, c, sqrt_sum, init_u, 0.0).unwrap();
++                let deduction = raw_q.min(0.27 * a.sqrt());
++                if d_incl > 0.0 {
++                    let conv_i = f64::from(deduction) / f64::from(d_incl.sqrt());
++                    acc.conv_all_pos_d_incl_hist.record(conv_i);
++                    if zero_deduct_unvis != full_deduct_unvis {
++                        acc.conv_incl_hist.record(conv_i);
++                    }
++                }
++                if d_excl > 0.0 {
++                    let conv_e = f64::from(deduction) / f64::from(d_excl.sqrt());
++                    acc.conv_all_pos_d_excl_hist.record(conv_e);
++                    if zero_deduct_unvis != full_deduct_unvis {
++                        acc.conv_excl_hist.record(conv_e);
++                    }
++                }
++            }
++        });
++    }
+     let mut best = None;
+     let mut best_score = f32::NEG_INFINITY;
+     for (index, edge) in node.edges.iter().enumerate() {
+diff -ruN orig/crates/minase/src/search/mcts/tree.rs mod/crates/minase/src/search/mcts/tree.rs
+--- orig/crates/minase/src/search/mcts/tree.rs	2026-12-22 17:54:21.000000000 +0900
++++ mod/crates/minase/src/search/mcts/tree.rs	2026-12-22 19:06:38.222994133 +0900
+@@ -13,6 +13,7 @@
+ #[cfg(test)]
+ mod tests;
+ 
++use std::cell::RefCell;
+ use std::cmp::Ordering;
+ use std::fmt;
+ use std::mem::size_of;
+@@ -131,7 +132,8 @@
+ 
+     // 2回目の出現で打ち切る反復の近似（`ApproximateRepetition`と近似の`Draw`）は親の証明へ伝播させない。
+     // 理由は`docs/adr/adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md`にある。
+-    pub(super) fn parent_proof(&self) -> Option<Proof> {
++    #[doc(hidden)]
++    pub fn parent_proof(&self) -> Option<Proof> {
+         match self.child.as_ref()?.state {
+             NodeState::Proven(proof) => Some(proof.for_parent()),
+             _ => None,
+@@ -748,7 +750,8 @@
+     /// 根の辺は未訪問でも含め、2手目以降は訪問済みの辺だけを含める。
+     /// 展開済みまたは勝敗の確定した子だけを進み、木も探索も変更しない。
+     /// MultiPVの各読み筋は、[`Node::ranked_edges`]で並べた根の辺からこの関数でたどる。
+-    pub(super) fn variation_from_edge(&self, index: usize) -> Vec<Move> {
++    #[doc(hidden)]
++    pub fn variation_from_edge(&self, index: usize) -> Vec<Move> {
+         let mut edge = &self.root.edges[index];
+         let mut pv = vec![edge.mv];
+         while let Some(child) = edge.child.as_deref() {
+@@ -831,6 +834,11 @@
+         if pending.virtual_loss {
+             assert_virtual_loss_on_path(&self.root, path);
+         }
++        DIRECT_BACKUP_LOG.with(|cell| {
++            if let Some(log) = &mut *cell.borrow_mut() {
++                record_direct_path(path, f64::from(value), log);
++            }
++        });
+         backup(&mut self.root, path, f64::from(value), pending.virtual_loss);
+         Ok(())
+     }
+@@ -937,3 +945,27 @@
+     node.refresh_proof();
+     value
+ }
++
++thread_local! {
++    static DIRECT_BACKUP_LOG: RefCell<Option<Vec<(Vec<usize>, f64)>>> = const { RefCell::new(None) };
++}
++
++fn record_direct_path(path: &[usize], leaf_value: f64, out: &mut Vec<(Vec<usize>, f64)>) {
++    let mut v = leaf_value;
++    for depth in (1..=path.len()).rev() {
++        v = 1.0 - v;
++        out.push((path[..depth].to_vec(), v));
++    }
++}
++
++#[doc(hidden)]
++pub fn start_direct_backup_recording() {
++    DIRECT_BACKUP_LOG.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
++}
++
++#[doc(hidden)]
++pub fn stop_direct_backup_recording() -> Vec<(Vec<usize>, f64)> {
++    DIRECT_BACKUP_LOG
++        .with(|cell| cell.borrow_mut().take())
++        .unwrap_or_default()
++}

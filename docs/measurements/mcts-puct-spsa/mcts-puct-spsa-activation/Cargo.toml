@@ -1,0 +1,13 @@
+[package]
+name = "mcts-puct-spsa-activation"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+minase = { path = "../repo/crates/minase" }
+minase-core = { path = "../repo/crates/minase-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]
