@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use minase_core::movegen::CheckContext;
@@ -749,9 +749,13 @@ struct BoundedChild {
 impl BoundedChild {
     fn new(stack: &[Frame], position: &Position, repeat: bool) -> Self {
         let key = search_key(position);
-        // For a root-only R1 history, the referee tracks the same keys as this stack.
+        // The referee counts the entire history; ancestor only checks this stack.
         let ancestor = if repeat {
-            ancestor(stack, position, key)
+            match ancestor(stack, position, key) {
+                // A revisit before the verification root cannot close a cycle here.
+                Ancestor::New => Ancestor::Collision,
+                found => found,
+            }
         } else {
             Ancestor::New
         };
@@ -1100,6 +1104,15 @@ pub(super) struct VerifyTables<'a> {
     pub(super) lower_bound: Option<&'a mut LowerBoundTable>,
 }
 
+impl VerifyTables<'_> {
+    pub(super) fn reborrow(&mut self) -> VerifyTables<'_> {
+        VerifyTables {
+            reuse: self.reuse,
+            lower_bound: self.lower_bound.as_deref_mut(),
+        }
+    }
+}
+
 impl<'a> From<&'a mut ReuseTable> for VerifyTables<'a> {
     fn from(reuse: &'a mut ReuseTable) -> Self {
         Self {
@@ -1156,7 +1169,20 @@ fn verify_tree(
     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
     let root_disproof = back_edge_enabled(root_game, claim.advice_claim());
     let back_edge_enabled = !bounded_disproof && root_disproof;
-    let mut lower_bound = lower_bound.filter(|_| bounded_disproof && root_disproof);
+    let mut lower_bound = lower_bound.filter(|_| {
+        bounded_disproof
+            && root_history_len == 1
+            && root_game.rules().repetition == RepetitionRule::R1
+            && {
+                // A replayed subtree and a hypothetical reply must not supply
+                // the fourth occurrence of a key already duplicated in the prefix.
+                let history = root_game.repetition_key_history();
+                history.len() == 1 || {
+                    let mut seen = HashSet::with_capacity(history.len());
+                    history.iter().all(|key| seen.insert(*key))
+                }
+            }
+    });
     let proof_back_edge_enabled = proof_back_edge_enabled(root_game, claim);
     let tree = Tree {
         generator: MoveGenerator::new(root_game.rules().moves),

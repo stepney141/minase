@@ -3762,6 +3762,314 @@ fn bounded_disproof_reuses_a_bound_only_if_it_covers_the_remaining_plies() {
 const CYCLE_ENTRY_PATH: &[&str] = &["3d1d", "1a2a", "1d2d", "2a1a"];
 
 #[test]
+fn article_31_distinct_prefix_allows_closed_cycle_records_and_reuse() {
+    let root = played(
+        game(
+            "12/11k/12/9R2/12/12/12/12/12/12/12/K11 w - 1",
+            "L0,P0,R1,E1,E2",
+        ),
+        &["1b1a"],
+    );
+    let start = played(root.clone(), &["3d1d"]);
+    let interior = played(start.clone(), &["1a2a"]);
+    let request = || VerifyRequest {
+        root_history_len: 1,
+        ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 7)
+    };
+    let mut table = LowerBoundTable::for_test(32, 144);
+    let mut advice = Script(CYCLE_REPLIES, Claim::Disproof);
+    let (first, _) = verify_bounded_disproof(request(), Some(&mut table), &mut advice);
+    assert_eq!(bound_at(&table, &start), Some(Guarantee::Unbounded));
+    assert_eq!(bound_at(&table, &interior), None);
+    let (second, stats) = verify_bounded_disproof(request(), Some(&mut table), &mut advice);
+    assert_eq!(first, second);
+    assert!(stats.reuses() > 0);
+
+    let (with_prior_history, stats) = verify_bounded_disproof(
+        bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 7),
+        Some(&mut table),
+        &mut advice,
+    );
+    assert_eq!(with_prior_history, first);
+    assert_eq!(stats.reuses(), 0);
+
+    for rule in ["L0,P0,R2,E1,E2", "L0,P0,R3,E1,E2"] {
+        let root = played(
+            game("12/11k/12/9R2/12/12/12/12/12/12/12/K11 w - 1", rule),
+            &["1b1a"],
+        );
+        let (_, stats) = verify_bounded_disproof(
+            VerifyRequest {
+                root_history_len: 1,
+                ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 7)
+            },
+            Some(&mut table),
+            &mut advice,
+        );
+        assert_eq!(stats.reuses(), 0, "{rule}");
+    }
+}
+
+#[test]
+fn article_31_a_checking_prefix_keeps_an_internal_cycle_eligible() {
+    let game = game(
+        "12/10k1/12/12/10R1/12/12/12/12/12/12/K11 b - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let checked = played(game, &["2e2d"]);
+    assert!(
+        checked
+            .position()
+            .is_in_check(&MoveGenerator::new(checked.rules().moves))
+    );
+    let root = played(checked, &["2b1a"]);
+    let request = || VerifyRequest {
+        root_history_len: 1,
+        ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 6)
+    };
+    let mut table = LowerBoundTable::for_test(16, 144);
+    let mut advice = Script(CYCLE_REPLIES, Claim::Disproof);
+    let (closed, _) = verify_bounded_disproof(request(), Some(&mut table), &mut advice);
+    let (replayed, _) = verify_bounded_disproof(request(), None, &mut advice);
+    assert_eq!(closed, replayed);
+    passed(&closed);
+
+    // The cycle closes at the query root, not at either earlier prefix position.
+    let before_return = played(root.clone(), &CHECK_CYCLE_MOVES[..3]);
+    let returned = played(before_return, &CHECK_CYCLE_MOVES[3..]);
+    let frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..3]);
+    assert_eq!(
+        BoundedChild::new(&frames, returned.position(), is_repeat(&returned))
+            .early_pass(&table, returned.position(), 2, true)
+            .unwrap()
+            .min_return_depth,
+        Some(0)
+    );
+}
+
+#[test]
+fn article_31_prefix_revisit_cannot_use_or_supply_a_lower_bound() {
+    let entry = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
+    let root = played(entry, &CYCLE_ENTRY_PATH[..3]);
+    let parent = played(root.clone(), &["2a1a"]);
+    let returned = played(parent.clone(), &["2d1d"]);
+    let descendant = played(returned.clone(), &["1a2b"]);
+    assert!(is_repeat(&returned));
+    let mut table = LowerBoundTable::for_test(32, 144);
+    table.insert(
+        search_key(descendant.position()),
+        descendant.position(),
+        Guarantee::Unbounded,
+    );
+    let mut advice = Script(&[("1a2b", 0)][..], Claim::Disproof);
+    let (result, stats) = verify_bounded_disproof(
+        VerifyRequest {
+            root_history_len: 1,
+            root_witness: Some(mv(&root, "2a1a")),
+            ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 4)
+        },
+        Some(&mut table),
+        &mut advice,
+    );
+    assert_eq!(passed(&result).root_move, Some(mv(&root, "2a1a")));
+    assert_eq!(stats.reuses(), 0);
+    assert_eq!(bound_at(&table, &returned), None);
+    assert_eq!(bound_at(&table, &parent), None);
+}
+
+#[test]
+fn article_31_duplicate_prefix_never_uses_a_bound_on_a_fresh_child() {
+    for laps in [1, 2] {
+        let root = played(
+            game(CHECK_CYCLE, "L0,P0,R1,E1,E2"),
+            &CHECK_CYCLE_MOVES.repeat(laps),
+        );
+        let checked = played(root, &["2d1d"]);
+        let child = played(checked.clone(), &["1a2b"]);
+        assert!(!is_repeat(&child));
+        let mut table = LowerBoundTable::for_test(32, 144);
+        table.insert(
+            search_key(child.position()),
+            child.position(),
+            Guarantee::Unbounded,
+        );
+        let request = VerifyRequest {
+            root_history_len: 1,
+            root_witness: Some(mv(&checked, "1a2b")),
+            ..bounded_request(&checked, Color::Black, VerifyClaim::BoundedDisproof, 2)
+        };
+        let (result, stats) =
+            verify_bounded_disproof(request, Some(&mut table), &mut Script(&[], Claim::Disproof));
+        assert_eq!(passed(&result).root_move, Some(mv(&checked, "1a2b")));
+        assert_eq!(stats.reuses(), 0, "{laps} previous laps");
+    }
+}
+
+#[test]
+fn article_21_31_fourth_hypothetical_reply_excludes_the_prefix_from_reuse() {
+    let mut root = game(
+        "1p10/10N1/2P9/1R10/12/12/r11/12/8n3/12/2g9/K10k w - 1",
+        "L0,P0,R1,E2",
+    );
+    for text in ["12g10g", "11d11j", "10g12g", "11j11d"]
+        .into_iter()
+        .cycle()
+        .take(9)
+        .chain(["2b2c2b"])
+    {
+        assert_eq!(root.play(mv(&root, text)), Ok(GameStatus::Ongoing));
+    }
+    let checked = played(root.clone(), &["10g12g"]);
+    assert_eq!(checked.status(), GameStatus::Ongoing);
+    let mut fourth = checked.clone();
+    assert_eq!(
+        fourth.play(mv(&fourth, "2b2c2b")),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::Repetition,
+        }))
+    );
+    assert_eq!(fourth.ply_count(), 12);
+
+    // Use a fresh continuation so the child's repeat guard cannot mask
+    // an incorrectly enabled table at the query root.
+    let (reply, child) = root
+        .legal_moves()
+        .into_iter()
+        .find_map(|reply| {
+            let mut child = root.clone();
+            (child.play(reply) == Ok(GameStatus::Ongoing) && !is_repeat(&child))
+                .then_some((reply, child))
+        })
+        .expect("a nonrepeating continuation");
+    let mut table = LowerBoundTable::for_test(8, 144);
+    table.insert(
+        search_key(child.position()),
+        child.position(),
+        Guarantee::Unbounded,
+    );
+    let verify = |table| {
+        verify_bounded_disproof(
+            VerifyRequest {
+                root_history_len: 1,
+                root_witness: Some(reply),
+                ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 2)
+            },
+            table,
+            &mut Script(&[], Claim::Disproof),
+        )
+    };
+    let (expected, _) = verify(None);
+    let (actual, stats) = verify(Some(&mut table));
+    assert_eq!(actual, expected);
+    assert_eq!(stats.reuses(), 0);
+}
+
+#[test]
+fn article_31_a_prefix_revisit_can_still_mate_by_a_different_check() {
+    let game = game(
+        "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
+        "L0,P0,R1,E2",
+    );
+    let prefix = ["5d5a", "1a2b", "5a5b", "2b1a"];
+    let root = played(game.clone(), &prefix[..3]);
+    let parent = played(root.clone(), &prefix[3..]);
+    let returned = played(parent, &["5b5a"]);
+    assert_eq!(returned.position(), played(game, &prefix[..1]).position());
+    let mate_line = ["1a2b", "5a5b", "2b2a", "3d5d", "2a3b", "5b3b"];
+    let mut terminal = played(returned.clone(), &mate_line[..5]);
+    terminal.play(mv(&terminal, mate_line[5])).unwrap();
+    assert!(matches!(
+        terminal.result(),
+        Some(GameResult::Win {
+            winner: Color::Black,
+            ..
+        })
+    ));
+    assert!(super::super::reference::mates_within(
+        &returned,
+        Color::Black,
+        6
+    ));
+
+    let frames = disproof_frames(&root, &prefix[3..]);
+    let path = BoundedChild::new(&frames, returned.position(), is_repeat(&returned));
+    let mut table = LowerBoundTable::for_test(8, 144);
+    table.insert(
+        search_key(returned.position()),
+        returned.position(),
+        Guarantee::Unbounded,
+    );
+    assert!(
+        path.early_pass(&table, returned.position(), 6, false)
+            .is_none()
+    );
+}
+
+#[test]
+fn bounded_lower_bound_must_cover_the_requested_child_horizon() {
+    let checked = played(game(CHECK_CYCLE, "L0,P0,R1,E1,E2"), &["2d1d"]);
+    let child = played(checked.clone(), &["1a2b"]);
+    let reply = mv(&checked, "1a2b");
+    for guarantee in [
+        Guarantee::Finite(0),
+        Guarantee::Finite(1),
+        Guarantee::Unbounded,
+    ] {
+        let mut table = LowerBoundTable::for_test(8, 144);
+        table.insert(search_key(child.position()), child.position(), guarantee);
+        let (result, stats) = verify_bounded_disproof(
+            VerifyRequest {
+                root_history_len: 1,
+                root_witness: Some(reply),
+                ..bounded_request(&checked, Color::Black, VerifyClaim::BoundedDisproof, 2)
+            },
+            Some(&mut table),
+            &mut Script(&[], Claim::Disproof),
+        );
+        assert_eq!(passed(&result).root_move, Some(reply));
+        assert_eq!(stats.reuses() != 0, guarantee != Guarantee::Finite(0));
+        let (cutoff, stats) = verify_bounded_disproof(
+            VerifyRequest {
+                root_history_len: 1,
+                root_witness: Some(reply),
+                ..bounded_request(&checked, Color::Black, VerifyClaim::BoundedDisproof, 1)
+            },
+            Some(&mut table),
+            &mut Script(&[], Claim::Disproof),
+        );
+        assert_eq!(passed(&cutoff).root_move, Some(reply));
+        assert_eq!(stats.reuses(), 0);
+    }
+}
+
+#[test]
+fn article_21_a_terminal_win_cannot_be_replaced_by_a_lower_bound() {
+    let root = game(BOUNDARY, "L0,P0,R1,E2");
+    let mut terminal = root.clone();
+    terminal.play(mv(&root, "2c1c")).unwrap();
+    assert_eq!(
+        terminal.result(),
+        Some(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::Mate
+        })
+    );
+    let mut table = LowerBoundTable::for_test(8, 144);
+    table.insert(
+        search_key(terminal.position()),
+        terminal.position(),
+        Guarantee::Unbounded,
+    );
+    let (result, _) = verify_bounded_disproof(
+        bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 2),
+        Some(&mut table),
+        &mut Script(&[], Claim::Disproof),
+    );
+    assert!(matches!(result, Verification::Rejected(_)), "{result:?}");
+}
+
+#[test]
 fn article_31_a_colliding_return_is_not_closed_reused_or_recorded_as_a_leaf() {
     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
     let parent = played(root.clone(), CYCLE_ENTRY_PATH);

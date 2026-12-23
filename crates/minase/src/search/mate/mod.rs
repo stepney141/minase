@@ -667,7 +667,8 @@ impl MateSolver {
     /// including its share of the index.
     /// That index is initialized on the first insertion of each verification.
     /// Each lower-bound generation's index is
-    /// initialized on its first insertion, during the stage that determines the shortest mate length.
+    /// initialized on its first insertion. Verified lower bounds can be reused while
+    /// determining the shortest mate length, restoring its line, and checking for alternative mates.
     ///
     /// The lower-bound budget is split equally between two generations. Given `B` bytes
     /// per generation, each holds at most `min(floor(B / 120), floor((B - 144) / 80))`
@@ -929,7 +930,6 @@ impl MateSolver {
                 &mut work,
                 &mut adviser,
             );
-            self.lower_bound.clear();
             match tightened {
                 Ok((n, recorded)) => {
                     result.shortest = MateShortest::Exact(n);
@@ -937,7 +937,10 @@ impl MateSolver {
                         InternalQuery { limit: n, ..query },
                         Some(root_move),
                         recorded,
-                        &mut self.reuse,
+                        VerifyTables {
+                            reuse: &mut self.reuse,
+                            lower_bound: Some(&mut self.lower_bound),
+                        },
                         &mut work,
                         &mut adviser,
                         propose_bounded,
@@ -961,7 +964,10 @@ impl MateSolver {
                         &result.moves,
                         scope,
                         max_ply,
-                        &mut self.reuse,
+                        VerifyTables {
+                            reuse: &mut self.reuse,
+                            lower_bound: Some(&mut self.lower_bound),
+                        },
                         &mut work,
                         &mut adviser,
                     ),
@@ -1059,11 +1065,11 @@ fn tighten_shortest(
     }
 }
 
-fn restore_line<A: Advice>(
+fn restore_line<'a, A: Advice>(
     query: InternalQuery<'_>,
     mut root_move: Option<Move>,
     mut recorded: Vec<Move>,
-    reuse: &mut ReuseTable,
+    tables: impl Into<VerifyTables<'a>>,
     work: &mut Work<'_, '_, '_>,
     advice: &mut A,
     mut propose: impl FnMut(
@@ -1072,6 +1078,7 @@ fn restore_line<A: Advice>(
         &mut Work<'_, '_, '_>,
     ) -> Result<(Claim, Option<Move>, bool), MateReason>,
 ) -> Result<Vec<Move>, MateReason> {
+    let mut tables = tables.into();
     let n = query.limit;
     let mut current = query.game.clone();
     let mut line = Vec::with_capacity(n as usize);
@@ -1090,7 +1097,7 @@ fn restore_line<A: Advice>(
                         disproof_line: None,
                         ..query
                     },
-                    &mut *reuse,
+                    tables.reborrow(),
                     work,
                     advice,
                     &mut propose,
@@ -1131,7 +1138,7 @@ fn restore_line<A: Advice>(
                     }),
                     ..query
                 },
-                &mut *reuse,
+                tables.reborrow(),
                 work,
                 advice,
                 &mut propose,
@@ -1172,15 +1179,16 @@ fn restore_line<A: Advice>(
     Err(work.contradiction())
 }
 
-fn check_cooks(
+fn check_cooks<'a>(
     query: InternalQuery<'_>,
     main_line: &[Move],
     scope: MateCookScope,
     max_ply: u32,
-    reuse: &mut ReuseTable,
+    tables: impl Into<VerifyTables<'a>>,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> MateCook {
+    let mut tables = tables.into();
     let n = query.limit;
     let limit = n + u32::from(scope.extra_plies);
     let final_move_counted = scope.count_final_move || n == 1;
@@ -1249,7 +1257,7 @@ fn check_cooks(
                         disproof_line: None,
                         ..query
                     };
-                    match query_bounded(child, reuse, work, adviser) {
+                    match query_bounded(child, tables.reborrow(), work, adviser) {
                         InternalAnswer::NoMate { .. } => None,
                         InternalAnswer::Unknown(
                             reason @ (MateReason::Stopped | MateReason::NodeBudget),
@@ -1281,7 +1289,7 @@ fn check_cooks(
                                 },
                                 lower,
                                 upper_bound_line,
-                                reuse,
+                                tables.reborrow(),
                                 work,
                                 adviser,
                             ))
@@ -1324,7 +1332,7 @@ fn complete_cook(
     mut query: InternalQuery<'_>,
     lower: u32,
     mut line: Vec<Move>,
-    reuse: &mut ReuseTable,
+    mut tables: VerifyTables<'_>,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> (MateCookLine, Vec<Move>) {
@@ -1335,7 +1343,7 @@ fn complete_cook(
                 disproof_line: None,
                 ..query
             },
-            reuse,
+            tables.reborrow(),
             work,
             adviser,
         ) {
@@ -1366,7 +1374,7 @@ fn complete_cook(
         query,
         None,
         Vec::new(),
-        reuse,
+        tables,
         work,
         adviser,
         propose_bounded,
@@ -1380,13 +1388,13 @@ fn complete_cook(
     }
 }
 
-fn query_bounded(
+fn query_bounded<'a>(
     query: InternalQuery<'_>,
-    reuse: &mut ReuseTable,
+    tables: impl Into<VerifyTables<'a>>,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> InternalAnswer {
-    query_internal(query, reuse, work, adviser, propose_bounded)
+    query_internal(query, tables, work, adviser, propose_bounded)
 }
 
 fn propose_bounded(

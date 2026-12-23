@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::super::bare_king::can_capture_any_royal;
-use super::super::exhaustion::piece_exhaustion_outcome;
+use super::super::exhaustion::{PieceExhaustionOutcome, piece_exhaustion_outcome};
 use super::super::mate::can_capture_last_royal;
 use super::oracle::*;
 use super::*;
@@ -232,6 +232,7 @@ struct Outcomes {
     repetition_draw: usize,
     capped: usize,
     plies: usize,
+    ongoing_grace: usize,
 }
 
 impl Outcomes {
@@ -357,8 +358,39 @@ fn compare_random_game(
             outcomes.record(result);
             return;
         }
+        outcomes.ongoing_grace += usize::from(actual.piece_exhaustion_grace());
+        assert_eq!(
+            actual.piece_exhaustion_grace(),
+            rules.exhaustion == crate::rules::ExhaustionRule::E0
+                && oracle_piece_exhaustion_outcome(&position, &generator, false)
+                    == PieceExhaustionOutcome::GraceStart,
+            "seed={seed}, ply={ply}, rules={rules:?}, mv={mv:?}"
+        );
     }
     outcomes.capped += 1;
+}
+
+#[test]
+fn article_22_sparse_random_games_have_position_determined_grace() {
+    let rules = Rules {
+        e1: true,
+        ..Rules::JCSA
+    };
+    let start = position(
+        Color::Black,
+        &[
+            (sq(4, 5), piece(Color::Black, PieceKind::King)),
+            (sq(7, 6), piece(Color::Black, PieceKind::Rook)),
+            (sq(5, 5), piece(Color::White, PieceKind::Pawn)),
+            (sq(7, 7), piece(Color::White, PieceKind::King)),
+        ],
+    );
+    let mut outcomes = Outcomes::default();
+    for index in 0..32 {
+        let seed = derive_seed(0x4752_4143_4500, index);
+        compare_random_game(start.clone(), rules, seed.get(), 32, &mut outcomes);
+    }
+    assert!(outcomes.ongoing_grace > 0, "{outcomes:?}");
 }
 
 /// chu-shogi.md第21条から第23条、第31条・第32条の裁定順序と履歴更新を照合する。

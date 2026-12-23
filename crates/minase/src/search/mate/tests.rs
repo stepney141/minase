@@ -1075,9 +1075,12 @@ fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_b
 }
 
 #[test]
-fn article_31_shortest_clears_stage_two_bounds_and_any_leaves_the_table_untouched() {
+fn article_31_shortest_discards_bounds_from_another_ruleset_but_any_does_not() {
+    use lower_bound::Guarantee;
+    use tt::search_key;
+
     let game = mate_fixture(DETOUR, E2);
-    let mut solver = MateSolver::with_entry_count(1024).unwrap();
+    let mut solver = MateSolver::with_entry_count(256).unwrap();
     let stop = AtomicBool::new(false);
     let max_ply = NonZeroU32::new(9).unwrap();
 
@@ -1092,14 +1095,150 @@ fn article_31_shortest_clears_stage_two_bounds_and_any_leaves_the_table_untouche
     assert!(solver.lower_bound.is_empty_for_test());
     assert!(solver.lower_bound.is_untouched_for_test());
 
-    let shortest = solver
+    let first = solver
         .solve(&game, MateGoal::Shortest, 8_192, max_ply, &stop, &ZeroClock)
         .unwrap();
-    assert_oracle_main_line(&game, &shortest, 3);
-    assert!(
-        solver.lower_bound.is_empty_for_test(),
-        "stage two retained its bounds"
+    assert_oracle_main_line(&game, &first, 3);
+    assert!(!solver.lower_bound.is_empty_for_test());
+
+    // Mark a bound from the previous search. An R3 solve cannot insert
+    // bounds of its own, so its table must reject even an untouched record.
+    let key = search_key(game.position());
+    solver
+        .lower_bound
+        .insert(key, game.position(), Guarantee::Unbounded);
+    assert_eq!(
+        solver.lower_bound.lookup(key, game.position()),
+        Some(Guarantee::Unbounded)
     );
+    let r3 = mate_fixture(DETOUR, "L0,P0,R3,E2");
+    let second = solver
+        .solve(&r3, MateGoal::Shortest, 8_192, max_ply, &stop, &ZeroClock)
+        .unwrap();
+    assert_oracle_main_line(&r3, &second, 3);
+    assert_eq!(solver.lower_bound.lookup(key, r3.position()), None);
+}
+
+#[test]
+fn article_31_a_verified_bound_can_be_reused_when_restoring_another_prefix() {
+    let (game, [(m0, g1), (reply1, g2), (m2, g3)]) = seven_ply_prefix();
+    let reply = fixture_move(&g3, "2b3a");
+    let mut solver = MateSolver::with_entry_count(256).unwrap();
+    let stop = AtomicBool::new(false);
+    let fresh = Game::from_position(g3.rules(), g3.position().clone());
+    let table = &mut solver.lower_bound;
+    let mut work = Work {
+        limit: 8_192,
+        ..internal_work(&stop)
+    };
+    let propose = |_: &mut RestoreAdvice<'_>, request: Research<'_>, _: &mut Work<'_, '_, '_>| {
+        if request.game.position() == g3.position() {
+            Ok((Claim::Disproof, Some(reply), false))
+        } else if request.game.position() == g1.position() {
+            Ok((Claim::Disproof, Some(reply1), false))
+        } else if request.game.position() == g2.position() {
+            Ok((Claim::Proof, Some(m2), false))
+        } else {
+            Ok(oracle_proposal(request))
+        }
+    };
+    let seed = query_internal(
+        internal_query(&fresh, 3),
+        VerifyTables {
+            reuse: &mut ReuseTable::default(),
+            lower_bound: Some(table),
+        },
+        &mut work,
+        &mut RestoreAdvice::default(),
+        propose,
+    );
+    assert!(matches!(seed, InternalAnswer::NoMate { reply: Some(found), .. } if found == reply));
+    let child = fixture_step(&g3, "2b3a").1;
+    assert_eq!(
+        table.lookup(tt::search_key(child.position()), child.position()),
+        Some(lower_bound::Guarantee::Finite(2))
+    );
+    work.stats = MateStats::EMPTY;
+    let line = restore_line(
+        internal_query(&game, 7),
+        Some(m0),
+        vec![m0, reply1],
+        VerifyTables {
+            reuse: &mut ReuseTable::default(),
+            lower_bound: Some(table),
+        },
+        &mut work,
+        &mut RestoreAdvice::default(),
+        propose,
+    )
+    .unwrap();
+    assert_eq!(
+        reference::line_remaining_plies(&game, Color::Black, &line, 7),
+        (0..=7).rev().map(Some).collect::<Vec<_>>()
+    );
+    assert!(work.stats.reuses() > 0);
+}
+
+#[test]
+fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
+    let game = mate_fixture(DETOUR, E2);
+    let result = shortest_result(&game, 256);
+    assert_oracle_main_line(&game, &result, 3);
+
+    let generator = MoveGenerator::new(game.rules().moves);
+    let mut checks = CheckContext::default();
+    let alternative = game
+        .legal_moves()
+        .into_iter()
+        .filter(|&mv| mv != result.moves()[0])
+        .find(|&mv| checks.gives_check(game.position(), &generator, mv))
+        .expect("the first alternative check");
+    let mut checked = game.clone();
+    assert_eq!(checked.play(alternative), Ok(GameStatus::Ongoing));
+    assert!(!reference::mates_within(&checked, Color::Black, 2));
+    let fresh = Game::from_position(checked.rules(), checked.position().clone());
+    let stop = AtomicBool::new(false);
+    let mut solver = MateSolver::with_entry_count(256).unwrap();
+    let mut adviser = Dfpn::new(&mut solver.table, Color::Black, game.rules().moves);
+    let mut work = Work {
+        limit: 8_192,
+        ..internal_work(&stop)
+    };
+    let mut tables = VerifyTables {
+        reuse: &mut ReuseTable::default(),
+        lower_bound: Some(&mut solver.lower_bound),
+    };
+    let seed = query_bounded(
+        internal_query(&fresh, 2),
+        tables.reborrow(),
+        &mut work,
+        &mut adviser,
+    );
+    assert!(matches!(seed, InternalAnswer::NoMate { .. }), "{seed:?}");
+    work.stats = MateStats::EMPTY;
+
+    let cook = check_cooks(
+        internal_query(&game, 3),
+        result.moves(),
+        MateCookScope::default(),
+        3,
+        tables,
+        &mut work,
+        &mut adviser,
+    );
+    let expected = reference::cooks(&game, result.moves(), 0, false);
+    match cook {
+        MateCook::Found(found) => {
+            assert!(expected.iter().any(|branch| {
+                branch.ply == found.ply()
+                    && branch.mv == found.alternative()
+                    && branch.plies == found.plies()
+            }));
+        }
+        MateCook::None { .. } => assert!(expected.is_empty()),
+        other => panic!("{other:?}"),
+    }
+    assert!(work.stats.reuses() > 0);
 }
 
 #[test]

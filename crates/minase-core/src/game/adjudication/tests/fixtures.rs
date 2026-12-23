@@ -335,6 +335,55 @@ fn articles_13_15_22_sente_lion_blocks_piece_exhaustion_grace() {
     );
 }
 
+#[test]
+fn articles_15_22_converging_captures_start_the_same_grace() {
+    let rules = Rules {
+        e1: true,
+        ..Rules::JCSA
+    };
+    let generator = MoveGenerator::new(rules.moves);
+    let target = sq(5, 5);
+    for captured in [PieceKind::Pawn, PieceKind::Lion] {
+        let arrive = |from| {
+            let mut board = position(
+                Color::Black,
+                &[
+                    (from, piece(Color::Black, PieceKind::King)),
+                    (sq(7, 6), piece(Color::Black, PieceKind::Rook)),
+                    (target, piece(Color::White, captured)),
+                    (sq(7, 7), piece(Color::White, PieceKind::King)),
+                ],
+            );
+            let mut state = AdjudicationState::new(rules.repetition, &board);
+            let mv = generated(&board, &generator)
+                .into_iter()
+                .find(|mv| mv.from == from && mv.to == target)
+                .expect("the king can take the last non-royal");
+            let undo = board.try_make_move_with_undo(mv, &generator).unwrap();
+            let repetition = state.record_move(&board, &generator, Color::Black, mv, &undo);
+            let verdict = adjudicate_after_move(
+                &mut board,
+                AdjudicationContext::new(rules, &state, &generator),
+                Color::Black,
+                true,
+                repetition,
+            );
+            (board, verdict)
+        };
+        let (left, left_verdict) = arrive(sq(4, 5));
+        let (right, right_verdict) = arrive(sq(5, 4));
+        assert_eq!(left, right);
+        assert_eq!(
+            left.lion_capture_square(),
+            (captured == PieceKind::Lion).then_some(target)
+        );
+        for verdict in [left_verdict, right_verdict] {
+            assert_eq!(verdict.result(), None);
+            assert!(verdict.piece_exhaustion_grace());
+        }
+    }
+}
+
 /// chu-shogi.md第22条第4項・第5項・第9項。死に駒を除き、王将と太子のどちらを取る手も
 /// 猶予に数える。双方が王駒1枚なら同条第8項の引き分けとなる。
 #[test]
