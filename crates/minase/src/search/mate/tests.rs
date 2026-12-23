@@ -776,6 +776,24 @@ fn restore_keeps_verified_attack_records_across_a_disproof_and_reply_divergence(
 }
 
 #[test]
+fn restore_finishes_with_an_unrecorded_royal_capture_without_requerying() {
+    let game = internal_fixture("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let capture = fixture_move(&game, "1b1a");
+    let mut reuse = ReuseTable::with_max_entries(1).unwrap();
+
+    let line = restore_with_records(
+        internal_query(&game, 1),
+        RestoreGuide::default(),
+        &mut reuse,
+        RestoreAdvice::default(),
+        |_| panic!("restoration must not requery a final royal capture"),
+    )
+    .unwrap();
+
+    assert_eq!(line, [capture]);
+}
+
+#[test]
 fn restore_tracks_only_an_exact_length_upper_line_without_records() {
     let game = internal_fixture(SEVEN_PLY_RESTORE);
     let first = fixture_move(&game, "4c6a");
@@ -1568,6 +1586,22 @@ fn article_31_stage_two_only_inherits_verified_bounds_from_a_fresh_r1_root() {
         assert_eq!(
             solver.table.lookup_bounded(child, 2),
             seeds.then_some((Record::solved(Claim::Proof, 2), false)),
+            "{rules}, history={has_history}",
+        );
+        let capture_frame = checked
+            .legal_moves()
+            .into_iter()
+            .find_map(|reply| {
+                let mut branch = checked.clone();
+                (branch.play(reply) == Ok(GameStatus::Ongoing) && branch.can_capture_last_royal())
+                    .then_some(branch)
+            })
+            .expect("an E1 reply leaves the last royal en prise");
+        assert_eq!(
+            solver
+                .table
+                .lookup_bounded(search_key(capture_frame.position()), 1),
+            None,
             "{rules}, history={has_history}",
         );
         // The core's root proof was present before the generation transition, but

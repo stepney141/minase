@@ -1121,13 +1121,21 @@ fn restore_line<'a, A: Advice>(
                 // If reuse is allowed here, the proof verification in this solve
                 // already reset any recordable table. Older solves' records cannot be read.
                 let position = current.position();
-                if history_keys.is_some()
-                    && let Lookup::Match {
-                        remaining_plies,
-                        next_move: Some(mv),
-                    } = tables.reuse.lookup(search_key(position), position)
-                    && remaining_plies <= remaining
-                {
+                let reused = history_keys.as_ref().and_then(|_| {
+                    match tables.reuse.lookup(search_key(position), position) {
+                        Lookup::Match {
+                            remaining_plies,
+                            next_move: Some(mv),
+                        } if remaining_plies <= remaining => Some(mv),
+                        // The proof need not record a frame closed by royal capture.
+                        Lookup::Miss | Lookup::KeyCollision if remaining == 1 => current
+                            .legal_moves()
+                            .into_iter()
+                            .find(|&mv| captures_last_royal(position, mv)),
+                        _ => None,
+                    }
+                });
+                if let Some(mv) = reused {
                     mv
                 } else if let Some((start, moves)) = &upper
                     && moves.len() == line.len() - start + remaining as usize

@@ -310,16 +310,21 @@ impl UpperBound {
                 mv
             } else {
                 let position = replay.position();
-                let Lookup::Match {
-                    remaining_plies,
-                    next_move: Some(mv),
-                } = table.lookup(search_key(position), position)
-                else {
-                    return None;
+                let mv = match table.lookup(search_key(position), position) {
+                    Lookup::Match {
+                        remaining_plies,
+                        next_move: Some(mv),
+                    } if remaining_plies == self.height - ply => mv,
+                    Lookup::Miss | Lookup::KeyCollision
+                        if last && position.side_to_move() == attacker =>
+                    {
+                        replay
+                            .legal_moves()
+                            .into_iter()
+                            .find(|&mv| captures_last_royal(position, mv))?
+                    }
+                    _ => return None,
                 };
-                if remaining_plies != self.height - ply {
-                    return None;
-                }
                 line.push(mv);
                 mv
             };
@@ -483,6 +488,7 @@ impl Frame {
         table: &mut ReuseTable,
         depth: u32,
         back_edge_enabled: bool,
+        won_by_capture: bool,
     ) -> Option<Pass> {
         if depth == 0 {
             return None;
@@ -494,6 +500,10 @@ impl Frame {
             remaining_plies: children.remaining_plies + 1,
             min_return_depth: children.min_return_depth,
         });
+        // An immediate capture can be replayed without a saved witness.
+        if won_by_capture && pass.is_some_and(|pass| pass.remaining_plies == 1) {
+            return (!self.has_repeat_on_stack).then_some(Pass::closed(1));
+        }
         let returns_above = pass
             .and_then(|pass| pass.min_return_depth)
             .is_some_and(|target| target < depth);
@@ -1304,7 +1314,13 @@ fn verify_tree(
         }) {
             verdict.record(frame.asserted, work);
             let pass = if reuse_enabled && matches!(verdict, Outcome::Passed) {
-                frame.pass_record(game.position(), reuse, ply - 1, back_edge_enabled)
+                frame.pass_record(
+                    game.position(),
+                    reuse,
+                    ply - 1,
+                    back_edge_enabled,
+                    won_by_capture,
+                )
             } else {
                 None
             };
