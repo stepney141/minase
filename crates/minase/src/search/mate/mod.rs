@@ -101,16 +101,17 @@
 
 // Design decisions:
 // docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
+// docs/adr/generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md
 // docs/adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md
 // docs/adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md
-// docs/adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md
-// docs/adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md
+// docs/adr/verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-r1-subtree-reuse-that-skips-immediate-captures.md
+// docs/adr/close-back-edges-in-distinct-history-r1-bounded-disproof-verification-and-share-verified-lower-bounds-across-shortest-restoration-and-cook-stages.md
 // docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
 // docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
-// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md
-// docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
+// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-lower-bounds-shared-across-stages.md
+// docs/adr/restore-principal-mate-lines-from-recorded-defending-replies-and-attacking-moves-of-the-latest-proof-verification.md
 // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
-// docs/adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md
+// docs/adr/reuse-the-royal-capture-witness-in-the-mate-core-and-in-verifier-advice-undo-moves-and-keep-reuse-records-uncompressed.md
 mod dfpn;
 mod error;
 mod lower_bound;
