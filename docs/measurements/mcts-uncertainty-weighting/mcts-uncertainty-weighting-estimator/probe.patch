@@ -1,0 +1,1215 @@
+diff -ruN orig/crates/minase/src/nn/mod.rs repo/crates/minase/src/nn/mod.rs
+--- orig/crates/minase/src/nn/mod.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/nn/mod.rs	2026-12-23 14:06:16.901810916 +0900
+@@ -52,7 +52,7 @@
+ pub use encoding::{INPUT_PLANES, INPUT_SIZE, encode};
+ pub use error::NnError;
+ pub use evaluator::{Evaluator, Query};
+-pub use onnx::{ExecutionProvider, Network, OnnxEvaluator};
++pub use onnx::{EstimatorEvaluator, ExecutionProvider, Network, OnnxEvaluator};
+ pub use policy::{POLICY_PLANES, POLICY_SIZE, policy_label, softmax};
+ 
+ /// 後手視点では盤を180度回転し、手番側から見た升番号を返す。
+diff -ruN orig/crates/minase/src/nn/onnx.rs repo/crates/minase/src/nn/onnx.rs
+--- orig/crates/minase/src/nn/onnx.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/nn/onnx.rs	2026-12-23 14:06:16.901949035 +0900
+@@ -792,6 +792,189 @@
+     }
+ }
+ 
++#[doc(hidden)]
++pub struct EstimatorEvaluator {
++    session: Session,
++    output_binding: Option<(IoBinding, MemoryInfo<'static>)>,
++    max_batch: NonZeroUsize,
++}
++
++impl EstimatorEvaluator {
++    pub fn new(
++        network: &Network,
++        provider: &ExecutionProvider,
++        max_batch: NonZeroUsize,
++    ) -> Result<Self, NnError> {
++        if !matches!(provider, ExecutionProvider::Cpu) {
++            validate_cuda_visible_devices(env::var_os("CUDA_VISIBLE_DEVICES").as_deref())?;
++        }
++        batch_input_len(max_batch)?;
++        let environment = initialize_runtime()?;
++        let mut builder = Session::builder(&environment)?
++            .with_log_level(LogLevel::Warning)
++            .map_err(ort::Error::from)?;
++        if !matches!(provider, ExecutionProvider::Cpu) {
++            builder = builder
++                .with_disable_cpu_fallback()
++                .map_err(ort::Error::from)?;
++        }
++        let (provider, output_device_id) = match provider {
++            ExecutionProvider::TensorRt {
++                cache_root,
++                device_id,
++            } => {
++                let device_id = ort_device_id(*device_id)?;
++                let key = TensorRtCacheKey::new(*network.sha256(), query_gpus()?.gpu, max_batch);
++                let path = cache_root.join(key.directory_name());
++                let cache_path = path
++                    .to_str()
++                    .ok_or_else(|| NnError::CachePathNotUtf8 { path: path.clone() })?;
++                fs::create_dir_all(&path).map_err(|source| NnError::CreateCacheDir {
++                    path: path.clone(),
++                    source,
++                })?;
++                let profile = format!("input:{}x{INPUT_PLANES}x12x12", max_batch.get());
++                (
++                    ep::TensorRT::default()
++                        .with_device_id(device_id)
++                        .with_profile_min_shapes(format!("input:1x{INPUT_PLANES}x12x12"))
++                        .with_profile_opt_shapes(&profile)
++                        .with_profile_max_shapes(&profile)
++                        .with_fp16(true)
++                        .with_engine_cache(true)
++                        .with_engine_cache_path(cache_path)
++                        .with_timing_cache(false)
++                        .build(),
++                    Some(device_id),
++                )
++            }
++            ExecutionProvider::Cuda { device_id } => {
++                let device_id = ort_device_id(*device_id)?;
++                (
++                    ep::CUDA::default().with_device_id(device_id).build(),
++                    Some(device_id),
++                )
++            }
++            ExecutionProvider::Cpu => (ep::CPU::default().build(), None),
++        };
++        let session = builder
++            .with_execution_providers([provider.error_on_failure()])
++            .map_err(ort::Error::from)?
++            .commit_from_memory(network.bytes())?;
++        validate_estimator_signature(
++            session
++                .inputs()
++                .iter()
++                .map(|port| (port.name().to_owned(), port.dtype().clone()))
++                .collect(),
++            session
++                .outputs()
++                .iter()
++                .map(|port| (port.name().to_owned(), port.dtype().clone()))
++                .collect(),
++        )?;
++        let output_binding = match output_device_id {
++            Some(device_id) => Some((
++                session.create_binding()?,
++                MemoryInfo::new(
++                    AllocationDevice::CUDA_PINNED,
++                    device_id,
++                    AllocatorType::Device,
++                    MemoryType::CPUOutput,
++                )?,
++            )),
++            None => None,
++        };
++        Ok(Self {
++            session,
++            output_binding,
++            max_batch,
++        })
++    }
++
++    pub fn evaluate_encoded_errors(
++        &mut self,
++        count: usize,
++        input: &[u8],
++        errors: &mut Vec<f32>,
++    ) -> Result<(), NnError> {
++        errors.clear();
++        if count > self.max_batch.get() {
++            return Err(NnError::BatchTooLarge {
++                len: count,
++                max: self.max_batch.get(),
++            });
++        }
++        validate_encoded_input_len(count, input.len())?;
++        let Some(batch) = NonZeroUsize::new(count) else {
++            return Ok(());
++        };
++        let tensor = TensorRef::from_array_view(([batch.get(), INPUT_PLANES, 12, 12], input))?;
++        let outputs = if let Some((binding, memory)) = &mut self.output_binding {
++            binding.bind_input("input", &tensor)?;
++            binding.clear_outputs();
++            binding.bind_output_to_device("short_term_value", memory)?;
++            binding.bind_output_to_device("error", memory)?;
++            binding.synchronize_inputs()?;
++            let outputs = self.session.run_binding(binding)?;
++            binding.synchronize_outputs()?;
++            outputs
++        } else {
++            self.session.run(ort::inputs!["input" => tensor])?
++        };
++        let raw_errors = output_tensor::<f32>(&outputs, "error", [batch.get(), 1])?;
++        for (query, &e) in raw_errors.iter().enumerate() {
++            if !e.is_finite() {
++                return Err(NnError::NonFiniteOutput { query });
++            }
++            if !(0.0..=1.0).contains(&e) {
++                return Err(NnError::ValueOutOfRange { query, value: e });
++            }
++            errors.push(e);
++        }
++        Ok(())
++    }
++}
++
++fn validate_estimator_signature(
++    inputs: Vec<(String, ValueType)>,
++    outputs: Vec<(String, ValueType)>,
++) -> Result<(), NnError> {
++    let matches = |ports: &[(String, ValueType)], name: &str, element_type, expected: &[i64]| {
++        ports.iter().any(|(actual_name, dtype)| {
++            actual_name == name
++                && matches!(
++                    dtype,
++                    ValueType::Tensor { ty, shape, .. }
++                        if *ty == element_type && &shape[..] == expected
++                )
++        })
++    };
++    if inputs.len() == 1
++        && outputs.len() == 2
++        && matches(
++            &inputs,
++            "input",
++            TensorElementType::Uint8,
++            &[-1, INPUT_PLANES as i64, 12, 12],
++        )
++        && matches(
++            &outputs,
++            "short_term_value",
++            TensorElementType::Float32,
++            &[-1, 1],
++        )
++        && matches(&outputs, "error", TensorElementType::Float32, &[-1, 1])
++    {
++        return Ok(());
++    }
++    Err(NnError::ModelSignature {
++        expected: "input u8 [-1, 159, 12, 12]; short_term_value f32 [-1, 1], error f32 [-1, 1]",
++        inputs,
++        outputs,
++    })
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff -ruN orig/crates/minase/src/nn/output_cache.rs repo/crates/minase/src/nn/output_cache.rs
+--- orig/crates/minase/src/nn/output_cache.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/nn/output_cache.rs	2026-12-23 14:06:16.902184847 +0900
+@@ -32,6 +32,7 @@
+     moves: Box<[M]>,
+     logits: Box<[f32]>,
+     value: f32,
++    error: f32,
+ }
+ 
+ // バイト数で容量を制限し、古く追加した項目から順に捨てる。当たっても順序は変えない。
+@@ -81,6 +82,11 @@
+         (&entry.logits, entry.value)
+     }
+ 
++    pub(crate) fn output_with_error(&self, hit: CacheHit) -> (&[f32], f32, f32) {
++        let entry = &self.entries[hit.0.wrapping_sub(self.oldest)];
++        (&entry.logits, entry.value, entry.error)
++    }
++
+     // 外れた鍵に、検査済みの出力を追加する。同じ呼び出しですでに足した鍵はそのままにする。
+     pub(crate) fn insert(
+         &mut self,
+@@ -90,6 +96,18 @@
+         logits: &[f32],
+         value: f32,
+     ) {
++        self.insert_with_error(hash, input, moves, logits, value, 0.0);
++    }
++
++    pub(crate) fn insert_with_error(
++        &mut self,
++        hash: u64,
++        input: impl AsRef<P> + Into<Box<P>>,
++        moves: impl AsRef<[M]> + Into<Box<[M]>>,
++        logits: &[f32],
++        value: f32,
++        error: f32,
++    ) {
+         let Some(bytes) = Self::ENTRY_BYTES
+             .checked_add(size_of_val(input.as_ref()))
+             .and_then(|bytes| bytes.checked_add(size_of_val(moves.as_ref())))
+@@ -131,6 +149,7 @@
+             moves: moves.into(),
+             logits: Box::from(logits),
+             value,
++            error,
+         });
+         self.bytes += bytes;
+     }
+diff -ruN orig/crates/minase/src/search/mcts/driver.rs repo/crates/minase/src/search/mcts/driver.rs
+--- orig/crates/minase/src/search/mcts/driver.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/search/mcts/driver.rs	2026-12-23 14:07:23.326864806 +0900
+@@ -232,19 +232,30 @@
+         logits: &[f32],
+         value: f32,
+     ) -> Result<(), Error> {
+-        self.evaluate_path(&request.path, logits, value)
++        self.evaluate_path_with_error(&request.path, logits, value, None)
+     }
+ 
+-    pub(super) fn evaluate_path(
++    pub(super) fn evaluate_with_error(
++        &mut self,
++        request: &EvaluationRequest,
++        logits: &[f32],
++        value: f32,
++        error: Option<f32>,
++    ) -> Result<(), Error> {
++        self.evaluate_path_with_error(&request.path, logits, value, error)
++    }
++
++    pub(super) fn evaluate_path_with_error(
+         &mut self,
+         path: &[usize],
+         logits: &[f32],
+         value: f32,
++        error: Option<f32>,
+     ) -> Result<(), Error> {
+         if path.is_empty() && !self.root_pending {
+             return Err(TreeError::InvalidSelection.into());
+         }
+-        self.tree.evaluate(path, logits, value)?;
++        self.tree.evaluate_with_error(path, logits, value, error)?;
+         if path.is_empty() {
+             self.root_pending = false;
+             self.root_evaluated = true;
+@@ -562,7 +573,8 @@
+ }
+ 
+ /// 勝率を0.001〜0.999に丸め、検査済みの勝率尺度で対数オッズをcpへ写して通常評価値帯（±EVALUATION_LIMIT）に丸める。
+-pub(super) fn probability_to_score(value: f32, cp_per_logit: f32) -> i32 {
++#[doc(hidden)]
++pub fn probability_to_score(value: f32, cp_per_logit: f32) -> i32 {
+     let p = f64::from(value).clamp(0.001, 0.999);
+     let limit = f64::from(crate::eval::nnue::EVALUATION_LIMIT);
+     (f64::from(cp_per_logit) * (p / (1.0 - p)).ln())
+diff -ruN orig/crates/minase/src/search/mcts/engine/batch.rs repo/crates/minase/src/search/mcts/engine/batch.rs
+--- orig/crates/minase/src/search/mcts/engine/batch.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/search/mcts/engine/batch.rs	2026-12-23 14:06:16.902601973 +0900
+@@ -12,7 +12,7 @@
+ use minase_core::{Move, Position};
+ 
+ use super::{SearchCache, apply_policy_temperature, validate_inference_row};
+-use crate::nn::{Evaluator, INPUT_SIZE, NnError, Query, encode};
++use crate::nn::{EstimatorEvaluator, Evaluator, INPUT_SIZE, NnError, Query, encode};
+ use crate::search::SearchJoinError;
+ use crate::search::clock::SearchClock;
+ use crate::search::inference::validate_output_shape;
+@@ -33,13 +33,18 @@
+     pub(super) fn spawn(
+         scope: &'a Scope<'a, '_>,
+         evaluator: &'a mut (dyn Evaluator + Send),
++        mut estimator: Option<&'a mut EstimatorEvaluator>,
+         inputs: Option<&'a mut [Vec<u8>; 2]>,
+     ) -> (Self, ScopedJoinHandle<'a, ()>) {
++        let has_estimator = estimator.is_some();
+         let (requests, incoming) = mpsc::sync_channel::<Work<'a>>(1);
+         let (outgoing, results) = mpsc::sync_channel(1);
+         let worker = scope.spawn(move || {
+             while let Ok(work) = incoming.recv() {
+-                if outgoing.send(work.infer(evaluator)).is_err() {
++                if outgoing
++                    .send(work.infer(evaluator, estimator.as_deref_mut()))
++                    .is_err()
++                {
+                     break;
+                 }
+             }
+@@ -49,8 +54,8 @@
+         });
+         (
+             Self {
+-                collecting: Batch::new(first),
+-                in_flight: Batch::new(second),
++                collecting: Batch::new(first, has_estimator),
++                in_flight: Batch::new(second, has_estimator),
+                 sent_at: Duration::ZERO,
+                 requests,
+                 results,
+@@ -147,15 +152,17 @@
+     pending: Vec<PendingBackup>,
+     row_by_hash: HashMap<u64, usize>,
+     logits_len: usize,
++    has_estimator: bool,
+ }
+ 
+ impl<'a> Batch<'a> {
+-    fn new(input: Option<&'a mut [u8]>) -> Self {
++    fn new(input: Option<&'a mut [u8]>, has_estimator: bool) -> Self {
+         Self {
+             work: Work {
+                 input,
+                 ..Work::default()
+             },
++            has_estimator,
+             ..Self::default()
+         }
+     }
+@@ -187,12 +194,13 @@
+             profile.select += elapsed;
+             #[expect(clippy::disallowed_methods, reason = "重複時のPV-MCTSの伝播を計時する")]
+             let backup_started = Instant::now();
+-            let (logits, value) = cache.output(hit);
++            let (logits, value, error) = cache.output_with_error(hit);
+             self.work.logits.clear();
+             self.work
+                 .logits
+                 .extend(logits.iter().map(|logit| logit / temperature));
+-            if let Err(error) = driver.evaluate(&request, &self.work.logits, value) {
++            let opt_err = self.has_estimator.then_some(error);
++            if let Err(error) = driver.evaluate_with_error(&request, &self.work.logits, value, opt_err) {
+                 driver.cancel(&request).map_err(SearchJoinError::Mcts)?;
+                 return Err(SearchJoinError::Mcts(error));
+             }
+@@ -352,23 +360,36 @@
+             history.record_batch(work.requests.iter().map(|request| request.hash));
+         }
+         let duplicates = self.pending.len() - work.requests.len();
+-        for (request, &value) in work.requests.drain(..).zip(&work.values) {
++        for (row, (request, &value)) in work.requests.drain(..).zip(&work.values).enumerate() {
+             let start = request.logits_start;
+             let end = start + request.moves.len();
+-            cache.insert(
+-                request.hash,
+-                request.position,
+-                request.moves,
+-                &work.logits[start..end],
+-                value,
+-            );
++            if self.has_estimator {
++                cache.insert_with_error(
++                    request.hash,
++                    request.position,
++                    request.moves,
++                    &work.logits[start..end],
++                    value,
++                    work.errors[row],
++                );
++            } else {
++                cache.insert(
++                    request.hash,
++                    request.position,
++                    request.moves,
++                    &work.logits[start..end],
++                    value,
++                );
++            }
+         }
+         apply_policy_temperature(&mut work.logits, temperature);
+         for (index, backup) in self.pending.iter().enumerate() {
+-            let result = driver.evaluate_path(
++            let opt_err = self.has_estimator.then(|| work.errors[backup.row]);
++            let result = driver.evaluate_path_with_error(
+                 &backup.path,
+                 &work.logits[backup.logits.clone()],
+                 work.values[backup.row],
++                opt_err,
+             );
+             if let Err(error) = result {
+                 // 失敗した経路以降は保持し、終了処理が取り消す。
+@@ -395,6 +416,7 @@
+     input: Option<&'a mut [u8]>,
+     logits: Vec<f32>,
+     values: Vec<f32>,
++    errors: Vec<f32>,
+ }
+ 
+ struct Inferred<'a> {
+@@ -405,7 +427,11 @@
+ }
+ 
+ impl<'a> Work<'a> {
+-    fn infer(mut self, evaluator: &mut dyn Evaluator) -> Inferred<'a> {
++    fn infer(
++        mut self,
++        evaluator: &mut dyn Evaluator,
++        estimator: Option<&mut EstimatorEvaluator>,
++    ) -> Inferred<'a> {
+         let queries: Vec<_> = self
+             .requests
+             .iter()
+@@ -419,9 +445,32 @@
+         let result = if let Some(input) = self.input.as_deref() {
+             // 収集側で容量を検査して符号化済み。送信前の幅の制限では先頭の行だけを残す。
+             let input = input.as_chunks::<INPUT_SIZE>().0[..queries.len()].as_flattened();
+-            evaluator.evaluate_encoded(&queries, input, &mut self.logits, &mut self.values)
++            let res = evaluator.evaluate_encoded(&queries, input, &mut self.logits, &mut self.values);
++            if res.is_ok()
++                && let Some(est) = estimator
++            {
++                est.evaluate_encoded_errors(queries.len(), input, &mut self.errors)
++            } else {
++                res
++            }
+         } else {
+-            evaluator.evaluate(&queries, &mut self.logits, &mut self.values)
++            let res = evaluator.evaluate(&queries, &mut self.logits, &mut self.values);
++            if res.is_ok()
++                && let Some(est) = estimator
++            {
++                let mut buf = vec![0u8; queries.len() * INPUT_SIZE];
++                for (row, q) in buf
++                    .as_chunks_mut::<INPUT_SIZE>()
++                    .0
++                    .iter_mut()
++                    .zip(&queries)
++                {
++                    encode(q.position, row);
++                }
++                est.evaluate_encoded_errors(queries.len(), &buf, &mut self.errors)
++            } else {
++                res
++            }
+         };
+         let result = result
+             .and_then(|()| validate_output_shape(&queries, &self.logits, &self.values))
+diff -ruN orig/crates/minase/src/search/mcts/engine.rs repo/crates/minase/src/search/mcts/engine.rs
+--- orig/crates/minase/src/search/mcts/engine.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/search/mcts/engine.rs	2026-12-23 14:06:16.902780223 +0900
+@@ -37,10 +37,13 @@
+ use super::driver::{DrawValue, Driver, Step, probability_to_score, validate_scale};
+ use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile};
+ use super::puct::PuctConfig;
+-use super::tree::{NodeState, SelectionRule, Tree};
++use super::tree::{DiagWeightMode, NodeState, SelectionRule, Tree, current_diag_weight_mode};
+ use crate::nn::encoding::allocate_input;
+ use crate::nn::output_cache::OutputCache;
+-use crate::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
++use crate::nn::{
++    EstimatorEvaluator, Evaluator, ExecutionProvider, INPUT_SIZE, Network, NnError, OnnxEvaluator,
++    Query, encode,
++};
+ use crate::search::budget::{TimeBudget, time_budget};
+ use crate::search::clock::{MonotonicClock, SearchClock};
+ use crate::search::inference::validate_output_shape;
+@@ -69,6 +72,8 @@
+ // 変更、`usinewgame`ではキャッシュを捨てない。
+ struct PreparedEvaluator {
+     inner: Box<dyn Evaluator + Send>,
++    estimator: Option<EstimatorEvaluator>,
++    estimator_encode_buf: Vec<u8>,
+     cache: SearchCache,
+     time_per_leaf: Duration,
+     // 収集と推論で1面ずつ使う。入力は推論器と同時に作り直す。
+@@ -87,6 +92,8 @@
+         };
+         Ok(Box::new(Self {
+             inner,
++            estimator: None,
++            estimator_encode_buf: Vec::new(),
+             cache: new_cache(),
+             time_per_leaf: Duration::ZERO,
+             input_buffers,
+@@ -494,6 +501,124 @@
+         self.duplicate_history.clear();
+     }
+ 
++    #[doc(hidden)]
++    pub fn set_diag_option(
++        &mut self,
++        name: &str,
++        value: SearchOptionValue,
++    ) -> Result<(), SetOptionError> {
++        self.set_option(name, value)
++    }
++
++    #[doc(hidden)]
++    pub fn prepare_for_diag(&mut self) -> Result<(), PrepareError> {
++        self.prepare()
++    }
++
++    #[doc(hidden)]
++    pub fn load_diag_estimator(&mut self, estimator_path: &std::path::Path) -> Result<(), PrepareError> {
++        let provider = self.execution_provider()?;
++        let net = Network::read(estimator_path).map_err(PrepareError::Network)?;
++        let est = EstimatorEvaluator::new(&net, &provider, self.config.batch_size)
++            .map_err(PrepareError::Network)?;
++        let buf = allocate_input(self.config.batch_size).map_err(PrepareError::Network)?;
++        let ev = self.evaluator.as_mut().ok_or(PrepareError::MissingModel)?;
++        ev.estimator = Some(est);
++        ev.estimator_encode_buf = buf;
++        Ok(())
++    }
++
++    #[doc(hidden)]
++    pub fn evaluate_estimator_positions(
++        &mut self,
++        positions: &[Position],
++        errors_out: &mut Vec<f32>,
++    ) -> Result<(), NnError> {
++        errors_out.clear();
++        errors_out.reserve(positions.len());
++        let batch_max = self.config.batch_size.get();
++        let ev = self.evaluator.as_mut().expect("prepared evaluator");
++        let est = ev.estimator.as_mut().expect("loaded estimator");
++        let mut chunk_errors = Vec::with_capacity(batch_max);
++        for chunk in positions.chunks(batch_max) {
++            let rows = &mut ev.estimator_encode_buf.as_chunks_mut::<INPUT_SIZE>().0[..chunk.len()];
++            for (row, pos) in rows.iter_mut().zip(chunk) {
++                encode(pos, row);
++            }
++            est.evaluate_encoded_errors(
++                chunk.len(),
++                &ev.estimator_encode_buf[..chunk.len() * INPUT_SIZE],
++                &mut chunk_errors,
++            )?;
++            errors_out.extend_from_slice(&chunk_errors);
++        }
++        Ok(())
++    }
++
++    #[doc(hidden)]
++    pub fn clear_nn_cache(&mut self) {
++        if let Some(ev) = &mut self.evaluator {
++            ev.cache = new_cache();
++            ev.time_per_leaf = Duration::ZERO;
++        }
++    }
++
++    #[doc(hidden)]
++    pub fn diag_search(
++        &mut self,
++        snapshot: SearchSnapshot,
++        nodes: u64,
++        clear_cache: bool,
++    ) -> Result<(&Driver, u64, Duration), SearchJoinError> {
++        self.clear();
++        if clear_cache {
++            self.clear_nn_cache();
++        }
++        let limits = SearchLimits::new(None, Some(nodes), None, None)
++            .expect("valid positive node limit");
++        self.prepare_driver(snapshot, limits)
++            .map_err(SearchJoinError::Mcts)?;
++        let driver = self.driver.as_mut().expect("prepared driver");
++        let evaluator = self.evaluator.as_mut().expect("prepared evaluator");
++        let profile = self.profile.get_or_insert_with(Box::default);
++        let use_est = matches!(
++            current_diag_weight_mode(),
++            DiagWeightMode::WeightedUncertainty { .. }
++        );
++        let est_opt = if use_est {
++            Some(
++                evaluator
++                    .estimator
++                    .as_mut()
++                    .expect("WeightedUncertainty requires loaded estimator"),
++            )
++        } else {
++            None
++        };
++        #[expect(clippy::disallowed_methods, reason = "診断用の固定ノード探索の所要時間を計測する")]
++        let clock = MonotonicClock::new();
++        let hit_ns = AtomicU64::new(0);
++        let stop = AtomicBool::new(false);
++        run_with_estimator(
++            driver,
++            evaluator.inner.as_mut(),
++            est_opt,
++            &mut evaluator.cache,
++            evaluator.input_buffers.as_mut(),
++            &self.config,
++            limits,
++            &mut evaluator.time_per_leaf,
++            &clock,
++            &hit_ns,
++            &stop,
++            profile,
++            None,
++        )?;
++        let elapsed = clock.elapsed();
++        let collisions = profile.collection_ends[CollectionEnd::Collision as usize];
++        Ok((self.driver.as_deref().unwrap(), collisions, elapsed))
++    }
++
+     #[expect(
+         clippy::result_large_err,
+         reason = "探索開始に失敗した呼び出し側へ、再試行できるよう探索器の所有権を返す"
+@@ -644,7 +769,8 @@
+ // 2本目以降の未訪問の辺はdlshogiと同じく値を持たない。
+ // ふかうら王の勝率0.5は根拠のない値なので採らない。
+ // 理由は`docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`にある。
+-pub(super) fn pv_lines(tree: &Tree, count: usize, score: i32, cp_per_logit: f32) -> Vec<PvLine> {
++#[doc(hidden)]
++pub fn pv_lines(tree: &Tree, count: usize, score: i32, cp_per_logit: f32) -> Vec<PvLine> {
+     tree.root()
+         .ranked_edges()
+         .into_iter()
+@@ -694,6 +820,42 @@
+     hit_ns: &AtomicU64,
+     stop: &AtomicBool,
+     profile: &mut SearchProfile,
++    duplicates: Option<&mut DuplicateHistory>,
++) -> Result<StopReason, SearchJoinError> {
++    run_with_estimator(
++        driver,
++        evaluator,
++        None,
++        cache,
++        inputs,
++        config,
++        limits,
++        time_per_leaf,
++        clock,
++        hit_ns,
++        stop,
++        profile,
++        duplicates,
++    )
++}
++
++#[expect(
++    clippy::too_many_arguments,
++    reason = "推論側へ渡す評価器・推定器と入力バッファを、探索側で更新する木・キャッシュ・計測値から分けて借りる"
++)]
++fn run_with_estimator(
++    driver: &mut Driver,
++    evaluator: &mut (dyn Evaluator + Send),
++    estimator: Option<&mut EstimatorEvaluator>,
++    cache: &mut SearchCache,
++    inputs: Option<&mut [Vec<u8>; 2]>,
++    config: &SearchConfig,
++    limits: SearchLimits,
++    time_per_leaf: &mut Duration,
++    clock: &dyn SearchClock,
++    hit_ns: &AtomicU64,
++    stop: &AtomicBool,
++    profile: &mut SearchProfile,
+     mut duplicates: Option<&mut DuplicateHistory>,
+ ) -> Result<StopReason, SearchJoinError> {
+     profile.reset(config.batch_size.get());
+@@ -703,7 +865,7 @@
+     }
+     driver.start_replay_timing();
+     let result = std::thread::scope(|scope| {
+-        let (pipeline, worker) = Pipeline::spawn(scope, evaluator, inputs);
++        let (pipeline, worker) = Pipeline::spawn(scope, evaluator, estimator, inputs);
+         let mut search = SearchLoop::new(
+             driver,
+             pipeline,
+diff -ruN orig/crates/minase/src/search/mcts/mod.rs repo/crates/minase/src/search/mcts/mod.rs
+--- orig/crates/minase/src/search/mcts/mod.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/search/mcts/mod.rs	2026-12-23 14:06:16.902923599 +0900
+@@ -17,7 +17,8 @@
+ //! the root evaluation, and ranked root variations placed in `lines`.
+ 
+ pub mod driver;
+-mod engine;
++#[doc(hidden)]
++pub mod engine;
+ mod error;
+ pub mod gumbel;
+ pub(crate) mod move_stats;
+diff -ruN orig/crates/minase/src/search/mcts/puct.rs repo/crates/minase/src/search/mcts/puct.rs
+--- orig/crates/minase/src/search/mcts/puct.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/search/mcts/puct.rs	2026-12-23 14:06:16.903040344 +0900
+@@ -5,7 +5,9 @@
+ //! Virtual losses increment only visit counts (treating in-flight visits as 0-value outcomes), and
+ //! selected edge priors accumulate into [`Node::visited_policy`].
+ 
+-use super::tree::{Node, NodeState, Outcome, TreeError};
++use super::tree::{
++    DiagWeightMode, Node, NodeState, Outcome, TreeError, current_diag_weight_mode,
++};
+ 
+ /// Exploration and first-play urgency (FPU) coefficients for root and interior PUCT selection.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+@@ -62,11 +64,18 @@
+     } else {
+         (config.c_base, config.c_init, config.c_fpu)
+     };
+-    let sum = node
+-        .edges
+-        .iter()
+-        .map(|edge| u64::from(edge.visits) + u64::from(edge.virtual_loss))
+-        .sum::<u64>() as f32;
++    let weighted = !matches!(current_diag_weight_mode(), DiagWeightMode::Baseline);
++    let sum = if weighted {
++        node.edges
++            .iter()
++            .map(|edge| edge.weight_sum + f64::from(edge.virtual_loss))
++            .sum::<f64>() as f32
++    } else {
++        node.edges
++            .iter()
++            .map(|edge| u64::from(edge.visits) + u64::from(edge.virtual_loss))
++            .sum::<u64>() as f32
++    };
+     let sum_win = node.edges.iter().map(|edge| edge.value_sum).sum::<f64>() as f32;
+     let c = ((sum + base + 1.0) / base).ln() + init;
+     let fpu = fpu_factor * node.visited_policy.sqrt();
+@@ -91,10 +100,14 @@
+                 }
+             }
+         }
+-        let n = (u64::from(edge.visits) + u64::from(edge.virtual_loss)) as f32;
+-        let (q, u) = if n == 0.0 {
++        let (q, u) = if edge.visits == 0 && edge.virtual_loss == 0 {
+             (parent_q, init_u)
+         } else {
++            let n = if weighted {
++                (edge.weight_sum + f64::from(edge.virtual_loss)) as f32
++            } else {
++                (u64::from(edge.visits) + u64::from(edge.virtual_loss)) as f32
++            };
+             (edge.value_sum as f32 / n, sqrt_sum / (1.0 + n))
+         };
+         let score = q + c * u * edge.policy;
+diff -ruN orig/crates/minase/src/search/mcts/tree.rs repo/crates/minase/src/search/mcts/tree.rs
+--- orig/crates/minase/src/search/mcts/tree.rs	2026-12-23 09:49:30.000000000 +0900
++++ repo/crates/minase/src/search/mcts/tree.rs	2026-12-23 14:06:16.903165375 +0900
+@@ -13,6 +13,7 @@
+ #[cfg(test)]
+ mod tests;
+ 
++use std::cell::{Cell, RefCell};
+ use std::cmp::Ordering;
+ use std::fmt;
+ use std::mem::size_of;
+@@ -24,6 +25,166 @@
+ use crate::nn::softmax;
+ use crate::search::{MATE, MAX_PLY, REPETITION_WIN};
+ 
++#[doc(hidden)]
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum DiagWeightMode {
++    Baseline,
++    WeightedAllOne,
++    WeightedConstant { nn_weight: f64 },
++    WeightedUncertainty { m: f64 },
++}
++
++#[doc(hidden)]
++#[derive(Clone, Debug)]
++pub struct FineHist {
++    pub max_val: f64,
++    pub bins: Vec<u64>,
++    pub count: u64,
++    pub sum: f64,
++    pub min_seen: f64,
++    pub max_seen: f64,
++}
++
++impl FineHist {
++    pub fn new(max_val: f64, num_bins: usize) -> Self {
++        Self {
++            max_val,
++            bins: vec![0; num_bins + 1],
++            count: 0,
++            sum: 0.0,
++            min_seen: f64::INFINITY,
++            max_seen: f64::NEG_INFINITY,
++        }
++    }
++
++    pub fn record(&mut self, v: f64) {
++        self.count += 1;
++        self.sum += v;
++        if v < self.min_seen {
++            self.min_seen = v;
++        }
++        if v > self.max_seen {
++            self.max_seen = v;
++        }
++        let n = self.bins.len() - 1;
++        let idx = if v <= 0.0 {
++            0
++        } else if v >= self.max_val {
++            n
++        } else {
++            ((v / self.max_val) * (n as f64)) as usize
++        };
++        self.bins[idx.min(n)] += 1;
++    }
++}
++
++#[doc(hidden)]
++#[derive(Clone, Debug)]
++pub struct DiagLeafWeightStats {
++    pub nn_leaf_weights: FineHist,
++    pub all_leaf_weights: FineHist,
++    pub nn_eval_leaves: u64,
++    pub proven_or_exact_draw_leaves: u64,
++    pub approx_rep_leaves: u64,
++    pub unexpanded_revisit_leaves: u64,
++}
++
++impl Default for DiagLeafWeightStats {
++    fn default() -> Self {
++        Self {
++            nn_leaf_weights: FineHist::new(1.5, 1_500_000),
++            all_leaf_weights: FineHist::new(1.5, 1_500_000),
++            nn_eval_leaves: 0,
++            proven_or_exact_draw_leaves: 0,
++            approx_rep_leaves: 0,
++            unexpanded_revisit_leaves: 0,
++        }
++    }
++}
++
++#[derive(Clone, Copy)]
++enum FixedLeafCategory {
++    ProvenOrExactDraw,
++    ApproxRep,
++    UnexpandedRevisit,
++}
++
++#[derive(Clone, Copy)]
++enum LeafWeightSource {
++    NnEval,
++    Fixed(FixedLeafCategory),
++}
++
++thread_local! {
++    static DIAG_WEIGHT_MODE: Cell<DiagWeightMode> = const { Cell::new(DiagWeightMode::Baseline) };
++    static DIAG_LEAF_STATS: RefCell<DiagLeafWeightStats> = RefCell::new(DiagLeafWeightStats::default());
++}
++
++#[doc(hidden)]
++pub fn set_diag_weight_mode(mode: DiagWeightMode) {
++    DIAG_WEIGHT_MODE.with(|c| c.set(mode));
++}
++
++#[doc(hidden)]
++pub fn current_diag_weight_mode() -> DiagWeightMode {
++    DIAG_WEIGHT_MODE.with(Cell::get)
++}
++
++#[doc(hidden)]
++pub fn reset_diag_leaf_stats() {
++    DIAG_LEAF_STATS.with(|s| *s.borrow_mut() = DiagLeafWeightStats::default());
++}
++
++#[doc(hidden)]
++pub fn take_diag_leaf_stats() -> DiagLeafWeightStats {
++    DIAG_LEAF_STATS.with(|s| std::mem::take(&mut *s.borrow_mut()))
++}
++
++#[doc(hidden)]
++pub fn logistic_leaf_weight(error: f32, m: f64) -> f64 {
++    let sqrt_e = f64::from(error).sqrt();
++    0.5388 + 0.6523 / (1.0 + (51.34 * (sqrt_e - m)).exp())
++}
++
++fn fixed_weight_for_state(
++    state: NodeState,
++    initial_weight: Option<f64>,
++) -> Result<(f64, FixedLeafCategory), TreeError> {
++    let mode = current_diag_weight_mode();
++    match state {
++        NodeState::Proven(_) | NodeState::Draw { approximate: false, .. } => {
++            let w = match mode {
++                DiagWeightMode::Baseline | DiagWeightMode::WeightedAllOne => 1.0,
++                DiagWeightMode::WeightedConstant { .. }
++                | DiagWeightMode::WeightedUncertainty { .. } => 1.216,
++            };
++            Ok((w, FixedLeafCategory::ProvenOrExactDraw))
++        }
++        NodeState::ApproximateRepetition(_) | NodeState::Draw { approximate: true, .. } => {
++            Ok((1.0, FixedLeafCategory::ApproxRep))
++        }
++        NodeState::Unexpanded => {
++            let w = initial_weight.ok_or(TreeError::NotEvaluated)?;
++            Ok((w, FixedLeafCategory::UnexpandedRevisit))
++        }
++        _ => Err(TreeError::InvalidState),
++    }
++}
++
++fn nn_weight_for_error(error: Option<f32>) -> Result<f64, TreeError> {
++    match current_diag_weight_mode() {
++        DiagWeightMode::Baseline | DiagWeightMode::WeightedAllOne => Ok(1.0),
++        DiagWeightMode::WeightedConstant { nn_weight } => Ok(nn_weight),
++        DiagWeightMode::WeightedUncertainty { m } => {
++            let e = error.ok_or(TreeError::InvalidEvaluation)?;
++            if !e.is_finite() || !(0.0..=1.0).contains(&e) {
++                return Err(TreeError::InvalidEvaluation);
++            }
++            Ok(logistic_leaf_weight(e, m))
++        }
++    }
++}
++
+ /// Win or loss from the side-to-move perspective, established by a proof or a repetition cutoff.
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub enum Outcome {
+@@ -117,6 +278,8 @@
+     pub visits: u32,
+     /// Number of in-flight virtual-loss visits (treated as 0-value outcomes during PUCT).
+     pub virtual_loss: u32,
++    /// Cumulative weight from completed simulations traversing this edge.
++    pub weight_sum: f64,
+     /// Cumulative win probability from the parent's perspective, excluding virtual losses.
+     pub value_sum: f64,
+     /// Allocated child subtree, if created (transpositions are not merged).
+@@ -126,12 +289,19 @@
+ impl Edge {
+     /// Returns the mean win probability `value_sum / visits` if this edge has been visited.
+     pub fn q(&self) -> Option<f32> {
+-        (self.visits > 0).then(|| self.value_sum as f32 / self.visits as f32)
++        (self.visits > 0).then(|| match current_diag_weight_mode() {
++            DiagWeightMode::Baseline => self.value_sum as f32 / self.visits as f32,
++            _ => {
++                let denom = (self.weight_sum + f64::from(self.virtual_loss)) as f32;
++                self.value_sum as f32 / denom
++            }
++        })
+     }
+ 
+     // 2回目の出現で打ち切る反復の近似（`ApproximateRepetition`と近似の`Draw`）は親の証明へ伝播させない。
+     // 理由は`docs/adr/adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md`にある。
+-    pub(super) fn parent_proof(&self) -> Option<Proof> {
++    #[doc(hidden)]
++    pub fn parent_proof(&self) -> Option<Proof> {
+         match self.child.as_ref()?.state {
+             NodeState::Proven(proof) => Some(proof.for_parent()),
+             _ => None,
+@@ -144,6 +314,10 @@
+ pub struct Node {
+     /// Neural-network win probability for the side to move, or `None` if not evaluated by the net.
+     pub value: Option<f32>,
++    /// Initial leaf weight assigned when this node was first evaluated by the neural network.
++    pub initial_weight: Option<f64>,
++    /// Predicted squared error `e` when this node was first evaluated with the estimator.
++    pub initial_error: Option<f32>,
+     /// Current lifecycle state (pending, expanded, unexpanded, proven, approximate repetition, or
+     /// draw).
+     pub state: NodeState,
+@@ -175,6 +349,8 @@
+     fn new(moves: &[Move], state: NodeState) -> Self {
+         Self {
+             value: None,
++            initial_weight: None,
++            initial_error: None,
+             state,
+             edges: moves
+                 .iter()
+@@ -184,6 +360,7 @@
+                     policy: f32::NAN,
+                     visits: 0,
+                     virtual_loss: 0,
++                    weight_sum: 0.0,
+                     value_sum: 0.0,
+                     child: None,
+                 })
+@@ -192,7 +369,8 @@
+         }
+     }
+ 
+-    fn fixed_value(&self) -> Option<f32> {
++    #[doc(hidden)]
++    pub fn fixed_value(&self) -> Option<f32> {
+         match self.state {
+             NodeState::Proven(proof) => Some(proof.value()),
+             NodeState::ApproximateRepetition(Outcome::Win) => Some(1.0),
+@@ -300,14 +478,28 @@
+         .cmp(&rank(b))
+         .then_with(|| match (a.parent_proof(), b.parent_proof()) {
+             (Some(a), Some(b)) => a.score().cmp(&b.score()),
+-            (None, None) => a.visits.cmp(&b.visits).then_with(|| {
+-                let (a, b) = if a.visits > 0 {
+-                    (a.q().unwrap(), b.q().unwrap())
+-                } else {
+-                    (a.logit, b.logit)
+-                };
+-                a.partial_cmp(&b).expect("評価済みの辺の値は有限")
+-            }),
++            (None, None) => match current_diag_weight_mode() {
++                DiagWeightMode::Baseline => a.visits.cmp(&b.visits).then_with(|| {
++                    let (a, b) = if a.visits > 0 {
++                        (a.q().unwrap(), b.q().unwrap())
++                    } else {
++                        (a.logit, b.logit)
++                    };
++                    a.partial_cmp(&b).expect("評価済みの辺の値は有限")
++                }),
++                _ => a
++                    .weight_sum
++                    .partial_cmp(&b.weight_sum)
++                    .expect("評価済みの辺の重みは有限")
++                    .then_with(|| {
++                        let (a, b) = if a.visits > 0 {
++                            (a.q().unwrap(), b.q().unwrap())
++                        } else {
++                            (a.logit, b.logit)
++                        };
++                        a.partial_cmp(&b).expect("評価済みの辺の値は有限")
++                    }),
++            },
+             _ => Ordering::Equal,
+         })
+ }
+@@ -620,10 +812,14 @@
+         }
+         let child = Box::new(Node::new(moves, state));
+         let fixed_value = child.fixed_value();
++        let fixed_weight = match fixed_value {
++            Some(_) => Some(fixed_weight_for_state(state, None)?),
++            None => None,
++        };
+         node_mut(&mut self.root, parent_path)?.edges[index].child = Some(child);
+         self.used_bytes += bytes;
+-        if let Some(value) = fixed_value {
+-            self.finish(path, value)?;
++        if let (Some(value), Some((weight, cat))) = (fixed_value, fixed_weight) {
++            self.finish_weighted(path, value, weight, LeafWeightSource::Fixed(cat))?;
+         }
+         Ok(())
+     }
+@@ -649,6 +845,17 @@
+         logits: &[f32],
+         value: f32,
+     ) -> Result<(), TreeError> {
++        self.evaluate_with_error(path, logits, value, None)
++    }
++
++    #[doc(hidden)]
++    pub fn evaluate_with_error(
++        &mut self,
++        path: &[usize],
++        logits: &[f32],
++        value: f32,
++        error: Option<f32>,
++    ) -> Result<(), TreeError> {
+         if !path.is_empty() {
+             self.pending_index(path)?;
+         }
+@@ -662,6 +869,7 @@
+         if logits.len() != node.edges.len() || logits.iter().any(|x| !x.is_finite()) {
+             return Err(TreeError::InvalidEvaluation);
+         }
++        let weight = nn_weight_for_error(error)?;
+         let mut probabilities = logits.to_vec();
+         softmax(&mut probabilities);
+         let node = node_mut(&mut self.root, path)?;
+@@ -670,13 +878,15 @@
+             edge.policy = policy;
+         }
+         node.value = Some(value);
++        node.initial_weight = Some(weight);
++        node.initial_error = error;
+         node.state = if unexpanded {
+             NodeState::Unexpanded
+         } else {
+             NodeState::Expanded
+         };
+         if !path.is_empty() {
+-            self.finish(path, value)?;
++            self.finish_weighted(path, value, weight, LeafWeightSource::NnEval)?;
+         }
+         Ok(())
+     }
+@@ -689,11 +899,10 @@
+     /// Returns [`TreeError::InvalidPath`] or [`TreeError::InvalidSelection`] if `path` is not a
+     /// pending selection, or [`TreeError::InvalidState`] if the leaf does not have a fixed value.
+     pub fn backup_leaf(&mut self, path: &[usize]) -> Result<(), TreeError> {
+-        let value = self
+-            .node(path)?
+-            .fixed_value()
+-            .ok_or(TreeError::InvalidState)?;
+-        self.finish(path, value)
++        let node = self.node(path)?;
++        let value = node.fixed_value().ok_or(TreeError::InvalidState)?;
++        let (weight, cat) = fixed_weight_for_state(node.state, node.initial_weight)?;
++        self.finish_weighted(path, value, weight, LeafWeightSource::Fixed(cat))
+     }
+ 
+     /// Cancels a pending selection, reverting its virtual losses and freeing any pending child
+@@ -748,7 +957,8 @@
+     /// 根の辺は未訪問でも含め、2手目以降は訪問済みの辺だけを含める。
+     /// 展開済みまたは勝敗の確定した子だけを進み、木も探索も変更しない。
+     /// MultiPVの各読み筋は、[`Node::ranked_edges`]で並べた根の辺からこの関数でたどる。
+-    pub(super) fn variation_from_edge(&self, index: usize) -> Vec<Move> {
++    #[doc(hidden)]
++    pub fn variation_from_edge(&self, index: usize) -> Vec<Move> {
+         let mut edge = &self.root.edges[index];
+         let mut pv = vec![edge.mv];
+         while let Some(child) = edge.child.as_deref() {
+@@ -824,14 +1034,45 @@
+             .ok_or(TreeError::InvalidSelection)
+     }
+ 
+-    fn finish(&mut self, path: &[usize], value: f32) -> Result<(), TreeError> {
++    fn finish_weighted(
++        &mut self,
++        path: &[usize],
++        value: f32,
++        weight: f64,
++        source: LeafWeightSource,
++    ) -> Result<(), TreeError> {
+         let index = self.pending_index(path)?;
+         let pending = self.pending.swap_remove(index);
+         #[cfg(feature = "invariants")]
+         if pending.virtual_loss {
+             assert_virtual_loss_on_path(&self.root, path);
+         }
+-        backup(&mut self.root, path, f64::from(value), pending.virtual_loss);
++        DIAG_LEAF_STATS.with(|cell| {
++            let mut stats = cell.borrow_mut();
++            stats.all_leaf_weights.record(weight);
++            match source {
++                LeafWeightSource::NnEval => {
++                    stats.nn_eval_leaves += 1;
++                    stats.nn_leaf_weights.record(weight);
++                }
++                LeafWeightSource::Fixed(FixedLeafCategory::ProvenOrExactDraw) => {
++                    stats.proven_or_exact_draw_leaves += 1;
++                }
++                LeafWeightSource::Fixed(FixedLeafCategory::ApproxRep) => {
++                    stats.approx_rep_leaves += 1;
++                }
++                LeafWeightSource::Fixed(FixedLeafCategory::UnexpandedRevisit) => {
++                    stats.unexpanded_revisit_leaves += 1;
++                }
++            }
++        });
++        backup(
++            &mut self.root,
++            path,
++            f64::from(value),
++            weight,
++            pending.virtual_loss,
++        );
+         Ok(())
+     }
+ }
+@@ -917,7 +1158,7 @@
+     }
+ }
+ 
+-fn backup(node: &mut Node, path: &[usize], value: f64, virtual_loss: bool) -> f64 {
++fn backup(node: &mut Node, path: &[usize], value: f64, weight: f64, virtual_loss: bool) -> f64 {
+     let Some((&index, rest)) = path.split_first() else {
+         return value;
+     };
+@@ -927,10 +1168,12 @@
+             edge.child.as_mut().expect("作成済みの経路"),
+             rest,
+             value,
++            weight,
+             virtual_loss,
+         );
+     edge.visits += 1;
+-    edge.value_sum += value;
++    edge.weight_sum += weight;
++    edge.value_sum += weight * value;
+     if virtual_loss {
+         edge.virtual_loss -= 1;
+     }
