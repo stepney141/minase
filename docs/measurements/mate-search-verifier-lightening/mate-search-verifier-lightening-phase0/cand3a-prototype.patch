@@ -1,0 +1,447 @@
+diff --git a/crates/minase/src/search/mate/diag.rs b/crates/minase/src/search/mate/diag.rs
+new file mode 100644
+index 00000000..7d0257ce
+--- /dev/null
++++ b/crates/minase/src/search/mate/diag.rs
+@@ -0,0 +1,100 @@
++use std::env::{self, VarError};
++use std::sync::LazyLock;
++
++use super::MateStats;
++
++fn read_switch(name: &str) -> bool {
++    match env::var(name) {
++        Ok(value) if value == "1" => true,
++        Err(VarError::NotPresent) => false,
++        _ => panic!("{name} must be unset or set to 1"),
++    }
++}
++
++pub(super) fn cand3a_enabled() -> bool {
++    static ENABLED: LazyLock<bool> = LazyLock::new(|| read_switch("MSVL_CAND3A"));
++    *ENABLED
++}
++
++#[derive(Default)]
++pub(super) struct RestoreDiagnostics {
++    pub(super) main: RestoreCounts,
++    pub(super) cook: RestoreCounts,
++}
++
++impl RestoreDiagnostics {
++    pub(super) fn start() -> Option<Self> {
++        static ENABLED: LazyLock<bool> = LazyLock::new(|| read_switch("MSDG_DIAG"));
++        ENABLED.then(Self::default)
++    }
++}
++
++impl Drop for RestoreDiagnostics {
++    fn drop(&mut self) {
++        self.main.emit("main");
++        self.cook.emit("cook");
++    }
++}
++
++#[derive(Default)]
++pub(super) struct QueryCost {
++    visits: u64,
++    verifier_positions: u64,
++}
++
++impl QueryCost {
++    pub(super) fn snapshot(stats: &MateStats) -> Self {
++        Self {
++            visits: stats.visits,
++            verifier_positions: stats.verifier_positions,
++        }
++    }
++
++    pub(super) fn add_delta(&mut self, before: Self, after: &MateStats) {
++        self.visits += after.visits - before.visits;
++        self.verifier_positions += after.verifier_positions - before.verifier_positions;
++    }
++}
++
++#[derive(Default)]
++pub(super) struct RestoreCounts {
++    pub(super) by_root_move: u64,
++    pub(super) by_reuse: u64,
++    pub(super) by_upper_line: u64,
++    pub(super) by_query: u64,
++    pub(super) attacker_query: QueryCost,
++    pub(super) defender_queries: u64,
++    pub(super) defender_query: QueryCost,
++    pub(super) recorded_cleared_by_attacker_move: u64,
++    pub(super) defender_from_recorded: u64,
++    pub(super) restored_plies: u64,
++    pub(super) target_plies: u64,
++    pub(super) completed_plies: u64,
++}
++
++impl RestoreCounts {
++    fn emit(&self, scope: &str) {
++        let attacker_turns = self.by_root_move + self.by_reuse + self.by_upper_line + self.by_query;
++        let completed = u8::from(self.target_plies != 0 && self.target_plies == self.completed_plies);
++        eprintln!(
++            "msdg-diag name=restore scope={scope} attacker_turns={attacker_turns} \
++             by_root_move={} by_reuse={} by_upper_line={} by_query={} attacker_query_visits={} \
++             attacker_query_verifier_positions={} defender_queries={} defender_query_visits={} \
++             defender_query_verifier_positions={} recorded_cleared_by_attacker_move={} \
++             defender_from_recorded={} restored_plies={} target_plies={} completed={completed}",
++            self.by_root_move,
++            self.by_reuse,
++            self.by_upper_line,
++            self.by_query,
++            self.attacker_query.visits,
++            self.attacker_query.verifier_positions,
++            self.defender_queries,
++            self.defender_query.visits,
++            self.defender_query.verifier_positions,
++            self.recorded_cleared_by_attacker_move,
++            self.defender_from_recorded,
++            self.restored_plies,
++            self.target_plies,
++        );
++    }
++}
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index e62f371e..f9c454e4 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -112,6 +112,7 @@
+ // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
+ // docs/adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md
+ mod dfpn;
++mod diag;
+ mod error;
+ mod lower_bound;
+ mod packed;
+@@ -121,20 +122,23 @@ mod verifier;
+ 
+ pub use error::{MateSolveError, MateSolverError};
+ 
++use std::borrow::Cow;
++use std::collections::HashSet;
+ use std::num::NonZeroU32;
+ use std::sync::atomic::AtomicBool;
+ use std::time::Duration;
+ 
+ use minase_core::movegen::CheckContext;
+-use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator};
++use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator, RepetitionRule};
+ 
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ use super::SearchClock;
+ use dfpn::Dfpn;
++use diag::{QueryCost, RestoreCounts, RestoreDiagnostics, cand3a_enabled};
+ use lower_bound::LowerBoundTable;
+-use reuse::ReuseTable;
+-use tt::{Entry, Table};
++use reuse::{Lookup, ReuseTable};
++use tt::{Entry, Table, search_key};
+ use verifier::{
+     Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, VerifyTables,
+     Work, priority, verify,
+@@ -786,8 +790,14 @@ impl MateSolver {
+         on_progress: Option<&mut dyn FnMut(MateProgress)>,
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
++        let mut diagnostics = RestoreDiagnostics::start();
++        let cand3a = cand3a_enabled();
+         let started = clock.elapsed();
+         validate_root(game, max_ply)?;
++        if cand3a {
++            // Never retain a proof from a different solve (which may use different rules).
++            self.reuse.clear();
++        }
+         self.table.advance();
+         let mut work = Work {
+             limit: node_budget,
+@@ -937,6 +947,8 @@ impl MateSolver {
+                         InternalQuery { limit: n, ..query },
+                         Some(root_move),
+                         recorded,
++                        result.upper_bound_moves.as_deref(),
++                        diagnostics.as_mut().map(|diag| &mut diag.main),
+                         &mut self.reuse,
+                         &mut work,
+                         &mut adviser,
+@@ -961,6 +973,7 @@ impl MateSolver {
+                         &result.moves,
+                         scope,
+                         max_ply,
++                        diagnostics.as_mut().map(|diag| &mut diag.cook),
+                         &mut self.reuse,
+                         &mut work,
+                         &mut adviser,
+@@ -1063,6 +1076,8 @@ fn restore_line<A: Advice>(
+     query: InternalQuery<'_>,
+     mut root_move: Option<Move>,
+     mut recorded: Vec<Move>,
++    upper_bound_line: Option<&[Move]>,
++    mut counts: Option<&mut RestoreCounts>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut A,
+@@ -1076,37 +1091,96 @@ fn restore_line<A: Advice>(
+     let mut current = query.game.clone();
+     let mut line = Vec::with_capacity(n as usize);
+     let mut cursor = 0;
++    let cand3a = cand3a_enabled();
++    let mut upper_line = upper_bound_line.filter(|_| cand3a).map(Cow::Borrowed);
++    let mut upper_start = 0;
++    let mut history_keys =
++        (cand3a && current.rules().repetition == RepetitionRule::R1).then(HashSet::new);
++    if let Some(counts) = &mut counts {
++        counts.target_plies += u64::from(n);
++    }
++
+     for remaining in (1..=n).rev() {
+         let attacking = current.position().side_to_move() == query.attacker;
+         let mv = if attacking {
+             let mv = if let Some(mv) = root_move.take() {
++                if let Some(counts) = &mut counts {
++                    counts.by_root_move += 1;
++                }
+                 mv
+             } else {
+-                match query_internal(
+-                    InternalQuery {
+-                        game: &current,
+-                        limit: remaining,
+-                        prefer_escaping_reply: false,
+-                        disproof_line: None,
+-                        ..query
+-                    },
+-                    &mut *reuse,
+-                    work,
+-                    advice,
+-                    &mut propose,
+-                ) {
+-                    InternalAnswer::Mate {
+-                        first_move: Some(mv),
+-                        ..
+-                    } => mv,
+-                    InternalAnswer::Unknown(reason) => return Err(reason),
+-                    _ => return Err(work.contradiction()),
++                // History only grows during replay; a duplicate disables all later lookups.
++                if history_keys.as_mut().is_some_and(|keys| {
++                    !current.repetition_key_history()[keys.len()..]
++                        .iter()
++                        .all(|&key| keys.insert(key))
++                }) {
++                    history_keys = None;
++                }
++                let position = current.position();
++                if history_keys.is_some()
++                    && let Lookup::Match {
++                        remaining_plies,
++                        next_move: Some(mv),
++                    } = reuse.lookup(search_key(position), position)
++                    && remaining_plies <= remaining
++                {
++                    if let Some(counts) = &mut counts {
++                        counts.by_reuse += 1;
++                    }
++                    mv
++                } else if let Some(upper) = &upper_line
++                    && upper_start + upper.len() == line.len() + remaining as usize
++                {
++                    if let Some(counts) = &mut counts {
++                        counts.by_upper_line += 1;
++                    }
++                    upper[line.len() - upper_start]
++                } else {
++                    let before = counts.as_ref().map(|_| QueryCost::snapshot(&work.stats));
++                    let answer = query_internal(
++                        InternalQuery {
++                            game: &current,
++                            limit: remaining,
++                            prefer_escaping_reply: false,
++                            disproof_line: None,
++                            ..query
++                        },
++                        &mut *reuse,
++                        work,
++                        advice,
++                        &mut propose,
++                    );
++                    if let (Some(counts), Some(before)) = (&mut counts, before) {
++                        counts.by_query += 1;
++                        counts.attacker_query.add_delta(before, &work.stats);
++                    }
++                    match answer {
++                        InternalAnswer::Mate {
++                            first_move: Some(mv),
++                            upper_bound_line,
++                            ..
++                        } => {
++                            if cand3a {
++                                upper_start = line.len();
++                                upper_line = Some(Cow::Owned(upper_bound_line));
++                            }
++                            mv
++                        }
++                        InternalAnswer::Unknown(reason) => return Err(reason),
++                        _ => return Err(work.contradiction()),
++                    }
+                 }
+             };
+             // The recorded attacking move is only a marker, not a verified proof.
+             if recorded.get(cursor) == Some(&mv) {
+                 cursor += 1;
+             } else {
++                if !recorded.is_empty()
++                    && let Some(counts) = &mut counts
++                {
++                    counts.recorded_cleared_by_attacker_move += 1;
++                }
+                 recorded.clear();
+                 cursor = 0;
+             }
+@@ -1114,13 +1188,17 @@ fn restore_line<A: Advice>(
+         } else if remaining >= 3
+             && let Some(&mv) = recorded.get(cursor)
+         {
++            if let Some(counts) = &mut counts {
++                counts.defender_from_recorded += 1;
++            }
+             cursor += 1;
+             mv
+         } else if remaining >= 2 {
+             recorded.clear();
+             cursor = 0;
+             let query_limit = remaining - 1;
+-            match query_internal(
++            let before = counts.as_ref().map(|_| QueryCost::snapshot(&work.stats));
++            let answer = query_internal(
+                 InternalQuery {
+                     game: &current,
+                     limit: query_limit,
+@@ -1135,7 +1213,12 @@ fn restore_line<A: Advice>(
+                 work,
+                 advice,
+                 &mut propose,
+-            ) {
++            );
++            if let (Some(counts), Some(before)) = (&mut counts, before) {
++                counts.defender_queries += 1;
++                counts.defender_query.add_delta(before, &work.stats);
++            }
++            match answer {
+                 InternalAnswer::NoMate {
+                     reply: Some(mv),
+                     line,
+@@ -1159,13 +1242,24 @@ fn restore_line<A: Advice>(
+                 .ok_or_else(|| work.contradiction())?
+         };
+         let status = current.play(mv).map_err(|_| work.contradiction())?;
++        if let Some(upper) = &upper_line
++            && upper.get(line.len() - upper_start) != Some(&mv)
++        {
++            upper_line = None;
++        }
+         line.push(mv);
++        if let Some(counts) = &mut counts {
++            counts.restored_plies += 1;
++        }
+         if let GameStatus::Finished(result) = status {
+             if remaining != 1
+                 || !matches!(result, GameResult::Win { winner, .. } if winner == query.attacker)
+             {
+                 return Err(work.contradiction());
+             }
++            if let Some(counts) = &mut counts {
++                counts.completed_plies += u64::from(n);
++            }
+             return Ok(line);
+         }
+     }
+@@ -1177,6 +1271,7 @@ fn check_cooks(
+     main_line: &[Move],
+     scope: MateCookScope,
+     max_ply: u32,
++    mut counts: Option<&mut RestoreCounts>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+@@ -1281,6 +1376,7 @@ fn check_cooks(
+                                 },
+                                 lower,
+                                 upper_bound_line,
++                                counts.as_deref_mut(),
+                                 reuse,
+                                 work,
+                                 adviser,
+@@ -1324,6 +1420,7 @@ fn complete_cook(
+     mut query: InternalQuery<'_>,
+     lower: u32,
+     mut line: Vec<Move>,
++    counts: Option<&mut RestoreCounts>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+@@ -1366,6 +1463,8 @@ fn complete_cook(
+         query,
+         None,
+         Vec::new(),
++        Some(&line),
++        counts,
+         reuse,
+         work,
+         adviser,
+diff --git a/crates/minase/src/search/mate/tests.rs b/crates/minase/src/search/mate/tests.rs
+index 2b5d9757..da98384c 100644
+--- a/crates/minase/src/search/mate/tests.rs
++++ b/crates/minase/src/search/mate/tests.rs
+@@ -662,6 +662,8 @@ fn restore_fixture(
+         query,
+         root_move,
+         recorded,
++        None,
++        None,
+         &mut ReuseTable::default(),
+         &mut Work {
+             limit: 8_192,
+@@ -2257,6 +2259,7 @@ fn a_cook_contradicting_the_main_lines_exact_length_is_counted_and_not_accepted(
+         &[mv],
+         MateCookScope::default(),
+         2,
++        None,
+         &mut ReuseTable::default(),
+         &mut work,
+         &mut adviser,
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..f0a1b0a4 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -7,6 +7,7 @@ use minase_core::{
+     WinReason,
+ };
+ 
++use super::diag::cand3a_enabled;
+ use super::lower_bound::{Guarantee, LowerBoundTable};
+ use super::packed::PackedPosition;
+ use super::reuse::{Lookup, ReuseTable};
+@@ -1120,7 +1121,9 @@ pub(super) fn verify<'a>(
+     }
+     let started = work.clock.elapsed();
+     let tables = tables.into();
+-    tables.reuse.clear();
++    if !cand3a_enabled() {
++        tables.reuse.clear();
++    }
+     let prior_research = work.stats.research_duration;
+     let result = verify_tree(tables, request, work, advice);
+     let research_duration = work.stats.research_duration - prior_research;
+@@ -1154,6 +1157,9 @@ fn verify_tree(
+     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
+     let disproof_line = disproof_line.filter(|_| bounded_disproof);
+     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
++    if reuse_enabled && cand3a_enabled() {
++        reuse.clear();
++    }
+     let root_disproof = back_edge_enabled(root_game, claim.advice_claim());
+     let back_edge_enabled = !bounded_disproof && root_disproof;
+     let mut lower_bound = lower_bound.filter(|_| bounded_disproof && root_disproof);

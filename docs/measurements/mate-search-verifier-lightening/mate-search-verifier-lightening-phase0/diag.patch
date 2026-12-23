@@ -1,0 +1,820 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index a3161bda..ee703043 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -8,6 +8,7 @@ use minase_core::{
+     repetition_key,
+ };
+ 
++use super::diag;
+ use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
+ use super::verifier::{Advice, Claim, Research, Work};
+ use super::{MateReason, ReuseTable};
+@@ -340,7 +341,7 @@ impl PathTable {
+ // Reuse relies on pseudo-attacks agreeing with legal captures of the sole royal:
+ // lion capture restrictions do not apply to it. Do not extend this to non-royal targets.
+ #[derive(Clone, Copy)]
+-struct RoyalThreat {
++pub(super) struct RoyalThreat {
+     royal: Square,
+     capturer: Square,
+     blocking_or_capture: Bitboard,
+@@ -380,7 +381,7 @@ impl RoyalThreat {
+     // A legal capture of the sole royal needs no intermediate capture (articles 8, 11, 12).
+     // The reply can break the witness by removing its source, interposing, moving the
+     // target, or adding another royal by promotion. An igui can remove the source at mid.
+-    fn survives(self, reply: Move) -> bool {
++    pub(super) fn survives(self, reply: Move) -> bool {
+         reply.from != self.royal
+             && !reply.promote
+             && !self.blocking_or_capture.contains(reply.to)
+@@ -654,9 +655,13 @@ impl<'a> Dfpn<'a> {
+         self.enter_bounded();
+         if game.rules().repetition == RepetitionRule::R1 && game.repetition_key_history().len() == 1
+         {
+-            for (key, height) in reuse.verified_bounds() {
++            let diagnosing = diag::active();
++            for (key, height, h1cap) in reuse.verified_bounds(diagnosing) {
+                 let failed = self.table.store(key, Record::solved(Claim::Proof, height));
+                 work.stats.store_failures += u64::from(failed);
++                if diagnosing {
++                    diag::seed(h1cap, !failed);
++                }
+             }
+         }
+     }
+@@ -791,6 +796,10 @@ impl<'a> Dfpn<'a> {
+ }
+ 
+ impl Advice for Dfpn<'_> {
++    fn diagnostic_royal_threat(&self, position: &Position) -> Option<RoyalThreat> {
++        RoyalThreat::new(position)
++    }
++
+     fn lookup(
+         &mut self,
+         position: &mut Position,
+diff --git a/crates/minase/src/search/mate/diag.rs b/crates/minase/src/search/mate/diag.rs
+new file mode 100644
+index 00000000..3487f9b7
+--- /dev/null
++++ b/crates/minase/src/search/mate/diag.rs
+@@ -0,0 +1,308 @@
++//! Counters for the phase-zero diagnostic build.
++
++use std::cell::RefCell;
++use std::sync::LazyLock;
++use std::time::Duration;
++
++use minase_core::{Move, Position};
++
++use super::verifier::{Claim, VerifyClaim};
++use crate::search::alphabeta::royal::captures_last_royal;
++
++#[derive(Default)]
++pub(super) struct Verification {
++    pub(super) calls: u64,
++    pub(super) visits: u64,
++    pub(super) verifier_positions: u64,
++    pub(super) verify_time: Duration,
++    pub(super) research_time: Duration,
++}
++
++#[derive(Default)]
++struct Writes {
++    tried: u64,
++    stored: u64,
++}
++
++impl Writes {
++    fn record(&mut self, stored: bool) {
++        self.tried += 1;
++        self.stored += u64::from(stored);
++    }
++
++    fn failed(&self) -> u64 {
++        self.tried - self.stored
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Lookups {
++    pub(super) lookups: u64,
++    pub(super) skipped: [u64; 3],
++}
++
++#[derive(Default)]
++struct Checks {
++    frames: u64,
++    calls: u64,
++    capture_frames: u64,
++    capture_calls: u64,
++}
++
++#[derive(Default)]
++struct Phase {
++    verify: [Verification; 4],
++    eligibility: [Verification; 2],
++    repeat: [u64; 3],
++    reuse: [Writes; 2],
++    hits: [u64; 2],
++    max_len: usize,
++    lookups: Lookups,
++    checks: [Checks; 2],
++    packed: [u64; 2],
++    matches: u64,
++}
++
++#[derive(Default)]
++struct Counters {
++    phase: usize,
++    phases: [Phase; 4],
++    matchable: bool,
++    classify_returns: bool,
++    reuse_capacity: usize,
++    seed: [Writes; 2],
++    lower_capacity: usize,
++    lower_entries: [usize; 2],
++    lower_piece_bytes: [usize; 2],
++    lower_total_piece_bytes: usize,
++    rotations: u64,
++}
++
++thread_local! {
++    static COUNTERS: RefCell<Option<Counters>> = const { RefCell::new(None) };
++}
++
++pub(super) struct Solve(Option<Counters>);
++
++impl Solve {
++    pub(super) fn start(reuse_capacity: usize, lower_capacity: usize) -> Option<Self> {
++        static ENABLED: LazyLock<bool> = LazyLock::new(|| match std::env::var("MSDG_DIAG") {
++            Ok(value) if value == "1" => true,
++            Err(std::env::VarError::NotPresent) => false,
++            _ => panic!("MSDG_DIAG must be unset or 1"),
++        });
++        if !*ENABLED {
++            return None;
++        }
++        Some(Self(COUNTERS.with(|c| {
++            c.replace(Some(Counters {
++                reuse_capacity,
++                lower_capacity,
++                ..Counters::default()
++            }))
++        })))
++    }
++}
++
++impl Drop for Solve {
++    fn drop(&mut self) {
++        let finished = COUNTERS.with(|c| c.replace(self.0.take()));
++        if !std::thread::panicking() {
++            finished.expect("diagnostic solve has counters").report();
++        }
++    }
++}
++
++pub(super) fn active() -> bool {
++    COUNTERS.with(|c| c.borrow().is_some())
++}
++
++fn update(f: impl FnOnce(&mut Counters)) {
++    COUNTERS.with(|c| {
++        if let Some(c) = c.borrow_mut().as_mut() {
++            f(c);
++        }
++    });
++}
++
++fn update_phase(f: impl FnOnce(&mut Phase)) {
++    update(|c| f(&mut c.phases[c.phase]));
++}
++
++pub(super) fn set_phase(phase: usize) {
++    update(|c| c.phase = phase - 1);
++}
++
++pub(super) fn candidate2_phase() -> bool {
++    COUNTERS.with(|c| c.borrow().as_ref().is_some_and(|c| c.phase >= 2))
++}
++
++pub(super) fn set_classify_returns(enabled: bool) {
++    update(|c| c.classify_returns = enabled);
++}
++
++pub(super) fn classify_returns() -> bool {
++    COUNTERS.with(|c| c.borrow().as_ref().is_some_and(|c| c.classify_returns))
++}
++
++pub(super) fn verification(claim: VerifyClaim, eligible: Option<bool>, sample: Verification) {
++    let index = match claim {
++        VerifyClaim::UnboundedProof => 0,
++        VerifyClaim::BoundedProof => 1,
++        VerifyClaim::UnboundedDisproof => 2,
++        VerifyClaim::BoundedDisproof => 3,
++    };
++    update_phase(|p| {
++        let verify = &mut p.verify[index];
++        verify.calls += sample.calls;
++        verify.visits += sample.visits;
++        verify.verifier_positions += sample.verifier_positions;
++        verify.verify_time += sample.verify_time;
++        verify.research_time += sample.research_time;
++        if let Some(eligible) = eligible {
++            let count = &mut p.eligibility[usize::from(eligible)];
++            count.calls += sample.calls;
++            count.visits += sample.visits;
++            count.verifier_positions += sample.verifier_positions;
++        }
++    });
++}
++
++pub(super) fn repeat_child(index: usize) {
++    update_phase(|p| p.repeat[index] += 1);
++}
++
++pub(super) fn h1cap(position: &Position, plies: u32, mv: Option<Move>) -> bool {
++    plies == 1 && mv.is_some_and(|mv| captures_last_royal(position, mv))
++}
++
++pub(super) fn reuse_insert(h1cap: bool, stored: bool, len: usize) {
++    update_phase(|p| {
++        p.reuse[usize::from(h1cap)].record(stored);
++        p.max_len = p.max_len.max(len);
++    });
++}
++
++pub(super) fn reuse_hit(h1cap: bool) {
++    update_phase(|p| p.hits[usize::from(h1cap)] += 1);
++}
++
++pub(super) fn seed(h1cap: bool, stored: bool) {
++    update(|c| c.seed[usize::from(h1cap)].record(stored));
++}
++
++pub(super) fn lookups(batch: Lookups) {
++    update_phase(|p| {
++        p.lookups.lookups += batch.lookups;
++        for (total, batch) in p.lookups.skipped.iter_mut().zip(batch.skipped) {
++            *total += batch;
++        }
++    });
++}
++
++pub(super) fn attacker_frame(claim: Claim, checks: usize, capture: bool) {
++    update_phase(|p| {
++        let proof = claim == Claim::Proof;
++        let count = &mut p.checks[usize::from(proof)];
++        count.frames += 1;
++        count.calls += checks as u64;
++        if proof && capture {
++            count.capture_frames += 1;
++            count.capture_calls += checks as u64;
++        }
++    });
++}
++
++pub(super) fn set_matchable(matchable: bool) {
++    update(|c| c.matchable = matchable);
++}
++
++pub(super) fn packed_new() {
++    update(|c| c.phases[c.phase].packed[usize::from(c.matchable)] += 1);
++}
++
++pub(super) fn packed_matches() {
++    update_phase(|p| p.matches += 1);
++}
++
++pub(super) fn lower_bound(entries: [usize; 2], piece_bytes: [usize; 2], rotated: bool) {
++    update(|c| {
++        for i in 0..2 {
++            c.lower_entries[i] = c.lower_entries[i].max(entries[i]);
++            c.lower_piece_bytes[i] = c.lower_piece_bytes[i].max(piece_bytes[i]);
++        }
++        c.lower_total_piece_bytes = c.lower_total_piece_bytes.max(piece_bytes[0] + piece_bytes[1]);
++        c.rotations += u64::from(rotated);
++    });
++}
++
++impl Counters {
++    fn report(&self) {
++        for (index, p) in self.phases.iter().enumerate() {
++            let phase = index + 1;
++            let claims = [
++                "unbounded_proof",
++                "bounded_proof",
++                "unbounded_disproof",
++                "bounded_disproof",
++            ];
++            for (claim, v) in claims.into_iter().zip(&p.verify) {
++                if v.calls != 0 {
++                    eprintln!(
++                        "msdg-diag name=verify phase={phase} claim={claim} calls={} visits={} verifier_positions={} research_visits={} verify_us={} research_us={}",
++                        v.calls, v.visits, v.verifier_positions, v.visits - v.verifier_positions,
++                        v.verify_time.as_micros(), v.research_time.as_micros(),
++                    );
++                }
++            }
++            if phase >= 3 {
++                let [no, yes] = &p.eligibility;
++                let [stack, prefix, collision] = p.repeat;
++                eprintln!(
++                    "msdg-diag name=cand2 phase={phase} eligible_calls={} eligible_visits={} eligible_verifier_positions={} ineligible_calls={} ineligible_visits={} ineligible_verifier_positions={} stack_return_children={stack} prefix_revisit_children={prefix} collision_children={collision}",
++                    yes.calls, yes.visits, yes.verifier_positions, no.calls, no.visits, no.verifier_positions,
++                );
++            }
++            let [other, h1cap] = &p.reuse;
++            let [hit_other, hit_h1cap] = p.hits;
++            eprintln!(
++                "msdg-diag name=reuse phase={phase} h1cap_tried={} h1cap_stored={} h1cap_failed={} other_tried={} other_stored={} other_failed={} hit_h1cap={hit_h1cap} hit_other={hit_other} max_len={} capacity={}",
++                h1cap.tried, h1cap.stored, h1cap.failed(), other.tried, other.stored, other.failed(), p.max_len, self.reuse_capacity,
++            );
++            let [disproof, proof, none] = p.lookups.skipped;
++            eprintln!(
++                "msdg-diag name=cand1a phase={phase} lookups={} skippable={} skippable_disproof={disproof} skippable_proof={proof} skippable_none={none}",
++                p.lookups.lookups, disproof + proof + none,
++            );
++            for (side, c) in ["disproof", "proof"].into_iter().zip(&p.checks) {
++                if side == "proof" {
++                    eprintln!(
++                        "msdg-diag name=cand4a phase={phase} side={side} attacker_frames={} gives_check_calls={} capture_frames={} capture_frame_gives_check_calls={}",
++                        c.frames, c.calls, c.capture_frames, c.capture_calls,
++                    );
++                } else {
++                    eprintln!(
++                        "msdg-diag name=cand4a phase={phase} side={side} attacker_frames={} gives_check_calls={}",
++                        c.frames, c.calls,
++                    );
++                }
++            }
++            let [frames_key_only, frames_matchable] = p.packed;
++            eprintln!(
++                "msdg-diag name=cand4b phase={phase} frames_matchable={frames_matchable} frames_key_only={frames_key_only} matches_calls={}",
++                p.matches,
++            );
++        }
++        let [other, h1cap] = &self.seed;
++        eprintln!(
++            "msdg-diag name=seed h1cap_tried={} h1cap_stored={} h1cap_failed={} other_tried={} other_stored={} other_failed={}",
++            h1cap.tried, h1cap.stored, h1cap.failed(), other.tried, other.stored, other.failed(),
++        );
++        let [max_entries_current, max_entries_previous] = self.lower_entries;
++        let [max_piece_bytes_current, max_piece_bytes_previous] = self.lower_piece_bytes;
++        eprintln!(
++            "msdg-diag name=lower_bound max_entries_current={max_entries_current} max_entries_previous={max_entries_previous} max_piece_bytes_current={max_piece_bytes_current} max_piece_bytes_previous={max_piece_bytes_previous} max_piece_bytes={} rotations={} capacity={}",
++            self.lower_total_piece_bytes, self.rotations, self.lower_capacity,
++        );
++    }
++}
+diff --git a/crates/minase/src/search/mate/lower_bound.rs b/crates/minase/src/search/mate/lower_bound.rs
+index e361d2ea..56d0ec29 100644
+--- a/crates/minase/src/search/mate/lower_bound.rs
++++ b/crates/minase/src/search/mate/lower_bound.rs
+@@ -1,6 +1,7 @@
+ use minase_core::{PieceCode, Position};
+ 
+ use super::MateSolverError;
++use super::diag;
+ use super::packed::PositionIdentity;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+@@ -130,6 +131,10 @@ impl LowerBoundTable {
+         })
+     }
+ 
++    pub(super) fn capacity(&self) -> usize {
++        self.max_records
++    }
++
+     pub(super) fn clear(&mut self) {
+         for face in &mut self.faces {
+             face.clear();
+@@ -170,9 +175,9 @@ impl LowerBoundTable {
+         }
+ 
+         let identity = PositionIdentity::new(position);
+-        let slot = if new.records.len() == self.max_records
+-            || self.max_pieces - new.pieces.len() < identity.piece_count()
+-        {
++        let rotated = new.records.len() == self.max_records
++            || self.max_pieces - new.pieces.len() < identity.piece_count();
++        let slot = if rotated {
+             self.faces[1].clear();
+             self.faces.swap(0, 1);
+             None
+@@ -194,6 +199,13 @@ impl LowerBoundTable {
+             guarantee,
+         });
+         face.slots[slot] = face.records.len() as u32;
++        if diag::active() {
++            diag::lower_bound(
++                self.faces.each_ref().map(|face| face.records.len()),
++                self.faces.each_ref().map(|face| face.pieces.len() * size_of::<PieceCode>()),
++                rotated,
++            );
++        }
+     }
+ }
+ 
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index e62f371e..c73b8824 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -112,6 +112,7 @@
+ // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
+ // docs/adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md
+ mod dfpn;
++mod diag;
+ mod error;
+ mod lower_bound;
+ mod packed;
+@@ -786,6 +787,7 @@ impl MateSolver {
+         on_progress: Option<&mut dyn FnMut(MateProgress)>,
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
++        let _diagnostics = diag::Solve::start(self.reuse.capacity(), self.lower_bound.capacity());
+         let started = clock.elapsed();
+         validate_root(game, max_ply)?;
+         self.table.advance();
+@@ -920,6 +922,7 @@ impl MateSolver {
+                 disproof_line: None,
+             };
+             self.lower_bound.clear();
++            diag::set_phase(2);
+             let tightened = tighten_shortest(
+                 query,
+                 &mut result,
+@@ -933,6 +936,7 @@ impl MateSolver {
+             match tightened {
+                 Ok((n, recorded)) => {
+                     result.shortest = MateShortest::Exact(n);
++                    diag::set_phase(3);
+                     result.main_line = match restore_line(
+                         InternalQuery { limit: n, ..query },
+                         Some(root_move),
+@@ -956,15 +960,18 @@ impl MateSolver {
+                 result.cook = match (result.shortest, result.main_line) {
+                     (MateShortest::UpperBound(reason), _)
+                     | (_, MateMainLine::UpperBound(reason)) => MateCook::Unstarted(reason),
+-                    (MateShortest::Exact(n), MateMainLine::Restored) => check_cooks(
+-                        InternalQuery { limit: n, ..query },
+-                        &result.moves,
+-                        scope,
+-                        max_ply,
+-                        &mut self.reuse,
+-                        &mut work,
+-                        &mut adviser,
+-                    ),
++                    (MateShortest::Exact(n), MateMainLine::Restored) => {
++                        diag::set_phase(4);
++                        check_cooks(
++                            InternalQuery { limit: n, ..query },
++                            &result.moves,
++                            scope,
++                            max_ply,
++                            &mut self.reuse,
++                            &mut work,
++                            &mut adviser,
++                        )
++                    }
+                     _ => unreachable!("an accepted mate was passed to the shortest search"),
+                 };
+             }
+diff --git a/crates/minase/src/search/mate/packed.rs b/crates/minase/src/search/mate/packed.rs
+index b1a14dc1..c07d1259 100644
+--- a/crates/minase/src/search/mate/packed.rs
++++ b/crates/minase/src/search/mate/packed.rs
+@@ -1,5 +1,6 @@
+ use minase_core::{Bitboard, Color, PieceCode, Position, Square};
+ 
++use super::diag;
+ use super::tt::search_key;
+ 
+ // The remaining fields of Position are derived from these fields.
+@@ -57,6 +58,7 @@ pub(super) struct PackedPosition {
+ 
+ impl PackedPosition {
+     pub(super) fn new(position: &Position) -> Self {
++        diag::packed_new();
+         let identity = PositionIdentity::new(position);
+         let pieces = identity.pieces(position).collect();
+         Self {
+@@ -67,6 +69,7 @@ impl PackedPosition {
+     }
+ 
+     pub(super) fn matches(&self, position: &Position) -> bool {
++        diag::packed_matches();
+         self.identity
+             .matches(position, |offset| self.pieces[offset])
+     }
+diff --git a/crates/minase/src/search/mate/reuse.rs b/crates/minase/src/search/mate/reuse.rs
+index c38017c2..c3405b7b 100644
+--- a/crates/minase/src/search/mate/reuse.rs
++++ b/crates/minase/src/search/mate/reuse.rs
+@@ -1,4 +1,4 @@
+-use minase_core::{Bitboard, Color, Move, PieceCode, Position, Square};
++use minase_core::{Bitboard, Color, Move, PieceCode, PieceKind, Position, Square};
+ 
+ use super::MateSolverError;
+ 
+@@ -31,6 +31,24 @@ impl Entry {
+         }
+     }
+ 
++    // Read the retained board without rebuilding a Position or enlarging the entry.
++    fn diagnostic_h1cap(&self) -> bool {
++        let Some(mv) = self.next_move.filter(|_| self.remaining_plies == 1) else {
++            return false;
++        };
++        let opponent = Some(self.side.opposite());
++        let (mut royals, mut captured) = (0, 0);
++        for (piece, square) in self.board.iter().zip(Square::all()) {
++            if piece.color() == opponent
++                && matches!(piece.kind(), Some(PieceKind::King | PieceKind::CrownPrince))
++            {
++                royals += 1;
++                captured += usize::from(mv.mid == Some(square)) + usize::from(mv.to == square);
++            }
++        }
++        royals != 0 && captured == royals
++    }
++
+     fn matches(&self, position: &Position) -> bool {
+         self.side == position.side_to_move()
+             && self.lion_capture == position.lion_capture_square()
+@@ -106,10 +124,25 @@ impl ReuseTable {
+         self.max_entries != 0
+     }
+ 
+-    pub(super) fn verified_bounds(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
+-        self.entries
+-            .iter()
+-            .map(|entry| (entry.key, entry.remaining_plies))
++    pub(super) fn capacity(&self) -> usize {
++        self.max_entries
++    }
++
++    pub(super) fn len(&self) -> usize {
++        self.entries.len()
++    }
++
++    pub(super) fn verified_bounds(
++        &self,
++        diagnosing: bool,
++    ) -> impl Iterator<Item = (u64, u32, bool)> + '_ {
++        self.entries.iter().map(move |entry| {
++            (
++                entry.key,
++                entry.remaining_plies,
++                diagnosing && entry.diagnostic_h1cap(),
++            )
++        })
+     }
+ 
+     pub(super) fn clear(&mut self) {
+@@ -156,20 +189,21 @@ impl ReuseTable {
+         position: &Position,
+         remaining_plies: u32,
+         next_move: Option<Move>,
+-    ) {
++    ) -> bool {
+         if self.entries.len() == self.max_entries {
+-            return;
++            return false;
+         }
+         if self.slots.is_empty() {
+             self.slots.resize(2 * self.max_entries, 0);
+         }
+         let slot = self.slot(key);
+         if self.slots[slot] != 0 {
+-            return;
++            return false;
+         }
+         self.entries
+             .push(Entry::new(key, position, remaining_plies, next_move));
+         self.slots[slot] = self.entries.len() as u32;
++        true
+     }
+ }
+ 
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..8661da19 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1,4 +1,4 @@
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use minase_core::movegen::CheckContext;
+@@ -7,6 +7,8 @@ use minase_core::{
+     WinReason,
+ };
+ 
++use super::dfpn::RoyalThreat;
++use super::diag;
+ use super::lower_bound::{Guarantee, LowerBoundTable};
+ use super::packed::PackedPosition;
+ use super::reuse::{Lookup, ReuseTable};
+@@ -138,6 +140,10 @@ pub(super) struct Research<'a> {
+ }
+ 
+ pub(super) trait Advice {
++    fn diagnostic_royal_threat(&self, _position: &Position) -> Option<RoyalThreat> {
++        None
++    }
++
+     // Missing and unresolved entries both return None and get the same treatment.
+     // Restore the scratch position before returning so it can serve the next sibling.
+     fn lookup(
+@@ -501,12 +507,17 @@ impl Frame {
+             && !returns_above
+             && let Some(pass) = pass
+         {
+-            table.insert(
++            let stored = table.insert(
+                 self.position.key,
+                 position,
+                 pass.remaining_plies,
+                 self.record_move,
+             );
++            if diag::active() {
++                let h1cap = self.one_suffices
++                    && diag::h1cap(position, pass.remaining_plies, self.record_move);
++                diag::reuse_insert(h1cap, stored, table.len());
++            }
+         }
+         if back_edge_enabled && self.has_repeat_on_stack {
+             return None;
+@@ -591,15 +602,40 @@ impl Frame {
+                 Stage::Capture if !self.candidates[self.cursor].capture => {
+                     let rest = &mut self.candidates[self.cursor..];
+                     let mut position = game.position().clone();
++                    let count_lookups = diag::active()
++                        && tree.claim.advice_claim() == Claim::Disproof
++                        && position.side_to_move() != tree.attacker;
++                    let threat = if count_lookups {
++                        advice.diagnostic_royal_threat(&position)
++                    } else {
++                        None
++                    };
++                    let mut batch = diag::Lookups::default();
+                     for candidate in rest.iter_mut() {
+                         if work.interruption().is_some() {
+                             break;
+                         }
+-                        candidate.height = advice
+-                            .lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1))
++                        let result =
++                            advice.lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1));
++                        if count_lookups {
++                            batch.lookups += 1;
++                            if threat.is_some_and(|threat| threat.survives(candidate.mv))
++                                && !captures_last_royal(&position, candidate.mv)
++                            {
++                                batch.skipped[match result {
++                                    Some((Claim::Disproof, _)) => 0,
++                                    Some((Claim::Proof, _)) => 1,
++                                    None => 2,
++                                }] += 1;
++                            }
++                        }
++                        candidate.height = result
+                             .filter(|&(claim, _)| claim == tree.claim.advice_claim())
+                             .map(|(_, height)| height);
+                     }
++                    if count_lookups {
++                        diag::lookups(batch);
++                    }
+                     self.stage = if rest.iter().any(|c| c.height.is_some()) {
+                         rest.sort_by_key(|c| (c.height.is_none(), c.height));
+                         Stage::Known
+@@ -871,6 +907,7 @@ impl Tree {
+             }
+         }
+ 
++        let legal_count = legal.len();
+         let mut candidates: Vec<_> = legal
+             .into_iter()
+             .filter_map(|mv| {
+@@ -881,6 +918,15 @@ impl Tree {
+                 })
+             })
+             .collect();
++        if attacking && diag::active() {
++            let captures = candidates.iter().filter(|candidate| candidate.capture).count();
++            // Every non-capture legal move invokes gives_check exactly once above.
++            diag::attacker_frame(
++                self.claim.advice_claim(),
++                legal_count - captures,
++                captures != 0,
++            );
++        }
+         if candidates.iter().any(|candidate| candidate.capture) {
+             candidates.sort_by_key(|candidate| !candidate.capture);
+         }
+@@ -1115,20 +1161,60 @@ pub(super) fn verify<'a>(
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let diagnosing = diag::active();
++    let claim = request.claim;
++    let eligible = (diagnosing && claim == VerifyClaim::BoundedDisproof && diag::candidate2_phase())
++        .then(|| {
++            request.root_history_len == 1
++                && request.game.rules().repetition == RepetitionRule::R1
++                && {
++                    let mut seen = HashSet::new();
++                    request
++                        .game
++                        .repetition_key_history()
++                        .iter()
++                        .all(|&key| seen.insert(key))
++                }
++        });
+     if let Some(reason) = work.interruption() {
++        if diagnosing {
++            diag::verification(
++                claim,
++                eligible,
++                diag::Verification { calls: 1, ..Default::default() },
++            );
++        }
+         return Verification::Incomplete(Failure::new(reason, request.game.position()));
+     }
++    let prior = diagnosing.then(|| (work.stats.visits, work.stats.verifier_positions));
+     let started = work.clock.elapsed();
+     let tables = tables.into();
+     tables.reuse.clear();
+     let prior_research = work.stats.research_duration;
++    if diagnosing {
++        diag::set_classify_returns(eligible == Some(true));
++    }
+     let result = verify_tree(tables, request, work, advice);
+     let research_duration = work.stats.research_duration - prior_research;
+-    work.stats.verify_duration += work
++    let verify_duration = work
+         .clock
+         .elapsed()
+         .saturating_sub(started)
+         .saturating_sub(research_duration);
++    work.stats.verify_duration += verify_duration;
++    if let Some((visits, verifier_positions)) = prior {
++        diag::verification(
++            claim,
++            eligible,
++            diag::Verification {
++                calls: 1,
++                visits: work.stats.visits - visits,
++                verifier_positions: work.stats.verifier_positions - verifier_positions,
++                verify_time: verify_duration,
++                research_time: research_duration,
++            },
++        );
++    }
+     result
+ }
+ 
+@@ -1139,6 +1225,7 @@ fn verify_tree(
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let diagnose_returns = diag::classify_returns();
+     let VerifyRequest {
+         game: root_game,
+         attacker,
+@@ -1158,6 +1245,7 @@ fn verify_tree(
+     let back_edge_enabled = !bounded_disproof && root_disproof;
+     let mut lower_bound = lower_bound.filter(|_| bounded_disproof && root_disproof);
+     let proof_back_edge_enabled = proof_back_edge_enabled(root_game, claim);
++    diag::set_matchable(back_edge_enabled || proof_back_edge_enabled || lower_bound.is_some());
+     let tree = Tree {
+         generator: MoveGenerator::new(root_game.rules().moves),
+         attacker,
+@@ -1315,6 +1403,14 @@ fn verify_tree(
+         let played = pending_undo.is_some();
+         let child = &game;
+         let repeat = played && child.rules().repetition != RepetitionRule::R2 && is_repeat(child);
++        if diagnose_returns && repeat {
++            let position = child.position();
++            diag::repeat_child(match ancestor(&stack, position, search_key(position)) {
++                Ancestor::Return(_) => 0,
++                Ancestor::New => 1,
++                Ancestor::Collision => 2,
++            });
++        }
+         if back_edge_enabled
+             && repeat
+             && let Some(pass) = return_pass(&stack, child, tree.max_ply)
+@@ -1401,6 +1497,9 @@ fn verify_tree(
+                 && let Some(remaining_plies) =
+                     frame.reusable_child(lookup, tree.max_ply - ply, back_edge_enabled)
+             {
++                if diag::active() {
++                    diag::reuse_hit(diag::h1cap(child.position(), remaining_plies, next_move));
++                }
+                 work.stats.reuses += 1;
+                 let mut completion =
+                     Completion::new(Outcome::Passed, Some(Pass::closed(remaining_plies)));

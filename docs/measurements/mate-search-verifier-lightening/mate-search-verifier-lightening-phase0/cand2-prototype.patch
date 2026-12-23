@@ -1,0 +1,542 @@
+diff --git a/crates/minase/src/search/mate/diag.rs b/crates/minase/src/search/mate/diag.rs
+new file mode 100644
+index 00000000..0a36c672
+--- /dev/null
++++ b/crates/minase/src/search/mate/diag.rs
+@@ -0,0 +1,112 @@
++//! Temporary instrumentation for the candidate 2 experiment.
++
++use std::cell::RefCell;
++use std::env::{VarError, var};
++use std::sync::LazyLock;
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(super) enum Candidate2 {
++    Stack,
++    Query,
++    Shared34,
++    Shared234,
++}
++
++impl Candidate2 {
++    pub(super) fn configured() -> Option<Self> {
++        static MODE: LazyLock<Option<Candidate2>> =
++            LazyLock::new(|| match var("MSVL_CAND2").as_deref() {
++                Ok("stack") => Some(Candidate2::Stack),
++                Ok("query") => Some(Candidate2::Query),
++                Ok("shared34") => Some(Candidate2::Shared34),
++                Ok("shared234") => Some(Candidate2::Shared234),
++                Err(VarError::NotPresent) => None,
++                _ => panic!("MSVL_CAND2 must be stack, query, shared34, or shared234"),
++            });
++        *MODE
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Counters {
++    pub(super) max_entries_current: usize,
++    pub(super) max_entries_previous: usize,
++    pub(super) rotations: u64,
++    pub(super) hits: u64,
++    pub(super) stack_returns: u64,
++    pub(super) prefix_revisits: u64,
++}
++
++#[derive(Clone, Copy)]
++pub(super) enum Phase {
++    Shortest,
++    RestoreAndCooks,
++}
++
++#[derive(Default)]
++struct SolveCounters {
++    phase: Option<Phase>,
++    counts: [Counters; 2],
++}
++
++thread_local! {
++    static ACTIVE: RefCell<Option<SolveCounters>> = const { RefCell::new(None) };
++}
++
++pub(super) struct SolveDiagnostics {
++    capacity: usize,
++    previous: Option<SolveCounters>,
++}
++
++impl SolveDiagnostics {
++    pub(super) fn start(capacity: usize) -> Option<Self> {
++        static ENABLED: LazyLock<bool> = LazyLock::new(|| match var("MSDG_DIAG").as_deref() {
++            Ok("1") => true,
++            Err(VarError::NotPresent) => false,
++            _ => panic!("MSDG_DIAG must be 1 or unset"),
++        });
++        ENABLED.then(|| Self {
++            capacity,
++            previous: ACTIVE.replace(Some(SolveCounters::default())),
++        })
++    }
++
++    pub(super) fn begin_phase(&self, phase: Phase) {
++        ACTIVE.with_borrow_mut(|active| {
++            active.as_mut().expect("active solve diagnostics").phase = Some(phase);
++        });
++    }
++}
++
++impl Drop for SolveDiagnostics {
++    fn drop(&mut self) {
++        let stats = ACTIVE
++            .replace(self.previous.take())
++            .expect("active solve diagnostics");
++        if std::thread::panicking() {
++            return;
++        }
++        for (phase, counters) in [2, 34].into_iter().zip(stats.counts) {
++            let Counters {
++                max_entries_current,
++                max_entries_previous,
++                rotations,
++                hits,
++                stack_returns,
++                prefix_revisits,
++            } = counters;
++            let capacity = self.capacity;
++            eprintln!("msdg-diag name=lower_bound phase={phase} max_entries_current={max_entries_current} max_entries_previous={max_entries_previous} rotations={rotations} capacity={capacity} hits={hits} stack_returns={stack_returns} prefix_revisits={prefix_revisits}");
++        }
++    }
++}
++
++pub(super) fn count(update: impl FnOnce(&mut Counters)) {
++    ACTIVE.with_borrow_mut(|active| {
++        if let Some(stats) = active
++            && let Some(phase) = stats.phase
++        {
++            update(&mut stats.counts[phase as usize]);
++        }
++    });
++}
+diff --git a/crates/minase/src/search/mate/lower_bound.rs b/crates/minase/src/search/mate/lower_bound.rs
+index e361d2ea..e9fd56f5 100644
+--- a/crates/minase/src/search/mate/lower_bound.rs
++++ b/crates/minase/src/search/mate/lower_bound.rs
+@@ -1,6 +1,7 @@
+ use minase_core::{PieceCode, Position};
+ 
+ use super::MateSolverError;
++use super::diag::{self, Candidate2};
+ use super::packed::PositionIdentity;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+@@ -109,6 +110,8 @@ pub(super) struct LowerBoundTable {
+     faces: [Face; 2],
+     max_records: usize,
+     max_pieces: usize,
++    // Only set for restoration and cook queries, never for the shortest search.
++    pub(super) candidate: Option<Candidate2>,
+ }
+ 
+ impl LowerBoundTable {
+@@ -127,6 +130,7 @@ impl LowerBoundTable {
+             ],
+             max_records,
+             max_pieces,
++            candidate: None,
+         })
+     }
+ 
+@@ -136,6 +140,19 @@ impl LowerBoundTable {
+         }
+     }
+ 
++    pub(super) fn capacity(&self) -> usize {
++        self.max_records
++    }
++
++    pub(super) fn sample_occupancy(&self) {
++        diag::count(|counts| {
++            counts.max_entries_current =
++                counts.max_entries_current.max(self.faces[0].records.len());
++            counts.max_entries_previous =
++                counts.max_entries_previous.max(self.faces[1].records.len());
++        });
++    }
++
+     pub(super) fn lookup(&self, key: u64, position: &Position) -> Option<Guarantee> {
+         self.faces
+             .iter()
+@@ -175,6 +192,7 @@ impl LowerBoundTable {
+         {
+             self.faces[1].clear();
+             self.faces.swap(0, 1);
++            diag::count(|counts| counts.rotations += 1);
+             None
+         } else {
+             found.map(|(slot, _)| slot)
+@@ -194,6 +212,7 @@ impl LowerBoundTable {
+             guarantee,
+         });
+         face.slots[slot] = face.records.len() as u32;
++        self.sample_occupancy();
+     }
+ }
+ 
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index e62f371e..7035559a 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -112,6 +112,7 @@
+ // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
+ // docs/adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md
+ mod dfpn;
++mod diag;
+ mod error;
+ mod lower_bound;
+ mod packed;
+@@ -132,6 +133,7 @@ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ use super::SearchClock;
+ use dfpn::Dfpn;
++use diag::{Candidate2, Phase, SolveDiagnostics};
+ use lower_bound::LowerBoundTable;
+ use reuse::ReuseTable;
+ use tt::{Entry, Table};
+@@ -787,6 +789,8 @@ impl MateSolver {
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
+         let started = clock.elapsed();
++        let candidate = Candidate2::configured();
++        let diagnostics = SolveDiagnostics::start(self.lower_bound.capacity());
+         validate_root(game, max_ply)?;
+         self.table.advance();
+         let mut work = Work {
+@@ -919,7 +923,11 @@ impl MateSolver {
+                 prefer_escaping_reply: false,
+                 disproof_line: None,
+             };
++            self.lower_bound.candidate = None;
+             self.lower_bound.clear();
++            if let Some(diagnostics) = &diagnostics {
++                diagnostics.begin_phase(Phase::Shortest);
++            }
+             let tightened = tighten_shortest(
+                 query,
+                 &mut result,
+@@ -929,15 +937,30 @@ impl MateSolver {
+                 &mut work,
+                 &mut adviser,
+             );
+-            self.lower_bound.clear();
++            if candidate.is_none() {
++                self.lower_bound.clear();
++            }
++            self.lower_bound.candidate = candidate;
+             match tightened {
+                 Ok((n, recorded)) => {
+                     result.shortest = MateShortest::Exact(n);
++                    if candidate == Some(Candidate2::Shared34) {
++                        self.lower_bound.clear();
++                    }
++                    if let Some(diagnostics) = &diagnostics {
++                        diagnostics.begin_phase(Phase::RestoreAndCooks);
++                        if candidate == Some(Candidate2::Shared234) {
++                            self.lower_bound.sample_occupancy();
++                        }
++                    }
+                     result.main_line = match restore_line(
+                         InternalQuery { limit: n, ..query },
+                         Some(root_move),
+                         recorded,
+-                        &mut self.reuse,
++                        VerifyTables {
++                            reuse: &mut self.reuse,
++                            lower_bound: candidate.map(|_| &mut self.lower_bound),
++                        },
+                         &mut work,
+                         &mut adviser,
+                         propose_bounded,
+@@ -961,7 +984,10 @@ impl MateSolver {
+                         &result.moves,
+                         scope,
+                         max_ply,
+-                        &mut self.reuse,
++                        VerifyTables {
++                            reuse: &mut self.reuse,
++                            lower_bound: candidate.map(|_| &mut self.lower_bound),
++                        },
+                         &mut work,
+                         &mut adviser,
+                     ),
+@@ -1059,11 +1085,11 @@ fn tighten_shortest(
+     }
+ }
+ 
+-fn restore_line<A: Advice>(
++fn restore_line<'a, A: Advice>(
+     query: InternalQuery<'_>,
+     mut root_move: Option<Move>,
+     mut recorded: Vec<Move>,
+-    reuse: &mut ReuseTable,
++    tables: impl Into<VerifyTables<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut A,
+     mut propose: impl FnMut(
+@@ -1072,6 +1098,7 @@ fn restore_line<A: Advice>(
+         &mut Work<'_, '_, '_>,
+     ) -> Result<(Claim, Option<Move>, bool), MateReason>,
+ ) -> Result<Vec<Move>, MateReason> {
++    let mut tables = tables.into();
+     let n = query.limit;
+     let mut current = query.game.clone();
+     let mut line = Vec::with_capacity(n as usize);
+@@ -1090,7 +1117,7 @@ fn restore_line<A: Advice>(
+                         disproof_line: None,
+                         ..query
+                     },
+-                    &mut *reuse,
++                    tables.reborrow(),
+                     work,
+                     advice,
+                     &mut propose,
+@@ -1131,7 +1158,7 @@ fn restore_line<A: Advice>(
+                     }),
+                     ..query
+                 },
+-                &mut *reuse,
++                tables.reborrow(),
+                 work,
+                 advice,
+                 &mut propose,
+@@ -1172,15 +1199,16 @@ fn restore_line<A: Advice>(
+     Err(work.contradiction())
+ }
+ 
+-fn check_cooks(
++fn check_cooks<'a>(
+     query: InternalQuery<'_>,
+     main_line: &[Move],
+     scope: MateCookScope,
+     max_ply: u32,
+-    reuse: &mut ReuseTable,
++    tables: impl Into<VerifyTables<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> MateCook {
++    let mut tables = tables.into();
+     let n = query.limit;
+     let limit = n + u32::from(scope.extra_plies);
+     let final_move_counted = scope.count_final_move || n == 1;
+@@ -1249,7 +1277,7 @@ fn check_cooks(
+                         disproof_line: None,
+                         ..query
+                     };
+-                    match query_bounded(child, reuse, work, adviser) {
++                    match query_bounded(child, tables.reborrow(), work, adviser) {
+                         InternalAnswer::NoMate { .. } => None,
+                         InternalAnswer::Unknown(
+                             reason @ (MateReason::Stopped | MateReason::NodeBudget),
+@@ -1281,7 +1309,7 @@ fn check_cooks(
+                                 },
+                                 lower,
+                                 upper_bound_line,
+-                                reuse,
++                                tables.reborrow(),
+                                 work,
+                                 adviser,
+                             ))
+@@ -1324,7 +1352,7 @@ fn complete_cook(
+     mut query: InternalQuery<'_>,
+     lower: u32,
+     mut line: Vec<Move>,
+-    reuse: &mut ReuseTable,
++    mut tables: VerifyTables<'_>,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> (MateCookLine, Vec<Move>) {
+@@ -1335,7 +1363,7 @@ fn complete_cook(
+                 disproof_line: None,
+                 ..query
+             },
+-            reuse,
++            tables.reborrow(),
+             work,
+             adviser,
+         ) {
+@@ -1366,7 +1394,7 @@ fn complete_cook(
+         query,
+         None,
+         Vec::new(),
+-        reuse,
++        tables,
+         work,
+         adviser,
+         propose_bounded,
+@@ -1380,13 +1408,13 @@ fn complete_cook(
+     }
+ }
+ 
+-fn query_bounded(
++fn query_bounded<'a>(
+     query: InternalQuery<'_>,
+-    reuse: &mut ReuseTable,
++    tables: impl Into<VerifyTables<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> InternalAnswer {
+-    query_internal(query, reuse, work, adviser, propose_bounded)
++    query_internal(query, tables, work, adviser, propose_bounded)
+ }
+ 
+ fn propose_bounded(
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..184394f8 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1,4 +1,4 @@
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use minase_core::movegen::CheckContext;
+@@ -7,6 +7,7 @@ use minase_core::{
+     WinReason,
+ };
+ 
++use super::diag::{self, Candidate2};
+ use super::lower_bound::{Guarantee, LowerBoundTable};
+ use super::packed::PackedPosition;
+ use super::reuse::{Lookup, ReuseTable};
+@@ -749,7 +750,7 @@ struct BoundedChild {
+ impl BoundedChild {
+     fn new(stack: &[Frame], position: &Position, repeat: bool) -> Self {
+         let key = search_key(position);
+-        // For a root-only R1 history, the referee tracks the same keys as this stack.
++        // The referee counts the entire history; ancestor only checks this stack.
+         let ancestor = if repeat {
+             ancestor(stack, position, key)
+         } else {
+@@ -763,19 +764,29 @@ impl BoundedChild {
+         }
+     }
+ 
++    fn classify_prefix_revisit(mut self, repeat: bool) -> Self {
++        if repeat && self.ancestor == Ancestor::New {
++            // The repeated key was seen before the verification root.
++            self.ancestor = Ancestor::Collision;
++            diag::count(|counts| counts.prefix_revisits += 1);
++        }
++        self
++    }
++
+     fn repeated_path(self) -> bool {
+         self.below_repeat || self.ancestor != Ancestor::New
+     }
+ 
+     // Called only for ongoing children before the cutoff.
+-    fn early_pass(
++    fn early_pass<'a>(
+         self,
+-        table: &LowerBoundTable,
++        table: impl Into<Option<&'a LowerBoundTable>>,
+         position: &Position,
+         room: u32,
+         recording_line: bool,
+     ) -> Option<BoundedPass> {
+         if let Ancestor::Return(depth) = self.ancestor {
++            diag::count(|counts| counts.stack_returns += 1);
+             return Some(BoundedPass {
+                 min_return_depth: Some(depth),
+                 unrecordable: self.below_repeat,
+@@ -784,9 +795,11 @@ impl BoundedChild {
+         }
+         if !self.repeated_path()
+             && !recording_line
++            && let Some(table) = table.into()
+             && let Some(guarantee) = table.lookup(self.key, position)
+             && guarantee >= Guarantee::Finite(room as u16)
+         {
++            diag::count(|counts| counts.hits += 1);
+             return Some(BoundedPass::new(guarantee));
+         }
+         None
+@@ -1100,6 +1113,15 @@ pub(super) struct VerifyTables<'a> {
+     pub(super) lower_bound: Option<&'a mut LowerBoundTable>,
+ }
+ 
++impl VerifyTables<'_> {
++    pub(super) fn reborrow(&mut self) -> VerifyTables<'_> {
++        VerifyTables {
++            reuse: self.reuse,
++            lower_bound: self.lower_bound.as_deref_mut(),
++        }
++    }
++}
++
+ impl<'a> From<&'a mut ReuseTable> for VerifyTables<'a> {
+     fn from(reuse: &'a mut ReuseTable) -> Self {
+         Self {
+@@ -1156,7 +1178,27 @@ fn verify_tree(
+     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
+     let root_disproof = back_edge_enabled(root_game, claim.advice_claim());
+     let back_edge_enabled = !bounded_disproof && root_disproof;
+-    let mut lower_bound = lower_bound.filter(|_| bounded_disproof && root_disproof);
++    let candidate = lower_bound.as_ref().and_then(|table| table.candidate);
++    let internal_back_edge = candidate.is_some()
++        && bounded_disproof
++        && root_history_len == 1
++        && root_game.rules().repetition == RepetitionRule::R1
++        && {
++            let history = root_game.repetition_key_history();
++            let mut seen = HashSet::with_capacity(history.len());
++            history.iter().all(|key| seen.insert(*key))
++        };
++    let mut lower_bound = lower_bound.filter(|_| match candidate {
++        None => bounded_disproof && root_disproof,
++        Some(Candidate2::Stack) => false,
++        Some(_) => internal_back_edge,
++    });
++    if candidate == Some(Candidate2::Query)
++        && let Some(table) = lower_bound.as_deref_mut()
++    {
++        table.clear();
++    }
++    let bounded_back_edge = internal_back_edge || lower_bound.is_some();
+     let proof_back_edge_enabled = proof_back_edge_enabled(root_game, claim);
+     let tree = Tree {
+         generator: MoveGenerator::new(root_game.rules().moves),
+@@ -1330,10 +1372,14 @@ fn verify_tree(
+             child,
+             tree.max_ply,
+         );
+-        let bounded_child = lower_bound
+-            .as_ref()
+-            .filter(|_| played)
+-            .map(|_| BoundedChild::new(&stack, child.position(), repeat));
++        let bounded_child = (bounded_back_edge && played).then(|| {
++            let path = BoundedChild::new(&stack, child.position(), repeat);
++            if internal_back_edge {
++                path.classify_prefix_revisit(repeat)
++            } else {
++                path
++            }
++        });
+         let frame = stack
+             .last_mut()
+             .expect("the parent frame is still on the stack");
+@@ -1356,9 +1402,13 @@ fn verify_tree(
+         let mut bounded_pass = None;
+         // The referee's result and the cutoff take precedence over closing or reusing a child.
+         if leaf.is_none()
+-            && let Some((path, table)) = bounded_child.zip(lower_bound.as_deref())
+-            && let Some(pass) =
+-                path.early_pass(table, child.position(), max_ply - ply, prefix.is_some())
++            && let Some(path) = bounded_child
++            && let Some(pass) = path.early_pass(
++                lower_bound.as_deref(),
++                child.position(),
++                max_ply - ply,
++                prefix.is_some(),
++            )
+         {
+             work.stats.reuses += u64::from(pass.min_return_depth.is_none());
+             bounded_pass = Some(pass);
