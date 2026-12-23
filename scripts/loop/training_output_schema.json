@@ -1,0 +1,146 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "enum": [
+        "submit",
+        "exhausted",
+        "needs_user"
+      ]
+    },
+    "branches": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "perspective": {
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "該当なし"
+            ]
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1
+          },
+          "diagnosis": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "condition": {
+                "type": "string",
+                "minLength": 1
+              },
+              "observed": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "condition",
+              "observed",
+              "reason"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "batch_size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "micro_batch_size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "replay_buffer_games": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "sample_multiplier": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "simulations": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "clip_grad_norm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "lr": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "momentum": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "value_lambda": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "weight_decay": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "lr_schedule": {
+                "enum": [
+                  "constant",
+                  "cosine"
+                ]
+              },
+              "weight_decay_targets": {
+                "enum": [
+                  "all",
+                  "weights"
+                ]
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "perspective",
+          "claim",
+          "diagnosis",
+          "settings"
+        ]
+      },
+      "maxItems": 3
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "out_of_scope_ideas": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "outcome",
+    "branches",
+    "reason",
+    "out_of_scope_ideas"
+  ]
+}

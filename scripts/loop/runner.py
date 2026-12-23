@@ -19,13 +19,14 @@ import time
 from uuid import uuid4
 
 if __package__:
-    from . import guards, kinds, ledger, match_exec, session
+    from .training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_vast_budget
+    from . import guards, kinds, ledger, match_exec, session, zero_eval
+    from ..vast.zero import rental, zero_vast
 else:
-    import guards
-    import kinds
-    import ledger
-    import match_exec
-    import session
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.loop.training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_vast_budget
+    from scripts.loop import guards, kinds, ledger, match_exec, session, zero_eval
+    from scripts.vast.zero import rental, zero_vast
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,10 @@ def decide_cleanup_bench(report: BenchCompareReport, *, kept_commits_so_far: int
             and report.candidate_vs_baseline_nps >= min_baseline_nps_ratio):
         return "keep"
     return "reject"
+
+
+class TrainingInputsChanged(RuntimeError):
+    pass
 
 
 class MatchInterrupted(KeyboardInterrupt):
@@ -238,6 +243,30 @@ class LoopRunner:
         with acquire_loop_lock(data_loop_dir):
             cls._check_cargo(repo_root)
             commit = _git(repo_root, "rev-parse", "--verify", "master^{commit}")
+            if config["vast_budget_usd"] > 0:
+                training = next((kind for kind in definitions if kind.strategy == kinds.Strategy.TRAINING_BRANCH), None)
+                if training is not None:
+                    root = config.get("alphazero_root")
+                    if not root:
+                        raise ValueError("--alphazero-root is required for a positive training vast budget")
+                    root = Path(root).resolve()
+                    config["alphazero_root"] = str(root)
+                    settings = training.settings
+                    zero_vast.verify_parent_reference(root / settings["base_cycles_dir"], expected_last_cycle=settings["branch_from"])
+                    estimate = zero_vast.estimate_transfer_bytes(
+                        alphazero_root=root, base_cycles_dir=settings["base_cycles_dir"],
+                        branch_from=settings["branch_from"], num_cycles=settings["cycles_per_branch"],
+                        replay_buffer_games=settings["control_settings"]["replay_buffer_games"], commit=commit,
+                    )
+                    available = ledger.SharedLedger(data_loop_dir / "shared-ledger.jsonl").available_vast_budget(
+                        run_name=name, run_budget_usd=config["vast_budget_usd"],
+                        external_rl3_spent_usd=config["external_rl3_spent_usd"],
+                    )
+                    validate_minimum_training_vast_budget(
+                        vast_budget_usd=config["vast_budget_usd"], available_vast_usd=available,
+                        offers=rental.list_offers(disk_gb=settings["disk_gb"]), estimated_branch_hours=settings["estimated_branch_hours"],
+                        disk_gb=settings["disk_gb"], transfer_estimate=estimate,
+                    )
             directory = data_loop_dir / name
             directory.mkdir()
             try:
@@ -399,6 +428,8 @@ class LoopRunner:
                         constituent_commits=proposal.constituent_commits)
 
     def reconcile_startup(self):
+        if self.config.get("alphazero_root") and self.config["vast_budget_usd"] > 0:
+            self._recover_training_rentals()
         self._reconcile_sessions(self.run_ledger.derive_state())
         state = self.run_ledger.derive_state()
         if state.run_status == "needs_investigation":
@@ -418,7 +449,6 @@ class LoopRunner:
             seed = self.shared_ledger.allocate_seed(self.name, f'{pid}-{event["stage"]}')
             if seed != event["seed"]:
                 raise ledger.LedgerError("match intent seed does not match its allocation")
-        # Phase 1 has no provider capable of confirming that a rental was created.
         if state.pending_vast_intents and state.run_status != "needs_investigation":
             self._status("needs_investigation", reason="unresolved vast creation intent")
 
@@ -1032,6 +1062,339 @@ class LoopRunner:
             raise ledger.LedgerError("stack gate has an empty patch")
         return guards.ProposalDiff(True, patch_id=patch_id[0].decode("ascii"))
 
+    def _notify_vast(self, reason):
+        self._event("vast_rental_disabled", reason=reason)
+        try:
+            subprocess.run([*shlex.split(self.config["notify_cmd"]), reason], check=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Vast notification failed: {error}", file=sys.stderr)
+
+    def _recover_training_rentals(self):
+        state = self.run_ledger.derive_state()
+        try:
+            ok, instances = zero_vast.check_auth_and_list_instances()
+        except Exception as error:
+            self._notify_vast(f"Vast instance listing failed: {error}")
+            return False
+        if not ok:
+            self._notify_vast("Vast authentication expired")
+            if state.pending_vast_intents:
+                self._status("needs_investigation", reason="Vast rental deletion unconfirmed")
+            return False
+        branches = state.training_branches
+        intents = state.pending_vast_intents
+        by_label = {item["label"]: branches.get(item["branch_id"]) for item in intents.values()
+                    if "branch_id" in item}
+        matched = {item["id"]: item for item in instances
+                   if zero_vast.is_run_instance_label(item.get("label"), self.name)}
+
+        def save_rental(branch, **fields):
+            branch.rental = branch.rental | fields
+            self._event("training_branch_updated", branch_id=branch.branch_id, rental=branch.rental)
+
+        def salvage(instance):
+            branch = by_label.get(instance["label"])
+            instance_id = instance["id"]
+            stopped = instance.get("actual_status") in ("stopped", "exited")
+            if branch is None:
+                if not stopped:
+                    zero_vast.common.stop(instance_id)
+                    raise RuntimeError("untracked running Vast instance requires manual inspection")
+                raise RuntimeError("untracked stopped Vast instance requires manual inspection")
+            phase = branch.rental.get("phase")
+            if branch.rental and branch.rental.get("instance_id") is None:
+                save_rental(branch, instance_id=instance_id)
+            if phase in ("salvaged", "destroying", "destroyed") or not branch.rental.get("jobs_started"):
+                return
+            directory = self.directory / "training" / branch.branch_id
+            try:
+                if branch.rental.get("transfer_cap_exceeded"):
+                    raise zero_vast.TransferCapExceededError("transfer cap exceeded; manual salvage required before deletion")
+                message = ("transfer journal unavailable for stopped instance recovery" if stopped
+                           else "transfer journal unavailable for running instance recovery")
+                if branch.rental.get("journal_corrupt"):
+                    raise ValueError(message)
+                try:
+                    journal = rental.TransferJournal.load(directory / "transfers.json")
+                except Exception as error:
+                    save_rental(branch, journal_corrupt=True)
+                    raise ValueError(message) from error
+                if stopped:
+                    tracker = journal.tracker
+                    if tracker.download_bytes_cap - tracker.downloaded < branch.rental["transfer"]["download_bytes_cap"] // 2:
+                        raise zero_vast.TransferCapExceededError("insufficient download allowance for stopped instance copy")
+                    salvage_dest = (directory / "salvage").resolve()
+                    zero_vast.common.copy(instance_id, f"/workspace/az/{instance['label']}", salvage_dest)
+                    zero_vast._reject_symlinks(salvage_dest)
+                    journal.record("download", sum(
+                        zero_vast._size(path) for path in salvage_dest.rglob("*") if not path.is_dir()
+                    ))
+                else:
+                    host, port = zero_vast.common.ssh_address(instance_id, 60)
+                    remote = rental.Remote(host, port, journal)
+                    remote.salvage(Path(self.config["alphazero_root"]), directory / "salvage", instance["label"])
+                save_rental(branch, phase="salvaged")
+            except Exception as failure:
+                if not stopped:
+                    try:
+                        zero_vast.common.stop(instance_id)
+                        save_rental(branch, stopped_at=time.time())
+                    except Exception as error:
+                        self._notify_vast(f"Vast instance {instance_id}: stop unconfirmed: {error}")
+                if isinstance(failure, zero_vast.TransferCapExceededError):
+                    save_rental(branch, transfer_cap_exceeded=True)
+                raise
+
+        def destroy(instance_id):
+            instance = matched[instance_id]
+            branch = by_label.get(instance["label"])
+            if instance.get("actual_status") not in ("stopped", "exited"):
+                zero_vast.common.stop(instance_id)
+                if branch and branch.rental:
+                    save_rental(branch, stopped_at=time.time())
+            zero_vast.common.destroy(instance_id)
+
+        outcome = zero_vast.reconcile_run_instances(
+            run_name=self.name, instances=list(matched.values()), salvage_fn=salvage,
+            destroy_fn=destroy, notify_fn=self._notify_vast,
+        )
+        remaining_labels = {matched[instance_id]["label"] for instance_id in outcome.remaining_ids}
+        reservations = self.shared_ledger._reservations()
+        for reservation, intent in intents.items():
+            label = intent["label"]
+            if label in remaining_labels:
+                continue
+            branch = branches.get(intent.get("branch_id"))
+            early = branch is None or not branch.rental or branch.rental.get("instance_id") is None
+            cost_estimated = False
+            if reservation in reservations:
+                _, _, actual = reservations[reservation]
+                if actual is None:
+                    if early:
+                        actual = 0.0
+                    else:
+                        actual = branch.rental.get("actual_cost_usd")
+                        if actual is None and branch.result:
+                            actual = branch.result["actual_cost_usd"]
+                        if actual is None:
+                            info = branch.rental
+                            offer = info["offer"]
+                            transfer_cost = info["quote"]["transfer_cap_usd"]
+                            if not info.get("journal_corrupt"):
+                                try:
+                                    journal = rental.TransferJournal.load(
+                                        self.directory / "training" / branch.branch_id / "transfers.json",
+                                    )
+                                    transfer_cost = journal.cost(offer)
+                                except Exception:
+                                    save_rental(branch, journal_corrupt=True)
+                            now = time.time()
+                            stopped = info.get("stopped_at")
+                            if stopped is None:
+                                stopped = max(info.get("last_alive_at", info["started"]),
+                                              min(now, info.get("self_stop", now) + 1800))
+                                cost_estimated = True
+                            actual = zero_vast.compute_actual_vast_cost(
+                                offer, started=info["started"], stopped_at=stopped, destroyed_at=now,
+                                disk_gb=self.kind_defs["training"].settings["disk_gb"],
+                                transfer_cost_usd=transfer_cost,
+                            )
+                    self.shared_ledger.settle_vast_budget(reservation_id=reservation, actual_cost_usd=actual)
+            if early and branch and branch.verdict in ("queued", "renting"):
+                self._event("training_branch_updated", branch_id=branch.branch_id, verdict="queued",
+                            rental={}, reason=None)
+            elif branch and branch.verdict == "renting":
+                self._event("training_branch_updated", branch_id=branch.branch_id, verdict="held",
+                            reason="recovered interrupted training rental")
+            self._event("vast_reconciled", reservation_id=reservation, cost_estimated=cost_estimated)
+        if not outcome.all_destroyed or self.run_ledger.derive_state().pending_vast_intents:
+            self._status("needs_investigation", reason="Vast rental deletion or settlement unconfirmed")
+            return False
+        return True
+
+    def _verify_training_inputs(self):
+        try:
+            self._check_cargo(self.repo_root)
+            if _sha256(Path(self.config["eval_file"])) != self.config["eval_sha256"]:
+                raise ValueError("EvalFile SHA-256 mismatch")
+            harness = self.directory / "bin/minase"
+            if not harness.is_file() or _sha256(harness) != self.config["minase_sha256"]:
+                raise ValueError("pinned minase SHA-256 mismatch")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self._status("needs_investigation", reason=str(error))
+            raise TrainingInputsChanged(str(error)) from error
+
+    def _run_training_kind(self, definition):
+        self._verify_training_inputs()
+        config = definition.settings
+        root = Path(self.config["alphazero_root"])
+        commit = self.config["start_commit"]
+        harness = self.directory / "bin/minase"
+
+        def running():
+            return not (self.directory / "STOP").exists() and not self._expired()
+
+        def may_rent():
+            state = self.run_ledger.derive_state()
+            return (running() and state.run_status != "needs_investigation" and not state.vast_disabled_reason
+                    and state.kind_seconds.get(definition.name, 0)
+                    < self.config["kind_limits"].get(definition.name, float("inf")) * 3600
+                    and self._deadline_remaining() >= (config["estimated_branch_hours"] + 10) * 3600)
+
+        def submit():
+            while True:
+                state = self.run_ledger.derive_state()
+                limit = self.config["kind_limits"].get(definition.name, float("inf")) * 3600
+                budget = min(self.config["session_max_cost_usd"],
+                             self.config["session_budget_usd"] - state.session_cost_usd)
+                seconds = int(min(self.config["session_max_time_seconds"], self._deadline_remaining()))
+                if (not running() or state.run_status == "needs_investigation" or state.vast_disabled_reason
+                        or definition.name in state.exhausted_kinds or definition.name in state.disabled_kinds
+                        or budget <= 0 or seconds < 1 or state.kind_seconds.get(definition.name, 0) >= limit
+                        or self._must_stop(self._remaining_seconds(state))):
+                    return []
+                session_id = f"training-{uuid4().hex}"
+                directory = self.directory / "sessions" / session_id
+                text = session.build_training_session_prompt(
+                    kind=definition,
+                    ledger_summary=json.dumps({key: asdict(branch) for key, branch in state.training_branches.items()},
+                                              ensure_ascii=False),
+                    perspectives_text=(self.directory / "perspectives.md").read_text(encoding="utf-8"),
+                )
+                scope = f"minase-loop-{session_id}.scope"
+                checkout = self.directory / f"session-{session_id}"
+                refs = {f"refs/heads/{self.branch}", *(
+                    f"refs/heads/{self._kind_branch(name)}" for name in state.kind_baselines
+                )}
+                heads = {ref: _git(self.repo_root, "rev-parse", ref) for ref in refs}
+                self._event("intent_session_start", session_id=session_id, kind=definition.name,
+                            session_dir=str(directory), worktree=str(checkout), scope=scope,
+                            parent=commit, branch_heads=heads)
+                with _worktree(self.repo_root, checkout, commit):
+                    with self._guard_session_ledger():
+                        result = session.run_omp_session(
+                            worktree=checkout, session_dir=directory, prompt=text, max_cost=budget,
+                            max_time=seconds, scope=scope, training_kind=definition,
+                        )
+                    modified = (_git(checkout, "rev-parse", "HEAD") != commit
+                                or bool(_git(checkout, "status", "--porcelain", "--untracked-files=all")))
+                interrupted = isinstance(result.failure, session.SessionInterrupted)
+                failure = session.SessionOutputError("training session must not modify repository") if modified else result.failure
+                output = result.output if failure is None and not interrupted else None
+                outcome = "interrupted" if interrupted else output.outcome if output else "failed"
+                self._event("session_finished", kind=definition.name, session_id=session_id,
+                            outcome=outcome, cost_usd=result.cost_usd,
+                            reason=str(failure) if failure else None,
+                            out_of_scope_ideas=output.out_of_scope_ideas if output else None)
+                if any(self._session_branch_changed(ref, head) for ref, head in heads.items()):
+                    self._status("needs_investigation", reason="loop branch changed during training session")
+                    return []
+                if interrupted:
+                    raise MatchInterrupted
+                if not result.cost_verified or outcome == "needs_user":
+                    self._status("needs_investigation", reason=output.reason if output else "unverified training session cost")
+                    return []
+                if outcome != "failed":
+                    return [(item.perspective, item.claim, item.diagnosis, item.settings)
+                            for item in output.branches]
+
+        def rent(branch):
+            self._verify_training_inputs()
+            try:
+                result = rental.run_branch(
+                    repo=self.repo_root, root=root, directory=self.directory / "training" / branch.branch_id,
+                    commit=commit, kind=config, branch=branch, harness=harness,
+                    record=lambda info: self._event("training_branch_updated", branch_id=branch.branch_id, rental=info),
+                    notify=self._notify_vast, run_deadline=_deadline(self.config["deadline"]).timestamp(),
+                    may_continue=lambda: (self._verify_training_inputs() is None and running()),
+                )
+            except Exception as error:
+                self._notify_vast(f"{branch.rental['label']}: {error}")
+                raise
+            return VastBranchRunResult(**result)
+
+        def evaluate(branch, seed, pairs):
+            path = self.directory / "training" / branch.branch_id / "evaluation"
+            provenance = dict(expected_seed=seed, expected_mcts_commit=config["mcts_commit"],
+                              expected_alphabeta_commit=config["alphabeta_commit"],
+                              expected_net_path=Path(branch.final_network_path),
+                              expected_mcts_simulations=config["mcts_simulations"],
+                              expected_nn_batch_size=config["mcts_nn_batch_size"],
+                              expected_alphabeta_nodes=config["alphabeta_nodes"],
+                              expected_max_ply=config["eval_max_ply"])
+            completed_so_far = len(list((path / "pairs").glob("*.json")))
+            if (path / "manifest.json").exists():
+                zero_eval.validate_eval_manifest(path / "manifest.json", require_identities=True, **provenance)
+                history = json.loads((path / "invocations.json").read_text(encoding="utf-8"))
+                previous = history[-1]["target_pairs"]
+                if previous > pairs:
+                    raise ValueError(f"fixed evaluation already advanced past {pairs} pairs: {path}")
+                command = zero_eval.build_alphabeta_resume_command(harness=harness, run_dir=path, target_pairs=pairs)
+                if previous == pairs:
+                    command = command[:-2]
+                    summary = json.loads((path / "summary.json").read_text(encoding="utf-8"))
+                    if summary["invocation_active"] is False and completed_so_far == pairs:
+                        command = None
+            else:
+                command = zero_eval.build_alphabeta_match_command(
+                    harness=harness, run_dir=path, net_path=Path(branch.final_network_path),
+                    seed=seed, pairs=pairs, concurrency=config["mcts_eval_concurrency"],
+                    mcts_commit=config["mcts_commit"], alphabeta_commit=config["alphabeta_commit"],
+                    mcts_simulations=config["mcts_simulations"], nn_batch_size=config["mcts_nn_batch_size"],
+                    alphabeta_nodes=config["alphabeta_nodes"], max_ply=config["eval_max_ply"],
+                )
+            if command is not None:
+                while self._external_measurement():
+                    if self._must_stop(self._remaining_seconds(self.run_ledger.derive_state())):
+                        raise MatchInterrupted
+                    if self.run_ledger.derive_state().run_status != "waiting_for_machine":
+                        self._status("waiting_for_machine")
+                    time.sleep(1)
+                if self._must_stop(self._remaining_seconds(self.run_ledger.derive_state())):
+                    raise MatchInterrupted
+                if (pairs > config["screening_pairs"]
+                        and self._deadline_remaining() < (pairs - completed_so_far) / 100 * 3600):
+                    raise MatchInterrupted
+                self._verify_training_inputs()
+                self._status("running")
+                started = time.monotonic()
+                try:
+                    _run(self.repo_root, *command)
+                finally:
+                    self._event("kind_time_recorded", kind=definition.name, workstation_seconds=time.monotonic() - started)
+            result = zero_eval.inspect_fixed_eval(
+                path, max_discarded_ratio=config["max_discarded_pair_ratio"],
+                min_score_rate=config["min_eval_score_rate"], max_score_rate=config["max_eval_score_rate"],
+                **provenance,
+            )
+            if result.attempted_pairs != pairs:
+                raise ValueError(f"incomplete fixed evaluation: {path}")
+            return result
+
+        coordinator = TrainingBranchCoordinator(
+            run_name=self.name, alphazero_root=root, commit=commit, kind=definition,
+            run_ledger=self.run_ledger, shared_ledger=self.shared_ledger,
+            run_vast_budget_usd=self.config["vast_budget_usd"],
+            external_rl3_spent_usd=self.config["external_rl3_spent_usd"],
+            offers_fn=lambda: rental.list_offers(disk_gb=config["disk_gb"]), session_fn=submit, rent_fn=rent, eval_fn=evaluate, can_rent=may_rent,
+        )
+        self._status("running")
+        coordinator.run_all()
+        state = self.run_ledger.derive_state()
+        controls = [state.training_branches.get(key) for key in ("control-1", "control-2")]
+        held = next((branch for branch in controls if branch and branch.verdict == "held"), None)
+        if state.run_status in ("needs_investigation", "interrupted"):
+            return
+        if state.vast_disabled_reason or held:
+            self._status("needs_investigation", reason=state.vast_disabled_reason or held.reason)
+        elif state.pending_vast_intents:
+            self._status("needs_investigation", reason="Vast rental deletion or settlement unconfirmed")
+        elif state.run_status == "running":
+            if not running() or not all(branch and branch.verdict in ("screened", "ranked") for branch in controls):
+                self._status("interrupted")
+            else:
+                self._event("kind_completed", kind=definition.name, decision="training finished")
+
     def run(self, *, max_proposals=None, session_runner=None):
         with acquire_loop_lock(self.data_loop_dir):
             try:
@@ -1045,6 +1408,7 @@ class LoopRunner:
                         return
                     undecided = (
                         any(item.status == "pending" for item in state.proposals.values())
+                        or any(item.verdict in ("queued", "trained", "renting") for item in state.training_branches.values())
                         or any(state.kept_proposals.get(name) for name in self.kind_defs.keys() - state.completed_kinds)
                     )
                     if (self.directory / "STOP").exists():
@@ -1073,6 +1437,22 @@ class LoopRunner:
                     else:
                         self._status("completed" if session_runner is None else "ready")
                         return
+                    if definition.strategy == kinds.Strategy.TRAINING_BRANCH:
+                        if state.vast_disabled_reason and self.config["vast_budget_usd"] > 0:
+                            controls = [state.training_branches.get(key) for key in ("control-1", "control-2")]
+                            if state.pending_vast_intents or not all(
+                                branch and branch.verdict in ("trained", "screened", "ranked") for branch in controls
+                            ):
+                                self._status("needs_investigation", reason=state.vast_disabled_reason)
+                                return
+                        if self.config["vast_budget_usd"] > 0 and self.config.get("alphazero_root"):
+                            self._verify_training_inputs()
+                            self._run_training_kind(definition)
+                        else:
+                            self._event("kind_completed", kind=kind, decision="Vast rental unavailable")
+                        if self.run_ledger.derive_state().run_status in ("interrupted", "needs_investigation"):
+                            return
+                        continue
                     if proposal is None:
                         limit = self.config["kind_limits"].get(kind, float("inf")) * 3600
                         cap = definition.settings.get("max_kept_commits", float("inf"))
@@ -1155,7 +1535,7 @@ class LoopRunner:
                     if updated.proposals[proposal.proposal_id].status != "pending":
                         completed += 1
                 self._status("ready")
-            except ledger.LedgerTamperedError:
+            except (ledger.LedgerTamperedError, TrainingInputsChanged):
                 return
             except MatchInterrupted:
                 self._status("interrupted")
@@ -1173,7 +1553,10 @@ class LoopRunner:
             state = self.run_ledger.derive_state()
             if state.run_status not in ("interrupted", "needs_investigation"):
                 raise ValueError("only interrupted runs can be extended")
-            if state.pending_vast_intents:
+            if self.config.get("alphazero_root") and self.config["vast_budget_usd"] > 0:
+                if not self._recover_training_rentals():
+                    return
+            elif state.pending_vast_intents:
                 raise ValueError("the outstanding vast reservation must be reconciled first")
             if deadline is not None:
                 if _deadline(deadline) <= _deadline(self.config["deadline"]):
@@ -1198,7 +1581,10 @@ class LoopRunner:
             state = self.run_ledger.derive_state()
             if state.run_status not in ("interrupted", "needs_investigation"):
                 raise ValueError("only interrupted runs can be finished")
-            if state.pending_vast_intents:
+            if self.config.get("alphazero_root") and self.config["vast_budget_usd"] > 0:
+                if not self._recover_training_rentals():
+                    return
+            elif state.pending_vast_intents:
                 raise ValueError("the outstanding vast reservation must be reconciled first")
             self._reconcile_sessions(state)
             self._reconcile_branches(state)
@@ -1225,6 +1611,8 @@ class LoopRunner:
                 run_name=self.name, run_budget_usd=self.config["vast_budget_usd"],
                 external_rl3_spent_usd=self.config["external_rl3_spent_usd"],
             ),
+            "training_branches": {key: asdict(branch) for key, branch in state.training_branches.items()},
+            "vast_disabled_reason": state.vast_disabled_reason,
             "disabled_kinds": sorted(state.disabled_kinds),
             "exhausted_kinds": sorted(state.exhausted_kinds),
             "session_cost_usd": state.session_cost_usd,

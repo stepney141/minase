@@ -60,6 +60,24 @@ class Proposal:
 
 
 @dataclass
+class TrainingBranch:
+    branch_id: str
+    settings: dict
+    generation_seed_offset: int
+    train_seed_base: int
+    perspective: str | None = None
+    claim: str | None = None
+    diagnosis: dict | None = None
+    verdict: str = "queued"
+    reason: str | None = None
+    final_network_path: str | None = None
+    result: dict | None = None
+    screening: dict | None = None
+    ranking: dict | None = None
+    rental: dict = field(default_factory=dict)
+
+
+@dataclass
 class RunState:
     run_status: str = "ready"
     status_reason: str | None = None
@@ -67,6 +85,8 @@ class RunState:
     pending_session_intents: dict = field(default_factory=dict)
     pending_match_intents: dict = field(default_factory=dict)
     pending_branch_intents: dict = field(default_factory=dict)
+    training_branches: dict[str, TrainingBranch] = field(default_factory=dict)
+    vast_disabled_reason: str | None = None
     pending_vast_intents: dict = field(default_factory=dict)
     exhausted_kinds: set[str] = field(default_factory=set)
     session_cost_usd: float = 0.0
@@ -190,6 +210,20 @@ class RunLedger(EventLog):
                     else:
                         proposal.status = "adopted"
                     state.pending_branch_intents.pop(pid, None)
+                elif kind == "training_branch_registered":
+                    branch = TrainingBranch(**event)
+                    if branch.branch_id in state.training_branches:
+                        raise LedgerError("duplicate training branch")
+                    state.training_branches[branch.branch_id] = branch
+                elif kind == "training_branch_updated":
+                    branch = state.training_branches[event.pop("branch_id")]
+                    if event.keys() - {"verdict", "reason", "final_network_path", "result",
+                                       "screening", "ranking", "rental"}:
+                        raise LedgerError("invalid training branch update")
+                    for key, value in event.items():
+                        setattr(branch, key, value)
+                elif kind == "vast_rental_disabled":
+                    state.vast_disabled_reason = event["reason"]
                 elif kind == "intent_vast_create":
                     state.pending_vast_intents[event["reservation_id"]] = event
                 elif kind == "vast_reconciled":
@@ -400,13 +434,13 @@ class SharedLedger(EventLog):
             raise BudgetExceededError("vast budget exceeded")
         self.append(dict(event_type="vast_reserved", reservation_id=reservation_id, run_name=run_name, amount_usd=amount))
 
-    def settle_vast_budget(self, *, reservation_id, run_name, actual_cost_usd):
+    def settle_vast_budget(self, *, reservation_id, actual_cost_usd, run_name=None):
         actual = _amount(actual_cost_usd)
         previous = self._reservations().get(reservation_id)
-        if previous is None or previous[0] != run_name:
+        if previous is None or run_name is not None and previous[0] != run_name:
             raise LedgerError("unknown budget reservation")
         if previous[2] is not None:
             if actual != previous[2]:
                 raise LedgerError("conflicting budget settlement")
             return
-        self.append(dict(event_type="vast_settled", reservation_id=reservation_id, run_name=run_name, actual_cost_usd=actual))
+        self.append(dict(event_type="vast_settled", reservation_id=reservation_id, run_name=previous[0], actual_cost_usd=actual))

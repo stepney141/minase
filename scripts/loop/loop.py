@@ -34,6 +34,7 @@ def main(argv=None):
     start.add_argument("--session-max-time-seconds", type=int, default=1800)
     start.add_argument("--session-max-cost-usd", type=float, default=2.0)
     start.add_argument("--notify-cmd")
+    start.add_argument("--alphazero-root", type=Path)
     start.add_argument("--eval-file", type=Path, required=True)
     start.add_argument("--hachu-bin", required=True)
     start.add_argument("--clock-python", default=str(Path.home() / ".cache/minase-clock-lint/bin/python"))
@@ -62,6 +63,8 @@ def main(argv=None):
                     raise ValueError(f"duplicate kind limit: {kind}")
                 limits[kind] = runner.ledger._amount(float(hours))
             args["kind_limits"] = limits
+            if args["alphazero_root"] is not None:
+                args["alphazero_root"] = str(args["alphazero_root"].resolve())
             args["eval_file"] = str(args["eval_file"].resolve())
             runner.LoopRunner.start(repo_root=repo, data_loop_dir=data, config=args)
         else:

@@ -188,9 +188,11 @@ class SessionInterrupted(RuntimeError):
     pass
 
 
-def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=None, hard_timeout=None):
+def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=None, hard_timeout=None, training_kind=None):
     scope = scope or f"minase-loop-{uuid4().hex}.scope"
-    schema = Path(__file__).resolve().with_name("output_schema.json")
+    schema = Path(__file__).resolve().with_name(
+        "output_schema.json" if training_kind is None else "training_output_schema.json"
+    )
     session_dir.mkdir(parents=True)
     (session_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
     command = [
@@ -250,7 +252,9 @@ def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=
                 failure = RuntimeError(f"omp exited with status {process.returncode}: {tail}")
         output = None
         try:
-            output = _read_output(stdout_path)
+            output = (_read_output(stdout_path) if training_kind is None else parse_training_session_output(
+                stdout_path.read_text(encoding="utf-8"), kind=training_kind,
+            ))
         except (UnicodeDecodeError, SessionOutputError) as error:
             if failure is None:
                 failure = error
@@ -264,3 +268,73 @@ def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=
 
 class OmpSessionRunner:
     __call__ = staticmethod(run_omp_session)
+
+
+@dataclass(frozen=True)
+class TrainingSubmission:
+    perspective: str
+    claim: str
+    diagnosis: Diagnosis
+    settings: dict
+
+
+@dataclass(frozen=True)
+class TrainingSessionOutput:
+    outcome: str
+    branches: tuple[TrainingSubmission, ...]
+    reason: str | None
+    out_of_scope_ideas: str | None
+
+
+def parse_training_session_output(stdout, *, kind):
+    if __package__:
+        from .kinds import TRAINING_TUNABLES, validate_training_settings
+    else:
+        from kinds import TRAINING_TUNABLES, validate_training_settings
+
+    try:
+        data = json.loads(stdout, object_pairs_hook=_unique_object, parse_constant=_reject_json_constant)
+        if not isinstance(data, dict) or data.keys() - TrainingSessionOutput.__dataclass_fields__.keys():
+            raise ValueError("invalid training session fields")
+        outcome = data["outcome"]
+        branches = data["branches"]
+        reason = data.get("reason")
+        ideas = data.get("out_of_scope_ideas")
+        if any(value is not None and not isinstance(value, str) for value in (reason, ideas)):
+            raise ValueError("invalid reason or out-of-scope ideas")
+        parsed = []
+        if outcome == "submit":
+            if not isinstance(branches, list) or not 1 <= len(branches) <= kind.settings["max_branches_per_session"]:
+                raise ValueError("invalid number of training branches")
+            for branch in branches:
+                if not isinstance(branch, dict) or branch.keys() != TrainingSubmission.__dataclass_fields__.keys():
+                    raise ValueError("invalid training branch fields")
+                if branch["perspective"] not in ("1", "2", "3", "4", "5", "該当なし") or not _nonblank(branch["claim"]):
+                    raise ValueError("training branch requires a perspective and claim")
+                diagnosis = branch["diagnosis"]
+                if (not isinstance(diagnosis, dict) or diagnosis.keys() != Diagnosis.__dataclass_fields__.keys()
+                        or not all(map(_nonblank, diagnosis.values()))):
+                    raise ValueError("training branch requires a complete diagnosis")
+                settings = branch["settings"]
+                if not isinstance(settings, dict) or settings.keys() - TRAINING_TUNABLES:
+                    raise ValueError("invalid training setting overrides")
+                validate_training_settings(kind.settings["control_settings"] | settings)
+                parsed.append(TrainingSubmission(branch["perspective"], branch["claim"], Diagnosis(**diagnosis), settings))
+        elif outcome not in ("exhausted", "needs_user") or branches not in ([], None) or not _nonblank(reason):
+            raise ValueError("invalid training session outcome")
+        return TrainingSessionOutput(outcome, tuple(parsed), reason, ideas)
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
+        raise SessionOutputError(str(error)) from error
+
+
+def build_training_session_prompt(*, kind, ledger_summary, perspectives_text):
+    return f"""学習系列の設定案を最大{kind.settings['max_branches_per_session']}本提出してください。
+コードやファイルを変更せず、観点、主張、条件・観測・理由を添えて設定の差分を返してください。
+対照の設定は {json.dumps(kind.settings['control_settings'], ensure_ascii=False)} です。
+
+{ledger_summary}
+
+{perspectives_text}
+
+設定案を提出するときは submit、案が尽きたときは exhausted、判断が必要なときは needs_user を返してください。
+"""

@@ -1,0 +1,199 @@
+"""Fixed-opponent evaluation of trained networks."""
+from dataclasses import dataclass
+from fractions import Fraction
+from hashlib import file_digest
+import json
+from pathlib import Path
+import random
+from typing import Sequence
+
+MCTS_COMMIT = "8e419486e7cf5c93bbefb4f856bc203f2213cd21"
+ALPHABETA_COMMIT = "45d5db5498e1739b2307b3719891a1eec24f7fbd"
+
+
+def build_alphabeta_match_command(*, harness, run_dir, net_path, seed, pairs, concurrency=4,
+                                 mcts_commit=MCTS_COMMIT, alphabeta_commit=ALPHABETA_COMMIT,
+                                 mcts_simulations=800, nn_batch_size=16, alphabeta_nodes=500,
+                                 max_ply=4096):
+    return [
+        "compute", str(harness), "match", "run", "--run-dir", str(run_dir), "--seed", str(seed),
+        "--candidate", f"commit:{mcts_commit}", "--candidate-args", "--search mcts",
+        "--candidate-option", f"NnModel={net_path}", "--candidate-option", f"NnBatchSize={nn_batch_size}",
+        "--candidate-limit", f"nodes={mcts_simulations}", "--baseline", f"commit:{alphabeta_commit}",
+        "--baseline-args", "--rules lishogi", "--baseline-limit", f"nodes={alphabeta_nodes}",
+        "--rules", "lishogi", "--max-ply", str(max_ply), "--concurrency", str(concurrency),
+        "elo", "--pairs", str(pairs),
+    ]
+
+
+def build_alphabeta_resume_command(*, harness, run_dir, target_pairs):
+    return ["compute", str(harness), "match", "run", "--resume", str(run_dir), "--target-pairs", str(target_pairs)]
+
+
+@dataclass(frozen=True)
+class PairScore:
+    pair_number: int
+    opening: dict
+    score: float | None
+
+
+@dataclass(frozen=True)
+class FixedEvalSummary:
+    pairs: tuple[PairScore, ...]
+    attempted_pairs: int
+    valid_pairs: int
+    discarded_pairs: int
+    engine_failures: int
+    score_rate: float
+    held: bool
+    hold_reason: str | None
+
+
+def validate_eval_manifest(path: Path, *, expected_seed=None, expected_mcts_commit=None,
+                           expected_alphabeta_commit=None, expected_net_path=None,
+                           expected_mcts_simulations=800, expected_nn_batch_size=16,
+                           expected_alphabeta_nodes=500, expected_max_ply=4096,
+                           require_identities=False):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("mode"), dict):
+        raise ValueError("invalid fixed evaluation manifest")
+    try:
+        seed = manifest["seed"]
+        if type(seed) is not int or expected_seed is not None and seed != expected_seed:
+            raise ValueError("fixed evaluation seed mismatch")
+        if manifest["rules_source"] != "lishogi" or manifest["max_ply"] != expected_max_ply:
+            raise ValueError("fixed evaluation rules or maximum ply mismatch")
+        for side, commit, nodes in (
+            ("candidate", expected_mcts_commit, expected_mcts_simulations),
+            ("baseline", expected_alphabeta_commit, expected_alphabeta_nodes),
+        ):
+            engine = manifest[side]
+            identity = engine["identity"]
+            if not isinstance(identity, dict) or commit is not None and identity.get("hash") != commit:
+                raise ValueError(f"fixed evaluation {side} identity mismatch")
+            if engine["limit"]["nodes"] != nodes:
+                raise ValueError(f"fixed evaluation {side} node limit mismatch")
+        candidate = manifest["candidate"]
+        options = candidate["options"]
+        if ["NnBatchSize", str(expected_nn_batch_size)] not in options:
+            raise ValueError("fixed evaluation batch size mismatch")
+        if expected_net_path is not None:
+            network = Path(expected_net_path)
+            if ["NnModel", str(network)] not in options:
+                raise ValueError("fixed evaluation network path mismatch")
+            if require_identities and network.is_file():
+                with network.open("rb") as source:
+                    digest = file_digest(source, "sha256").hexdigest()
+                if candidate["network_sha256"] != digest:
+                    raise ValueError("fixed evaluation network SHA-256 mismatch")
+    except (KeyError, TypeError) as error:
+        raise ValueError("invalid fixed evaluation provenance") from error
+
+
+def inspect_fixed_eval(run_dir: Path, *, max_discarded_ratio=0.05, min_score_rate=0.10,
+                       max_score_rate=0.90, expected_seed=None, expected_mcts_commit=None,
+                       expected_alphabeta_commit=None, expected_net_path=None,
+                       expected_mcts_simulations=800, expected_nn_batch_size=16,
+                       expected_alphabeta_nodes=500, expected_max_ply=4096) -> FixedEvalSummary:
+    def read(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    validate_eval_manifest(run_dir / "manifest.json", expected_seed=expected_seed,
+                           expected_mcts_commit=expected_mcts_commit,
+                           expected_alphabeta_commit=expected_alphabeta_commit,
+                           expected_net_path=expected_net_path,
+                           expected_mcts_simulations=expected_mcts_simulations,
+                           expected_nn_batch_size=expected_nn_batch_size,
+                           expected_alphabeta_nodes=expected_alphabeta_nodes,
+                           expected_max_ply=expected_max_ply)
+    summary = read(run_dir / "summary.json")
+    if summary["invocation_active"] is not False:
+        raise ValueError("fixed evaluation invocation is active")
+    pairs = []
+    failures = valid = points = 0
+    for path in sorted((run_dir / "pairs").glob("*.json")):
+        pair = read(path)
+        category = pair["category"]
+        if category is not None:
+            if type(category) is not int or not 0 <= category <= 4:
+                raise ValueError(f"invalid pair category: {path}")
+            valid += 1
+            points += category
+        failures += sum(game["termination"]["kind"] in ("forfeit", "engine_failure")
+                        for game in pair["games"])
+        pairs.append(PairScore(pair["pair_number"], pair["opening"],
+                               None if category is None else category / 4))
+    attempted = len(pairs)
+    discarded = attempted - valid
+    rate = Fraction(points, 4 * valid) if valid else Fraction(0)
+    reason = None
+    if failures:
+        reason = f"{failures} engine failures or forfeits"
+    elif not valid:
+        reason = "no valid pairs"
+    elif Fraction(discarded, attempted) > Fraction(str(max_discarded_ratio)):
+        reason = "discarded pair ratio exceeds limit"
+    elif not Fraction(str(min_score_rate)) <= rate <= Fraction(str(max_score_rate)):
+        reason = "score rate outside evaluation range"
+    return FixedEvalSummary(tuple(pairs), attempted, valid, discarded, failures, float(rate),
+                            reason is not None, reason)
+
+
+@dataclass(frozen=True)
+class BootstrapInterval:
+    pair_count: int
+    mean: float
+    lower: float
+    upper: float
+
+
+@dataclass(frozen=True)
+class PairedBootstrapComparison:
+    valid_both: BootstrapInterval
+    discarded_as_losses: BootstrapInterval
+    discarded_as_wins: BootstrapInterval
+
+    @property
+    def dropped(self):
+        return self.valid_both.upper < 0
+
+
+def paired_bootstrap_vs_control(candidate, control1, *, seed, replicates=10_000):
+    if len(candidate.pairs) != len(control1.pairs):
+        raise ValueError("pair opening or number mismatch")
+    valid, losses, wins = [], [], []
+    for left, right in zip(candidate.pairs, control1.pairs, strict=True):
+        if left.pair_number != right.pair_number or left.opening != right.opening:
+            raise ValueError("pair opening or number mismatch")
+        a, b = left.score, right.score
+        if a is not None and b is not None:
+            valid.append(a - b)
+        if a is not None or b is not None:
+            losses.append((0 if a is None else a) - (0 if b is None else b))
+            wins.append((1 if a is None else a) - (1 if b is None else b))
+
+    if replicates < 1 or not valid:
+        raise ValueError("bootstrap requires valid paired scores and positive replicates")
+
+    def interval(values):
+        rng = random.Random(seed)
+        count = len(values)
+        means = sorted(sum(rng.choices(values, k=count)) / count for _ in range(replicates))
+
+        def quantile(probability):
+            index = probability * (replicates - 1)
+            lower = int(index)
+            return means[lower] + (means[min(lower + 1, replicates - 1)] - means[lower]) * (index - lower)
+
+        return BootstrapInterval(count, sum(values) / count, quantile(0.025), quantile(0.975))
+
+    return PairedBootstrapComparison(interval(valid), interval(losses), interval(wins))
+
+
+def select_top_branches_for_extension(*, control1, control2, candidates: Sequence, limit=2):
+    if control1.held or control2.held:
+        raise ValueError("both controls must pass evaluation")
+    threshold = max(control1.score_rate, control2.score_rate)
+    ranked = sorted((-ev.score_rate, branch_id) for branch_id, ev, ci in candidates
+                    if not ev.held and not ci.dropped and ev.score_rate > threshold)
+    return [branch_id for _, branch_id in ranked[:limit]]
