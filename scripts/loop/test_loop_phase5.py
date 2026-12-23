@@ -1188,6 +1188,184 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertNotIn(("b0001", 400), eval_calls3)
         self.assertTrue(run_ledger3.derive_state().pending_vast_intents)
 
+    def test_start_and_run_training_materialize_missing_source_archive(self):
+        import io
+        import tarfile
+        from contextlib import redirect_stderr
+        from scripts.loop import loop
+        from scripts.loop.test_loop_phase1 import RunnerIntegrationFakeCommandTests, _git
+
+        helper = RunnerIntegrationFakeCommandTests()
+        ws = self.root / "start-archive-ws"
+        repo, _, data_loop, meta = helper._setup_fake_env(ws)
+        for toml_file in (REPO_ROOT / "scripts/loop/kinds").glob("*.toml"):
+            text = toml_file.read_text(encoding="utf-8")
+            if toml_file.name == "training.toml":
+                text = (
+                    text.replace("branch_from = 100", "branch_from = 3")
+                    .replace("cycles_per_branch = 10", "cycles_per_branch = 2")
+                    .replace("replay_buffer_games = 1500000", "replay_buffer_games = 300")
+                )
+                self.assertIn("branch_from = 3", text)
+                self.assertIn("cycles_per_branch = 2", text)
+                self.assertIn("replay_buffer_games = 300", text)
+            (repo / "scripts/loop/kinds" / toml_file.name).write_text(text, encoding="utf-8")
+        _git(repo, "add", "scripts/loop/kinds")
+        _git(repo, "commit", "-m", "chore: add all loop kinds for start test")
+        head = _git(repo, "rev-parse", "HEAD")
+
+        archive_path = self.az / "src" / f"minase-{head}.tar"
+        self.assertFalse(archive_path.exists())
+
+        offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001)
+        old_path = os.environ["PATH"]
+        os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+        try:
+            # CLI rejects symlinked --alphazero-root instead of dereferencing it before validation
+            az_link = ws / "az-link"
+            az_link.symlink_to(self.az)
+            with (
+                mock.patch("scripts.vast.zero.rental.list_offers", return_value=[offer]),
+                redirect_stderr(io.StringIO()),
+            ):
+                rc_sym = loop.main(
+                    [
+                        "start",
+                        "--name",
+                        "r-src-sym",
+                        "--deadline",
+                        "2099-01-01T00:00:00+00:00",
+                        "--workstation-budget-hours",
+                        "40",
+                        "--kind-limit",
+                        "training=20",
+                        "--bench-cpu",
+                        "2",
+                        "--vast-budget-usd",
+                        "60",
+                        "--external-rl3-spent-usd",
+                        "0",
+                        "--session-budget-usd",
+                        "10",
+                        "--notify-cmd",
+                        "/bin/true",
+                        "--alphazero-root",
+                        str(az_link),
+                        "--eval-file",
+                        meta["eval_file"],
+                        "--hachu-bin",
+                        meta["hachu_bin"],
+                        "--repo-root",
+                        str(repo),
+                        "--data-loop-dir",
+                        str(data_loop),
+                        "--clock-python",
+                        meta["clock_python"],
+                        "--sysfs-cpus-path",
+                        meta["sysfs_cpus"],
+                    ]
+                )
+            self.assertEqual(rc_sym, 1)
+            self.assertFalse(archive_path.exists())
+
+            with mock.patch("scripts.vast.zero.rental.list_offers", return_value=[offer]):
+                rc = loop.main(
+                    [
+                        "start",
+                        "--name",
+                        "r-src-tar",
+                        "--deadline",
+                        "2099-01-01T00:00:00+00:00",
+                        "--workstation-budget-hours",
+                        "40",
+                        "--kind-limit",
+                        "training=20",
+                        "--bench-cpu",
+                        "2",
+                        "--vast-budget-usd",
+                        "60",
+                        "--external-rl3-spent-usd",
+                        "0",
+                        "--session-budget-usd",
+                        "10",
+                        "--notify-cmd",
+                        "/bin/true",
+                        "--alphazero-root",
+                        str(self.az),
+                        "--eval-file",
+                        meta["eval_file"],
+                        "--hachu-bin",
+                        meta["hachu_bin"],
+                        "--repo-root",
+                        str(repo),
+                        "--data-loop-dir",
+                        str(data_loop),
+                        "--clock-python",
+                        meta["clock_python"],
+                        "--sysfs-cpus-path",
+                        meta["sysfs_cpus"],
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue(archive_path.is_file())
+            with tarfile.open(archive_path, "r") as tf:
+                self.assertIn("scripts/loop/kinds/training.toml", tf.getnames())
+
+            # Genuine vast_budget_usd=0 start followed by extend --add-vast-budget-usd 60 also materializes archive
+            archive_path.unlink()
+            self.assertEqual(
+                loop.main(
+                    [
+                        "start",
+                        "--name",
+                        "r-src-ext",
+                        "--deadline",
+                        "2099-01-01T00:00:00+00:00",
+                        "--workstation-budget-hours",
+                        "40",
+                        "--kind-limit",
+                        "training=20",
+                        "--bench-cpu",
+                        "2",
+                        "--vast-budget-usd",
+                        "0",
+                        "--external-rl3-spent-usd",
+                        "0",
+                        "--session-budget-usd",
+                        "10",
+                        "--notify-cmd",
+                        "/bin/true",
+                        "--alphazero-root",
+                        str(self.az),
+                        "--eval-file",
+                        meta["eval_file"],
+                        "--hachu-bin",
+                        meta["hachu_bin"],
+                        "--repo-root",
+                        str(repo),
+                        "--data-loop-dir",
+                        str(data_loop),
+                        "--clock-python",
+                        meta["clock_python"],
+                        "--sysfs-cpus-path",
+                        meta["sysfs_cpus"],
+                    ]
+                ),
+                0,
+            )
+            self.assertFalse(archive_path.exists())
+            lr_ext = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-src-ext")
+            lr_ext.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+            lr_ext.extend(add_vast_budget_usd=60.0)
+            with (
+                mock.patch("scripts.vast.zero.rental.list_offers", return_value=[]),
+                mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            ):
+                lr_ext._run_training_kind(lr_ext.kind_defs["training"])
+            self.assertTrue(archive_path.is_file())
+        finally:
+            os.environ["PATH"] = old_path
+
 
 if __name__ == "__main__":
     unittest.main()

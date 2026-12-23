@@ -216,6 +216,12 @@ class LoopRunner:
     @classmethod
     def start(cls, *, repo_root, data_loop_dir, config):
         repo_root, data_loop_dir = repo_root.resolve(), data_loop_dir.resolve()
+        root = config.get("alphazero_root")
+        if root is not None:
+            root = Path(os.path.abspath(root))
+            if root.is_symlink():
+                raise ValueError(f"AlphaZero root is a symbolic link: {root}")
+            config["alphazero_root"] = str(root)
         name = _name(config["name"])
         _deadline(config["deadline"])
         for key in ("workstation_budget_hours", "vast_budget_usd", "external_rl3_spent_usd", "session_budget_usd"):
@@ -246,13 +252,11 @@ class LoopRunner:
             if config["vast_budget_usd"] > 0:
                 training = next((kind for kind in definitions if kind.strategy == kinds.Strategy.TRAINING_BRANCH), None)
                 if training is not None:
-                    root = config.get("alphazero_root")
-                    if not root:
+                    if root is None:
                         raise ValueError("--alphazero-root is required for a positive training vast budget")
-                    root = Path(root).resolve()
-                    config["alphazero_root"] = str(root)
                     settings = training.settings
                     zero_vast.verify_parent_reference(root / settings["base_cycles_dir"], expected_last_cycle=settings["branch_from"])
+                    zero_vast.ensure_source_archive(repo_root=repo_root, alphazero_root=root, commit=commit)
                     estimate = zero_vast.estimate_transfer_bytes(
                         alphazero_root=root, base_cycles_dir=settings["base_cycles_dir"],
                         branch_from=settings["branch_from"], num_cycles=settings["cycles_per_branch"],
@@ -1383,6 +1387,8 @@ class LoopRunner:
                 raise ValueError(f"incomplete fixed evaluation: {path}")
             return result
 
+        zero_vast.verify_parent_reference(root / config["base_cycles_dir"], expected_last_cycle=config["branch_from"])
+        zero_vast.ensure_source_archive(repo_root=self.repo_root, alphazero_root=root, commit=commit)
         coordinator = TrainingBranchCoordinator(
             run_name=self.name, alphazero_root=root, commit=commit, kind=definition,
             run_ledger=self.run_ledger, shared_ledger=self.shared_ledger,

@@ -183,6 +183,7 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
     journal = TransferJournal(journal_path, zero_vast.TransferTracker(**rental["transfer"]))
     journal.save()
     zero_vast.verify_parent_reference(root / kind["base_cycles_dir"], expected_last_cycle=kind["branch_from"])
+    archive = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=root, commit=commit)
     ok, _ = zero_vast.check_auth_and_list_instances()
     if not ok:
         reason = "Vast authentication expired"
@@ -248,7 +249,6 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
                 raise TimeoutError("Vast branch passed its deadline")
             return seconds
 
-        archive = root / "src" / f"minase-{commit}.tar"
         runtime = root / "src" / zero_vast.ORT_ARCHIVE
         remote.shell("mkdir -p /workspace")
         remote.upload([archive, runtime, SCRIPT_DIR / "vast-setup.sh", SCRIPT_DIR / "check_outputs.py"],

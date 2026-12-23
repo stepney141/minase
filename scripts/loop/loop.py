@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -64,7 +65,7 @@ def main(argv=None):
                 limits[kind] = runner.ledger._amount(float(hours))
             args["kind_limits"] = limits
             if args["alphazero_root"] is not None:
-                args["alphazero_root"] = str(args["alphazero_root"].resolve())
+                args["alphazero_root"] = os.path.abspath(args["alphazero_root"])
             args["eval_file"] = str(args["eval_file"].resolve())
             runner.LoopRunner.start(repo_root=repo, data_loop_dir=data, config=args)
         else:

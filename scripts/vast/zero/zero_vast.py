@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 
 from ..common import common
@@ -155,6 +156,47 @@ def _size(path):
         raise ValueError(f"missing regular file: {path}")
     with path.open("rb") as source:
         return os.fstat(source.fileno()).st_size
+
+
+def ensure_source_archive(*, repo_root: Path, alphazero_root: Path, commit: str) -> Path:
+    """Reuse a nonempty regular archive or atomically publish a complete tar from Git."""
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"invalid source commit: {commit!r}")
+    if alphazero_root.is_symlink() or not alphazero_root.is_dir():
+        raise ValueError(f"missing regular AlphaZero directory: {alphazero_root}")
+    src_dir = alphazero_root / "src"
+    if src_dir.is_symlink():
+        raise ValueError(f"source directory is a symbolic link: {src_dir}")
+    try:
+        src_dir.mkdir(exist_ok=True)
+    except FileExistsError as error:
+        raise ValueError(f"source directory is not a directory: {src_dir}") from error
+
+    archive = src_dir / f"minase-{commit}.tar"
+    if archive.is_symlink() or archive.exists():
+        if _size(archive) <= 0:
+            raise ValueError(f"empty source archive: {archive}")
+        return archive
+
+    fd, name = tempfile.mkstemp(dir=src_dir, prefix=f".minase-{commit}-")
+    temporary = Path(name)
+    try:
+        os.close(fd)
+        os.chmod(temporary, 0o644)
+        subprocess.run(
+            ["git", "-C", str(repo_root), "archive", "--format=tar", "-o",
+             str(temporary.absolute()), f"{commit}^{{commit}}"],
+            timeout=600, capture_output=True, check=True,
+        )
+        if _size(temporary) <= 0:
+            raise ValueError(f"empty source archive for commit: {commit}")
+        temporary.replace(archive)
+    except subprocess.SubprocessError as error:
+        stderr = error.stderr.decode(errors="replace").strip() if error.stderr else ""
+        raise ValueError(f"git archive failed for {commit}: {error}\n{stderr}".rstrip()) from error
+    finally:
+        temporary.unlink(missing_ok=True)
+    return archive
 
 
 def replay_upload_files(base, branch_from, replay_buffer_games):

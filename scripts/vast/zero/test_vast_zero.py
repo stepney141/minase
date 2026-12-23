@@ -858,6 +858,106 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             # Base exists() was called twice (before wait and after exit 0), NOT during "running"!
             self.assertEqual(len(exists_queries), 2)
 
+    def test_ensure_source_archive_materializes_tar_from_git_and_rejects_bad_inputs(self):
+        import subprocess
+        import tarfile
+
+        with tempfile.TemporaryDirectory(prefix="minase-src-archive-") as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            git_env = {
+                **os.environ,
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(
+                ["git", "-C", str(repo), "init", "-b", "master"],
+                check=True,
+                capture_output=True,
+                env=git_env,
+            )
+            (repo / "README.txt").write_text("hello source archive\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "-C", str(repo), "add", "README.txt"],
+                check=True,
+                capture_output=True,
+                env=git_env,
+            )
+            subprocess.run(
+                ["git", "-C", str(repo), "commit", "-m", "chore: init"],
+                check=True,
+                capture_output=True,
+                env=git_env,
+            )
+            head = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=git_env,
+            ).stdout.strip()
+
+            az = root / "az"
+            az.mkdir()
+            expected_path = az / "src" / f"minase-{head}.tar"
+            self.assertFalse(expected_path.exists())
+
+            created = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=head)
+            self.assertEqual(created, expected_path)
+            self.assertTrue(expected_path.is_file())
+            with tarfile.open(expected_path, "r") as tf:
+                self.assertIn("README.txt", tf.getnames())
+                self.assertEqual(tf.extractfile("README.txt").read(), b"hello source archive\n")
+
+            # Idempotent second call reuses existing archive without rewriting its bytes
+            expected_path.write_bytes(b"sentinel-existing-archive")
+            again = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=head)
+            self.assertEqual(again, expected_path)
+            self.assertEqual(expected_path.read_bytes(), b"sentinel-existing-archive")
+
+            # Invalid commit strings, missing commits, empty archives, and symlinks fail fast with ValueError
+            uppercase_head = head.upper() if any(ch in head for ch in "abcdef") else "A" * 40
+            for bad_commit in ("HEAD", "../etc/passwd", head[:39], uppercase_head):
+                with self.subTest(bad_commit=bad_commit):
+                    with self.assertRaises(ValueError):
+                        zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=bad_commit)
+            missing_commit = "f" * 40
+            with self.assertRaises(ValueError):
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=missing_commit)
+            self.assertFalse((az / "src" / f"minase-{missing_commit}.tar").exists())
+            self.assertEqual(list((az / "src").glob(".minase-*")), [])
+
+            empty_commit = "e" * 40
+            (az / "src" / f"minase-{empty_commit}.tar").write_bytes(b"")
+            with self.assertRaises(ValueError):
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=empty_commit)
+
+            sym_commit = "d" * 40
+            (az / "src" / f"minase-{sym_commit}.tar").symlink_to(expected_path)
+            with self.assertRaises(ValueError):
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=sym_commit)
+
+            dangling_commit = "c" * 40
+            (az / "src" / f"minase-{dangling_commit}.tar").symlink_to(az / "src" / "does-not-exist.tar")
+            with self.assertRaises(ValueError):
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=dangling_commit)
+
+            az_symlink = root / "az-link"
+            az_symlink.symlink_to(az)
+            with self.assertRaises(ValueError):
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az_symlink, commit=head)
+
+            az_bad_src = root / "az-bad-src"
+            az_bad_src.mkdir()
+            (az_bad_src / "src").symlink_to(az / "src")
+            with self.assertRaises(ValueError):
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az_bad_src, commit=head)
+
 
 if __name__ == "__main__":
     unittest.main()
