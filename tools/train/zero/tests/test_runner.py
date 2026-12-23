@@ -289,7 +289,9 @@ class RunnerCase(unittest.TestCase):
             deadline=NOW + timedelta(hours=8), cycle_minutes=40, cycle_cu=2,
             start_position="initial", generation_seed_offset=0,
             target_positions=1000, chunks=2, simulations=32, threads_per_gpu=6, games_per_thread=4,
-            replay_buffer_games=1000, batch_size=256, lr=0.01, momentum=0.9, weight_decay=0.0001,
+            replay_buffer_games=1000, batch_size=256, micro_batch_size=256,
+            lr=0.01, lr_schedule="constant", sample_multiplier=1,
+            momentum=0.9, weight_decay=0.0001, weight_decay_targets="all",
             clip_grad_norm=10, value_lambda=0.333, precision="bf16", checkpoint_steps=200,
             train_seed_base=123, minase=self.directory / "minase", poll_seconds=60,
             cycle1_reference_summary=self.reference,
@@ -331,14 +333,17 @@ else:
                 "--first-cycle", "1", "--last-cycle", "3", "--deadline", "2026-10-29T12:00:00+09:00",
                 "--cycle-minutes", "40", "--cycle-cu", "2", "--target-positions", "1000000",
                 "--chunks", "20", "--simulations", "32", "--threads-per-gpu", "6", "--games-per-thread", "4",
-                "--replay-buffer-games", "1500000", "--batch-size", "256", "--lr", "0.01",
+                "--replay-buffer-games", "1500000", "--batch-size", "256", "--micro-batch-size", "256",
+                "--lr", "0.01", "--lr-schedule", "constant", "--sample-multiplier", "1",
                 "--momentum", "0.9", "--nn-cp-per-logit", "850.5",
-                "--weight-decay", "0.0001", "--clip-grad-norm", "10", "--value-lambda", "0.333",
+                "--weight-decay", "0.0001", "--weight-decay-targets", "all",
+                "--clip-grad-norm", "10", "--value-lambda", "0.333",
                 "--precision", "bf16", "--checkpoint-steps", "200", "--train-seed-base", "123",
                 "--minase", str(self.options.minase), "--poll-seconds", "60",
                 "--cycle1-reference-summary", str(self.reference)]
 
     def execute(self, options):
+        self._active_options = options
         Runner(options, self.remote).run()
 
 
@@ -983,10 +988,13 @@ class ResumeTests(RunnerCase):
             "torchrun", "--standalone", "--nproc-per-node", "1", "-m", "minase_zero", "train", "--init", "cycles/cycle-0002/train/checkpoint.pt",
             "--data-list", "cycles/cycle-0003/train-data.json", "--latest-data", *latest,
             "--out-dir", "cycles/cycle-0003/train", "--samples", "latest", "--cycle", "3", "--seed", "126",
-            "--batch-size", "256", "--lr", "0.01", "--momentum", "0.9", "--weight-decay", "0.0001",
+            "--batch-size", "256", "--micro-batch-size", "256",
+            "--lr", "0.01", "--lr-schedule", "constant",
+            "--sample-multiplier", "1",
+            "--momentum", "0.9", "--weight-decay", "0.0001", "--weight-decay-targets", "all",
             "--clip-grad-norm", "10", "--value-lambda", "0.333", "--precision", "bf16",
             "--checkpoint-steps", "200",
-            "--micro-batch-size", "256", "--device", "cuda", "--replay-threads", "12",
+            "--device", "cuda", "--replay-threads", "12",
             "--trainer-commit", TRAINER_COMMIT,
         ])
         first_files = ["cycles/cycle-0001/selfplay/chunk-00000.mnsd"]
@@ -1813,8 +1821,22 @@ class CycleTests(RunnerCase):
         model = f"network {cycle}".encode()
         write(root / stem / "checkpoint.pt", f"checkpoint {cycle}".encode())
         write(root / stem / "model.onnx", model)
-        write_json(root / stem / "summary.json",
-                   {"cycle": cycle, "lr": lr, "network_sha256": hashlib.sha256(model).hexdigest()})
+        write_json(
+            root / stem / "summary.json",
+            {
+                "cycle": cycle,
+                "lr": lr,
+                "config": {
+                    "batch_size": self.options.batch_size,
+                    "micro_batch_size": self.options.micro_batch_size,
+                    "lr": lr,
+                    "lr_schedule": self.options.lr_schedule,
+                    "sample_multiplier": self.options.sample_multiplier,
+                    "weight_decay_targets": self.options.weight_decay_targets,
+                },
+                "network_sha256": hashlib.sha256(model).hexdigest(),
+            },
+        )
         write(root / (stem + ".log"), b"saved training log\n")
         return stem
 
@@ -2022,8 +2044,9 @@ class CycleTests(RunnerCase):
             return complete(stem, body)
 
         self.remote.on_start = interrupt_training
+        colab_options = replace(self.options, micro_batch_size=64)
         with self.assertRaises(RuntimeError):
-            self.runner.run()
+            self.execute(colab_options)
         ledger = (self.root / "seed-ledger.jsonl").read_bytes()
         shutil.rmtree(self.remote_root)
         self.remote_root.mkdir()
@@ -2031,7 +2054,7 @@ class CycleTests(RunnerCase):
         self.remote.hardware.update(gpu_count=4, cpus_available=18)
         self.remote.on_start = self.complete_job
         # 生成済みなので、新しい機械で生成する場合のCPU上限は検査しない。
-        options = replace(self.options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
+        options = replace(colab_options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
                           threads_per_gpu=10)
         self.execute(options)
         self.assertEqual([Path(item[0]).name for item in self.remote.starts], ["train", "check"])
@@ -2230,6 +2253,25 @@ if engine:
             if "--latest-data" in command:
                 summary["latest_data"] = command[command.index("--latest-data") + 1:command.index("--out-dir")]
                 summary["provenance"]["trainer_commit"] = command[command.index("--trainer-commit") + 1]
+                value = lambda flag: command[command.index(flag) + 1]
+                summary["config"] = {
+                    "batch_size": int(value("--batch-size")),
+                    "micro_batch_size": int(value("--micro-batch-size")),
+                    "lr": float(value("--lr")),
+                    "lr_schedule": value("--lr-schedule"),
+                    "sample_multiplier": int(value("--sample-multiplier")),
+                    "weight_decay_targets": value("--weight-decay-targets"),
+                }
+            else:
+                active = getattr(self, "_active_options", self.options)
+                summary["config"] = {
+                    "batch_size": active.batch_size,
+                    "micro_batch_size": active.micro_batch_size,
+                    "lr": float(command[command.index("--lr") + 1]),
+                    "lr_schedule": active.lr_schedule,
+                    "sample_multiplier": active.sample_multiplier,
+                    "weight_decay_targets": active.weight_decay_targets,
+                }
             write_json(self.remote_root / stem / "summary.json", summary)
         else:
             raise AssertionError(body)

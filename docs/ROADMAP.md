@@ -178,7 +178,7 @@
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
 | 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/archived/direct-screlu-search-coefficients.md](plans/archived/direct-screlu-search-coefficients.md) | 完了（採用） | 2026年12月15日 |
 | 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
-| minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
+| minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 進行中 | |
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
 | 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/archived/mate-search-defence-graphs.md](plans/archived/mate-search-defence-graphs.md) | 完了（一部不採用） | 2026年12月20日 |
 | 反復規則R1で2回目と3回目の同一局面を勝ちと見込んだ手の応手を探索する | [plans/archived/r1-root-return.md](plans/archived/r1-root-return.md) | 完了（不採用） | 2026年12月17日 |
@@ -304,7 +304,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 
 ### 開発の進め方
 
-- [minaseを無人で改善するループ](plans/unattended-improvement-loop.md)は2026年12月15日に起案した計画であり、利用者の承認と着手の指示を待っている。エージェントがminaseの改良案を自分で考えて実装し、新しいプログラムが測定、採否の判定、および記録を受け持つ仕組み（ループ）を作り、期限と予算で区切った最初の1回を走らせるまでを扱う。ループは設計書を1本ずつ進める流れの外に置く恒久の仕組みであり、改善の種類ごとの違い（変更してよいパス、選別、採用の関門）を定義のファイルに書いて、対象を足せるようにする。最初の版は、αβ探索の棋力、速度、挙動を変えない整理、およびAlphaZero型探索の学習系列の4つの種別を持ち、学習系列では時間単位で借りるGPUつきの計算機を使う。計算機を借りる金額の枠は開始時に利用者が渡し、[3回目の強化学習の設計書](plans/alphazero-rl-3.md)の費用の上限100米ドルを、3回目の強化学習とループで共有する。実行のたびの振り返りと記録は、新しく足す`docs/loop/`に残し、振り返りから起こす観点や定義の変更の適用と、`master`へのマージは、利用者が決める。既存の[手引き](guides/sprt.md)が定める採否の規則は変えない。着手の前提になる未完了の計画はない。
+- [minaseを無人で改善するループ](plans/unattended-improvement-loop.md)は進行中である。エージェントがminaseの改良案を自分で考えて実装し、専用の実行器が測定、採否の判定、および記録を受け持つ仕組み（ループ）を作って、期限と予算で区切った最初の1回を走らせるまでを扱う。ループは設計書を1本ずつ進める流れの外に置く恒久の仕組みであり、改善の種類ごとの違い（変更してよいパス、選別、採用の関門）を定義のファイルに書いて対象を足せるようにする。最初の版は、αβ探索の棋力、速度、挙動を変えない整理、およびAlphaZero型探索の学習系列の4つの種別を持ち、学習系列では時間単位で借りるGPUつきの計算機（借用機）を使う。借用機の金額の枠は開始時に利用者が渡し、[3回目の強化学習の設計書](plans/alphazero-rl-3.md)が定める費用の上限100米ドルを同計画とループで共有する。実行ごとの結果のまとめ（振り返り）と測定記録は`docs/loop/`に残し、振り返りから起こす着眼点や種別定義の変更案の適用と、`master`へのマージは利用者が決める。既存の[手引き](guides/sprt.md)が定める採否の規則は変えない。2026年12月15日に起案し、2026年12月23日に着手して、2026年12月24日までに実行器と規約を整備するフェーズ1からフェーズ7までの実装と、手元の作業機で行う通しの確認6項目を終えた（[測定記録](measurements/unattended-improvement-loop/unattended-improvement-loop-local-verification.md)）。残る借用機での1サイクルの通しの確認と最初のループの実行は、利用者の承認を得て始める。前提になる未完了の計画はない。
 
 ### 前提の見直しが要る計画
 

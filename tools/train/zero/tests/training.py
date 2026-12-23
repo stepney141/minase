@@ -70,9 +70,14 @@ def short_replay(root: Path, *, extra_validation: bool = False) -> tuple[Path, P
     return older, latest
 
 
-def short_arguments(initial: Path, out: Path, paths, *, samples="latest", micro_batch_size=2, checkpoint_steps=1):
+def short_arguments(
+    initial: Path, out: Path, paths, *, samples="latest", sample_multiplier=1,
+    lr_schedule="constant", weight_decay_targets="all", micro_batch_size=2, checkpoint_steps=1,
+):
     return train_arguments(initial, out, paths=paths, latest=paths[-1:], batch_size=4,
-                           micro_batch_size=micro_batch_size, checkpoint_steps=checkpoint_steps, samples=samples)
+                           micro_batch_size=micro_batch_size, checkpoint_steps=checkpoint_steps, samples=samples,
+                           sample_multiplier=sample_multiplier, lr_schedule=lr_schedule,
+                           weight_decay_targets=weight_decay_targets)
 
 
 def train_config(arguments):
@@ -109,7 +114,8 @@ def saved_cycle(out: Path, paths: tuple[Path, ...], *, completed_steps: int, wor
     batch_size = config["batch_size"]
     total_steps = len(selected) // batch_size
     positions_seen = batch_size * completed_steps
-    sampling = {"latest_data": config["latest_data"], "samples": "latest", "sample_count": len(selected),
+    sampling = {"latest_data": config["latest_data"], "samples": "latest",
+                "sample_multiplier": config["sample_multiplier"], "sample_count": len(selected),
                 "replay_buffer_training_count": sum(training for _, training, _ in file_counts),
                 "file_training_counts": [training for _, training, _ in file_counts],
                 "sample_sha256": hashlib.sha256(struct.pack(f"<{len(selected)}q", *selected)).hexdigest()}

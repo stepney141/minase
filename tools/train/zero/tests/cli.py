@@ -109,7 +109,8 @@ def init_arguments(out: Path, seed: int) -> list[str]:
 
 def train_arguments(
     initial: Path, out: Path, *, paths=("fixtures/zero-selfplay-small.mnsd",), latest=None,
-    batch_size=16, micro_batch_size=4, checkpoint_steps=4, samples="latest", seed=42,
+    batch_size=16, micro_batch_size=4, checkpoint_steps=4, samples="latest",
+    sample_multiplier=1, lr_schedule="constant", weight_decay_targets="all", seed=42,
 ) -> list[str]:
     """設計書の再開試験で使う1サイクル分の設定を返す。"""
     data_list = out.with_name(out.name + "-data.json")
@@ -120,7 +121,9 @@ def train_arguments(
         "--latest-data", *map(str, paths if latest is None else latest),
         "--out-dir", str(out), "--cycle", "1", "--seed", str(seed), "--batch-size", str(batch_size),
         "--micro-batch-size", str(micro_batch_size), "--replay-threads", "1", "--samples", str(samples),
-        "--lr", "0.01", "--momentum", "0.9", "--weight-decay", "0.0001",
+        "--sample-multiplier", str(sample_multiplier),
+        "--lr", "0.01", "--lr-schedule", str(lr_schedule),
+        "--momentum", "0.9", "--weight-decay", "0.0001", "--weight-decay-targets", str(weight_decay_targets),
         "--clip-grad-norm", "10", "--value-lambda", "0.333", "--precision", "fp32",
         "--checkpoint-steps", str(checkpoint_steps), "--device", "cpu", "--trainer-commit", COMMIT,
     ]

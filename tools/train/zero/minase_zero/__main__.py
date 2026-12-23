@@ -8,9 +8,10 @@
 - train（新しいサイクル）：--init（すべての更新を終えたチェックポイント）、--data-list（リプレイバッファの
   MNSDファイルの列を保存したUTF-8のJSON配列のファイル）、
   --latest-data（最新サイクルのファイルの列で、読み込んだ配列の末尾と一致する）、
-  --samples（latestなら最新サイクルの訓練局面数、正の整数ならその数を抽出する）、
+  --samples（latestなら最新サイクルの訓練局面数に倍率を掛けた数、正の整数ならその数を抽出する）、
   --out-dir（存在しないか空）、--cycle、--seed、--batch-size（全体のバッチ）、--micro-batch-size、--lr、
-  --momentum、--weight-decay、--clip-grad-norm、--value-lambda、--precision（bf16かfp32）、
+  --lr-schedule（constantかcosine）、--sample-multiplier（抽出数の倍率）、
+  --momentum、--weight-decay、--weight-decay-targets（allかweights）、--clip-grad-norm、--value-lambda、--precision（bf16かfp32）、
   --checkpoint-steps、--device（cudaかcpu）、--replay-threads、--trainer-commit（40桁の16進数字）。
 - train --resume <出力先> --device --replay-threads --lr：学習率を保存値と照合し、チェックポイントの設定で学習を続ける。
 - export-onnx：--checkpointからONNXだけを--outへ書き出す。
@@ -23,7 +24,8 @@
   --threads-per-gpuでGPUあたりの生成スレッド数、--replay-buffer-gamesでリプレイバッファの対局数の上限を指定する。
   --generation-commitと--trainer-commitで生成と学習のコミットを指定する。
   過去の集計から投了の閾値を毎サイクル計算し、--start-positionはinitialかshuffled-setupを指定する。
-  基準の学習率は--lrで与え、サイクルの中では一定とする。引数と再開の契約はrunner.pyにある。
+  --lr-schedule、--sample-multiplier、--weight-decay-targets、--micro-batch-sizeは必須とする。
+  引数と再開の契約はrunner.pyにある。
 
 引数の誤りと実行時の条件違反は、標準エラーの1行と終了コード1で報告する。
 出力先と学習の契約はtrain.pyのdocstringにある。
@@ -81,6 +83,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         train.add_argument("--data-list", type=Path, required=True)
         train.add_argument("--latest-data", nargs="+", required=True)
         train.add_argument("--samples", type=_samples, required=True)
+        train.add_argument("--lr-schedule", choices=("constant", "cosine"), required=True)
+        train.add_argument("--sample-multiplier", type=int, required=True)
+        train.add_argument("--weight-decay-targets", choices=("all", "weights"), required=True)
         train.add_argument("--out-dir", type=Path, required=True)
         for name in ("cycle", "seed", "batch-size", "micro-batch-size", "checkpoint-steps"):
             train.add_argument(f"--{name}", type=int, required=True)

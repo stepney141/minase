@@ -1,0 +1,20 @@
+name = "cleanup"
+order = 3
+strategy = "stacked_review"
+commit_types = ["refactor"]
+allowed_paths = [
+    "crates/minase/src/search/alphabeta/",
+    "crates/minase/src/search/params.rs",
+    "crates/minase-core/src/movegen/",
+    "crates/minase-core/src/attacks/",
+    "crates/minase-core/src/board/",
+    "crates/minase-core/src/piece/",
+    "crates/minase-core/src/position/",
+]
+excluded_paths = ["crates/minase/src/search/alphabeta/time.rs"]
+forbid_time_params_in = ["crates/minase/src/search/params.rs"]
+
+bench_rounds = 5
+max_parent_nps_width = 0.01
+min_baseline_nps_ratio = 0.99
+max_kept_commits = 5

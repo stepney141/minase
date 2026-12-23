@@ -67,8 +67,8 @@ def build_worktree(root):
     return root / "target" / "release" / "minase"
 
 
-def run_bench(binary, depth, threads, repetitions, eval_file):
-    return run_alpha_bench(binary, depth, threads, repetitions, eval_file)
+def run_bench(binary, depth, threads, repetitions, eval_file, *, cpu=None):
+    return run_alpha_bench(binary, depth, threads, repetitions, eval_file, cpu=cpu)
 
 
 def bench_output(output):
@@ -111,10 +111,10 @@ def parse_median(output):
     raise SystemExit("bench output contains no median line")
 
 
-def positions_of(binary, depth, threads, eval_file, cache_file=None):
+def positions_of(binary, depth, threads, eval_file, cache_file=None, *, cpu=None):
     if cache_file is not None and cache_file.exists():
         return parse_positions(bench_output(cache_file.read_text()))
-    output = run_bench(binary, depth, threads, 1, eval_file)
+    output = run_bench(binary, depth, threads, 1, eval_file, cpu=cpu)
     positions = parse_positions(bench_output(output))
     if cache_file is not None:
         cache_file.write_text(output)
@@ -143,12 +143,13 @@ def ratio(numerator, denominator):
     return numerator / denominator
 
 
-def measure_rounds(binaries, depth, threads, repetitions, rounds, eval_file):
+def measure_rounds(binaries, depth, threads, repetitions, rounds, eval_file, *, cpu=None):
     """全バイナリを交互に`rounds`回測り、ラベルごとの回別中央値を返す。"""
     samples = {label: [] for label in binaries}
     for _ in range(rounds):
         for label, binary in binaries.items():
-            output = run_bench(binary, depth, threads, repetitions, eval_file)
+            output = run_bench(binary, depth, threads, repetitions, eval_file,
+                               cpu=cpu)
             samples[label].append(parse_median(bench_output(output)))
     return samples
 
@@ -190,7 +191,10 @@ def main():
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--json", type=Path, help="結果をJSONで保存するパス")
     parser.add_argument("--eval-file", type=lambda value: Path(value).resolve(), required=True)
+    parser.add_argument("--cpu", type=int)
     arguments = parser.parse_args()
+    if arguments.cpu is not None and arguments.cpu < 0:
+        parser.error("--cpu must be a nonnegative integer")
     with arguments.eval_file.open("rb") as stream:
         network_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -212,17 +216,10 @@ def main():
         / f"bench-depth{arguments.depth}-threads{arguments.threads}-{network_sha256}.txt"
     )
     reference_positions = positions_of(
-        binaries["reference"], arguments.depth, arguments.threads, arguments.eval_file, reference_cache
+        binaries["reference"], arguments.depth, arguments.threads, arguments.eval_file, reference_cache, cpu=arguments.cpu
     )
-    candidate_positions = positions_of(binaries["candidate"], arguments.depth, arguments.threads, arguments.eval_file)
+    candidate_positions = positions_of(binaries["candidate"], arguments.depth, arguments.threads, arguments.eval_file, cpu=arguments.cpu)
     mismatches = compare_positions(reference_positions, candidate_positions)
-
-    samples = measure_rounds(
-        binaries, arguments.depth, arguments.threads, arguments.repetitions, arguments.rounds, arguments.eval_file
-    )
-    speed = summarize(samples)
-    parent_width = speed["parent"]["nps_width"]
-    candidate_increment = comparison(speed, "parent")["nps"] - 1.0
 
     result = {
         "reference_commit": commits["reference"],
@@ -234,14 +231,6 @@ def main():
         "rounds": arguments.rounds,
         "mismatches": mismatches,
         "positions": candidate_positions,
-        "rounds_by_label": samples,
-        "speed": speed,
-        "candidate_vs_baseline": comparison(speed, "baseline"),
-        "candidate_vs_reference": comparison(speed, "reference"),
-        "candidate_vs_parent": comparison(speed, "parent"),
-        "parent_nps_width": parent_width,
-        "candidate_nps_increment_vs_parent": candidate_increment,
-        "increment_exceeds_parent_width": candidate_increment > parent_width,
     }
 
     if mismatches:
@@ -252,11 +241,32 @@ def main():
             print(
                 f"  {item['position']} {item['field']}: reference={item['reference']} candidate={item['candidate']}"
             )
-    else:
-        print(
-            f"MATCH: {len(candidate_positions)} positions agree with reference {commits['reference'][:7]}"
-            " in depth, nodes, best move, and score"
-        )
+        if arguments.json is not None:
+            arguments.json.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+        return 1
+
+    print(
+        f"MATCH: {len(candidate_positions)} positions agree with reference {commits['reference'][:7]}"
+        " in depth, nodes, best move, and score"
+    )
+    samples = measure_rounds(
+        binaries, arguments.depth, arguments.threads, arguments.repetitions, arguments.rounds, arguments.eval_file,
+        cpu=arguments.cpu,
+    )
+    speed = summarize(samples)
+    parent_width = speed["parent"]["nps_width"]
+    candidate_increment = (speed["candidate"]["nps"] - speed["parent"]["nps"]) / speed["parent"]["nps"]
+
+    result.update({
+        "rounds_by_label": samples,
+        "speed": speed,
+        "candidate_vs_baseline": comparison(speed, "baseline"),
+        "candidate_vs_reference": comparison(speed, "reference"),
+        "candidate_vs_parent": comparison(speed, "parent"),
+        "parent_nps_width": parent_width,
+        "candidate_nps_increment_vs_parent": candidate_increment,
+        "increment_exceeds_parent_width": candidate_increment > parent_width,
+    })
     for label in LABELS:
         item = speed[label]
         rounds_text = ", ".join(f"{round_item['nps']}" for round_item in samples[label])
@@ -276,7 +286,7 @@ def main():
     )
     if arguments.json is not None:
         arguments.json.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    return 1 if mismatches else 0
+    return 0
 
 
 if __name__ == "__main__":

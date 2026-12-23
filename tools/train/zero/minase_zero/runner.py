@@ -20,9 +20,10 @@ cgroupに上限がなければCはcpusetのCPU数とし、v2とv1のどちらの
 生成器には--threads-per-gpuにNを掛けた--threadsと、--devices Nを渡し、スレッドの総数がCを超えれば起動しない。
 学習器はtorchrun --standalone --nproc-per-node Nで起動し、--replay-threadsにfloor(C/N)を渡す。
 CがNより小さければ学習を起動しない。
-新しいサイクルでは--batch-sizeを全体のバッチとして渡し、--micro-batch-sizeは256に固定する。
-再開では--resume、--device cuda、--replay-threads、--lrを学習器へ渡し、学習率をチェックポイントの値と照合する。
-ミクロバッチはチェックポイントから読む。
+新しいサイクルの自己対局を生成する前に、batch_sizeをmicro_batch_sizeで割った値がgpu_countの倍数であることを確かめる。
+新しい学習には--batch-size、--micro-batch-size、--lr-schedule、--sample-multiplier、--weight-decay-targetsを渡す。
+再開では--resume、--device cuda、--replay-threads、--lrを渡し、学習器は上の5つの設定をチェックポイントから読んで、--lrを保存値と照合する。
+Runner.trainingはsummary.jsonのlrと、config内のbatch_size、micro_batch_size、lr_schedule、sample_multiplier、weight_decay_targetsをOptionsの値と照合する。
 出力の照合はGPU 0で行う。
 サイクルのmachineにはkind、gpu、gpu_memory_mib、gpu_count、cpu、nproc、cpus_availableを記録し、vastではvast_instanceも残す。
 生成の記録にはthreadsの総数、threads_per_gpu、devicesを残す。
@@ -151,9 +152,6 @@ from typing import BinaryIO
 from . import rl
 
 
-MICRO_BATCH_SIZE = 256
-
-
 class RemotePaths:
     """機械の種類から作業場所と実行ファイルの配置を導く。"""
 
@@ -195,9 +193,13 @@ class Options:
     games_per_thread: int
     replay_buffer_games: int
     batch_size: int
+    micro_batch_size: int
     lr: float
+    lr_schedule: str
+    sample_multiplier: int
     momentum: float
     weight_decay: float
+    weight_decay_targets: str
     clip_grad_norm: float
     value_lambda: float
     precision: str
@@ -236,9 +238,15 @@ class Options:
                 raise ValueError(f"{name} must be 40 hexadecimal digits")
         for name in ("first_cycle", "last_cycle", "target_positions", "chunks", "simulations",
                      "threads_per_gpu", "games_per_thread", "replay_buffer_games",
-                     "batch_size", "checkpoint_steps"):
+                     "batch_size", "micro_batch_size", "sample_multiplier", "checkpoint_steps"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        if self.batch_size % self.micro_batch_size:
+            raise ValueError("batch_size must be a multiple of micro_batch_size")
+        if self.lr_schedule not in ("constant", "cosine"):
+            raise ValueError("lr_schedule must be constant or cosine")
+        if self.weight_decay_targets not in ("all", "weights"):
+            raise ValueError("weight_decay_targets must be all or weights")
         if self.start_position not in ("shuffled-setup", "initial"):
             raise ValueError("start_position must be shuffled-setup or initial")
         if type(self.generation_seed_offset) is not int or not 0 <= self.generation_seed_offset < 10**9:
@@ -287,12 +295,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--deadline", type=datetime.fromisoformat, required=True)
     for name in ("first-cycle", "last-cycle", "target-positions", "chunks", "simulations", "threads-per-gpu",
                  "games-per-thread", "replay-buffer-games", "batch-size", "checkpoint-steps",
-                 "train-seed-base", "branch-from", "generation-seed-offset"):
+                 "train-seed-base", "branch-from", "generation-seed-offset", "micro-batch-size", "sample-multiplier"):
         parser.add_argument(f"--{name}", type=int, required=True)
     for name in ("nn-cp-per-logit", "cycle-minutes", "lr", "momentum", "weight-decay", "clip-grad-norm",
                  "value-lambda", "poll-seconds"):
         parser.add_argument(f"--{name}", type=float, required=True)
     parser.add_argument("--start-position", choices=("shuffled-setup", "initial"), required=True)
+    parser.add_argument("--lr-schedule", choices=("constant", "cosine"), required=True)
+    parser.add_argument("--weight-decay-targets", choices=("all", "weights"), required=True)
     parser.add_argument("--precision", choices=("bf16", "fp32"), required=True)
     parser.add_argument("--cycle1-reference-summary", type=Path)
 
@@ -1056,6 +1066,8 @@ class Runner:
         if (self.root / checkpoint).exists():
             send(self.remote, self.root, [checkpoint])
             return [*trainer, "--resume", out, *runtime, "--lr", str(self.options.lr)]
+        if (self.options.batch_size // self.options.micro_batch_size) % devices:
+            raise ValueError("microbatch count K must be a multiple of gpu_count")
         initial = (self.options.cycle_path(0) + "/checkpoint.pt" if cycle == 1 else
                    self.options.cycle_path(cycle - 1) + "/train/checkpoint.pt")
         data_list = self.options.cycle_path(cycle) + "/train-data.json"
@@ -1069,11 +1081,11 @@ class Runner:
         command = [*trainer, "--init", initial, "--data-list", data_list,
                    "--latest-data", *latest_files, "--out-dir", out,
                    "--samples", "latest", "--cycle", str(cycle), "--seed", str(self.options.train_seed_base + cycle)]
-        for name in ("batch_size", "lr", "momentum", "weight_decay", "clip_grad_norm",
+        for name in ("batch_size", "micro_batch_size", "lr", "lr_schedule", "sample_multiplier",
+                     "momentum", "weight_decay", "weight_decay_targets", "clip_grad_norm",
                      "value_lambda", "precision", "checkpoint_steps"):
             command.extend(["--" + name.replace("_", "-"), str(getattr(self.options, name))])
-        return [*command, "--micro-batch-size", str(MICRO_BATCH_SIZE), *runtime,
-                "--trainer-commit", self.options.trainer_commit]
+        return [*command, *runtime, "--trainer-commit", self.options.trainer_commit]
 
     def training(self, cycle: int, files: list[str], latest_files: list[str]) -> tuple[dict, float]:
         out = self.options.cycle_path(cycle) + "/train"
@@ -1110,17 +1122,29 @@ class Runner:
                 with Trace.span(self.remote.trace, "local", "training-network-sha256"):
                     if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
                         raise ValueError(f"training summary does not match cycle or network: {out}")
+                self._validate_training_summary_settings(summary, out)
                 _write(local_summary, (staging / out / "summary.json").read_bytes())
         self._begin(out)
         summary = read_json(local_summary)
         with Trace.span(self.remote.trace, "local", "training-network-sha256"):
             if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
                 raise ValueError(f"training summary does not match cycle or network: {out}")
+        self._validate_training_summary_settings(summary, out)
+        return summary, self._finish(out)
+
+    def _validate_training_summary_settings(self, summary: dict, out: str) -> None:
         if summary["lr"] != self.options.lr:
             raise ValueError(
                 f"training summary learning rate {summary['lr']} does not match --lr {self.options.lr}: {out}"
             )
-        return summary, self._finish(out)
+        train_config = summary["config"]
+        for key in ("batch_size", "micro_batch_size", "lr_schedule", "sample_multiplier", "weight_decay_targets"):
+            expected = getattr(self.options, key)
+            if train_config[key] != expected:
+                flag = "--" + key.replace("_", "-")
+                raise ValueError(
+                    f"training summary {key} {train_config[key]!r} does not match {flag} {expected!r}: {out}"
+                )
 
     def check_script(self, cycle: int) -> str:
         out = self.options.cycle_path(cycle) + "/check"
@@ -1247,6 +1271,12 @@ class Runner:
                 if start_balance is None:
                     start_balance = balance
             machine = self.machine
+            cycle_dir = self.root / self.options.cycle_path(cycle)
+            if (
+                not (cycle_dir / "selfplay/summary.json").exists()
+                and (options.batch_size // options.micro_batch_size) % machine["gpu_count"]
+            ):
+                raise ValueError("microbatch count K must be a multiple of gpu_count")
             calibration = resignation(options, cycle)
             resign_threshold = calibration["threshold"]
             reference = options.cycle1_reference_summary if cycle == 1 else summaries(options, cycle - 1)
@@ -1287,6 +1317,9 @@ class Runner:
                 end_balance = self.remote.usage()
             ended = datetime.now(UTC)
             settings = {"lr": options.lr, "nn_cp_per_logit": options.nn_cp_per_logit,
+                        "batch_size": options.batch_size, "micro_batch_size": options.micro_batch_size,
+                        "lr_schedule": options.lr_schedule, "sample_multiplier": options.sample_multiplier,
+                        "weight_decay_targets": options.weight_decay_targets,
                         "cycles_dir": options.cycles_dir.as_posix(),
                         "base_cycles_dir": options.base_cycles_dir.as_posix(), "branch_from": options.branch_from}
             interval = {**settings, "machine_kind": options.machine, "cycle": cycle,

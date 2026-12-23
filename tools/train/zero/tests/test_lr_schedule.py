@@ -17,11 +17,16 @@ class LearningRateBoundaryTests(unittest.TestCase):
         # η_base×min(1,(s+1)/250) from the learning-rate ADR, including both sides of saturation.
         for step in range(250):
             with self.subTest(optimizer_steps=step):
-                self.assertAlmostEqual(train.learning_rate(0.04, step), (0.04 / 250) * (step + 1), places=15)
-        for step, expected in ((0, 0.04 / 250), (248, 0.04 * 249 / 250),
+                actual = train.learning_rate(0.04, step, lr_schedule="constant", completed_steps=0, total_steps=1)
+                self.assertEqual(actual, 0.04 * min(1.0, (step + 1) / 250))
+                self.assertAlmostEqual(actual, (0.04 / 250) * (step + 1), places=15)
+        for step, expected in ((0, 0.04 * min(1.0, 1 / 250)), (248, 0.04 * min(1.0, 249 / 250)),
                                (249, 0.04), (250, 0.04), (10_000, 0.04)):
             with self.subTest(optimizer_steps=step):
-                self.assertAlmostEqual(train.learning_rate(0.04, step), expected, places=15)
+                self.assertEqual(
+                    train.learning_rate(0.04, step, lr_schedule="constant", completed_steps=0, total_steps=1),
+                    expected,
+                )
 
     def test_resume_requires_an_explicit_base_learning_rate(self):
         arguments = ["train", "--resume", "/unused", "--device", "cpu", "--replay-threads", "1"]

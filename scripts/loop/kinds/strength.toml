@@ -1,0 +1,11 @@
+name = "strength"
+order = 1
+strategy = "single_gate"
+commit_types = ["feat", "fix"]
+allowed_paths = ["crates/minase/src/search/alphabeta/", "crates/minase/src/search/params.rs"]
+excluded_paths = ["crates/minase/src/search/alphabeta/time.rs"]
+forbid_time_params_in = ["crates/minase/src/search/params.rs"]
+stc_max_pairs = 3000
+ltc_initial_max_pairs = 100000
+ltc_extend_step_pairs = 20000
+max_resource_ratio = 1.25

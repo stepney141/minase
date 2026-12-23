@@ -202,22 +202,40 @@ def sample_training_indices(total: int, count: int, seed: int) -> NDArray[np.int
     A[k]とA[j]を交換してA[k]を出力する部分的なFisher–Yates法である。
     未使用のAのうち動かした要素だけを辞書に保持する。
     """
-    if not (1 <= count <= np.iinfo(np.int64).max and 1 <= total <= np.iinfo(np.int64).max):
-        raise ValueError("sample count and total must be positive and fit in int64")
+    _validate_sampling(total, count, seed)
     if count > total:
         raise ValueError("sample count must not exceed total")
-    if not 0 <= seed <= 0xFFFF_FFFF_FFFF_FFFF:
-        raise ValueError("seed must fit in uint64")
     rng = np.random.Generator(np.random.PCG64(seed))
     selected = np.empty(count, dtype=np.int64)
+    _sample_pass(total, rng, selected)
+    return selected
+
+
+def sample_training_schedule(total: int, count: int, seed: int) -> NDArray[np.int64]:
+    """同じ乱数生成器で必要な回数だけ抽出を繰り返し、更新列を作る。"""
+    _validate_sampling(total, count, seed)
+    rng = np.random.Generator(np.random.PCG64(seed))
+    selected = np.empty(count, dtype=np.int64)
+    for start in range(0, count, total):
+        _sample_pass(total, rng, selected[start:start + total])
+    return selected
+
+
+def _validate_sampling(total: int, count: int, seed: int) -> None:
+    if not (1 <= count <= np.iinfo(np.int64).max and 1 <= total <= np.iinfo(np.int64).max):
+        raise ValueError("sample count and total must be positive and fit in int64")
+    if not 0 <= seed <= 0xFFFF_FFFF_FFFF_FFFF:
+        raise ValueError("seed must fit in uint64")
+
+
+def _sample_pass(total: int, rng: np.random.Generator, selected: NDArray[np.int64]) -> None:
     moved: dict[int, int] = {}
-    for index in range(count):
+    for index in range(len(selected)):
         other = int(rng.integers(index, total, dtype=np.int64))
         selected[index] = moved[other] if other in moved else other
         replacement = moved.pop(index) if index in moved else index
         if other != index:
             moved[other] = replacement
-    return selected
 
 
 def rank_microbatches(
@@ -253,13 +271,15 @@ def _read_selected(
 
 def read_replay_buffer(
     paths: Sequence[str | Path], latest_paths: Sequence[str | Path], seed: int,
-    *, samples: str | int, rank: int, world_size: int, batch_size: int, micro_batch_size: int, replay_threads: int,
+    *, samples: str | int, sample_multiplier: int = 1, rank: int, world_size: int,
+    batch_size: int, micro_batch_size: int, replay_threads: int,
 ) -> tuple[Dataset, list[FileInfo], NDArray[np.int64], NDArray[np.int64]]:
     """担当する局面、全ファイル情報、抽出列、および保持した訓練局面の通し番号を返す。
 
     latest_pathsはpathsの末尾と文字列で一致する必要がある。
-    samplesがlatestなら最新の訓練局面数Lを、正の整数なら指定数を、
-    全訓練局面の通し番号[0,T)から重複なく抽出する。指定数はT以下とする。
+    samplesがlatestなら最新の訓練局面数にsample_multiplierを掛けた数を抽出する。
+    全訓練局面の通し番号[0,T)から1巡ごとに重複なく抽出する。
+    samplesが正の整数なら指定数はT以下、sample_multiplierは1とする。
     計数は再生なしで行い、再生はGILを解放してファイルごとに並列に1回行う。
     抽出列の端数を捨て、ミクロバッチの番号をworld_sizeで割った余りがrankの局面を保持する。
     ランク0は、端数を除いた抽出列の訓練診断標本と、最新の検証集合も保持する。
@@ -269,6 +289,10 @@ def read_replay_buffer(
     """
     if samples != "latest" and (type(samples) is not int or samples <= 0):
         raise ValueError("samples must be 'latest' or a positive integer")
+    if type(sample_multiplier) is not int or sample_multiplier < 1:
+        raise ValueError("sample_multiplier must be a positive integer")
+    if samples != "latest" and sample_multiplier != 1:
+        raise ValueError("sample_multiplier must be 1 when samples is an integer")
     if not paths:
         raise ValueError("at least one MNSD file is required")
     if not latest_paths or [str(path) for path in paths[-len(latest_paths):]] != [str(path) for path in latest_paths]:
@@ -286,15 +310,21 @@ def read_replay_buffer(
                 if key in seen_games:
                     raise ValueError(f"{info.path}: duplicate game (seed={key[0]}, game={key[1]})")
                 seen_games.add(key)
-        # latestは、AobaZero 5eb9441のlearn/yss_dcnn.cppのADJUSTと、Gumbel dlshogi 5538f7bの
-        # 直近1サイクルを1周学ぶ既定に倣い、新規訓練局面と同じ数だけ抽出する。
-        count = sum(info.training_count for info in infos[latest_start:]) if samples == "latest" else samples
         total = sum(info.training_count for info in infos)
-        if count > total:
-            raise ValueError(f"sample count {count} must not exceed replay buffer training count {total}")
+        if samples == "latest":
+            latest_count = sum(info.training_count for info in infos[latest_start:])
+            if latest_count < 1:
+                raise ValueError("latest replay files contain no training positions")
+            count = latest_count * sample_multiplier
+            sampler = sample_training_schedule
+        else:
+            count = samples
+            if count > total:
+                raise ValueError(f"sample count {count} must not exceed replay buffer training count {total}")
+            sampler = sample_training_indices
         if count < batch_size:
             raise ValueError("sample count must be at least batch_size for one full update")
-        selected = sample_training_indices(total, count, seed)
+        selected = sampler(total, count, seed)
         ordered = np.unique(rank_microbatches(selected, batch_size, micro_batch_size, rank, world_size))
         diagnostic = (np.unique(selected[:len(selected) // batch_size * batch_size])
                       if rank == 0 else np.empty(0, dtype=np.int64))

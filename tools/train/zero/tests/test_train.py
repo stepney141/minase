@@ -231,9 +231,10 @@ class TrainValidationTests(unittest.TestCase):
 class TrainingRecordsTests(unittest.TestCase):
     def short_data(self, *, extra_validation: bool = False):
         paths = short_replay(workspace(self), extra_validation=extra_validation)
-        config = {"data": list(map(str, paths)), "latest_data": [str(paths[-1])], "samples": "latest", "batch_size": 4}
+        config = {"data": list(map(str, paths)), "latest_data": [str(paths[-1])], "samples": "latest",
+                  "sample_multiplier": 1, "batch_size": 4}
         data, infos, selected, _ = read_replay_buffer(
-            paths, paths[-1:], 42, samples="latest", rank=0, world_size=1,
+            paths, paths[-1:], 42, samples="latest", sample_multiplier=1, rank=0, world_size=1,
             batch_size=4, micro_batch_size=2, replay_threads=1,
         )
         return config, data, infos, selected
@@ -243,7 +244,7 @@ class TrainingRecordsTests(unittest.TestCase):
         order = SHORT_ORDER[:13]
         self.assertEqual(selected.tolist(), list(order))
         self.assertEqual(train._sampling_metadata(config, infos, selected), {
-            "latest_data": config["latest_data"], "samples": "latest", "sample_count": 13,
+            "latest_data": config["latest_data"], "samples": "latest", "sample_multiplier": 1, "sample_count": 13,
             "replay_buffer_training_count": 16, "file_training_counts": [3, 13],
             "sample_sha256": hashlib.sha256(struct.pack("<13q", *order)).hexdigest(),
         })
@@ -319,9 +320,9 @@ class ResumeTests(unittest.TestCase):
                 train._validate_resume_file_info([known[0], {**known[1], field: -1}], infos)
 
     def test_resume_checks_both_saved_sampling_records(self):
-        correct = {"latest_data": ["latest.mnsd"], "samples": "latest", "sample_count": 13,
+        correct = {"latest_data": ["latest.mnsd"], "samples": "latest", "sample_multiplier": 1, "sample_count": 13,
                    "replay_buffer_training_count": 16, "file_training_counts": [3, 13], "sample_sha256": "a" * 64}
-        changes = {"latest_data": ["other.mnsd"], "samples": 13, "sample_count": 12,
+        changes = {"latest_data": ["other.mnsd"], "samples": 13, "sample_multiplier": 2, "sample_count": 12,
                    "replay_buffer_training_count": 13, "file_training_counts": [13, 3], "sample_sha256": "b" * 64}
         for field, value in changes.items():
             changed = {**correct, field: value}
@@ -374,7 +375,8 @@ class ResumeTests(unittest.TestCase):
 
     def test_resume_rejects_changed_base_learning_rate_before_loading(self):
         torch.save({**initial_state(optimizer_steps=1, completed_steps=1, total_steps=3),
-                    "config": {"blocks": 1, "channels": 2, "samples": "latest", "lr": 0.01}},
+                    "config": {"blocks": 1, "channels": 2, "samples": "latest", "sample_multiplier": 1,
+                               "lr_schedule": "constant", "weight_decay_targets": "all", "lr": 0.01}},
                    self.root / "checkpoint.pt")
         before = (self.root / "checkpoint.pt").read_bytes()
         result = invoke_main(main, resume_arguments(self.root, lr=0.02))
@@ -513,7 +515,8 @@ class TrainingCycleTests(unittest.TestCase):
         initial_path = self.root / "prior.pt"
         torch.save(initial, initial_path)
         path = tiny_data(self.root / "tiny.mnsd")
-        data, _, selected, _ = read_replay_buffer([path], [path], 42, samples="latest", rank=0, world_size=1,
+        data, _, selected, _ = read_replay_buffer([path], [path], 42, samples="latest", sample_multiplier=1,
+                                                   rank=0, world_size=1,
                                                    batch_size=2, micro_batch_size=2, replay_threads=1)
         indices = np.flatnonzero(~data.validation)[selected]
         model = ZeroNet(1, 2).train()
