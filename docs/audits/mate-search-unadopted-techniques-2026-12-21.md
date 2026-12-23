@@ -49,9 +49,9 @@ minaseの詰み探索器`MateSolver`は、高速に詰みや不詰の候補を�
 | 分類 | minaseでの実装 | 根拠と所在 |
 |---|---|---|
 | 閾値の余裕（1+εトリックの変形） | 最小の証明数`pn1`と2番目に小さい証明数`pn2`から、最小の子へ降りる閾値を`min(親の閾値, pn2 + 1 + pn1 / 10)`とする。反証数側も対称に計算する。 | [`dfpn.rs`](../../crates/minase/src/search/mate/dfpn.rs)の`Frame::step`、[探索核のADR](../adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md) |
-| 上下界つき置換表と上限縮小による最短手数の確定、余詰検査 | 最初の詰みの上界 $U$ を検証した後、上限を $U - 1$ へ下げた上限つきdf-pnでより短い詰みが見つかれば上界を更新し、$U - 1$ 手以内の不詰が検証されるまで上限を縮め、本手順を段階復元したうえで本手順上の別王手の余詰を調べる。 | [`mod.rs`](../../crates/minase/src/search/mate/mod.rs)の`tighten_shortest`と`restore_line`および`check_cooks`、[最短手数と余詰のADR](../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md) |
+| 上下界つき置換表と上限縮小による最短手数の確定、余詰検査 | 最初の詰みの上界 $U$ を検証した後、上限を $U - 1$ へ下げた上限つきdf-pnでより短い詰みが見つかれば上界を更新し、$U - 1$ 手以内の不詰が検証されるまで上限を縮め、本手順を段階復元したうえで本手順上の別王手の余詰を調べる。 | [`mod.rs`](../../crates/minase/src/search/mate/mod.rs)の`tighten_shortest`と`restore_line`および`check_cooks`、[最短手数と余詰のADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md) |
 | 経路表の初回出現深さと閉路始点での反復依存解消 | 反復キーをそのままハッシュ値とする`PathTable`で経路上での初回出現深さを追跡し、`R1`かつ根より前の履歴がない探索で戻り先がすべてその節点の配下で閉じていれば確定不詰として置換表へ保存する。 | [`dfpn.rs`](../../crates/minase/src/search/mate/dfpn.rs)の`PathTable`と`Tree::store`、[経路表のADR](../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md) |
-| 王手放置と逆捕獲の高速終端判定 | 受け方の王駒が1枚のとき親局面で見つけた捕獲駒と遮断線（`RoyalThreat`）を応手間で使い回して王手放置を即座に証明済みの葉とし、受け方が攻め方の全王駒に利きを持つときだけ捕獲手を先行生成して逆捕獲の即時反証を探す。 | [`dfpn.rs`](../../crates/minase/src/search/mate/dfpn.rs)の`RoyalThreat`、[`defense.rs`](../../crates/minase/src/search/mate/dfpn/defense.rs)、[高速化のADR](../adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md) |
+| 王手放置と逆捕獲の高速終端判定 | 受け方の王駒が1枚のとき親局面で見つけた捕獲駒と遮断線（`RoyalThreat`）を応手間で使い回して王手放置を即座に証明済みの葉とし、受け方が攻め方の全王駒に利きを持つときだけ捕獲手を先行生成して逆捕獲の即時反証を探す。 | [`dfpn.rs`](../../crates/minase/src/search/mate/dfpn.rs)の`RoyalThreat`、[`defense.rs`](../../crates/minase/src/search/mate/dfpn/defense.rs)、[高速化のADR](../adr/archive/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md) |
 | 検証器での手数順の試行、節点単位の再探索、検証結果の再利用 | 検証器が確定値のある子を手数の短い順に試し、通らなければ節点単位で1回だけ再探索し、`R1`の安全範囲で部分木記録表と下界表および経路上にある祖先への戻り枝の短絡を使って再生を省く。 | [`verifier.rs`](../../crates/minase/src/search/mate/verifier.rs)、[検証器のADR](../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[戻り枝と下界表のADR](../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md) |
 
 ## 試作と測定を経て不採用とした手法
@@ -149,7 +149,7 @@ AND節点では、受け方の各応手の後に`can_capture_defending_royals`�
 12×12盤の中将棋では1局面の合法手が100手を超えることが珍しくないのに対し、王手になる手はその一部に限られる。
 受け方の王駒が1枚のときに、王駒への直接の利き線、近傍5×5の到達升、空き王手になる遮断駒、および獅子系の駒による2段階移動の到達範囲から逆算して王手だけを作る攻め方の王手専用生成を導入すれば、非王手の生成と`CheckContext::gives_check`の呼び出しの双方を削減できる。
 これに対し、受け方の側で王手放置の手を生成から省く回避手専用生成には中将棋固有の制約がある。
-[高速化のADR](../adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)が記録したとおり、王手放置の応手は先を訪問しないものの、その応手が存在すること自体が残り1手での打ち切り判定（`remaining <= 1`で`Value::CUTOFF`になるか、応手なしで高さ0の即時詰みになるか）と、除外された反復手の依存深さに影響する。
+[高速化のADR](../adr/archive/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)が記録したとおり、王手放置の応手は先を訪問しないものの、その応手が存在すること自体が残り1手での打ち切り判定（`remaining <= 1`で`Value::CUTOFF`になるか、応手なしで高さ0の即時詰みになるか）と、除外された反復手の依存深さに影響する。
 したがって、受け方の着手生成を回避手だけに絞るには、王駒自身の移動、王手駒の捕獲、遮断升への移動、醉象の太子への成り、および攻め方の最後の王駒の逆捕獲からなる回避手を専用生成したうえで、それ以外に合法な王手放置の手が少なくとも1手存在するかを最初の1手が見つかった時点で打ち切って判定し、1本の仮想的な放置枝として扱う設計が要る。
 
 ### 4. 合流検出つきの二重カウント対策（SNDA）と中将棋向けの手種ごとの最大値近似
@@ -204,7 +204,7 @@ minaseの探索核の16バイト置換表には、探索量の欄も最善手の
 また実測上、探索核の4連想置換表では未確定の作業スロットが常に上書き可能であり、確定スロットの保存失敗である`store_failures`は4,096 MiBの「摩天楼」1,800秒測定でも364,892,160訪問中15,190回（0.004%）にとどまっている。
 むしろ記憶域の枯渇が深刻なのは、探索核の置換表ではなく検証器の部分木記録表`ReuseTable`である。
 [`reuse.rs`](../../crates/minase/src/search/mate/reuse.rs)は1件200バイトで先着順に詰め切り、1,024 MiB指定時の上限である64 MiB（約335,544件）に達すると以後の登録をすべて捨てる。
-長編の第60図で2億訪問をかけても最初の詰みの検証が終わらない一因として、この記録表が満杯になり8,436万回の登録を断っている事実がすでに観測されている（[高速化のADR](../adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)）。
+長編の第60図で2億訪問をかけても最初の詰みの検証が終わらない一因として、この記録表が満杯になり8,436万回の登録を断っている事実がすでに観測されている（[高速化のADR](../adr/archive/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)）。
 下界表である[`lower_bound.rs`](../../crates/minase/src/search/mate/lower_bound.rs)がすでに採っている2世代面の入れ替えや、`remaining_plies`の小さい葉側の記録を優先して追い出す回収を`ReuseTable`側に入れる方が、探索核にSmallTreeGCを入れるよりも直接の課題に合致している。
 
 ### 8. 並列df-pn、末端からの後退証明、および対局探索からの呼び出し

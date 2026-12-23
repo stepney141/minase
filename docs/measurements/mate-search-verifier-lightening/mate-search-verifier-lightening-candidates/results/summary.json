@@ -1,0 +1,3077 @@
+{
+  "cand2-vs-base": {
+    "base": "base",
+    "candidate": "cand2",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3500064
+      },
+      "l": {
+        "problems": 5,
+        "identical": 1,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 24070539
+      },
+      "m": {
+        "problems": 121,
+        "identical": 28,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 93310287
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 727979643
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "s": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 13699626
+      },
+      "b": {
+        "problems": 144,
+        "identical": 144,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60131531
+      },
+      "d": {
+        "problems": 144,
+        "identical": 143,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 109995901,
+        "visits_candidate": 108824445
+      },
+      "t": {
+        "problems": 121,
+        "identical": 28,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 93310287
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379576320,
+        "visits_candidate": 386482176
+      }
+    },
+    "missing": [],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 78497367,
+      "total_base": 203491829,
+      "total_candidate": 93310287,
+      "main_line_ratio": 1.0,
+      "total_ratio": 0.45854562052218817
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 98548579,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379576320,
+      "candidate_visits": 386482176
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": false,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 0,
+        "base": {
+          "elapsed_s": [
+            631.35451,
+            628.708927,
+            625.013122,
+            623.15849,
+            624.261081
+          ],
+          "max_rss_kib": [
+            1369112,
+            1370704,
+            1370760,
+            1370660,
+            1370532
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            337.678376,
+            335.721336,
+            336.664877,
+            336.929637,
+            336.828815
+          ],
+          "max_rss_kib": [
+            1372752,
+            1373388,
+            1373080,
+            1373568,
+            1373140
+          ]
+        },
+        "base_median_s": 625.013122,
+        "candidate_median_s": 336.828815,
+        "improvement_s": 288.184307,
+        "base_spread_s": 8.19602,
+        "base_median_rss_kib": 1370660,
+        "candidate_median_rss_kib": 1373140,
+        "rss_increase_kib": 2480,
+        "base_spread_rss_kib": 1648,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "cand3a-vs-base": {
+    "base": "base",
+    "candidate": "cand3a",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 201,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3460095
+      },
+      "l": {
+        "problems": 5,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 112878448
+      },
+      "m": {
+        "problems": 121,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 197882178
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 629431072
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 1,
+        "lost": [],
+        "gain": [
+          [
+            "matenro_tail1601",
+            "line"
+          ]
+        ],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 131771221
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 1,
+        "lost": [],
+        "gain": [
+          [
+            "matenro_tail1601",
+            "line"
+          ]
+        ],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 130897113
+      },
+      "s": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 13699626
+      },
+      "b": {
+        "problems": 144,
+        "identical": 144,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60131531
+      },
+      "d": {
+        "problems": 144,
+        "identical": 143,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 109995901,
+        "visits_candidate": 107632509
+      },
+      "t": {
+        "problems": 121,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 197882178
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379576320,
+        "visits_candidate": 381313024
+      }
+    },
+    "missing": [],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 73076935,
+      "total_base": 203491829,
+      "total_candidate": 197882178,
+      "main_line_ratio": 0.9309475947135908,
+      "total_ratio": 0.9724330405423797
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 8,
+      "ratio": 8.11782379936701e-08
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379576320,
+      "candidate_visits": 381313024
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": false,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 2,
+        "base": {
+          "elapsed_s": [
+            634.041258,
+            628.523924,
+            626.195818,
+            623.96529,
+            620.738128
+          ],
+          "max_rss_kib": [
+            1370820,
+            1370676,
+            1370972,
+            1370836,
+            1370732
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            615.850675,
+            613.290402,
+            613.489938,
+            611.73637,
+            599.862323
+          ],
+          "max_rss_kib": [
+            1369980,
+            1370344,
+            1370576,
+            1370416,
+            1370404
+          ]
+        },
+        "base_median_s": 626.195818,
+        "candidate_median_s": 613.290402,
+        "improvement_s": 12.905416,
+        "base_spread_s": 13.30313,
+        "base_median_rss_kib": 1370820,
+        "candidate_median_rss_kib": 1370404,
+        "rss_increase_kib": -416,
+        "base_spread_rss_kib": 296,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      },
+      "ns4": {
+        "from": "request",
+        "to": "main_line",
+        "core": 2,
+        "base": {
+          "elapsed_s": [
+            249.911215,
+            248.595145,
+            249.745974,
+            248.850972,
+            248.586652
+          ],
+          "max_rss_kib": [
+            1371244,
+            1371196,
+            1371204,
+            1371244,
+            1371388
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            81.048663,
+            80.940371,
+            80.682075,
+            80.739979,
+            80.506426
+          ],
+          "max_rss_kib": [
+            1363068,
+            1363756,
+            1363664,
+            1364260,
+            1363640
+          ]
+        },
+        "base_median_s": 248.850972,
+        "candidate_median_s": 80.739979,
+        "improvement_s": 168.110993,
+        "base_spread_s": 1.324563,
+        "base_median_rss_kib": 1371244,
+        "candidate_median_rss_kib": 1363664,
+        "rss_increase_kib": -7580,
+        "base_spread_rss_kib": 192,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "cand5-vs-base": {
+    "base": "base",
+    "candidate": "cand5",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 12222727
+      },
+      "n": {
+        "problems": 7,
+        "identical": 3,
+        "lost": [],
+        "gain": [
+          [
+            "tumechu60",
+            "verified"
+          ]
+        ],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 21395646
+      },
+      "a": {
+        "problems": 150,
+        "identical": 48,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18111517
+      },
+      "c": {
+        "problems": 676,
+        "identical": 598,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3574134
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 296,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3500831
+      },
+      "l": {
+        "problems": 5,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 113604241
+      },
+      "m": {
+        "problems": 121,
+        "identical": 22,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203649651
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 1,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 731297108
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "s": {
+        "problems": 3,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 12108711
+      },
+      "b": {
+        "problems": 144,
+        "identical": 45,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60140735
+      },
+      "d": {
+        "problems": 144,
+        "identical": 45,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 109995901,
+        "visits_candidate": 86448462
+      },
+      "t": {
+        "problems": 121,
+        "identical": 22,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203649651
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379576320,
+        "visits_candidate": 382595072
+      }
+    },
+    "missing": [],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73171397,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 78653875,
+      "total_base": 203491829,
+      "total_candidate": 203649651,
+      "main_line_ratio": 1.0019937993589008,
+      "total_ratio": 1.0007755692244527
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 101844938,
+      "ratio": 1.033449076926822
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379576320,
+      "candidate_visits": 382595072
+    },
+    "phase2_identical": false,
+    "all_visit_conditions_identical": false,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 4,
+        "base": {
+          "elapsed_s": [
+            635.423123,
+            630.327435,
+            626.867913,
+            624.661765,
+            621.65659
+          ],
+          "max_rss_kib": [
+            1369160,
+            1370752,
+            1370764,
+            1370684,
+            1370632
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            625.057115,
+            623.636803,
+            623.113184,
+            622.417385,
+            608.697462
+          ],
+          "max_rss_kib": [
+            1332476,
+            1332436,
+            1332624,
+            1332388,
+            1332676
+          ]
+        },
+        "base_median_s": 626.867913,
+        "candidate_median_s": 623.113184,
+        "improvement_s": 3.754729,
+        "base_spread_s": 13.766533,
+        "base_median_rss_kib": 1370684,
+        "candidate_median_rss_kib": 1332476,
+        "rss_increase_kib": -38208,
+        "base_spread_rss_kib": 1604,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      }
+    }
+  },
+  "cand1a-vs-base": {
+    "base": "base",
+    "candidate": "cand1a",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3500064
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 113585243
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 727979643
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "s": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 13699626
+      },
+      "b": {
+        "problems": 144,
+        "identical": 144,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60131531
+      },
+      "d": {
+        "problems": 144,
+        "identical": 143,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 109995901,
+        "visits_candidate": 105506685
+      },
+      "t": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379576320,
+        "visits_candidate": 382054400
+      }
+    },
+    "missing": [],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 78497367,
+      "total_base": 203491829,
+      "total_candidate": 203491829,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 98548579,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379576320,
+      "candidate_visits": 382054400
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 6,
+        "base": {
+          "elapsed_s": [
+            641.159599,
+            636.241138,
+            634.747735,
+            630.771732,
+            629.534317
+          ],
+          "max_rss_kib": [
+            1370744,
+            1370572,
+            1370780,
+            1370840,
+            1370616
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            477.515394,
+            477.73496,
+            476.231482,
+            476.020864,
+            476.153774
+          ],
+          "max_rss_kib": [
+            1370364,
+            1370728,
+            1370376,
+            1370580,
+            1370540
+          ]
+        },
+        "base_median_s": 634.747735,
+        "candidate_median_s": 476.231482,
+        "improvement_s": 158.516253,
+        "base_spread_s": 11.625282,
+        "base_median_rss_kib": 1370744,
+        "candidate_median_rss_kib": 1370540,
+        "rss_increase_kib": -204,
+        "base_spread_rss_kib": 268,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "cand1b-vs-cand1a": {
+    "base": "cand1a",
+    "candidate": "cand1b",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3500064
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 113585243
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 727979643
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "s": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 13699626
+      },
+      "b": {
+        "problems": 144,
+        "identical": 144,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60131531
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 382054400,
+        "visits_candidate": 380063744
+      }
+    },
+    "missing": [
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 78497367,
+      "total_base": 203491829,
+      "total_candidate": 203491829,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 98548579,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 382054400,
+      "candidate_visits": 380063744
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 6,
+        "base": {
+          "elapsed_s": [
+            480.649319,
+            476.182585,
+            475.670815,
+            476.061681,
+            458.416508
+          ],
+          "max_rss_kib": [
+            1369364,
+            1370816,
+            1370308,
+            1370712,
+            1370684
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            461.565203,
+            461.98962,
+            463.097005,
+            448.000176,
+            450.19886
+          ],
+          "max_rss_kib": [
+            1370432,
+            1370568,
+            1370652,
+            1370636,
+            1370872
+          ]
+        },
+        "base_median_s": 476.061681,
+        "candidate_median_s": 461.565203,
+        "improvement_s": 14.496478,
+        "base_spread_s": 22.232811,
+        "base_median_rss_kib": 1370684,
+        "candidate_median_rss_kib": 1370636,
+        "rss_increase_kib": -48,
+        "base_spread_rss_kib": 1452,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      }
+    }
+  },
+  "cand4a-vs-base": {
+    "base": "base",
+    "candidate": "cand4a",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3500064
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 113585243
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 727979643
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "s": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 13699626
+      },
+      "b": {
+        "problems": 144,
+        "identical": 144,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60131531
+      },
+      "d": {
+        "problems": 144,
+        "identical": 143,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 109995901,
+        "visits_candidate": 106297213
+      },
+      "t": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379576320,
+        "visits_candidate": 381890560
+      }
+    },
+    "missing": [],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 78497367,
+      "total_base": 203491829,
+      "total_candidate": 203491829,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 98548579,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379576320,
+      "candidate_visits": 381890560
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 0,
+        "base": {
+          "elapsed_s": [
+            630.499713,
+            612.600608,
+            609.604839,
+            611.306265,
+            600.983299
+          ],
+          "max_rss_kib": [
+            1370456,
+            1370612,
+            1370652,
+            1370724,
+            1370832
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            607.722387,
+            591.906448,
+            592.394482,
+            585.55098,
+            584.064889
+          ],
+          "max_rss_kib": [
+            1370480,
+            1370300,
+            1370172,
+            1370312,
+            1370120
+          ]
+        },
+        "base_median_s": 611.306265,
+        "candidate_median_s": 591.906448,
+        "improvement_s": 19.399817,
+        "base_spread_s": 29.516414,
+        "base_median_rss_kib": 1370652,
+        "candidate_median_rss_kib": 1370300,
+        "rss_increase_kib": -352,
+        "base_spread_rss_kib": 376,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      },
+      "s": {
+        "from": "request",
+        "to": "return",
+        "core": 0,
+        "base": {
+          "elapsed_s": [
+            45.586879,
+            45.770082,
+            45.701518,
+            45.726734,
+            45.868706
+          ],
+          "max_rss_kib": [
+            562984,
+            563120,
+            563236,
+            563228,
+            563020
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            41.231897,
+            41.09273,
+            41.420376,
+            41.215092,
+            41.206615
+          ],
+          "max_rss_kib": [
+            571348,
+            571524,
+            571508,
+            571532,
+            571532
+          ]
+        },
+        "base_median_s": 45.726734,
+        "candidate_median_s": 41.215092,
+        "improvement_s": 4.511642,
+        "base_spread_s": 0.281827,
+        "base_median_rss_kib": 563120,
+        "candidate_median_rss_kib": 571524,
+        "rss_increase_kib": 8404,
+        "base_spread_rss_kib": 252,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      },
+      "ns4": {
+        "from": "request",
+        "to": "main_line",
+        "core": 2,
+        "base": {
+          "elapsed_s": [
+            248.207754,
+            253.936622,
+            249.224491,
+            248.380489,
+            249.259062
+          ],
+          "max_rss_kib": [
+            1371580,
+            1372008,
+            1371632,
+            1372168,
+            1371772
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            164.281814,
+            163.670235,
+            165.101546,
+            164.144521,
+            163.458851
+          ],
+          "max_rss_kib": [
+            1371996,
+            1372124,
+            1371552,
+            1371700,
+            1371956
+          ]
+        },
+        "base_median_s": 249.224491,
+        "candidate_median_s": 164.144521,
+        "improvement_s": 85.07997,
+        "base_spread_s": 5.728868,
+        "base_median_rss_kib": 1371772,
+        "candidate_median_rss_kib": 1371956,
+        "rss_increase_kib": 184,
+        "base_spread_rss_kib": 588,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "cand4b-vs-base": {
+    "base": "base",
+    "candidate": "cand4b",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3500064
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 113585243,
+        "visits_candidate": 113585243
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 727979643
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 200000000
+      },
+      "s": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 13699626,
+        "visits_candidate": 13699626
+      },
+      "b": {
+        "problems": 144,
+        "identical": 144,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 60131531,
+        "visits_candidate": 60131531
+      },
+      "d": {
+        "problems": 144,
+        "identical": 143,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 109995901,
+        "visits_candidate": 105965437
+      },
+      "t": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 203491829,
+        "visits_candidate": 203491829
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379576320,
+        "visits_candidate": 381136896
+      }
+    },
+    "missing": [],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 78497367,
+      "total_base": 203491829,
+      "total_candidate": 203491829,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 98548579,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379576320,
+      "candidate_visits": 381136896
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 4,
+        "base": {
+          "elapsed_s": [
+            631.181207,
+            614.509364,
+            612.694078,
+            611.515604,
+            600.513023
+          ],
+          "max_rss_kib": [
+            1370756,
+            1370832,
+            1370676,
+            1370836,
+            1370268
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            623.212275,
+            607.84448,
+            607.100774,
+            597.6805,
+            597.081861
+          ],
+          "max_rss_kib": [
+            1370272,
+            1369952,
+            1370168,
+            1370608,
+            1370140
+          ]
+        },
+        "base_median_s": 612.694078,
+        "candidate_median_s": 607.100774,
+        "improvement_s": 5.593304,
+        "base_spread_s": 30.668184,
+        "base_median_rss_kib": 1370756,
+        "candidate_median_rss_kib": 1370168,
+        "rss_increase_kib": -588,
+        "base_spread_rss_kib": 568,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      },
+      "s": {
+        "from": "request",
+        "to": "return",
+        "core": 4,
+        "base": {
+          "elapsed_s": [
+            45.615721,
+            45.645196,
+            45.610801,
+            45.898664,
+            45.360757
+          ],
+          "max_rss_kib": [
+            563240,
+            563312,
+            563076,
+            563204,
+            563076
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            45.756526,
+            46.106367,
+            45.858195,
+            45.883288,
+            45.622276
+          ],
+          "max_rss_kib": [
+            563384,
+            563428,
+            563144,
+            563168,
+            563268
+          ]
+        },
+        "base_median_s": 45.615721,
+        "candidate_median_s": 45.858195,
+        "improvement_s": -0.242474,
+        "base_spread_s": 0.537907,
+        "base_median_rss_kib": 563204,
+        "candidate_median_rss_kib": 563268,
+        "rss_increase_kib": 64,
+        "base_spread_rss_kib": 236,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      }
+    }
+  },
+  "s2-vs-cand2": {
+    "base": "cand2",
+    "candidate": "s2",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 14285444
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 35726796
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18105675
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3572630
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 201,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3500064,
+        "visits_candidate": 3460095
+      },
+      "l": {
+        "problems": 5,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 24070539,
+        "visits_candidate": 23363744
+      },
+      "m": {
+        "problems": 121,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 93310287,
+        "visits_candidate": 87700636
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 727979643,
+        "visits_candidate": 629431072
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 1,
+        "lost": [],
+        "gain": [
+          [
+            "matenro_tail1601",
+            "line"
+          ]
+        ],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 131771221
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 1,
+        "lost": [],
+        "gain": [
+          [
+            "matenro_tail1601",
+            "line"
+          ]
+        ],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 200000000,
+        "visits_candidate": 130897113
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 386482176,
+        "visits_candidate": 380526592
+      }
+    },
+    "missing": [
+      "s",
+      "b",
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73055008,
+      "to_main_line_base": 78497367,
+      "to_main_line_candidate": 73076935,
+      "total_base": 93310287,
+      "total_candidate": 87700636,
+      "main_line_ratio": 0.9309475947135908,
+      "total_ratio": 0.9398817517301173
+    },
+    "ns4_restore": {
+      "base": 98548579,
+      "candidate": 8,
+      "ratio": 8.11782379936701e-08
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 386482176,
+      "candidate_visits": 380526592
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": false,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 0,
+        "base": {
+          "elapsed_s": [
+            339.525968,
+            335.905048,
+            337.677357,
+            335.103443,
+            336.240864
+          ],
+          "max_rss_kib": [
+            1372780,
+            1373048,
+            1373056,
+            1373188,
+            1372740
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            331.405143,
+            327.014941,
+            327.165245,
+            327.086541,
+            325.577916
+          ],
+          "max_rss_kib": [
+            1373088,
+            1373048,
+            1373140,
+            1372988,
+            1372792
+          ]
+        },
+        "base_median_s": 336.240864,
+        "candidate_median_s": 327.086541,
+        "improvement_s": 9.154323,
+        "base_spread_s": 4.422525,
+        "base_median_rss_kib": 1373048,
+        "candidate_median_rss_kib": 1373048,
+        "rss_increase_kib": 0,
+        "base_spread_rss_kib": 448,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "s3-vs-s2": {
+    "base": "s2",
+    "candidate": "s3",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 14285444,
+        "visits_candidate": 12222727
+      },
+      "n": {
+        "problems": 7,
+        "identical": 3,
+        "lost": [],
+        "gain": [
+          [
+            "tumechu60",
+            "verified"
+          ]
+        ],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 35726796,
+        "visits_candidate": 21395646
+      },
+      "a": {
+        "problems": 150,
+        "identical": 48,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18105675,
+        "visits_candidate": 18111517
+      },
+      "c": {
+        "problems": 676,
+        "identical": 598,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3572630,
+        "visits_candidate": 3574134
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 296,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3460095,
+        "visits_candidate": 3460687
+      },
+      "l": {
+        "problems": 5,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 23363744,
+        "visits_candidate": 23369962
+      },
+      "m": {
+        "problems": 121,
+        "identical": 22,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 87700636,
+        "visits_candidate": 87817289
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 1,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 629431072,
+        "visits_candidate": 629452178
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 131771221,
+        "visits_candidate": 133934576
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 130897113,
+        "visits_candidate": 130992926
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 380526592,
+        "visits_candidate": 379633664
+      }
+    },
+    "missing": [
+      "s",
+      "b",
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73055008,
+      "to_shortest_candidate": 73171397,
+      "to_main_line_base": 73076935,
+      "to_main_line_candidate": 73193339,
+      "total_base": 87700636,
+      "total_candidate": 87817289,
+      "main_line_ratio": 1.0015928965822116,
+      "total_ratio": 1.0013301271840263
+    },
+    "ns4_restore": {
+      "base": 8,
+      "candidate": 8,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 380526592,
+      "candidate_visits": 379633664
+    },
+    "phase2_identical": false,
+    "all_visit_conditions_identical": false,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 2,
+        "base": {
+          "elapsed_s": [
+            329.811682,
+            327.782281,
+            328.054062,
+            327.231952,
+            336.763147
+          ],
+          "max_rss_kib": [
+            1373000,
+            1373132,
+            1372932,
+            1372388,
+            1372916
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            332.233756,
+            328.09221,
+            328.52537,
+            327.537558,
+            327.077957
+          ],
+          "max_rss_kib": [
+            1340276,
+            1341296,
+            1341472,
+            1341376,
+            1341352
+          ]
+        },
+        "base_median_s": 328.054062,
+        "candidate_median_s": 328.09221,
+        "improvement_s": -0.038148,
+        "base_spread_s": 9.531195,
+        "base_median_rss_kib": 1372932,
+        "candidate_median_rss_kib": 1341352,
+        "rss_increase_kib": -31580,
+        "base_spread_rss_kib": 744,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      }
+    }
+  },
+  "s4-vs-s3": {
+    "base": "s3",
+    "candidate": "s4",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 12222727,
+        "visits_candidate": 12222727
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 21395646,
+        "visits_candidate": 21395646
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18111517,
+        "visits_candidate": 18111517
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3574134,
+        "visits_candidate": 3574134
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3460687,
+        "visits_candidate": 3460687
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 23369962,
+        "visits_candidate": 23369962
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 87817289,
+        "visits_candidate": 87817289
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 629452178,
+        "visits_candidate": 629452178
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 133934576,
+        "visits_candidate": 133934576
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 130992926,
+        "visits_candidate": 130992926
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 379633664,
+        "visits_candidate": 388681728
+      }
+    },
+    "missing": [
+      "s",
+      "b",
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73171397,
+      "to_shortest_candidate": 73171397,
+      "to_main_line_base": 73193339,
+      "to_main_line_candidate": 73193339,
+      "total_base": 87817289,
+      "total_candidate": 87817289,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 8,
+      "candidate": 8,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 379633664,
+      "candidate_visits": 388681728
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 4,
+        "base": {
+          "elapsed_s": [
+            332.676376,
+            328.257349,
+            330.202475,
+            328.065927,
+            328.058999
+          ],
+          "max_rss_kib": [
+            1339456,
+            1341468,
+            1341308,
+            1341180,
+            1341456
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            299.518334,
+            296.438541,
+            296.570164,
+            295.91079,
+            296.58479
+          ],
+          "max_rss_kib": [
+            1341180,
+            1341172,
+            1341224,
+            1341072,
+            1341068
+          ]
+        },
+        "base_median_s": 328.257349,
+        "candidate_median_s": 296.570164,
+        "improvement_s": 31.687185,
+        "base_spread_s": 4.617377,
+        "base_median_rss_kib": 1341308,
+        "candidate_median_rss_kib": 1341172,
+        "rss_increase_kib": -136,
+        "base_spread_rss_kib": 2012,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "s5-vs-s4": {
+    "base": "s4",
+    "candidate": "s5",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 12222727,
+        "visits_candidate": 12222727
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 21395646,
+        "visits_candidate": 21395646
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18111517,
+        "visits_candidate": 18111517
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3574134,
+        "visits_candidate": 3574134
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3460687,
+        "visits_candidate": 3460687
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 23369962,
+        "visits_candidate": 23369962
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 87817289,
+        "visits_candidate": 87817289
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 629452178,
+        "visits_candidate": 629452178
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 133934576,
+        "visits_candidate": 133934576
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 130992926,
+        "visits_candidate": 130992926
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 388681728,
+        "visits_candidate": 385662976
+      }
+    },
+    "missing": [
+      "s",
+      "b",
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73171397,
+      "to_shortest_candidate": 73171397,
+      "to_main_line_base": 73193339,
+      "to_main_line_candidate": 73193339,
+      "total_base": 87817289,
+      "total_candidate": 87817289,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 8,
+      "candidate": 8,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 388681728,
+      "candidate_visits": 385662976
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 0,
+        "base": {
+          "elapsed_s": [
+            295.617978,
+            294.794776,
+            295.195563,
+            294.743884,
+            294.997764
+          ],
+          "max_rss_kib": [
+            1341404,
+            1341300,
+            1341140,
+            1341408,
+            1341292
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            294.599718,
+            294.165034,
+            293.80183,
+            294.957338,
+            293.811718
+          ],
+          "max_rss_kib": [
+            1341252,
+            1341096,
+            1341252,
+            1341256,
+            1341180
+          ]
+        },
+        "base_median_s": 294.997764,
+        "candidate_median_s": 294.165034,
+        "improvement_s": 0.83273,
+        "base_spread_s": 0.874094,
+        "base_median_rss_kib": 1341300,
+        "candidate_median_rss_kib": 1341252,
+        "rss_increase_kib": -48,
+        "base_spread_rss_kib": 268,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      }
+    }
+  },
+  "s6-vs-s5": {
+    "base": "s5",
+    "candidate": "s6",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 12222727,
+        "visits_candidate": 12222727
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 21395646,
+        "visits_candidate": 21395646
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18111517,
+        "visits_candidate": 18111517
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3574134,
+        "visits_candidate": 3574134
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3460687,
+        "visits_candidate": 3460687
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 23369962,
+        "visits_candidate": 23369962
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 87817289,
+        "visits_candidate": 87817289
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 629452178,
+        "visits_candidate": 629452178
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 133934576,
+        "visits_candidate": 133934576
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 130992926,
+        "visits_candidate": 130992926
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 385662976,
+        "visits_candidate": 383332352
+      }
+    },
+    "missing": [
+      "s",
+      "b",
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73171397,
+      "to_shortest_candidate": 73171397,
+      "to_main_line_base": 73193339,
+      "to_main_line_candidate": 73193339,
+      "total_base": 87817289,
+      "total_candidate": 87817289,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 8,
+      "candidate": 8,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 385662976,
+      "candidate_visits": 383332352
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 2,
+        "base": {
+          "elapsed_s": [
+            297.110062,
+            294.209995,
+            294.904904,
+            294.613581,
+            295.169981
+          ],
+          "max_rss_kib": [
+            1341116,
+            1341104,
+            1341180,
+            1341396,
+            1340968
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            281.943207,
+            281.780214,
+            282.285499,
+            282.302322,
+            282.119373
+          ],
+          "max_rss_kib": [
+            1341904,
+            1341776,
+            1341944,
+            1341980,
+            1341908
+          ]
+        },
+        "base_median_s": 294.904904,
+        "candidate_median_s": 282.119373,
+        "improvement_s": 12.785531,
+        "base_spread_s": 2.900067,
+        "base_median_rss_kib": 1341116,
+        "candidate_median_rss_kib": 1341908,
+        "rss_increase_kib": 792,
+        "base_spread_rss_kib": 428,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      },
+      "s": {
+        "from": "request",
+        "to": "return",
+        "core": 2,
+        "base": {
+          "elapsed_s": [
+            43.783821,
+            43.750661,
+            42.74674,
+            42.953891,
+            42.671408
+          ],
+          "max_rss_kib": [
+            524160,
+            524196,
+            524296,
+            524092,
+            524172
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            40.488345,
+            39.599701,
+            39.625908,
+            39.957945,
+            39.39517
+          ],
+          "max_rss_kib": [
+            525228,
+            525100,
+            525072,
+            524916,
+            525260
+          ]
+        },
+        "base_median_s": 42.953891,
+        "candidate_median_s": 39.625908,
+        "improvement_s": 3.327983,
+        "base_spread_s": 1.112413,
+        "base_median_rss_kib": 524172,
+        "candidate_median_rss_kib": 525100,
+        "rss_increase_kib": 928,
+        "base_spread_rss_kib": 204,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": true
+      }
+    }
+  },
+  "s7-vs-s6": {
+    "base": "s6",
+    "candidate": "s7",
+    "conditions": {
+      "v": {
+        "problems": 3,
+        "identical": 3,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 12222727,
+        "visits_candidate": 12222727
+      },
+      "n": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 21395646,
+        "visits_candidate": 21395646
+      },
+      "a": {
+        "problems": 150,
+        "identical": 150,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 18111517,
+        "visits_candidate": 18111517
+      },
+      "c": {
+        "problems": 676,
+        "identical": 676,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3574134,
+        "visits_candidate": 3574134
+      },
+      "c2": {
+        "problems": 338,
+        "identical": 338,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 3460687,
+        "visits_candidate": 3460687
+      },
+      "l": {
+        "problems": 5,
+        "identical": 5,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 23369962,
+        "visits_candidate": 23369962
+      },
+      "m": {
+        "problems": 121,
+        "identical": 121,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 87817289,
+        "visits_candidate": 87817289
+      },
+      "ns": {
+        "problems": 7,
+        "identical": 7,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 629452178,
+        "visits_candidate": 629452178
+      },
+      "tail": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 133934576,
+        "visits_candidate": 133934576
+      },
+      "tailh": {
+        "problems": 2,
+        "identical": 2,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 130992926,
+        "visits_candidate": 130992926
+      },
+      "ms": {
+        "problems": 1,
+        "identical": 0,
+        "lost": [],
+        "gain": [],
+        "conflict": [],
+        "bad": 0,
+        "visits_base": 383332352,
+        "visits_candidate": 382636032
+      }
+    },
+    "missing": [
+      "s",
+      "b",
+      "d",
+      "t"
+    ],
+    "m": {
+      "to_shortest_base": 73171397,
+      "to_shortest_candidate": 73171397,
+      "to_main_line_base": 73193339,
+      "to_main_line_candidate": 73193339,
+      "total_base": 87817289,
+      "total_candidate": 87817289,
+      "main_line_ratio": 1.0,
+      "total_ratio": 1.0
+    },
+    "ns4_restore": {
+      "base": 8,
+      "candidate": 8,
+      "ratio": 1.0
+    },
+    "ms": {
+      "base_upper": 3257,
+      "candidate_upper": 3257,
+      "base_visits": 383332352,
+      "candidate_visits": 382636032
+    },
+    "phase2_identical": true,
+    "all_visit_conditions_identical": true,
+    "any_lost_conflict_or_bad": false,
+    "alternations": {
+      "m": {
+        "from": "request",
+        "to": "return",
+        "core": 4,
+        "base": {
+          "elapsed_s": [
+            282.676542,
+            282.564203,
+            282.141717,
+            281.798411,
+            282.113428
+          ],
+          "max_rss_kib": [
+            1341996,
+            1342028,
+            1342020,
+            1341948,
+            1341912
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            282.710974,
+            282.315776,
+            282.63326,
+            282.707363,
+            282.418872
+          ],
+          "max_rss_kib": [
+            1342316,
+            1342708,
+            1342484,
+            1342704,
+            1342704
+          ]
+        },
+        "base_median_s": 282.141717,
+        "candidate_median_s": 282.63326,
+        "improvement_s": -0.491543,
+        "base_spread_s": 0.878131,
+        "base_median_rss_kib": 1341996,
+        "candidate_median_rss_kib": 1342704,
+        "rss_increase_kib": 708,
+        "base_spread_rss_kib": 116,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      },
+      "s": {
+        "from": "request",
+        "to": "return",
+        "core": 4,
+        "base": {
+          "elapsed_s": [
+            40.696912,
+            40.728085,
+            40.182148,
+            39.743708,
+            39.75524
+          ],
+          "max_rss_kib": [
+            525108,
+            525000,
+            525364,
+            525152,
+            525084
+          ]
+        },
+        "candidate": {
+          "elapsed_s": [
+            40.674571,
+            40.48502,
+            41.847909,
+            39.576809,
+            39.887494
+          ],
+          "max_rss_kib": [
+            525816,
+            525516,
+            525732,
+            525780,
+            525696
+          ]
+        },
+        "base_median_s": 40.182148,
+        "candidate_median_s": 40.48502,
+        "improvement_s": -0.302872,
+        "base_spread_s": 0.984377,
+        "base_median_rss_kib": 525108,
+        "candidate_median_rss_kib": 525732,
+        "rss_increase_kib": 624,
+        "base_spread_rss_kib": 364,
+        "rss_allowance_kib": 2048,
+        "faster_than_spread": false
+      }
+    }
+  }
+}

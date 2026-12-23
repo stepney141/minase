@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月16日。[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を置換表の8分の1の2面下界表に記録して再利用する](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月16日。[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を置換表の8分の1の2面下界表に記録して再利用する](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)によって置き換えられた。
 
 ## コンテキスト
 
@@ -71,7 +71,7 @@
 深さが最大手数未満で対局が継続する子の局面について、下界表に局面全体が一致する記録があり、その保証残り手数が子の残り手数以上であるとき、その先の再生を省いて通過とし、統計`MateStats::reuses`に数える。
 保証残り手数が残り手数より小さい記録は使わない。
 再利用は、積んである枠に既出の枠がないときに限る。
-最短手数を確かめる工程の最後の検証は、本手順の復元に使う受け方の応手の列を記録する（[本手順復元の応手再利用のADR](../reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)）。
+最短手数を確かめる工程の最後の検証は、本手順の復元に使う受け方の応手の列を記録する（[本手順復元の応手再利用のADR](reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)）。
 この列を記録している経路の上では、その先の応手が記録されなくなるのを避けるため、下界表を再利用しない。
 その経路上の手が短絡で通過した場合は、列に残っている棄却済みの応手を除いてから通過した手を記録し、その先の記録を終える。
 

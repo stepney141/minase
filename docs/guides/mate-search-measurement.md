@@ -2,7 +2,7 @@
 
 本書は、詰み探索（`crates/minase/src/search/mate/`）の変更について、既存の解答を失わないことを確かめ、解答能力、速度、およびメモリを基準と比べる手順を定める。
 詰み探索は対局の棋力に影響しないので、採否は[棋力測定](sprt.md)ではなく、詰め中将棋の問題集を解いた結果で決める。
-条件の実行（`measure.sh`、`measure.py`）、全条件の判定（`verify.py`）、問題ごとの比較（`cmp.py`）、集計表の作成（`tables.py`）、交互測定（`alternate.py`）、および工程別計時（`timing.patch`）の道具は、[2026年12月22日の基準の測定](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)のディレクトリ[`mate-search-untried-techniques-phase0/`](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0/)にある。
+条件の実行（`measure.sh`、`measure.py`）、全条件の判定（`verify.py`）、問題ごとの比較（`cmp.py`）、集計表の作成（`tables.py`）、交互測定（`alternate.py`）、および工程別計時（`timing.patch`）の道具は、[2026年12月23日の基準の測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)のディレクトリ[`mate-search-verifier-lightening-phase0/`](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0/)にある。
 工程ごとの訪問数の内訳を取る`diag.patch`は、[2026年12月19日の基準の測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0.md)のディレクトリ[`mate-search-defence-graphs-phase0/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0/)にある。
 コマンド例の`compute`は、測定機で重い計算をメモリの上限つきで起動するコマンドである。
 測定記録に同梱したスクリプトは凍結しているので、手順を変えるときは新しい測定のディレクトリへ複製してから直す。
@@ -100,6 +100,13 @@ compute taskset -c <コア> python3 -B alternate.py <条件> --core <コア> --i
 速度を採否の条件にする測定では`adopted_for_speed`を使う。
 条件Mの全問を1コアで10回実行すると、約1時間40分かかる。
 同じ時間帯に他のコアで重い探索やビルドを並行させるとメモリの帯域競合で測定の幅が数秒から数十秒へ広がるため、採否に使う交互測定は他の重い処理を止めた状態で実行し、基準と候補は必ず同じ性能コアで交互に測る。
+複数の交互測定を別々のコアで同時に走らせる場合は、1回の所要時間がほぼ同じ測定どうしに限る。
+所要時間の違う測定を並べると、先に終わった測定の分だけ残りの測定の後半の回が速くなり、基準の5回の幅が広がる（[交互測定の教訓](../lessons/run-alternating-timings-alone-and-check-the-shared-memory-slice-first.md)）。
+`compute.slice`はほかの作業と共有しているので、始める前に`compute.slice`の`memory.current`を確かめ、自分の全ジョブとの合計が`MemoryHigh`を超えない並列数にする。
+
+複数の候補の採否指標を1つの表にまとめるときは、[2026年12月24日の単独測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)のディレクトリにある`summarize_candidates.py`を使う。
+このスクリプトは、比較元と候補のタグの組ごとに、条件別の一致数、喪失と獲得、最短手数の確定までの進捗の一致、条件Mの訪問数の比、長編4作品の本手順復元の訪問数、および交互測定の中央値と幅をJSONに出力する。
+検証器の処理ごとの時間の比率は、[2026年12月23日の基準の測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)のディレクトリにある`profile_phase0.py`で、フレームポインタつきの実行ファイルを`perf record`にかけて求める。
 
 ## 工程ごとの内訳を取る
 

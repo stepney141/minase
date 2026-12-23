@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月12日。[最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、および検証器による1手ずつの手順復元で行う](../determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月12日。[最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、および検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)によって置き換えられた。
 
 ## コンテキスト
 

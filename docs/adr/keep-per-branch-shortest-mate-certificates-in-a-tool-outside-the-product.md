@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-詰み探索の目標`shortest`は、検証済みの詰みの手数（上界）$U$ に対して「$U-1$ 手以内には詰まない」ことを、根からの上限つきのdf-pnと検証器で示す（[最短手数と余詰のADR](determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)）。
+詰み探索の目標`shortest`は、検証済みの詰みの手数（上界）$U$ に対して「$U-1$ 手以内には詰まない」ことを、根からの上限つきのdf-pnと検証器で示す（[最短手数と余詰のADR](archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)）。
 3,257手の作品「摩天楼」と、長編の第12図および第20図では、この探索が上界を得た後に終わらない。
 上界の手順から攻め方が外れる王手（別の王手）ごとに、受け方が負けずにいられる局面の集合を作って下界を示す方式は、製品に入れないと決めている（[別の王手ごとの逃れの集合のADR](do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)）。
 その試作では、「摩天楼」の4,678通りの別の王手のうち155通りが未解決で残った。

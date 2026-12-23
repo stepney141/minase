@@ -1,0 +1,570 @@
+diff --git a/crates/minase/src/search/mate/packed.rs b/crates/minase/src/search/mate/packed.rs
+index b1a14dc1..4adf0a64 100644
+--- a/crates/minase/src/search/mate/packed.rs
++++ b/crates/minase/src/search/mate/packed.rs
+@@ -1,7 +1,5 @@
+ use minase_core::{Bitboard, Color, PieceCode, Position, Square};
+ 
+-use super::tt::search_key;
+-
+ // The remaining fields of Position are derived from these fields.
+ pub(super) struct PositionIdentity {
+     occupied: Bitboard,
+@@ -49,28 +47,5 @@ impl PositionIdentity {
+     }
+ }
+ 
+-pub(super) struct PackedPosition {
+-    pub(super) key: u64,
+-    identity: PositionIdentity,
+-    pieces: Box<[PieceCode]>,
+-}
+-
+-impl PackedPosition {
+-    pub(super) fn new(position: &Position) -> Self {
+-        let identity = PositionIdentity::new(position);
+-        let pieces = identity.pieces(position).collect();
+-        Self {
+-            key: search_key(position),
+-            identity,
+-            pieces,
+-        }
+-    }
+-
+-    pub(super) fn matches(&self, position: &Position) -> bool {
+-        self.identity
+-            .matches(position, |offset| self.pieces[offset])
+-    }
+-}
+-
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/minase/src/search/mate/packed/tests.rs b/crates/minase/src/search/mate/packed/tests.rs
+index ade1bff8..bbeec62a 100644
+--- a/crates/minase/src/search/mate/packed/tests.rs
++++ b/crates/minase/src/search/mate/packed/tests.rs
+@@ -29,8 +29,10 @@ fn position(side: Color, code: PieceCode, extra: bool, deferred: bool) -> Positi
+ fn full_identity_distinguishes_board_and_state_without_relying_on_the_key() {
+     let gold = PieceCode::new(Color::Black, PieceKind::GoldGeneral).unwrap();
+     let original = position(Color::Black, gold, false, false);
+-    let packed = PackedPosition::new(&original);
+-    assert!(packed.matches(&original));
++    let identity = PositionIdentity::new(&original);
++    let pieces: Vec<_> = identity.pieces(&original).collect();
++    let matches = |candidate: &Position| identity.matches(candidate, |offset| pieces[offset]);
++    assert!(matches(&original));
+     let mut lion_trigger = original.clone();
+     lion_trigger.set_lion_capture(Some(sq(6, 6))).unwrap();
+     for (changed, different) in [
+@@ -70,6 +72,6 @@ fn full_identity_distinguishes_board_and_state_without_relying_on_the_key() {
+         ),
+     ] {
+         assert_ne!(original, different, "fixture must differ in {changed}");
+-        assert!(!packed.matches(&different), "ignored {changed}");
++        assert!(!matches(&different), "ignored {changed}");
+     }
+ }
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..41e36637 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -3,12 +3,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use minase_core::movegen::CheckContext;
+ use minase_core::{
+-    Color, Game, GameResult, GameStatus, GameUndo, Move, MoveGenerator, Position, RepetitionRule,
+-    WinReason,
++    Color, Game, GameResult, GameStatus, GameUndo, Move, MoveGenerator, PieceCode, Position,
++    RepetitionRule, WinReason,
+ };
+ 
+ use super::lower_bound::{Guarantee, LowerBoundTable};
+-use super::packed::PackedPosition;
++use super::packed::PositionIdentity;
+ use super::reuse::{Lookup, ReuseTable};
+ use super::tt::search_key;
+ use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
+@@ -410,7 +410,8 @@ struct Candidate {
+ }
+ 
+ struct Frame {
+-    position: PackedPosition,
++    key: u64,
++    snapshot: Option<Snapshot>,
+     undo: Option<GameUndo>,
+     approximation: Option<MateReason>,
+     asserted: bool,
+@@ -501,18 +502,13 @@ impl Frame {
+             && !returns_above
+             && let Some(pass) = pass
+         {
+-            table.insert(
+-                self.position.key,
+-                position,
+-                pass.remaining_plies,
+-                self.record_move,
+-            );
++            table.insert(self.key, position, pass.remaining_plies, self.record_move);
+         }
+         if back_edge_enabled && self.has_repeat_on_stack {
+             return None;
+         }
+         // An existing record may use a different witness. It needs no ancestor.
+-        if let Some(plies) = table.lookup(self.position.key, position).remaining_plies() {
++        if let Some(plies) = table.lookup(self.key, position).remaining_plies() {
+             return Some(Pass::closed(plies));
+         }
+         // Defer recording to the ancestor that closes the cycle. A full table
+@@ -537,7 +533,7 @@ impl Frame {
+         let mut pass = self.bounded_children;
+         pass.guarantee = pass.guarantee.plus_one();
+         pass.unrecordable |= self.has_repeat_on_stack;
+-        pass.register(table, depth, self.position.key, position);
++        pass.register(table, depth, self.key, position);
+         pass
+     }
+ 
+@@ -707,30 +703,76 @@ enum Ancestor {
+     Collision,
+ }
+ 
+-// The referee counts repetitions by key; a collision is not a return.
+-fn ancestor(stack: &[Frame], position: &Position, key: u64) -> Ancestor {
+-    let mut target = Ancestor::New;
+-    for (depth, frame) in stack
+-        .iter()
+-        .enumerate()
+-        .filter(|(_, frame)| frame.position.key == key)
+-    {
+-        if !frame.position.matches(position) {
+-            return Ancestor::Collision;
++struct Snapshot {
++    identity: PositionIdentity,
++    start: usize,
++}
++
++struct FrameStack {
++    frames: Vec<Frame>,
++    pieces: Option<Vec<PieceCode>>,
++}
++
++impl FrameStack {
++    fn new(track_ancestors: bool) -> Self {
++        Self {
++            frames: Vec::new(),
++            pieces: track_ancestors.then(Vec::new),
+         }
+-        if target == Ancestor::New {
+-            target = Ancestor::Return(depth as u32);
++    }
++
++    fn push(&mut self, mut frame: Frame, position: &Position) {
++        if let Some(pieces) = &mut self.pieces {
++            let identity = PositionIdentity::new(position);
++            let start = pieces.len();
++            pieces.extend(identity.pieces(position));
++            frame.snapshot = Some(Snapshot { identity, start });
+         }
++        self.frames.push(frame);
++    }
++
++    fn pop(&mut self) -> Option<Frame> {
++        let mut frame = self.frames.pop()?;
++        if let Some(snapshot) = frame.snapshot.take() {
++            self.pieces
++                .as_mut()
++                .expect("a snapshot requires ancestor tracking")
++                .truncate(snapshot.start);
++        }
++        Some(frame)
++    }
++
++    // The referee counts repetitions by key; a collision is not a return.
++    fn ancestor(&self, position: &Position, key: u64) -> Ancestor {
++        let pieces = self.pieces.as_ref().expect("ancestor tracking is disabled");
++        let mut target = Ancestor::New;
++        for (depth, frame) in self
++            .frames
++            .iter()
++            .enumerate()
++            .filter(|(_, frame)| frame.key == key)
++        {
++            let snapshot = frame.snapshot.as_ref().expect("missing ancestor snapshot");
++            if !snapshot
++                .identity
++                .matches(position, |offset| pieces[snapshot.start + offset])
++            {
++                return Ancestor::Collision;
++            }
++            if target == Ancestor::New {
++                target = Ancestor::Return(depth as u32);
++            }
++        }
++        target
+     }
+-    target
+ }
+ 
+-fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
+-    if child.status() != GameStatus::Ongoing || stack.len() as u32 >= max_ply {
++fn return_pass(stack: &FrameStack, child: &Game, max_ply: u32) -> Option<Pass> {
++    if child.status() != GameStatus::Ongoing || stack.frames.len() as u32 >= max_ply {
+         return None;
+     }
+     let position = child.position();
+-    let Ancestor::Return(depth) = ancestor(stack, position, search_key(position)) else {
++    let Ancestor::Return(depth) = stack.ancestor(position, search_key(position)) else {
+         return None;
+     };
+     Some(Pass {
+@@ -747,15 +789,18 @@ struct BoundedChild {
+ }
+ 
+ impl BoundedChild {
+-    fn new(stack: &[Frame], position: &Position, repeat: bool) -> Self {
++    fn new(stack: &FrameStack, position: &Position, repeat: bool) -> Self {
+         let key = search_key(position);
+         // For a root-only R1 history, the referee tracks the same keys as this stack.
+         let ancestor = if repeat {
+-            ancestor(stack, position, key)
++            stack.ancestor(position, key)
+         } else {
+             Ancestor::New
+         };
+-        let below_repeat = stack.last().is_some_and(|frame| frame.has_repeat_on_stack);
++        let below_repeat = stack
++            .frames
++            .last()
++            .is_some_and(|frame| frame.has_repeat_on_stack);
+         Self {
+             key,
+             ancestor,
+@@ -821,14 +866,14 @@ fn skip_known_return(
+     enabled: bool,
+     stage: Stage,
+     repeat: bool,
+-    stack: &[Frame],
++    stack: &FrameStack,
+     child: &Game,
+     max_ply: u32,
+ ) -> bool {
+     enabled
+         && stage == Stage::Known
+         && repeat
+-        && stack.last().is_some_and(|frame| frame.one_suffices)
++        && stack.frames.last().is_some_and(|frame| frame.one_suffices)
+         && return_pass(stack, child, max_ply).is_some()
+ }
+ 
+@@ -885,7 +930,8 @@ impl Tree {
+             candidates.sort_by_key(|candidate| !candidate.capture);
+         }
+         Frame {
+-            position: PackedPosition::new(position),
++            key: search_key(position),
++            snapshot: None,
+             undo: None,
+             approximation,
+             asserted,
+@@ -1200,7 +1246,9 @@ fn verify_tree(
+     root.has_repeat_on_stack = reuse_enabled && is_repeat(&game);
+     // Child positions are charged when their incoming move is played. A root with
+     // no candidates has no such move, so charge its confirmation here.
+-    let (mut stack, mut completed) = if root.candidates.is_empty() {
++    let mut stack =
++        FrameStack::new(back_edge_enabled || proof_back_edge_enabled || lower_bound.is_some());
++    let mut completed = if root.candidates.is_empty() {
+         let verdict = match work.visit(0) {
+             Ok(()) => {
+                 work.stats.verifier_positions += 1;
+@@ -1210,9 +1258,10 @@ fn verify_tree(
+             }
+             Err(reason) => Outcome::incomplete(game.position(), reason),
+         };
+-        (Vec::new(), Some(Completion::new(verdict, None)))
++        Some(Completion::new(verdict, None))
+     } else {
+-        (vec![root], None)
++        stack.push(root, game.position());
++        None
+     };
+     let mut root_move = None;
+     // A move that completes without pushing a frame is undone before its parent resumes.
+@@ -1221,8 +1270,8 @@ fn verify_tree(
+         if let Some(undo) = pending_undo.take() {
+             game.unplay(undo);
+         }
+-        let ply = stack.len() as u32;
+-        let Some(frame) = stack.last_mut() else {
++        let ply = stack.frames.len() as u32;
++        let Some(frame) = stack.frames.last_mut() else {
+             break completed.expect("the root frame produced a verdict before it was removed");
+         };
+         let mut won_by_capture = false;
+@@ -1335,6 +1384,7 @@ fn verify_tree(
+             .filter(|_| played)
+             .map(|_| BoundedChild::new(&stack, child.position(), repeat));
+         let frame = stack
++            .frames
+             .last_mut()
+             .expect("the parent frame is still on the stack");
+         if skip_return {
+@@ -1430,7 +1480,7 @@ fn verify_tree(
+             );
+             next.inherit_path(frame, lookup, reuse_enabled && repeat, bounded_child);
+             next.undo = pending_undo.take();
+-            stack.push(next);
++            stack.push(next, child.position());
+         }
+     };
+ 
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index ccfaa7f2..1456fa9c 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -3770,8 +3770,8 @@ fn article_31_a_colliding_return_is_not_closed_reused_or_recorded_as_a_leaf() {
+     let mut frames = disproof_frames(&root, CYCLE_ENTRY_PATH);
+     // The referee reports the actual return to depth one. Make another frame
+     // have the same key but a different position, to model a key collision.
+-    frames[2].position.key = key;
+-    assert!(!frames.last().unwrap().has_repeat_on_stack);
++    frames.frames[2].key = key;
++    assert!(!frames.frames.last().unwrap().has_repeat_on_stack);
+     assert!(is_repeat(&returned));
+     let path = BoundedChild::new(&frames, returned.position(), is_repeat(&returned));
+     assert_eq!(path.ancestor, Ancestor::Collision);
+@@ -3805,12 +3805,17 @@ fn article_31_a_stacked_duplicate_or_collision_prevents_bounded_reuse_and_regist
+         };
+         let mut frames = replay_frames(&tree, &root, CYCLE_ENTRY_PATH);
+         if collision {
+-            frames[2].position.key = search_key(repeated_game.position());
++            frames.frames[2].key = search_key(repeated_game.position());
+         }
+         let path = BoundedChild::new(&frames, repeated_game.position(), is_repeat(&repeated_game));
+         let mut repeated = tree.frame(&repeated_game, None, true, false, None);
+-        repeated.inherit_path(frames.last().unwrap(), Lookup::Miss, false, Some(path));
+-        frames.push(repeated);
++        repeated.inherit_path(
++            frames.frames.last().unwrap(),
++            Lookup::Miss,
++            false,
++            Some(path),
++        );
++        frames.push(repeated, repeated_game.position());
+ 
+         let mut table = LowerBoundTable::for_test(4, 144);
+         table.insert(
+@@ -3825,7 +3830,12 @@ fn article_31_a_stacked_duplicate_or_collision_prevents_bounded_reuse_and_regist
+         );
+ 
+         let mut next = tree.frame(&child, None, true, false, None);
+-        next.inherit_path(frames.last().unwrap(), Lookup::Miss, false, Some(path));
++        next.inherit_path(
++            frames.frames.last().unwrap(),
++            Lookup::Miss,
++            false,
++            Some(path),
++        );
+         let dependency = next.bounded_pass(child.position(), &mut table, 6);
+         assert_eq!(bound_at(&table, &child), Some(Guarantee::Finite(3)));
+         let mut repeated = frames.pop().unwrap();
+@@ -3833,7 +3843,7 @@ fn article_31_a_stacked_duplicate_or_collision_prevents_bounded_reuse_and_regist
+         let pass = repeated.bounded_pass(repeated_game.position(), &mut table, 5);
+         assert_eq!(bound_at(&table, &repeated_game), None);
+ 
+-        let parent = frames.last_mut().unwrap();
++        let parent = frames.frames.last_mut().unwrap();
+         parent.observe_bounded_child(pass);
+         parent.bounded_pass(parent_game.position(), &mut table, 4);
+         assert_eq!(bound_at(&table, &parent_game), None);
+@@ -4069,7 +4079,7 @@ fn articles_21_and_22_cutoff_and_adjudicated_leaves_do_not_get_bounded_records()
+     }
+ }
+ 
+-fn disproof_frames(root: &Game, moves: &[&str]) -> Vec<Frame> {
++fn disproof_frames(root: &Game, moves: &[&str]) -> FrameStack {
+     replay_frames(
+         &Tree {
+             claim: VerifyClaim::UnboundedDisproof,
+@@ -4080,12 +4090,13 @@ fn disproof_frames(root: &Game, moves: &[&str]) -> Vec<Frame> {
+     )
+ }
+ 
+-fn replay_frames(tree: &Tree, root: &Game, moves: &[&str]) -> Vec<Frame> {
++fn replay_frames(tree: &Tree, root: &Game, moves: &[&str]) -> FrameStack {
+     let mut game = root.clone();
+-    let mut frames = vec![tree.frame(&game, None, true, false, None)];
++    let mut frames = FrameStack::new(true);
++    frames.push(tree.frame(&game, None, true, false, None), game.position());
+     for &text in moves {
+         game = played(game, &[text]);
+-        frames.push(tree.frame(&game, None, true, false, None));
++        frames.push(tree.frame(&game, None, true, false, None), game.position());
+     }
+     frames
+ }
+@@ -4113,8 +4124,8 @@ fn article_31_a_return_above_the_frame_is_not_a_disproof_from_another_path() {
+     assert!(!is_repeat(&played(other_b.clone(), &["1b2a"])));
+ 
+     let pass = return_pass(&frames, &returned, 8).unwrap();
+-    let depth = frames.len() as u32 - 1;
+-    let b = frames.last_mut().unwrap();
++    let depth = frames.frames.len() as u32 - 1;
++    let b = frames.frames.last_mut().unwrap();
+     b.observe_passed_child(Some(pass));
+     let mut table = ReuseTable::with_max_entries(2).unwrap();
+     let dependence = b
+@@ -4227,7 +4238,7 @@ fn an_existing_disproof_record_replaces_both_the_height_and_return_dependency()
+     let mut frame = frames.pop().unwrap();
+     let current = played(root.clone(), &CHECK_CYCLE_MOVES[..1]);
+     let mut table = ReuseTable::with_max_entries(1).unwrap();
+-    table.insert(frame.position.key, current.position(), 4, None);
++    table.insert(frame.key, current.position(), 4, None);
+     frame.observe_passed_child(Some(Pass {
+         remaining_plies: 2,
+         min_return_depth: Some(0),
+@@ -4249,10 +4260,10 @@ fn article_31_a_cycle_closed_at_the_frame_can_be_recorded_and_reused() {
+     assert_eq!(pass.remaining_plies, 1);
+     let mut pass = Some(pass);
+     let mut table = ReuseTable::with_max_entries(2).unwrap();
+-    for depth in (1..frames.len()).rev() {
+-        frames[depth].observe_passed_child(pass);
++    for depth in (1..frames.frames.len()).rev() {
++        frames.frames[depth].observe_passed_child(pass);
+         let current = played(root.clone(), &path[..depth]);
+-        pass = frames[depth].pass_record(current.position(), &mut table, depth as u32, true);
++        pass = frames.frames[depth].pass_record(current.position(), &mut table, depth as u32, true);
+     }
+     let pass = pass.unwrap();
+     assert_eq!(pass.min_return_depth, None);
+@@ -4271,7 +4282,7 @@ fn article_31_a_cycle_closed_at_the_frame_can_be_recorded_and_reused() {
+ fn article_31_every_check_used_to_pass_contributes_its_return_depth() {
+     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
+     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..2]);
+-    let frame = &mut frames[2];
++    let frame = &mut frames.frames[2];
+     let current = played(root, &CHECK_CYCLE_MOVES[..2]);
+     // One passing check needs an ancestor; another takes longer but closes
+     // within the frame. Neither constraint can be dropped for a universal node.
+@@ -4290,6 +4301,55 @@ fn article_31_every_check_used_to_pass_contributes_its_return_depth() {
+     assert_eq!(record_at(&table, &current), Lookup::Miss);
+ }
+ 
++#[test]
++fn ancestor_lookup_distinguishes_returns_and_collisions_after_switching_branches() {
++    let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
++    let tree = proof_tree(&root);
++    let mut stack = replay_frames(&tree, &root, &CHECK_CYCLE_MOVES[..2]);
++    let left = played(root.clone(), &CHECK_CYCLE_MOVES[..2]);
++    let returned = played(root.clone(), CHECK_CYCLE_MOVES);
++    assert_eq!(returned.position(), root.position());
++    let root_key = search_key(returned.position());
++    let left_key = search_key(left.position());
++    assert_eq!(
++        stack.ancestor(returned.position(), root_key),
++        Ancestor::Return(0)
++    );
++    assert_eq!(
++        stack.ancestor(left.position(), left_key),
++        Ancestor::Return(2)
++    );
++
++    stack.pop().unwrap();
++    let parent = played(root.clone(), &CHECK_CYCLE_MOVES[..1]);
++    let right = played(parent.clone(), &["1a2b"]);
++    assert_ne!(left.position(), right.position());
++    let right_key = search_key(right.position());
++    stack.push(
++        tree.frame(&right, None, true, false, None),
++        right.position(),
++    );
++
++    assert_eq!(
++        stack.ancestor(returned.position(), root_key),
++        Ancestor::Return(0)
++    );
++    assert_eq!(
++        stack.ancestor(right.position(), right_key),
++        Ancestor::Return(2)
++    );
++    assert_eq!(
++        stack.ancestor(parent.position(), search_key(parent.position())),
++        Ancestor::Return(1)
++    );
++    assert_eq!(stack.ancestor(left.position(), left_key), Ancestor::New);
++    stack.frames[2].key = left_key;
++    assert_eq!(
++        stack.ancestor(left.position(), left_key),
++        Ancestor::Collision
++    );
++}
++
+ #[test]
+ fn article_31_a_collision_overrides_a_matching_return_at_either_depth() {
+     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
+@@ -4299,7 +4359,7 @@ fn article_31_a_collision_overrides_a_matching_return_at_either_depth() {
+         return_pass(&frames, &returned, 6).unwrap().min_return_depth,
+         Some(0)
+     );
+-    frames[1].position.key = search_key(returned.position());
++    frames.frames[1].key = search_key(returned.position());
+     assert!(return_pass(&frames, &returned, 6).is_none());
+ 
+     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
+@@ -4310,7 +4370,7 @@ fn article_31_a_collision_overrides_a_matching_return_at_either_depth() {
+         return_pass(&frames, &returned, 6).unwrap().min_return_depth,
+         Some(1)
+     );
+-    frames[0].position.key = search_key(returned.position());
++    frames.frames[0].key = search_key(returned.position());
+     assert!(return_pass(&frames, &returned, 6).is_none());
+ }
+ 
+@@ -4319,7 +4379,7 @@ fn article_31_proof_does_not_skip_key_collisions_or_a_return_at_the_ply_limit()
+     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
+     let mut frames = replay_frames(&proof_tree(&root), &root, &PROOF_CYCLE[..4]);
+     let returned = played(played(root.clone(), &PROOF_CYCLE[..4]), &["2d1d"]);
+-    let skip = |frames: &[Frame], max_ply| {
++    let skip = |frames: &FrameStack, max_ply| {
+         skip_known_return(true, Stage::Known, true, frames, &returned, max_ply)
+     };
+     assert!(skip(&frames, 6));
+@@ -4342,12 +4402,12 @@ fn article_31_proof_does_not_skip_key_collisions_or_a_return_at_the_ply_limit()
+     ));
+ 
+     let key = search_key(returned.position());
+-    frames[0].position.key = key;
++    frames.frames[0].key = key;
+     assert!(!skip(&frames, 6)); // Collision before the true match.
+-    frames[0].position.key = search_key(root.position());
+-    frames[2].position.key = key;
++    frames.frames[0].key = search_key(root.position());
++    frames.frames[2].key = key;
+     assert!(!skip(&frames, 6)); // Collision after the true match.
+-    frames.remove(1);
++    frames.frames[1].key = !key;
+     assert!(!skip(&frames, 6)); // Only the collision remains.
+ }
+ 
+@@ -4358,10 +4418,10 @@ fn article_31_a_key_collision_is_not_a_return_and_repeated_frames_disable_record
+     let current = played(root, &CHECK_CYCLE_MOVES[..2]);
+     let child = played(current.clone(), &["1d2d"]);
+     // Simulate a key collision with the differing position at depth 1.
+-    frames[1].position.key = search_key(child.position());
++    frames.frames[1].key = search_key(child.position());
+     assert!(return_pass(&frames, &child, 6).is_none());
+ 
+-    let (root, rest) = frames.split_first_mut().unwrap();
++    let (root, rest) = frames.frames.split_first_mut().unwrap();
+     let (repeated, descendants) = rest.split_first_mut().unwrap();
+     repeated.inherit_path(root, Lookup::Miss, true, None);
+     let frame = &mut descendants[0];
+@@ -4388,7 +4448,7 @@ fn article_31_a_key_collision_is_not_a_return_and_repeated_frames_disable_record
+         .pass_record(current.position(), &mut table, 2, true)
+         .is_some();
+ 
+-    table.insert(frame.position.key, current.position(), 4, None);
++    table.insert(frame.key, current.position(), 4, None);
+     let used_record = frame
+         .pass_record(current.position(), &mut table, 2, true)
+         .is_some();

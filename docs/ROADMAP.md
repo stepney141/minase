@@ -197,7 +197,7 @@
 | 対局用MCTSで、ネットが予測した価値の誤差に応じて葉の評価に重みを付ける | [plans/mcts-uncertainty-weighting.md](plans/mcts-uncertainty-weighting.md) | 起案 | |
 | lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合 | [plans/archived/lishogi-bot-bridge.md](plans/archived/lishogi-bot-bridge.md) | 完了（採用） | 2026年12月21日 |
 | 詰み探索に未試作の定番手法10件を単独で測り、通ったものを重ねる | [plans/archived/mate-search-untried-techniques.md](plans/archived/mate-search-untried-techniques.md) | 完了（一部不採用） | 2026年12月23日 |
-| 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/mate-search-verifier-lightening.md](plans/mate-search-verifier-lightening.md) | 進行中 |  |
+| 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/archived/mate-search-verifier-lightening.md](plans/archived/mate-search-verifier-lightening.md) | 完了（一部不採用） | 2026年12月24日 |
 
 ## 現在地
 
@@ -286,7 +286,6 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [詰み探索の検証器の候補の照会と重複した再生を減らす計画](plans/mate-search-verifier-lightening.md)は進行中であり、フェーズ0の基準の測定と発動の診断から始めている。詰み探索の候補を審判で再生して確かめる検証器を対象に、次の5手法（8候補）を評価する。内訳は、(1) 本手順復元と余詰検査の上限つき不詰検証における戻る手の短絡と下界表の適用（1候補）、(2) 本手順復元の攻め方手番における直近の記録表の照会と検証済み攻め手列の回収（2候補）、(3) 高さ1の捕獲フレームに対する記録表への登録省略（1候補）、(4) 不詰検証での王手放置応手への置換表照会の省略と既知候補から最小高さの1手を先に選ぶ工夫（2候補）、および (5) 即捕獲フレームでの王手判定の遅延と局面保存の削減（2候補）である。事前の診断で発動規模の見送り基準に該当したものを除いたうえで、残りを1件ずつ基準版と比べ、訪問数を減らす候補からCPU時間を削る候補の順に採用条件を満たしたものだけを重ねる。公開される結論を審判の全合法手で裏付ける原則、置換表の1件16バイトの構造、および表全体の合計容量の上限（置換表の容量の16分の21）は変えない。着手の前提になる未完了の計画はない。
 
 ### 合法手生成と対局ハーネス
 

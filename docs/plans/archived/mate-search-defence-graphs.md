@@ -31,7 +31,7 @@
 「摩天楼」は、置換表4,096 MiB、制限時間1,800秒の条件MSで、検証済みの詰みの手数（上界）を3,271手から3,257手まで下げた後、3,256手以内に詰まないことを示せないまま制限時間に達した。
 最短手数は未確定、本手順は未復元である。
 試作が受けを示せていない別の王手は、第145手から第2,477手までの119の手番にある148通りである。
-採った方式と退けた代案は、[置換表のADR](../../adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)、[逃れの集合による証明を採らないADR](../../adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)、および[詰み探索の時間とメモリのADR](../../adr/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)に移した。
+採った方式と退けた代案は、[置換表のADR](../../adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)、[逃れの集合による証明を採らないADR](../../adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)、および[詰み探索の時間とメモリのADR](../../adr/archive/reuse-the-royal-capture-witness-and-undo-moves-in-the-mate-solver-and-keep-reuse-records-uncompressed.md)に移した。
 測定の手順は[詰み探索の変更を測る手順](../../guides/mate-search-measurement.md)に移した。
 
 ## 目的
@@ -120,7 +120,7 @@
 各頂点には最短の到着手数、すなわち検査すべき最大の残り手数を対応させる。
 応手が同じで、次節の条件により履歴を区別せずに済む場合は、そこまで逃げられれば、より遅く到着する経路でも期限を満たす。
 期限ちょうどの着手では終局を先に判定し、継続ならその先の検査を終える。
-同じ局面に対する応手を残り手数で変える必要がある場合も調べるため、実際の手順の履歴を引き継ぐ[既存の上限つき検証](../../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)を比較する。
+同じ局面に対する応手を残り手数で変える必要がある場合も調べるため、実際の手順の履歴を引き継ぐ[既存の上限つき検証](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)を比較する。
 有限の保証は手数と適用できる履歴を伴って扱い、無条件の不詰として保存しない。
 
 ### 合流と反復の扱い
@@ -173,7 +173,7 @@
 同じ根からの指し手列を1手ずつ照合し、攻めでは上界の検証が選んだ手、受けでは下界の検証が選んだ手と最後まで一致する場合だけ、`Game`で根から再生して`restore_line`の再探索を省く。
 通常のdf-pnでも、下界の検証中に上界の手順を追い、同じ履歴で実際に検証した応手が最後まで一致する場合に試す。
 表の再利用などで対応を確かめられない箇所は不一致に数える。
-[既存の応手列](../../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)に含まれる攻めの手の目印には、詰みの保証がない。
+[既存の応手列](../../adr/archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)に含まれる攻めの手の目印には、詰みの保証がない。
 証明の対応が取れない場合は現行の逐手復元を使い、対応を確認した手順が再生に失敗した場合は矛盾として扱う。
 
 ## 計算量とメモリの配分

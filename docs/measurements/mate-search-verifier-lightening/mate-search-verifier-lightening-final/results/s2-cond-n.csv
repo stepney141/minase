@@ -1,0 +1,8 @@
+id,hash_mib,rules,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,error,answer_len,wall_us,max_rss_kib,shortest_status,shortest_plies,line_status,cook_status,upper_updates,stage_exists_plies,stage_exists_visits,stage_exists_time_us,stage_shortest_plies,stage_shortest_visits,stage_shortest_time_us,stage_main_line_plies,stage_main_line_visits,stage_main_line_time_us,stage_cooks_plies,stage_cooks_visits,stage_cooks_time_us,replay_verified,cook_replay_verified
+tumechu10,256,JCSA,mate,mate,passed,none,64031,35358,0,28673,0,0,0,1,115162,52662,0,167837,,483,254287,,,,,,0,,,,,,,,,,,,,True,False
+tumechu12,256,JCSA,mate,mate,passed,none,13175880,10992800,0,2180246,1,0,0,58738,69660751,4863560,0,74524328,,1069,74615136,,,,,,0,,,,,,,,,,,,,True,False
+tumechu20,256,JCSA,mate,mate,passed,none,543781,293330,0,250415,0,0,0,1121,1477119,373604,0,1850731,,493,1878981,,,,,,0,,,,,,,,,,,,,True,False
+tumechu30,256,JCSA,mate,mate,passed,none,101330,87375,0,13517,0,0,0,34,322303,34992,0,357308,,111,390941,,,,,,0,,,,,,,,,,,,,True,False
+tumechu60,256,JCSA,unknown,mate,incomplete,node_budget,20000000,5724969,0,14275021,0,0,0,99512,26187151,25989279,0,52176443,,0,52211050,,,,,,0,,,,,,,,,,,,,False,False
+tumechu70,256,JCSA,mate,mate,passed,none,42583,8742,0,33811,0,0,0,1,31529,57585,0,89127,,307,121694,,,,,,0,,,,,,,,,,,,,True,False
+tumechu90,256,JCSA,mate,mate,passed,none,1799191,1187538,0,611653,0,0,0,1318,6278984,1473681,0,7752677,,315,7786524,,,,,,0,,,,,,,,,,,,,True,False

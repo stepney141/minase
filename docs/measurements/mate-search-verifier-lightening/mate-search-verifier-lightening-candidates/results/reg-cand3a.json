@@ -1,0 +1,45 @@
+{
+  "passed": true,
+  "include_cond_d": false,
+  "failures": [],
+  "improvements": [
+    {
+      "condition": "TAIL",
+      "problem": "matenro_tail1601@1024MiB",
+      "gained": [
+        "main_line"
+      ],
+      "verified": null
+    },
+    {
+      "condition": "TAILH",
+      "problem": "matenro_tail1601@512MiB",
+      "gained": [
+        "main_line"
+      ],
+      "verified": null
+    }
+  ],
+  "cond_m": {
+    "base_visits_s": 73055008,
+    "candidate_visits_s": 73055008,
+    "ratio_visits_s": 1.0,
+    "passes_visits_s": false,
+    "base_visits_l": 78497367,
+    "candidate_visits_l": 73076935,
+    "ratio_visits_l": 0.9309475947135908,
+    "passes_visits_l": true,
+    "within_105_visits_l": true,
+    "base_total_visits": 203491829,
+    "candidate_total_visits": 197882178,
+    "base_cooks_visits": 124994462,
+    "candidate_cooks_visits": 124805243,
+    "delta_cooks_visits": -189219,
+    "base_cooks_stage_us": 409289927,
+    "candidate_cooks_stage_us": 413354106,
+    "delta_cooks_stage_us": 4064179,
+    "same_main_line_and_cooks": true,
+    "same_main_line_and_cook_lines": true
+  },
+  "adopt_for_solving": true
+}

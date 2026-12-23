@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月15日。[詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、置換表の16分の3の記録表による反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](../verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月15日。[詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、置換表の16分の3の記録表による反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)によって置き換えられた。
 
 ## コンテキスト
 

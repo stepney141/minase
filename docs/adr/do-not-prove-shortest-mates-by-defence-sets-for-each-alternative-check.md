@@ -7,7 +7,7 @@
 ## コンテキスト
 
 詰み探索の目標`shortest`は、検証済みの詰みの手数（上界）$U$ に対して「$U-1$ 手以内には詰まない」ことを示して最短手数を確定する。
-現行の方式は、根の局面から手数の上限つきのdf-pnで不詰の候補を出し、検証器が審判`Game`で確かめる（[最短手数と余詰のADR](determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)）。
+現行の方式は、根の局面から手数の上限つきのdf-pnで不詰の候補を出し、検証器が審判`Game`で確かめる（[最短手数と余詰のADR](archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)）。
 3,257手詰の作品「摩天楼」では、この探索が置換表4,096 MiB、制限時間1,800秒で終わらない。
 [原因の監査](../audits/mate-search-matenro-shortest-cause-2026-12-16.md)は、展開の99.9%以上が上界の手順の外に集中することを確かめ、[千手を超える作品の提案](../proposals/mate-search-thousand-ply-shortest.md)は、別の方式を候補に挙げた。
 

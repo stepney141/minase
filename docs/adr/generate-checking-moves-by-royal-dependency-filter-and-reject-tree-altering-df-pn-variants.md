@@ -11,7 +11,7 @@
 
 [2026年12月21日の未採用技法の監査](../audits/mate-search-unadopted-techniques-2026-12-21.md)が挙げた詰将棋ソルバの定番手法のうち、未試作の10手法（19候補）を[未試作の定番手法10件を単独で測る設計書](../plans/archived/mate-search-untried-techniques.md)に基づいて評価した。
 具体的には、事前の発動診断（フェーズ0、[基準の測定と発動の診断](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)）と、基準コミットからの単独測定（[候補を単独で比べた測定](../measurements/mate-search-untried-techniques/mate-search-untried-techniques-candidates.md)）を行った。
-そのうち検証器の記録表を広げて下界表を縮める変更（候補6a）は単独で採用条件を満たし、記録表の拡大を[検証器と記録表のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)に、下界表の縮小を[不詰の戻り枝と下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)にそれぞれ記録した。
+そのうち検証器の記録表を広げて下界表を縮める変更（候補6a）は単独で採用条件を満たし、記録表の拡大を[検証器と記録表のADR](archive/verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)に、下界表の縮小を[不詰の戻り枝と下界表のADR](archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)にそれぞれ記録した。
 
 一方、攻め方の節点の展開では、フェーズ0の計測で着手生成と王手判定の合計が長編作品「摩天楼」（3,257手詰）の初回詰み探索で時間の19.73%、古典作品集の主要5問の合算で8.39%を占めていた。
 受け方の王駒が1枚かつ未攻撃の局面で王駒の攻撃依存範囲により非王手の生成を省く王手専用生成（候補4）は、探索木を完全に保ったまま古典作品集121問（条件M）の探索時間を18.14秒短縮する効果を示した。
@@ -41,7 +41,7 @@
 6. 最短手数の確定工程で上界手順の末端から根へ探索核だけの予備照会を出す後退証明（候補7）は、訪問数打ち切り全10条件と「摩天楼」の30分間探索（条件MS）で段階の獲得がなかったため棄却した。診断ビルドでの計数により、長編7作品の第12図では後退証明で不詰になった135件の照会のうち127件が、第20図では6件のすべてが手順上のより浅い先祖への反復に依存して置換表に下界を保存できず、保存できた少数の深い下界にも根からの照会が1度も到達していないことが判明した。
 7. 親局面の表（$H/32$）で32段以内の合流を検出して最大値集計するSNDA（候補8）、作業スロットの14ビットに最小距離を持って閉路で閾値を引き上げるTCA（候補9a）、および両者を重ねた組は、いずれも条件C2で既存の検証済み段階を失い、条件Mの最短手数確定までの訪問数も各構成で99.29%〜155.01%にとどまり十分な改善が得られなかったため棄却した（表領域を割いた分だけ下界表を $7H/32$ に縮めた対照版は基準と全問一致しており、段階の喪失は手法自体の探索順変化による）。
 8. 反復依存の不詰を反証の表（$H/32$）に最大2応手（baseとtwin）つきで記録し、別経路での初訪時に最大256訪問でたどり直す案（候補9b）は、たどり直しの訪問消費と探索順の変化により条件Mで訪問数が103.01%へ増え、問題`sm48`の余詰判定の段階を失ったため棄却した。
-9. 置換表の同じ組内で確定スロットが満杯のときに高さ最小の確定スロットを置き換える案（SmallTreeReplacement、候補10c）は、置換表16 MiBの条件Dで問題`kh01`の保存失敗151,546回を0回にしたものの未解決のまま変わらず、全条件で新たな獲得がなかったため不採用とした（確定スロットに最善手を保存する候補10aは[検証器と記録表のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)の「検討した代案」に記録した）。
+9. 置換表の同じ組内で確定スロットが満杯のときに高さ最小の確定スロットを置き換える案（SmallTreeReplacement、候補10c）は、置換表16 MiBの条件Dで問題`kh01`の保存失敗151,546回を0回にしたものの未解決のまま変わらず、全条件で新たな獲得がなかったため不採用とした（確定スロットに最善手を保存する候補10aは[検証器と記録表のADR](archive/verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)の「検討した代案」に記録した）。
 
 ## 結果
 

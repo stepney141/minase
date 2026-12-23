@@ -70,6 +70,7 @@ Rustのコードやテストを書くとき、およびそれらを実装役の�
 - [同じ実行ファイルを再現するときは依存ライブラリに埋め込まれる日時もそろえる](match-embedded-build-times-when-reproducing-binaries.md)。過去の実行ファイルを再現するには、同じ日時を指定して新しいビルド先で依存ライブラリから作り直し、SHA-256を照合する。
 - [perfの採取周期はイベントごとに指定する](set-perf-sampling-period-per-event.md)。異なる周期で複数のイベントを採取するときは各イベントの`period=`で指定し、集計前に`perf evlist -v`で実際の周期を確認する。
 - [学習器のGPUの計算を変えた版は、同じ機械の他の処理を止め、GPUが律速になるスレッド数でも速さを比べる](compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md) — 版の実学習の速さはBotや対局の測定を止めて順序を入れ替えた2組以上で測り、本番のスレッド数に加えて供給がGPUの上限を上回るスレッド数でも、局面数の合計÷`training_seconds`の合計で比べる。
+- [交互測定は長さのそろった組だけを同時に走らせ、始める前に共有のメモリ枠の空きを確かめる](run-alternating-timings-alone-and-check-the-shared-memory-slice-first.md) — 採否に使う交互測定の前に`compute.slice`のほかの利用者と自分の全ジョブの合計が`MemoryHigh`を下回ることを確かめ、同時に走らせるのは所要時間がほぼ同じ交互測定だけにし、測定中は`memory.pressure`を記録する。
 - [教師生成を速くする変更は、benchではなく教師生成の負荷で効果を判断する](judge-teacher-generation-speedups-on-teacher-generation.md) — 教師生成を速くするための変更は、試作の段階で本番と同じノード数と同時対局数の教師生成のサイクル数の対比較で効果を判定し、`bench`の結果や行数などの削減率から効果を見積もらない。
 
 ## 評価関数の学習とGPU

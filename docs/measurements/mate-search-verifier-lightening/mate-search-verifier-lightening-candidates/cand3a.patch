@@ -1,0 +1,601 @@
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index e62f371e..91c7eb81 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -121,20 +121,22 @@ mod verifier;
+ 
+ pub use error::{MateSolveError, MateSolverError};
+ 
++use std::borrow::Cow;
++use std::collections::HashSet;
+ use std::num::NonZeroU32;
+ use std::sync::atomic::AtomicBool;
+ use std::time::Duration;
+ 
+ use minase_core::movegen::CheckContext;
+-use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator};
++use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator, RepetitionRule};
+ 
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ use super::SearchClock;
+ use dfpn::Dfpn;
+ use lower_bound::LowerBoundTable;
+-use reuse::ReuseTable;
+-use tt::{Entry, Table};
++use reuse::{Lookup, ReuseTable};
++use tt::{Entry, Table, search_key};
+ use verifier::{
+     Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, VerifyTables,
+     Work, priority, verify,
+@@ -665,7 +667,8 @@ impl MateSolver {
+     /// total at most `21H/16` bytes, where `H` is the transposition table size in bytes.
+     /// Each subtree reuse record stores an uncompressed position and costs 200 bytes
+     /// including its share of the index.
+-    /// That index is initialized on the first insertion of each verification.
++    /// Verifications that use the table reset it and initialize the index on
++    /// their first insertion.
+     /// Each lower-bound generation's index is
+     /// initialized on its first insertion, during the stage that determines the shortest mate length.
+     ///
+@@ -935,8 +938,11 @@ impl MateSolver {
+                     result.shortest = MateShortest::Exact(n);
+                     result.main_line = match restore_line(
+                         InternalQuery { limit: n, ..query },
+-                        Some(root_move),
+-                        recorded,
++                        RestoreGuide {
++                            root_move: Some(root_move),
++                            recorded,
++                            upper_bound_line: result.upper_bound_moves.as_deref(),
++                        },
+                         &mut self.reuse,
+                         &mut work,
+                         &mut adviser,
+@@ -1059,10 +1065,16 @@ fn tighten_shortest(
+     }
+ }
+ 
++#[derive(Default)]
++struct RestoreGuide<'a> {
++    root_move: Option<Move>,
++    recorded: Vec<Move>,
++    upper_bound_line: Option<&'a [Move]>,
++}
++
+ fn restore_line<A: Advice>(
+     query: InternalQuery<'_>,
+-    mut root_move: Option<Move>,
+-    mut recorded: Vec<Move>,
++    guide: RestoreGuide<'_>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut A,
+@@ -1076,31 +1088,69 @@ fn restore_line<A: Advice>(
+     let mut current = query.game.clone();
+     let mut line = Vec::with_capacity(n as usize);
+     let mut cursor = 0;
++    let RestoreGuide {
++        mut root_move,
++        mut recorded,
++        upper_bound_line,
++    } = guide;
++    let mut upper = upper_bound_line.map(|moves| (0, Cow::Borrowed(moves)));
++    let mut history_keys = (current.rules().repetition == RepetitionRule::R1).then(HashSet::new);
++
+     for remaining in (1..=n).rev() {
+         let attacking = current.position().side_to_move() == query.attacker;
+         let mv = if attacking {
+             let mv = if let Some(mv) = root_move.take() {
+                 mv
+             } else {
+-                match query_internal(
+-                    InternalQuery {
+-                        game: &current,
+-                        limit: remaining,
+-                        prefer_escaping_reply: false,
+-                        disproof_line: None,
+-                        ..query
+-                    },
+-                    &mut *reuse,
+-                    work,
+-                    advice,
+-                    &mut propose,
+-                ) {
+-                    InternalAnswer::Mate {
+-                        first_move: Some(mv),
+-                        ..
+-                    } => mv,
+-                    InternalAnswer::Unknown(reason) => return Err(reason),
+-                    _ => return Err(work.contradiction()),
++                // One occurrence in the prefix, one in the proof tree and one
++                // virtual reply cannot trigger fourfold repetition. The prefix only grows.
++                if history_keys.as_mut().is_some_and(|keys| {
++                    !current.repetition_key_history()[keys.len()..]
++                        .iter()
++                        .all(|&key| keys.insert(key))
++                }) {
++                    history_keys = None;
++                }
++                // If reuse is allowed here, the proof verification in this solve
++                // already reset any recordable table. Older solves' records cannot be read.
++                let position = current.position();
++                if history_keys.is_some()
++                    && let Lookup::Match {
++                        remaining_plies,
++                        next_move: Some(mv),
++                    } = reuse.lookup(search_key(position), position)
++                    && remaining_plies <= remaining
++                {
++                    mv
++                } else if let Some((start, moves)) = &upper
++                    && moves.len() == line.len() - start + remaining as usize
++                {
++                    moves[line.len() - start]
++                } else {
++                    match query_internal(
++                        InternalQuery {
++                            game: &current,
++                            limit: remaining,
++                            prefer_escaping_reply: false,
++                            disproof_line: None,
++                            ..query
++                        },
++                        &mut *reuse,
++                        work,
++                        advice,
++                        &mut propose,
++                    ) {
++                        InternalAnswer::Mate {
++                            first_move: Some(mv),
++                            upper_bound_line,
++                            ..
++                        } => {
++                            upper = Some((line.len(), Cow::Owned(upper_bound_line)));
++                            mv
++                        }
++                        InternalAnswer::Unknown(reason) => return Err(reason),
++                        _ => return Err(work.contradiction()),
++                    }
+                 }
+             };
+             // The recorded attacking move is only a marker, not a verified proof.
+@@ -1159,6 +1209,11 @@ fn restore_line<A: Advice>(
+                 .ok_or_else(|| work.contradiction())?
+         };
+         let status = current.play(mv).map_err(|_| work.contradiction())?;
++        if let Some((start, moves)) = &upper
++            && moves.get(line.len() - start) != Some(&mv)
++        {
++            upper = None;
++        }
+         line.push(mv);
+         if let GameStatus::Finished(result) = status {
+             if remaining != 1
+@@ -1364,8 +1419,10 @@ fn complete_cook(
+     }
+     match restore_line(
+         query,
+-        None,
+-        Vec::new(),
++        RestoreGuide {
++            upper_bound_line: Some(&line),
++            ..RestoreGuide::default()
++        },
+         reuse,
+         work,
+         adviser,
+diff --git a/crates/minase/src/search/mate/tests.rs b/crates/minase/src/search/mate/tests.rs
+index 2b5d9757..a48475b9 100644
+--- a/crates/minase/src/search/mate/tests.rs
++++ b/crates/minase/src/search/mate/tests.rs
+@@ -654,21 +654,19 @@ fn restore_fixture(
+     query: InternalQuery<'_>,
+     root_move: Option<Move>,
+     recorded: Vec<Move>,
+-    mut advice: RestoreAdvice<'_>,
++    advice: RestoreAdvice<'_>,
+     root_proposals: &[(&Game, Move)],
+ ) -> Vec<Move> {
+-    let stop = AtomicBool::new(false);
+-    restore_line(
++    restore_with_records(
+         query,
+-        root_move,
+-        recorded,
+-        &mut ReuseTable::default(),
+-        &mut Work {
+-            limit: 8_192,
+-            ..internal_work(&stop)
++        RestoreGuide {
++            root_move,
++            recorded,
++            ..RestoreGuide::default()
+         },
+-        &mut advice,
+-        |_, request, _| {
++        &mut ReuseTable::default(),
++        advice,
++        |request| {
+             if let Some(&(_, mv)) = root_proposals
+                 .iter()
+                 .find(|&&(game, _)| request.game.position() == game.position())
+@@ -687,6 +685,27 @@ fn restore_fixture(
+     .unwrap()
+ }
+ 
++fn restore_with_records(
++    query: InternalQuery<'_>,
++    guide: RestoreGuide<'_>,
++    reuse: &mut ReuseTable,
++    mut advice: RestoreAdvice<'_>,
++    mut propose: impl FnMut(Research<'_>) -> Result<(Claim, Option<Move>, bool), MateReason>,
++) -> Result<Vec<Move>, MateReason> {
++    let stop = AtomicBool::new(false);
++    restore_line(
++        query,
++        guide,
++        reuse,
++        &mut Work {
++            limit: 8_192,
++            ..internal_work(&stop)
++        },
++        &mut advice,
++        |_, request, _| propose(request),
++    )
++}
++
+ fn seven_ply_prefix() -> (Game, [(Move, Game); 3]) {
+     let game = internal_fixture(SEVEN_PLY_RESTORE);
+     let (m0, g1) = fixture_step(&game, "4c6a");
+@@ -695,6 +714,260 @@ fn seven_ply_prefix() -> (Game, [(Move, Game); 3]) {
+     (game, [(m0, g1), (reply1, g2), (m2, g3)])
+ }
+ 
++fn restore_proof(game: &Game, limit: u32, mv: Move, reuse: &mut ReuseTable) -> Vec<Move> {
++    let stop = AtomicBool::new(false);
++    let answer = query_internal(
++        internal_query(game, limit),
++        reuse,
++        &mut Work {
++            limit: 8_192,
++            ..internal_work(&stop)
++        },
++        &mut RestoreAdvice::default(),
++        |_, _, _| Ok((Claim::Proof, Some(mv), false)),
++    );
++    match answer {
++        InternalAnswer::Mate {
++            upper_bound_line, ..
++        } => upper_bound_line,
++        _ => panic!("the proposed attack must pass verification"),
++    }
++}
++
++fn assert_restored_plies(game: &Game, line: &[Move], plies: u32) {
++    assert_eq!(
++        reference::line_remaining_plies(game, Color::Black, line, plies),
++        (0..=plies).rev().map(Some).collect::<Vec<_>>()
++    );
++}
++
++#[test]
++fn restore_keeps_verified_attack_records_across_a_disproof_and_reply_divergence() {
++    let (game, [(m0, g1), (reply, _), _]) = seven_ply_prefix();
++    let mut reuse = ReuseTable::with_max_entries(512).unwrap();
++    let upper = restore_proof(&game, 7, m0, &mut reuse);
++    let alternate = if upper[1] == reply {
++        fixture_move(&g1, "1a1b")
++    } else {
++        reply
++    };
++    let line = restore_with_records(
++        internal_query(&game, 7),
++        RestoreGuide {
++            root_move: Some(m0),
++            upper_bound_line: Some(&upper),
++            ..RestoreGuide::default()
++        },
++        &mut reuse,
++        RestoreAdvice::default(),
++        |request| {
++            if request.game.position().side_to_move() == Color::Black {
++                Err(MateReason::NodeBudget)
++            } else if request.game.position() == g1.position() {
++                Ok((Claim::Disproof, Some(alternate), false))
++            } else {
++                Ok(oracle_proposal(request))
++            }
++        },
++    )
++    .unwrap();
++    assert_eq!(line[1], alternate);
++    assert_restored_plies(&game, &line, 7);
++}
++
++#[test]
++fn restore_tracks_only_an_exact_length_upper_line_without_records() {
++    let game = internal_fixture(SEVEN_PLY_RESTORE);
++    let first = fixture_move(&game, "4c6a");
++    let mut reuse = ReuseTable::default();
++    let upper = restore_proof(&game, 7, first, &mut reuse);
++    let line = restore_with_records(
++        internal_query(&game, 7),
++        RestoreGuide {
++            root_move: Some(first),
++            recorded: vec![first, upper[1]],
++            upper_bound_line: Some(&upper),
++        },
++        &mut reuse,
++        RestoreAdvice::default(),
++        |request| {
++            if request.max_ply == 5 && request.game.position().side_to_move() == Color::Black {
++                Err(MateReason::NodeBudget)
++            } else {
++                Ok(oracle_proposal(request))
++            }
++        },
++    )
++    .unwrap();
++    assert_eq!(line[2], upper[2], "first attack in the retained suffix");
++    assert_restored_plies(&game, &line, 7);
++
++    assert_eq!(reference::shortest_mate_plies(&game, Color::Black, 1), None);
++    let too_long = restore_with_records(
++        internal_query(&game, 1),
++        RestoreGuide {
++            upper_bound_line: Some(&upper),
++            ..RestoreGuide::default()
++        },
++        &mut reuse,
++        RestoreAdvice::default(),
++        |_| Err(MateReason::NodeBudget),
++    );
++    assert_eq!(too_long, Err(MateReason::NodeBudget));
++}
++
++#[test]
++fn restore_replaces_an_upper_line_after_a_different_reply() {
++    let (game, [(first, g1), (reply, g2), (check, _)]) = seven_ply_prefix();
++    let mut reuse = ReuseTable::default();
++    let alternate = fixture_move(&g1, "1a1b");
++    let mut after_alternate = g1.clone();
++    after_alternate.play(alternate).unwrap();
++    let (_, alternate_check, _) = oracle_proposal(Research {
++        game: &after_alternate,
++        attacker: Color::Black,
++        ply: 0,
++        max_ply: 5,
++        root_history_len: game.repetition_key_history().len(),
++        expand_root: true,
++        bounded: true,
++    });
++    let mut old = vec![first, alternate];
++    old.extend(restore_proof(
++        &after_alternate,
++        5,
++        alternate_check.unwrap(),
++        &mut reuse,
++    ));
++    let fresh = restore_proof(&g2, 5, check, &mut reuse);
++    let line = restore_with_records(
++        internal_query(&game, 7),
++        RestoreGuide {
++            root_move: Some(first),
++            recorded: vec![first, reply, check, fresh[1]],
++            upper_bound_line: Some(&old),
++        },
++        &mut reuse,
++        RestoreAdvice::default(),
++        |request| {
++            if request.game.position() == g2.position() {
++                Ok((Claim::Proof, Some(check), false))
++            } else if request.max_ply == 3 && request.game.position().side_to_move() == Color::Black
++            {
++                Err(MateReason::NodeBudget)
++            } else {
++                Ok(oracle_proposal(request))
++            }
++        },
++    )
++    .unwrap();
++    assert_eq!(line[2..5], fresh[..3]);
++    assert_restored_plies(&game, &line, 7);
++}
++
++#[test]
++fn article_31_restore_rejects_a_record_with_excess_height_or_repeated_history() {
++    let (game, [(first, _), (reply, g2), (check, _)]) = seven_ply_prefix();
++    let unrelated = fixture_move(&g2, "6a6b");
++    let mut repeated = game.clone();
++    for text in ["5c5d", "1a1b", "5d5c", "1b1a"] {
++        repeated = fixture_step(&repeated, text).1;
++    }
++    assert_eq!(
++        repeated.repetition_key_history().first(),
++        repeated.repetition_key_history().last()
++    );
++    for (game, height) in [(&game, 6), (&repeated, 5)] {
++        let mut reuse = ReuseTable::with_max_entries(1).unwrap();
++        reuse.insert(
++            search_key(g2.position()),
++            g2.position(),
++            height,
++            Some(unrelated),
++        );
++        let line = restore_with_records(
++            internal_query(game, 7),
++            RestoreGuide {
++                root_move: Some(first),
++                recorded: vec![first, reply],
++                upper_bound_line: None,
++            },
++            &mut reuse,
++            RestoreAdvice::default(),
++            |request| {
++                if request.game.position() == g2.position() {
++                    Ok((Claim::Proof, Some(check), false))
++                } else {
++                    Ok(oracle_proposal(request))
++                }
++            },
++        )
++        .unwrap();
++        assert_eq!(line[2], check, "rejected record with height {height}");
++        assert_restored_plies(game, &line, 7);
++    }
++}
++
++#[test]
++fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_upper_line() {
++    let game = mate_fixture(TIED_FIVE_PLY, E2);
++    let (first, g1) = fixture_step(&game, "2d3c");
++    let (reply, g2) = fixture_step(&g1, "1a1b");
++    let (check, defender) = fixture_step(&g2, "4d1d");
++    let leaves_check = fixture_move(&defender, "1b2c");
++    let escape = fixture_move(&defender, "1b2a");
++    let mut reuse = ReuseTable::default();
++    let (_, ignored) = fixture_step(&defender, "1b2c");
++    let capture = ignored
++        .legal_moves()
++        .into_iter()
++        .find(|&mv| captures_last_royal(ignored.position(), mv))
++        .unwrap();
++    let upper = [first, reply, check, leaves_check, capture];
++    let line = restore_with_records(
++        internal_query(&game, 5),
++        RestoreGuide {
++            root_move: Some(first),
++            recorded: upper.to_vec(),
++            upper_bound_line: Some(&upper),
++        },
++        &mut reuse,
++        RestoreAdvice::default(),
++        |request| {
++            if request.game.position() == defender.position() {
++                Ok((Claim::Disproof, Some(leaves_check), false))
++            } else if request.game.position() == g2.position() {
++                Err(MateReason::NodeBudget)
++            } else {
++                Ok(oracle_proposal(request))
++            }
++        },
++    )
++    .unwrap();
++    assert_eq!(line[3], escape);
++    assert_restored_plies(&game, &line, 5);
++}
++
++#[test]
++fn solve_restores_shortest_lines_across_rule_changes() {
++    let mut solver = MateSolver::with_entry_count(4096).unwrap();
++    for rules in [E2, "L0,P0,R2,E2", "L0,P0,R1,E1,E2"] {
++        let game = mate_fixture(DETOUR, rules);
++        let result = solver
++            .solve(
++                &game,
++                MateGoal::Shortest,
++                8_192,
++                NonZeroU32::new(5).unwrap(),
++                &AtomicBool::new(false),
++                &ZeroClock,
++            )
++            .unwrap();
++        let plies = reference::shortest_mate_plies(&game, Color::Black, 5).unwrap();
++        assert_oracle_main_line(&game, &result, plies);
++    }
++}
++
+ #[test]
+ fn restore_uses_the_recorded_reply_over_an_equally_long_proposed_reply() {
+     let (game, [(m0, g1), (reply_line, g2), (m2, _)]) = seven_ply_prefix();
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..42b223ce 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1120,9 +1120,14 @@ pub(super) fn verify<'a>(
+     }
+     let started = work.clock.elapsed();
+     let tables = tables.into();
+-    tables.reuse.clear();
++    let reuse_enabled = request.claim != VerifyClaim::BoundedDisproof
++        && tables.reuse.can_record()
++        && reuse_enabled(request.game);
++    if reuse_enabled {
++        tables.reuse.clear();
++    }
+     let prior_research = work.stats.research_duration;
+-    let result = verify_tree(tables, request, work, advice);
++    let result = verify_tree(tables, reuse_enabled, request, work, advice);
+     let research_duration = work.stats.research_duration - prior_research;
+     work.stats.verify_duration += work
+         .clock
+@@ -1135,6 +1140,7 @@ pub(super) fn verify<'a>(
+ // Traverses the proof or disproof using the records belonging to this verification.
+ fn verify_tree(
+     VerifyTables { reuse, lower_bound }: VerifyTables<'_>,
++    reuse_enabled: bool,
+     request: VerifyRequest<'_>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+@@ -1153,7 +1159,6 @@ fn verify_tree(
+     let proof = claim.advice_claim() == Claim::Proof;
+     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
+     let disproof_line = disproof_line.filter(|_| bounded_disproof);
+-    let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
+     let root_disproof = back_edge_enabled(root_game, claim.advice_claim());
+     let back_edge_enabled = !bounded_disproof && root_disproof;
+     let mut lower_bound = lower_bound.filter(|_| bounded_disproof && root_disproof);
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index ccfaa7f2..ca9593ef 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -1635,6 +1635,7 @@ fn article_31_r1_unbounded_proof_restores_the_longest_line_through_a_reused_subt
+     let check = mv(&later, "3c1c");
+     let reused = verify_tree(
+         (&mut table).into(),
++        true,
+         unbounded_request(&later, Claim::Proof, 3, false, Some(check)),
+         &mut work,
+         &mut Known(&[]),
+@@ -1731,7 +1732,7 @@ fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
+         );
+         assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+         assert_eq!(work.stats.reuses(), 0);
+-        assert_eq!(record_at(&table, &first), Lookup::Miss);
++        assert_eq!(record_at(&table, &first).remaining_plies(), Some(2));
+     }
+ }
+ 
+@@ -2707,6 +2708,7 @@ fn article_32_e1_reused_defender_record_keeps_the_first_equal_reply() {
+         let mut work = ledger(&stop, 32);
+         let result = verify_tree(
+             (&mut reuse).into(),
++            true,
+             VerifyRequest {
+                 root_witness: Some(mv(game, check)),
+                 ..bounded_request(game, Color::Black, VerifyClaim::BoundedProof, 3)
+@@ -2776,6 +2778,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
+     let mut replayed_convergence = false;
+     let first = verify_tree(
+         (&mut reuse).into(),
++        true,
+         VerifyRequest {
+             root_witness: Some(mv(&root, "12d11b")),
+             ..bounded_request(&root, Color::Black, VerifyClaim::BoundedProof, 5)
+@@ -2805,6 +2808,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
+     let mut work = ledger(&stop, 1);
+     let second = verify_tree(
+         (&mut reuse).into(),
++        true,
+         VerifyRequest {
+             root_witness: Some(mv(&alternative, "12c11b")),
+             ..bounded_request(&alternative, Color::Black, VerifyClaim::BoundedProof, 7)
+@@ -2864,6 +2868,7 @@ fn bounded_reply_proof(
+ ) -> Verified {
+     let result = verify_tree(
+         table.into(),
++        true,
+         VerifyRequest {
+             root_witness: check.map(|text| mv(root, text)),
+             ..bounded_request(root, Color::Black, VerifyClaim::BoundedProof, cap)

@@ -23,7 +23,7 @@
 具体的には、既定の探索目標（`MateGoal=any`）の条件A（作品集の150問）と条件C（固定局面集の338局面）で、基準（タグ`v3.4.0`）と全問の手順および統計12項目が一致し、条件M（121問のうち最短の手数を確定した119問）と条件C2（固定局面集の338局面のうち最短の手数を確定した220局面）でも、最短の手数を確定した集合、手数、および確定時点の累積訪問数が全件一致した。
 本手順を復元する工程（工程3）の訪問数合計は、条件Lの長手数5問で310,065,310から15,397,175（95.0%減、完了条件の上限5,000万以下）、条件Mの121問で207,002,800から19,917,540（90.4%減）へ減少した。
 本手順の復元数は条件Mで115問から119問（完了条件の118問以上）、1問5分の条件Tで115問から120問（長手数5問すべてを5分以内に復元、完了条件の4問以上）へ増え、全条件で検証の矛盾と審判再生の失敗は0件だった。
-設計判断は[本手順と余詰手順の復元のADR](../../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)へ、利用者から見た動作の説明は[USIの独自拡張](../../guides/usi-extensions.md)へ移し、公開APIの英語rustdocは変更の必要がないことを確認した。
+設計判断は[本手順と余詰手順の復元のADR](../../adr/archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)へ、利用者から見た動作の説明は[USIの独自拡張](../../guides/usi-extensions.md)へ移し、公開APIの英語rustdocは変更の必要がないことを確認した。
 
 ## 目的
 

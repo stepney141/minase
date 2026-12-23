@@ -1,0 +1,493 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index a3161bda..f3b740f3 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -9,7 +9,7 @@ use minase_core::{
+ };
+ 
+ use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
+-use super::verifier::{Advice, Claim, Research, Work};
++use super::verifier::{Advice, Candidate, Claim, Research, Work};
+ use super::{MateReason, ReuseTable};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+@@ -788,19 +788,13 @@ impl<'a> Dfpn<'a> {
+             }
+         }
+     }
+-}
+ 
+-impl Advice for Dfpn<'_> {
+-    fn lookup(
+-        &mut self,
++    fn lookup_child(
++        &self,
+         position: &mut Position,
+         mv: Move,
+         remaining_after_move: u32,
+     ) -> Option<(Claim, u32)> {
+-        let defending = position.side_to_move() != self.attacker;
+-        if defending && captures_last_royal(position, mv) {
+-            return Some((Claim::Disproof, 0));
+-        }
+         let undo = position.make_move_unchecked(mv, self.move_rules);
+         let key = search_key(position);
+         position.unmake_move(undo);
+@@ -811,6 +805,55 @@ impl Advice for Dfpn<'_> {
+         };
+         record.numbers.claim().zip(record.height)
+     }
++}
++
++impl Advice for Dfpn<'_> {
++    fn lookup(
++        &mut self,
++        position: &mut Position,
++        mv: Move,
++        remaining_after_move: u32,
++    ) -> Option<(Claim, u32)> {
++        if position.side_to_move() != self.attacker && captures_last_royal(position, mv) {
++            return Some((Claim::Disproof, 0));
++        }
++        self.lookup_child(position, mv, remaining_after_move)
++    }
++
++    fn lookup_candidates(
++        &mut self,
++        position: &mut Position,
++        candidates: &mut [Candidate],
++        remaining_after_move: u32,
++        expected_claim: Claim,
++        work: &Work<'_, '_, '_>,
++    ) {
++        let defending = position.side_to_move() != self.attacker;
++        let threat = if defending && expected_claim == Claim::Disproof {
++            RoyalThreat::new(position)
++        } else {
++            None
++        };
++        for candidate in candidates {
++            if work.interruption().is_some() {
++                break;
++            }
++            let mv = candidate.mv;
++            let solved = if defending && captures_last_royal(position, mv) {
++                Some((Claim::Disproof, 0))
++            } else if threat.is_some_and(|threat| threat.survives(mv)) {
++                // Defender expansion closes these children locally without storing them.
++                // A search starting there either cuts off without storing a solved value
++                // or proves the immediate capture. Seeding writes only proofs.
++                None
++            } else {
++                self.lookup_child(position, mv, remaining_after_move)
++            };
++            candidate.height = solved
++                .filter(|&(claim, _)| claim == expected_claim)
++                .map(|(_, height)| height);
++        }
++    }
+ 
+     fn research(
+         &mut self,
+diff --git a/crates/minase/src/search/mate/dfpn/tests.rs b/crates/minase/src/search/mate/dfpn/tests.rs
+index c9369cb7..267c0735 100644
+--- a/crates/minase/src/search/mate/dfpn/tests.rs
++++ b/crates/minase/src/search/mate/dfpn/tests.rs
+@@ -731,6 +731,186 @@ fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
+ 
+ const DEFENDER_CAPTURE: &str = "K11/12/12/12/12/12/12/7B4/12/9B2/12/r10k w - 1";
+ 
++fn disproof_candidate_height(game: &Game, reply: Move) -> Option<u32> {
++    let mut child = game.clone();
++    child.play(reply).unwrap();
++    let mut table = Table::new(1).unwrap();
++    let attacker = game.position().side_to_move().opposite();
++    let mut advice = Dfpn::new(&mut table, attacker, game.rules().moves);
++    advice.enter_bounded();
++    assert!(!advice.table.store(
++        search_key(child.position()),
++        Record::solved(Claim::Disproof, 5)
++    ));
++
++    let mut candidates = [Candidate::new(reply, false)];
++    let stop = AtomicBool::new(false);
++    advice.lookup_candidates(
++        &mut game.position().clone(),
++        &mut candidates,
++        7,
++        Claim::Disproof,
++        &work(&stop),
++    );
++    candidates[0].height
++}
++
++#[test]
++fn articles_7_and_8_disproof_advice_skips_only_the_unanswered_sliding_check() {
++    let king = sq(5, 8);
++    let checker = sq(5, 5);
++    let rook = sq(8, 5);
++    let interposer = sq(8, 6);
++    let game = Game::from_position(
++        REPLAY_CAPTURE_RULES,
++        position(
++            White,
++            &[
++                (sq(0, 0), Black, King),
++                (checker, Black, Rook),
++                (king, White, King),
++                (rook, White, Rook),
++                (interposer, White, Rook),
++            ],
++        ),
++    );
++    for (reply, expected) in [
++        (step(interposer, sq(7, 6)), None),
++        (step(interposer, sq(5, 6)), Some(5)),
++        (step(king, sq(4, 8)), Some(5)),
++        (step(rook, checker), Some(5)),
++    ] {
++        assert_eq!(
++            disproof_candidate_height(&game, reply),
++            expected,
++            "{reply:?}"
++        );
++    }
++}
++
++#[test]
++fn article_12_disproof_advice_probes_igui_and_double_capture_of_the_checker() {
++    let checker = sq(5, 5);
++    let lion = sq(6, 5);
++    let second = sq(4, 5);
++    let game = Game::from_position(
++        REPLAY_CAPTURE_RULES,
++        position(
++            White,
++            &[
++                (sq(0, 0), Black, King),
++                (checker, Black, Rook),
++                (second, Black, Pawn),
++                (sq(5, 8), White, King),
++                (lion, White, Lion),
++            ],
++        ),
++    );
++    for to in [lion, second] {
++        let reply = Move {
++            mid: Some(checker),
++            ..step(lion, to)
++        };
++        assert_eq!(
++            disproof_candidate_height(&game, reply),
++            Some(5),
++            "{reply:?}"
++        );
++    }
++}
++
++#[test]
++fn articles_18_and_21_disproof_advice_probes_promoted_and_existing_second_royals() {
++    let elephant = sq(2, 4);
++    let king = sq(5, 8);
++    let checker = sq(5, 5);
++    let game = Game::from_position(
++        REPLAY_CAPTURE_RULES,
++        position(
++            White,
++            &[
++                (sq(0, 0), Black, King),
++                (checker, Black, Rook),
++                (king, White, King),
++                (elephant, White, DrunkElephant),
++            ],
++        ),
++    );
++    let reply = step(elephant, sq(2, 3));
++    assert_eq!(disproof_candidate_height(&game, reply), None);
++    assert_eq!(
++        disproof_candidate_height(
++            &game,
++            Move {
++                promote: true,
++                ..reply
++            }
++        ),
++        Some(5),
++    );
++
++    let code = |color, kind| PieceCode::new(color, kind).unwrap();
++    let game = Game::from_position(
++        REPLAY_CAPTURE_RULES,
++        position_from_codes(
++            White,
++            &[
++                (sq(0, 0), code(Black, King)),
++                (checker, code(Black, Rook)),
++                (sq(1, 2), code(Black, Rook)),
++                (king, code(White, King)),
++                (
++                    sq(1, 1),
++                    PieceCode::new_promoted(White, CrownPrince).unwrap(),
++                ),
++                (elephant, code(White, DrunkElephant)),
++            ],
++        ),
++    );
++    assert_eq!(disproof_candidate_height(&game, reply), Some(5));
++}
++
++#[test]
++fn article_21_disproof_advice_prefers_reverse_capture_to_unanswered_check() {
++    let game = capture_game(DEFENDER_CAPTURE);
++    let reply = usi::parse(game.position(), "12l12a").unwrap();
++    assert_eq!(disproof_candidate_height(&game, reply), Some(0));
++}
++
++#[test]
++fn article_15_disproof_advice_agrees_with_referee_on_royal_capture_under_lion_restriction() {
++    let falcon = sq(5, 4);
++    let taken_lion = sq(10, 8);
++    let rook = sq(10, 10);
++    let code = |color, kind| PieceCode::new(color, kind).unwrap();
++    let game = Game::from_position(
++        REPLAY_CAPTURE_RULES,
++        position_from_codes(
++            White,
++            &[
++                (sq(0, 0), code(Black, King)),
++                (
++                    falcon,
++                    PieceCode::new_promoted(Black, HornedFalcon).unwrap(),
++                ),
++                (taken_lion, code(Black, Lion)),
++                (sq(5, 5), code(White, Lion)),
++                (sq(5, 6), code(White, King)),
++                (rook, code(White, Rook)),
++            ],
++        ),
++    );
++    let reply = step(rook, taken_lion);
++    let mut child = game.clone();
++    child.play(reply).unwrap();
++    assert_eq!(child.position().lion_capture_square(), Some(taken_lion));
++    assert!(child.can_capture_last_royal());
++    assert_eq!(
++        disproof_candidate_height(&game, reply).is_none(),
++        child.can_capture_last_royal(),
++    );
++}
++
+ const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
+ const ESCAPABLE_CHECK: &str = "11k/12/11R/12/12/12/12/12/12/12/12/K11 w - 1";
+ const MATE_ON_CHECK: &str = "L0,P0,R1,E2";
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index afc777cb..a261d8c3 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -71,7 +71,7 @@ impl Work<'_, '_, '_> {
+         MateReason::Contradiction
+     }
+ 
+-    fn interruption(&self) -> Option<MateReason> {
++    pub(super) fn interruption(&self) -> Option<MateReason> {
+         if self.stop.load(Ordering::Relaxed) {
+             Some(MateReason::Stopped)
+         } else if self.stats.visits >= self.limit {
+@@ -147,6 +147,25 @@ pub(super) trait Advice {
+         remaining_after_move: u32,
+     ) -> Option<(Claim, u32)>;
+ 
++    fn lookup_candidates(
++        &mut self,
++        position: &mut Position,
++        candidates: &mut [Candidate],
++        remaining_after_move: u32,
++        expected_claim: Claim,
++        work: &Work<'_, '_, '_>,
++    ) {
++        for candidate in candidates {
++            if work.interruption().is_some() {
++                break;
++            }
++            candidate.height = self
++                .lookup(position, candidate.mv, remaining_after_move)
++                .filter(|&(claim, _)| claim == expected_claim)
++                .map(|(_, height)| height);
++        }
++    }
++
+     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
+     // update the core counters normally. Return the claim, its witness, and whether the
+     // claim depended on the ply cutoff, or None if no claim was established.
+@@ -398,15 +417,26 @@ impl Completion {
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Stage {
+     Capture,
++    KnownTail,
+     Known,
+     Research,
+     Direct,
+ }
+ 
+-struct Candidate {
+-    mv: Move,
++pub(super) struct Candidate {
++    pub(super) mv: Move,
+     capture: bool,
+-    height: Option<u32>,
++    pub(super) height: Option<u32>,
++}
++
++impl Candidate {
++    pub(super) fn new(mv: Move, capture: bool) -> Self {
++        Self {
++            mv,
++            capture,
++            height: None,
++        }
++    }
+ }
+ 
+ struct Frame {
+@@ -590,22 +620,30 @@ impl Frame {
+             match self.stage {
+                 Stage::Capture if !self.candidates[self.cursor].capture => {
+                     let rest = &mut self.candidates[self.cursor..];
+-                    let mut position = game.position().clone();
+-                    for candidate in rest.iter_mut() {
+-                        if work.interruption().is_some() {
+-                            break;
+-                        }
+-                        candidate.height = advice
+-                            .lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1))
+-                            .filter(|&(claim, _)| claim == tree.claim.advice_claim())
+-                            .map(|(_, height)| height);
++                    advice.lookup_candidates(
++                        &mut game.position().clone(),
++                        rest,
++                        tree.max_ply - (ply + 1),
++                        tree.claim.advice_claim(),
++                        work,
++                    );
++                    if let Some((index, _)) = rest
++                        .iter()
++                        .enumerate()
++                        .filter_map(|(index, c)| Some((index, c.height?)))
++                        .min_by_key(|&(_, height)| height)
++                    {
++                        // Preserve generation order among the remaining candidates.
++                        rest[..=index].rotate_right(1);
++                        self.stage = Stage::KnownTail;
++                        self.cursor += 1;
++                        return (rest[0].mv, Stage::Known, false);
+                     }
+-                    self.stage = if rest.iter().any(|c| c.height.is_some()) {
+-                        rest.sort_by_key(|c| (c.height.is_none(), c.height));
+-                        Stage::Known
+-                    } else {
+-                        Stage::Research
+-                    };
++                    self.stage = Stage::Research;
++                }
++                Stage::KnownTail => {
++                    self.candidates[self.cursor..].sort_by_key(|c| (c.height.is_none(), c.height));
++                    self.stage = Stage::Known;
+                 }
+                 Stage::Known if self.candidates[self.cursor].height.is_none() => {
+                     self.stage = Stage::Research;
+@@ -873,13 +911,7 @@ impl Tree {
+ 
+         let mut candidates: Vec<_> = legal
+             .into_iter()
+-            .filter_map(|mv| {
+-                Some(Candidate {
+-                    mv,
+-                    capture: classify(mv)?,
+-                    height: None,
+-                })
+-            })
++            .filter_map(|mv| Some(Candidate::new(mv, classify(mv)?)))
+             .collect();
+         if candidates.iter().any(|candidate| candidate.capture) {
+             candidates.sort_by_key(|candidate| !candidate.capture);
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index ccfaa7f2..b35774eb 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -233,6 +233,76 @@ fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a
+     }
+ }
+ 
++#[test]
++fn known_candidate_order_after_rejecting_the_shortest_proof() {
++    let game = game(
++        "11k/9K2/10R1/9B2/12/12/12/12/12/12/12/12 b - 1",
++        "L0,P0,R1,E2",
++    );
++    let mates = [mv(&game, "2c1c"), mv(&game, "2c2a")];
++    let bad = mv(&game, "3b2a");
++    let order: Vec<_> = game
++        .legal_moves()
++        .into_iter()
++        .filter(|mv| mates.contains(mv) || *mv == bad)
++        .collect();
++    let &[first, second, last] = order.as_slice() else {
++        panic!("both mates and the refutable check must be legal");
++    };
++    assert_eq!(last, bad);
++    for mate in mates {
++        assert_eq!(
++            game.clone().play(mate),
++            Ok(GameStatus::Finished(GameResult::Win {
++                winner: Color::Black,
++                reason: WinReason::Mate,
++            }))
++        );
++    }
++
++    let stop = AtomicBool::new(false);
++    for (second_height, expected) in [(5, first), (3, second)] {
++        let mut work = ledger(&stop, 32);
++        let verified = verify(
++            &mut ReuseTable::default(),
++            unbounded_request(&game, Claim::Proof, 3, false, None),
++            &mut work,
++            &mut Known(&[(first, 5), (second, second_height), (bad, 1)]),
++        );
++        assert_eq!(work.stats.contradictions(), 1);
++        assert_eq!(passed(&verified).upper_bound_line, [expected]);
++    }
++}
++
++#[test]
++fn known_candidate_order_gives_way_to_the_research_witness_after_three_failures() {
++    let game = game(&format!("{DISPROOF_LINE_ROOKS} b - 1"), "L0,P0,R1,E1,E2");
++    let checks = checking_moves(&game);
++    let [first, second, shortest, unknown, ..] = checks.as_slice() else {
++        panic!("the position must have at least four checks");
++    };
++    let tree = proof_tree(&game);
++    let mut frame = proof_frame(&game);
++    let stop = AtomicBool::new(false);
++    let mut work = ledger(&stop, 32);
++    let known = [(*first, 5), (*second, 5), (*shortest, 1)];
++    let mut advice = Known(&known);
++    let witness = Some(*unknown);
++    for expected in [*shortest, *first, *second] {
++        let (candidate, stage, _) = frame.next(&game, &tree, &mut advice, &mut work, 0, witness);
++        assert_eq!(candidate, expected);
++        assert!(matches!(stage, Stage::Known));
++        assert!(
++            frame
++                .observe(Outcome::reject(game.position(), None))
++                .is_none()
++        );
++    }
++    let (selected, stage, _) = frame.next(&game, &tree, &mut advice, &mut work, 0, witness);
++    assert_eq!(selected, *unknown);
++    assert!(matches!(stage, Stage::Research));
++}
++
+ #[test]
+ fn bounded_verification_looks_up_each_child_with_its_remaining_plies() {
+     struct Trace {
