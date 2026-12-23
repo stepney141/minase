@@ -88,13 +88,13 @@ class ReplayBufferTests(unittest.TestCase):
 
     def test_same_seed_reproduces_selection_and_other_seed_changes_it(self) -> None:
         data, infos, first, _ = read_replay_buffer(self.paths, self.paths[1:], 42,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+            samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
         )
         repeated_data, _, repeated, _ = read_replay_buffer(self.paths, self.paths[1:], 42,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+            samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
         )
         _, _, different, _ = read_replay_buffer(self.paths, self.paths[1:], 43,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+            samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
         )
         self.assertEqual([info.training_count for info in infos], [73, 37, 36])
         self.assertEqual(first.tolist(), reference_sample(146, 73, 42))
@@ -105,7 +105,7 @@ class ReplayBufferTests(unittest.TestCase):
 
     def test_selected_positions_exclude_validation_and_keep_only_latest_validation(self) -> None:
         data, _, selected, _ = read_replay_buffer(self.paths, self.paths[1:], 42,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+            samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
         )
         self.assertEqual(len(selected), 73)
         self.assertEqual(len(set(selected)), 73)
@@ -123,7 +123,7 @@ class ReplayBufferTests(unittest.TestCase):
 
     def test_extension_and_python_keep_only_sampled_rows_and_latest_validation(self) -> None:
         data, infos, selected, _ = read_replay_buffer(self.paths, self.paths[1:], 42,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+            samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
         )
         self.assertEqual(len(data), 73 + 7)
         self.assertLess(len(data), sum(info.position_count for info in infos))
@@ -147,11 +147,11 @@ class ReplayBufferTests(unittest.TestCase):
         for latest in ([], [first], [third, second], [second], [alias], [first, second, third, third]):
             with self.subTest(latest=latest), self.assertRaises(ValueError):
                 read_replay_buffer([str(path) for path in self.paths], latest, 42,
-                    samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+                    samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
                 )
         # パス列を並べ替えれば通し番号も変わるが、新しい末尾に対する抽出は定義できる。
         _, infos, selected, _ = read_replay_buffer([third, second, first], [first], 42,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+            samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
         )
         self.assertEqual([info.training_count for info in infos], [36, 37, 73])
         self.assertEqual(len(selected), 73)
@@ -162,7 +162,7 @@ class ReplayBufferTests(unittest.TestCase):
         write_small(path, [single_game(100, 0, 2, None, ())], "lishogi")
         with self.assertRaises(ValueError):
             read_replay_buffer(self.paths, [path], 42,
-                samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
+                samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
             )
         for total, count, seed in ((1, 0, 0), (0, 2, 0), (1, 1, -1), (1, 1, 1 << 64)):
             with self.subTest(total=total, count=count, seed=seed), self.assertRaises(ValueError):
@@ -185,7 +185,7 @@ class ReplayBufferTests(unittest.TestCase):
                         if rank == 0:
                             expected |= diagnostics
                         data, infos, actual, retained = read_replay_buffer(
-                            self.paths, latest, 42, samples="latest", rank=rank, world_size=n,
+                            self.paths, latest, 42, samples="latest", sample_multiplier=1, rank=rank, world_size=n,
                             batch_size=32, micro_batch_size=8, replay_threads=2,
                         )
                         self.assertEqual(actual.tolist(), selected)
@@ -201,7 +201,7 @@ class ReplayBufferTests(unittest.TestCase):
     def test_latest_size_equal_to_batch_size_makes_one_full_update(self):
         # 最新2ファイルは37+36=73局面なので、B=73なら全抽出局面を1更新で使う。
         data, _, selected, retained = read_replay_buffer(
-            self.paths, self.paths[1:], 42, samples="latest", rank=0, world_size=1,
+            self.paths, self.paths[1:], 42, samples="latest", sample_multiplier=1, rank=0, world_size=1,
             batch_size=73, micro_batch_size=73, replay_threads=2,
         )
         self.assertEqual(len(selected), 73)
@@ -214,7 +214,7 @@ class ReplayBufferTests(unittest.TestCase):
         for count, batch_size in ((1, 1), (101, 4)):
             with self.subTest(count=count):
                 data, _, selected, retained = read_replay_buffer(
-                    self.paths, self.paths[1:], 42, samples=count, rank=0, world_size=1,
+                    self.paths, self.paths[1:], 42, samples=count, sample_multiplier=1, rank=0, world_size=1,
                     batch_size=batch_size, micro_batch_size=1, replay_threads=2,
                 )
                 self.assertEqual(len(selected), count)
@@ -227,7 +227,7 @@ class ReplayBufferTests(unittest.TestCase):
 
     def test_sample_count_includes_exact_replay_size(self):
         _, _, selected, _ = read_replay_buffer(
-            self.paths, self.paths[1:], 42, samples=146, rank=0, world_size=1,
+            self.paths, self.paths[1:], 42, samples=146, sample_multiplier=1, rank=0, world_size=1,
             batch_size=2, micro_batch_size=1, replay_threads=1,
         )
         self.assertEqual(selected.tolist(), reference_sample(146, 146, 42))
@@ -242,7 +242,7 @@ class ReplayBufferTests(unittest.TestCase):
                   patch.object(minase_mnsd_reader, "read_selected",
                                side_effect=AssertionError("replay must not start")),
                   self.assertRaisesRegex(ValueError, message)):
-                read_replay_buffer(self.paths, self.paths[1:], 42, samples=samples, rank=0, world_size=1,
+                read_replay_buffer(self.paths, self.paths[1:], 42, samples=samples, sample_multiplier=1, rank=0, world_size=1,
                                    batch_size=batch, micro_batch_size=1, replay_threads=2)
 
 

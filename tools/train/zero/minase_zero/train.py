@@ -11,9 +11,10 @@ checkpoint.ptは--checkpoint-steps回の更新ごとと最後の更新の後に�
 再開ではリストのファイルを読まない。
 --latest-dataは最新サイクルの生成ファイルの列で、読み込んだ配列の末尾とパスの文字列も順も一致させる。
 リプレイバッファのファイルを指定順に並べ、各ファイルの訓練局面だけに0からT−1の通し番号を振る。
---samplesは必須で、latestなら最新サイクルの訓練局面数Lを抽出数Sとし、正の整数なら指定値をSとする。
-Sは1以上T以下とし、Tを超えたら再生前にエラーにする。
-抽出はdata.sample_training_indicesの部分的なFisher–Yates法に従い、Generator(PCG64(seed))でT個の局面からS個を重複なく選ぶ。
+--samplesがlatestなら、最新サイクルの訓練局面数に必須の--sample-multiplierを掛けて抽出数Sとする。
+抽出はGenerator(PCG64(seed))を使った部分的なFisher–Yates法に従い、1巡ごとにT個の局面から重複なく選ぶ。
+SがTを超えたら、同じ乱数生成器で次の巡を続ける。
+--samplesが正の整数ならその値をSとし、SはT以下、--sample-multiplierは1とする。
 列sが抽出結果と更新順を同時に定める。
 sample_sha256は列sをリトルエンディアンのint64で並べたバイト列のSHA-256である。
 計数はMNSDの項目フラグを読んで再生なしで行い、その後、全ファイルを並列に1回再生して、各ランクが担当するミクロバッチに含まれる局面を、通し番号の重複を除いて保持する。
@@ -57,7 +58,12 @@ data_order_sha256は、初期値を32バイトの0とし、更新のたびに「
 optimizer_stepsはランダム初期化からの累計更新数であり、更新の前の値を使う。
 initでは0とし、各更新で1を足し、--initと--resumeで引き継ぐ。
 サイクル内のcompleted_stepsとは別に数え、サイクルが変わっても0へ戻さない。
-基準の学習率lrはサイクルの中では一定とし、configとsummary.jsonに記録する。
+基準の学習率lrはconfigとsummary.jsonに記録する。
+必須の--lr-scheduleがconstantならウォームアップの係数だけを掛ける。
+cosineなら、サイクル内の更新番号に応じて1から0.1まで下がる余弦の係数も掛ける。1更新なら係数は1とする。
+必須の--weight-decay-targetsがallなら全パラメータに重み減衰を適用し、
+weightsなら畳み込み層と全結合層の重みだけに適用する。
+再開時は抽出数の倍率、学習率の方式、および重み減衰の対象をconfigから読む。
 再開時も--lrを必須とし、チェックポイントのconfigの値と一致しなければエラーにする。
 mはconfigから読み、Nと再生スレッド数は再開の照合に含めない。
 
@@ -72,9 +78,10 @@ trainのsummary.jsonの欄は次のとおりである。
 | config | ネットの大きさと、新しいサイクルに指定した設定。出力先と再生スレッド数は含めない。 |
 | lr | 基準の学習率。configにも記録する。 |
 | provenance | 学習器と環境定義のコミット、実行環境、初期重みと教師ファイルの来歴、および開始時のworld_size。 |
-| latest_data | 最新サイクルの生成ファイルの列。以下の抽出の5欄とともにconfigにも記録する。 |
+| latest_data | 最新サイクルの生成ファイルの列。以下の抽出の6欄とともにconfigにも記録する。 |
 | samples | --samplesの指定値。文字列latestまたは正の整数としてconfigにも記録する。 |
-| sample_count | 端数を含む抽出列の長さS。samplesがlatestならL、整数ならその指定値。 |
+| sample_multiplier | --sample-multiplierで指定した抽出数の倍率。 |
+| sample_count | 端数を含む抽出列の長さS。 |
 | replay_buffer_training_count | リプレイバッファ全体の抽出前の訓練局面数T。 |
 | file_training_counts | ファイルごとの抽出前の訓練局面数。dataの順に並ぶ。 |
 | sample_sha256 | 抽出した通し番号を更新順に並べた列sのSHA-256。 |
@@ -151,6 +158,7 @@ from numpy.typing import NDArray
 import torch
 import torch._functorch.config
 import torch._inductor.config
+from torch import nn
 from torch.nn import functional as F
 
 from .data import Dataset, FileInfo, rank_microbatches, read_replay_buffer
@@ -240,6 +248,15 @@ def _validate_training(config: dict) -> None:
     for name in ("batch_size", "micro_batch_size"):
         if type(config[name]) is not int or config[name] <= 0:
             raise ValueError(f"{name} must be a positive integer")
+    if config["lr_schedule"] not in ("constant", "cosine"):
+        raise ValueError("lr_schedule must be constant or cosine")
+    multiplier = config["sample_multiplier"]
+    if type(multiplier) is not int or multiplier < 1:
+        raise ValueError("sample_multiplier must be a positive integer")
+    if config["samples"] != "latest" and multiplier != 1:
+        raise ValueError("sample_multiplier must be 1 when samples is an integer")
+    if config["weight_decay_targets"] not in ("all", "weights"):
+        raise ValueError("weight_decay_targets must be all or weights")
     if config["checkpoint_steps"] <= 0:
         raise ValueError("checkpoint_steps must be positive")
     if config["cycle"] < 0:
@@ -443,9 +460,19 @@ def total_loss(losses: tuple[torch.Tensor, torch.Tensor, torch.Tensor]) -> torch
     return policy + value
 
 
-def learning_rate(base: float, optimizer_steps: int) -> float:
-    """ランダム初期化から250更新で基準の学習率まで線形に上げ、その後は保つ。"""
-    return base * min(1.0, (optimizer_steps + 1) / WARMUP_STEPS)
+def learning_rate(
+    base: float, optimizer_steps: int, *, lr_schedule: str, completed_steps: int, total_steps: int,
+) -> float:
+    """累計更新数でウォームアップし、cosineではサイクル内で減衰させる。"""
+    if lr_schedule not in ("constant", "cosine"):
+        raise ValueError("lr_schedule must be constant or cosine")
+    if total_steps < 1 or not 0 <= completed_steps < total_steps:
+        raise ValueError("completed_steps must be in [0, total_steps) with total_steps >= 1")
+    if lr_schedule == "constant":
+        return base * min(1.0, (optimizer_steps + 1) / WARMUP_STEPS)
+    warmup = min(1.0, (optimizer_steps + 1) / WARMUP_STEPS)
+    cosine = 1.0 if total_steps == 1 else 0.1 + 0.9 * (1.0 + math.cos(math.pi * completed_steps / (total_steps - 1))) / 2.0
+    return base * warmup * cosine
 
 
 def _sparse_indices(
@@ -604,6 +631,7 @@ def _sampling_metadata(config: dict, infos: list[FileInfo], selected: NDArray[np
     return {
         "latest_data": config["latest_data"],
         "samples": config["samples"],
+        "sample_multiplier": config["sample_multiplier"],
         "sample_count": len(selected),
         "replay_buffer_training_count": sum(info.training_count for info in infos),
         "file_training_counts": [info.training_count for info in infos],
@@ -631,7 +659,7 @@ def _read_training_data(
 ) -> tuple[Dataset, list[FileInfo], NDArray[np.int64], NDArray[np.int64]]:
     return read_replay_buffer(
         config["data"], config["latest_data"], config["seed"],
-        samples=config["samples"],
+        samples=config["samples"], sample_multiplier=config["sample_multiplier"],
         rank=fabric.global_rank, world_size=fabric.world_size,
         batch_size=config["batch_size"], micro_batch_size=config["micro_batch_size"],
         replay_threads=replay_threads,
@@ -658,6 +686,7 @@ def train_new(config: dict, out_dir: Path) -> None:
         if fabric.global_rank == 0:
             _prepare_output(out_dir)
         config = {**config, "blocks": initial["config"]["blocks"], "channels": initial["config"]["channels"]}
+        optimizer_state = _initial_optimizer_state(initial, config["weight_decay_targets"])
         started = time.perf_counter()
         data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)
         loading_peak_rss = _peak_rss_bytes()
@@ -671,7 +700,7 @@ def train_new(config: dict, out_dir: Path) -> None:
             provenance["files"] = [_file_provenance(path, info) for path, info in zip(config["data"], infos)]
         loading_seconds, loading_peak_rss = _loading_measurements(fabric, started, loading_peak_rss)
         state = {
-            "model": initial["model"], "optimizer": initial["optimizer"],
+            "model": initial["model"], "optimizer": optimizer_state,
             "completed_steps": 0, "total_steps": len(selected) // config["batch_size"],
             "cycle": config["cycle"], "seed": config["seed"], "config": config,
             "training_count": training_count, "validation_count": validation_count,
@@ -697,8 +726,9 @@ def resume(out_dir: Path, device_name: str, replay_threads: int, lr: float) -> N
     if state["optimizer"] is None:
         raise ValueError("resume requires a training checkpoint")
     config = state["config"]
-    if "samples" not in config:
-        raise ValueError("resume requires samples in checkpoint config")
+    for key in ("samples", "sample_multiplier", "lr_schedule", "weight_decay_targets"):
+        if key not in config:
+            raise ValueError(f"resume requires {key} in checkpoint config")
     if lr != config["lr"]:
         raise ValueError(f"resume lr {lr} differs from checkpoint lr {config['lr']}")
     with training_fabric(device_name, config["precision"]) as fabric:
@@ -783,6 +813,72 @@ def _update_order_digest(previous: str, ordinals: NDArray[np.int64]) -> str:
     return hashlib.sha256(bytes.fromhex(previous) + ordinals.astype("<i8", copy=False).tobytes()).hexdigest()
 
 
+def _weight_decay_groups(network: ZeroNet) -> tuple[list[nn.Parameter], list[nn.Parameter]]:
+    decay_by_id = {}
+    for module in network.modules():
+        for name, parameter in module.named_parameters(recurse=False, remove_duplicate=False):
+            if id(parameter) in decay_by_id:
+                raise ValueError("duplicate parameter in weight decay groups")
+            if isinstance(module, (nn.Conv2d, nn.Linear)) and name in ("weight", "bias"):
+                decay_by_id[id(parameter)] = name == "weight"
+            elif isinstance(module, nn.BatchNorm2d) and name in ("weight", "bias"):
+                decay_by_id[id(parameter)] = False
+            else:
+                raise ValueError(f"unclassified parameter for weight decay: {type(module).__name__}.{name}")
+    decay, no_decay = [], []
+    for parameter in network.parameters():
+        if id(parameter) not in decay_by_id:
+            raise ValueError("unclassified parameter for weight decay")
+        (decay if decay_by_id[id(parameter)] else no_decay).append(parameter)
+    return decay, no_decay
+
+
+def _initial_optimizer_state(initial: dict, targets: str) -> dict | None:
+    optimizer = initial["optimizer"]
+    if optimizer is None:
+        return None
+    parent_config = initial["config"]
+    groups = optimizer["param_groups"]
+    if "weight_decay_targets" in parent_config:
+        source = parent_config["weight_decay_targets"]
+        if source not in ("all", "weights"):
+            raise ValueError("init weight_decay_targets must be all or weights")
+        if len(groups) != (1 if source == "all" else 2):
+            raise ValueError("init optimizer group count disagrees with weight_decay_targets")
+    else:
+        # weight_decay_targetsの記録がない1群のチェックポイントはallとして扱う。
+        if len(groups) != 1:
+            raise ValueError("init optimizer must have one group without weight_decay_targets")
+        source = "all"
+    if source == targets:
+        return optimizer
+
+    network = _model(initial)
+    all_groups = [list(network.parameters())]
+    weight_groups = _weight_decay_groups(network)
+    source_groups = all_groups if source == "all" else weight_groups
+    target_groups = all_groups if targets == "all" else weight_groups
+    saved_ids = {}
+    used_ids = set()
+    for group, parameters in zip(groups, source_groups, strict=True):
+        for saved_id, parameter in zip(group["params"], parameters, strict=True):
+            if saved_id in used_ids:
+                raise ValueError("duplicate parameter ID in init optimizer")
+            used_ids.add(saved_id)
+            saved_ids[id(parameter)] = saved_id
+            if saved_id in optimizer["state"]:
+                buffer = optimizer["state"][saved_id]["momentum_buffer"]
+                if buffer.shape != parameter.shape:
+                    raise ValueError("init optimizer momentum buffer shape differs from parameter shape")
+    return {
+        "state": optimizer["state"],
+        "param_groups": [
+            {**groups[0], "params": [saved_ids[id(parameter)] for parameter in parameters]}
+            for parameters in target_groups
+        ],
+    }
+
+
 def _run(
     state: dict, data: Dataset, selected: NDArray[np.int64], retained: NDArray[np.int64],
     out_dir: Path, fabric: Fabric,
@@ -791,10 +887,20 @@ def _run(
     device = fabric.device
     network = _model(state).train()
     mask = torch.from_numpy(policy_mask()).to(device)
-    optimizer = torch.optim.SGD(
-        network.parameters(), lr=config["lr"], momentum=config["momentum"],
-        weight_decay=config["weight_decay"], nesterov=True,
-    )
+    if config["weight_decay_targets"] == "all":
+        optimizer = torch.optim.SGD(
+            network.parameters(), lr=config["lr"], momentum=config["momentum"],
+            weight_decay=config["weight_decay"], nesterov=True,
+        )
+        target_weight_decays = [config["weight_decay"]]
+    else:
+        decay_params, no_decay_params = _weight_decay_groups(network)
+        optimizer = torch.optim.SGD(
+            [{"params": decay_params, "weight_decay": config["weight_decay"]},
+             {"params": no_decay_params, "weight_decay": 0.0}],
+            lr=config["lr"], momentum=config["momentum"], nesterov=True,
+        )
+        target_weight_decays = [config["weight_decay"], 0.0]
     compiled = compile_training(network)
     # _reapply_compileは下線で始まる引数なので、Fabric 2.6.6から版を上げる際は
     # コンパイルしたラッパーがDDPの内側に置かれることを確かめ直す。
@@ -802,8 +908,8 @@ def _run(
     # load_state_dictは現在のパラメータの機器へモーメンタムも移す。
     if state["optimizer"] is not None:
         optimizer.load_state_dict(state["optimizer"])
-        for group in optimizer.param_groups:
-            group.update(lr=config["lr"], momentum=config["momentum"], weight_decay=config["weight_decay"],
+        for group, wd in zip(optimizer.param_groups, target_weight_decays, strict=True):
+            group.update(lr=config["lr"], momentum=config["momentum"], weight_decay=wd,
                          dampening=0, nesterov=True)
     indices = np.flatnonzero(~data.validation)
     batch_size = config["batch_size"]
@@ -817,7 +923,10 @@ def _run(
             fabric, model, optimizer, data, order[step], config, mask, step,
         )
         torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad_norm"], error_if_nonfinite=True)
-        lr = learning_rate(config["lr"], state["optimizer_steps"])
+        lr = learning_rate(
+            config["lr"], state["optimizer_steps"], lr_schedule=config["lr_schedule"],
+            completed_steps=step, total_steps=state["total_steps"],
+        )
         for group in optimizer.param_groups:
             group["lr"] = lr
         optimizer.step()
@@ -890,8 +999,8 @@ def _finish(state: dict, data: Dataset, network: ZeroNet, out_dir: Path, device:
         "cycle": state["cycle"], "config": config, "provenance": state["provenance"],
         "lr": config["lr"],
         "training_count": state["training_count"], "validation_count": state["validation_count"],
-        **{key: state[key] for key in ("latest_data", "samples", "sample_count", "replay_buffer_training_count",
-                                      "file_training_counts", "sample_sha256")},
+        **{key: state[key] for key in ("latest_data", "samples", "sample_multiplier", "sample_count",
+                                      "replay_buffer_training_count", "file_training_counts", "sample_sha256")},
         "completed_steps": state["completed_steps"], "total_steps": state["total_steps"],
         "positions_seen": state["positions_seen"],
         "optimizer_steps_start": state["optimizer_steps_start"], "optimizer_steps": state["optimizer_steps"],
