@@ -731,6 +731,186 @@ fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
 
 const DEFENDER_CAPTURE: &str = "K11/12/12/12/12/12/12/7B4/12/9B2/12/r10k w - 1";
 
+fn disproof_candidate_height(game: &Game, reply: Move) -> Option<u32> {
+    let mut child = game.clone();
+    child.play(reply).unwrap();
+    let mut table = Table::new(1).unwrap();
+    let attacker = game.position().side_to_move().opposite();
+    let mut advice = Dfpn::new(&mut table, attacker, game.rules().moves);
+    advice.enter_bounded();
+    assert!(!advice.table.store(
+        search_key(child.position()),
+        Record::solved(Claim::Disproof, 5)
+    ));
+
+    let mut candidates = [Candidate::new(reply, false)];
+    let stop = AtomicBool::new(false);
+    advice.lookup_candidates(
+        &mut game.position().clone(),
+        &mut candidates,
+        7,
+        Claim::Disproof,
+        &work(&stop),
+    );
+    candidates[0].height
+}
+
+#[test]
+fn articles_7_and_8_disproof_advice_skips_only_the_unanswered_sliding_check() {
+    let king = sq(5, 8);
+    let checker = sq(5, 5);
+    let rook = sq(8, 5);
+    let interposer = sq(8, 6);
+    let game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (checker, Black, Rook),
+                (king, White, King),
+                (rook, White, Rook),
+                (interposer, White, Rook),
+            ],
+        ),
+    );
+    for (reply, expected) in [
+        (step(interposer, sq(7, 6)), None),
+        (step(interposer, sq(5, 6)), Some(5)),
+        (step(king, sq(4, 8)), Some(5)),
+        (step(rook, checker), Some(5)),
+    ] {
+        assert_eq!(
+            disproof_candidate_height(&game, reply),
+            expected,
+            "{reply:?}"
+        );
+    }
+}
+
+#[test]
+fn article_12_disproof_advice_probes_igui_and_double_capture_of_the_checker() {
+    let checker = sq(5, 5);
+    let lion = sq(6, 5);
+    let second = sq(4, 5);
+    let game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (checker, Black, Rook),
+                (second, Black, Pawn),
+                (sq(5, 8), White, King),
+                (lion, White, Lion),
+            ],
+        ),
+    );
+    for to in [lion, second] {
+        let reply = Move {
+            mid: Some(checker),
+            ..step(lion, to)
+        };
+        assert_eq!(
+            disproof_candidate_height(&game, reply),
+            Some(5),
+            "{reply:?}"
+        );
+    }
+}
+
+#[test]
+fn articles_18_and_21_disproof_advice_probes_promoted_and_existing_second_royals() {
+    let elephant = sq(2, 4);
+    let king = sq(5, 8);
+    let checker = sq(5, 5);
+    let game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (checker, Black, Rook),
+                (king, White, King),
+                (elephant, White, DrunkElephant),
+            ],
+        ),
+    );
+    let reply = step(elephant, sq(2, 3));
+    assert_eq!(disproof_candidate_height(&game, reply), None);
+    assert_eq!(
+        disproof_candidate_height(
+            &game,
+            Move {
+                promote: true,
+                ..reply
+            }
+        ),
+        Some(5),
+    );
+
+    let code = |color, kind| PieceCode::new(color, kind).unwrap();
+    let game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position_from_codes(
+            White,
+            &[
+                (sq(0, 0), code(Black, King)),
+                (checker, code(Black, Rook)),
+                (sq(1, 2), code(Black, Rook)),
+                (king, code(White, King)),
+                (
+                    sq(1, 1),
+                    PieceCode::new_promoted(White, CrownPrince).unwrap(),
+                ),
+                (elephant, code(White, DrunkElephant)),
+            ],
+        ),
+    );
+    assert_eq!(disproof_candidate_height(&game, reply), Some(5));
+}
+
+#[test]
+fn article_21_disproof_advice_prefers_reverse_capture_to_unanswered_check() {
+    let game = capture_game(DEFENDER_CAPTURE);
+    let reply = usi::parse(game.position(), "12l12a").unwrap();
+    assert_eq!(disproof_candidate_height(&game, reply), Some(0));
+}
+
+#[test]
+fn article_15_disproof_advice_agrees_with_referee_on_royal_capture_under_lion_restriction() {
+    let falcon = sq(5, 4);
+    let taken_lion = sq(10, 8);
+    let rook = sq(10, 10);
+    let code = |color, kind| PieceCode::new(color, kind).unwrap();
+    let game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position_from_codes(
+            White,
+            &[
+                (sq(0, 0), code(Black, King)),
+                (
+                    falcon,
+                    PieceCode::new_promoted(Black, HornedFalcon).unwrap(),
+                ),
+                (taken_lion, code(Black, Lion)),
+                (sq(5, 5), code(White, Lion)),
+                (sq(5, 6), code(White, King)),
+                (rook, code(White, Rook)),
+            ],
+        ),
+    );
+    let reply = step(rook, taken_lion);
+    let mut child = game.clone();
+    child.play(reply).unwrap();
+    assert_eq!(child.position().lion_capture_square(), Some(taken_lion));
+    assert!(child.can_capture_last_royal());
+    assert_eq!(
+        disproof_candidate_height(&game, reply).is_none(),
+        child.can_capture_last_royal(),
+    );
+}
+
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
 const ESCAPABLE_CHECK: &str = "11k/12/11R/12/12/12/12/12/12/12/12/K11 w - 1";
 const MATE_ON_CHECK: &str = "L0,P0,R1,E2";

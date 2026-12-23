@@ -71,7 +71,7 @@ impl Work<'_, '_, '_> {
         MateReason::Contradiction
     }
 
-    fn interruption(&self) -> Option<MateReason> {
+    pub(super) fn interruption(&self) -> Option<MateReason> {
         if self.stop.load(Ordering::Relaxed) {
             Some(MateReason::Stopped)
         } else if self.stats.visits >= self.limit {
@@ -146,6 +146,25 @@ pub(super) trait Advice {
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)>;
+
+    fn lookup_candidates(
+        &mut self,
+        position: &mut Position,
+        candidates: &mut [Candidate],
+        remaining_after_move: u32,
+        expected_claim: Claim,
+        work: &Work<'_, '_, '_>,
+    ) {
+        for candidate in candidates {
+            if work.interruption().is_some() {
+                break;
+            }
+            candidate.height = self
+                .lookup(position, candidate.mv, remaining_after_move)
+                .filter(|&(claim, _)| claim == expected_claim)
+                .map(|(_, height)| height);
+        }
+    }
 
     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
     // update the core counters normally. Return the claim, its witness, and whether the
@@ -408,10 +427,20 @@ enum Stage {
     Direct,
 }
 
-struct Candidate {
-    mv: Move,
+pub(super) struct Candidate {
+    pub(super) mv: Move,
     capture: bool,
-    height: Option<u32>,
+    pub(super) height: Option<u32>,
+}
+
+impl Candidate {
+    pub(super) fn new(mv: Move, capture: bool) -> Self {
+        Self {
+            mv,
+            capture,
+            height: None,
+        }
+    }
 }
 
 struct Frame {
@@ -600,16 +629,13 @@ impl Frame {
             match self.stage {
                 Stage::Capture if !self.candidates[self.cursor].capture => {
                     let rest = &mut self.candidates[self.cursor..];
-                    let mut position = game.position().clone();
-                    for candidate in rest.iter_mut() {
-                        if work.interruption().is_some() {
-                            break;
-                        }
-                        candidate.height = advice
-                            .lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1))
-                            .filter(|&(claim, _)| claim == tree.claim.advice_claim())
-                            .map(|(_, height)| height);
-                    }
+                    advice.lookup_candidates(
+                        &mut game.position().clone(),
+                        rest,
+                        tree.max_ply - (ply + 1),
+                        tree.claim.advice_claim(),
+                        work,
+                    );
                     self.stage = if rest.iter().any(|c| c.height.is_some()) {
                         rest.sort_by_key(|c| (c.height.is_none(), c.height));
                         Stage::Known
@@ -887,13 +913,7 @@ impl Tree {
 
         let mut candidates: Vec<_> = legal
             .into_iter()
-            .filter_map(|mv| {
-                Some(Candidate {
-                    mv,
-                    capture: classify(mv)?,
-                    height: None,
-                })
-            })
+            .filter_map(|mv| Some(Candidate::new(mv, classify(mv)?)))
             .collect();
         if candidates.iter().any(|candidate| candidate.capture) {
             candidates.sort_by_key(|candidate| !candidate.capture);

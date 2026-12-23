@@ -9,7 +9,7 @@ use minase_core::{
 };
 
 use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
-use super::verifier::{Advice, Claim, Research, Work};
+use super::verifier::{Advice, Candidate, Claim, Research, Work};
 use super::{MateReason, ReuseTable};
 use crate::search::alphabeta::royal::captures_last_royal;
 
@@ -788,19 +788,13 @@ impl<'a> Dfpn<'a> {
             }
         }
     }
-}
 
-impl Advice for Dfpn<'_> {
-    fn lookup(
-        &mut self,
+    fn lookup_child(
+        &self,
         position: &mut Position,
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)> {
-        let defending = position.side_to_move() != self.attacker;
-        if defending && captures_last_royal(position, mv) {
-            return Some((Claim::Disproof, 0));
-        }
         let undo = position.make_move_unchecked(mv, self.move_rules);
         let key = search_key(position);
         position.unmake_move(undo);
@@ -810,6 +804,55 @@ impl Advice for Dfpn<'_> {
             self.table.lookup(key)?
         };
         record.numbers.claim().zip(record.height)
+    }
+}
+
+impl Advice for Dfpn<'_> {
+    fn lookup(
+        &mut self,
+        position: &mut Position,
+        mv: Move,
+        remaining_after_move: u32,
+    ) -> Option<(Claim, u32)> {
+        if position.side_to_move() != self.attacker && captures_last_royal(position, mv) {
+            return Some((Claim::Disproof, 0));
+        }
+        self.lookup_child(position, mv, remaining_after_move)
+    }
+
+    fn lookup_candidates(
+        &mut self,
+        position: &mut Position,
+        candidates: &mut [Candidate],
+        remaining_after_move: u32,
+        expected_claim: Claim,
+        work: &Work<'_, '_, '_>,
+    ) {
+        let defending = position.side_to_move() != self.attacker;
+        let threat = if defending && expected_claim == Claim::Disproof {
+            RoyalThreat::new(position)
+        } else {
+            None
+        };
+        for candidate in candidates {
+            if work.interruption().is_some() {
+                break;
+            }
+            let mv = candidate.mv;
+            let solved = if defending && captures_last_royal(position, mv) {
+                Some((Claim::Disproof, 0))
+            } else if threat.is_some_and(|threat| threat.survives(mv)) {
+                // Defender expansion closes these children locally without storing them.
+                // A search starting there either cuts off without storing a solved value
+                // or proves the immediate capture. Seeding writes only proofs.
+                None
+            } else {
+                self.lookup_child(position, mv, remaining_after_move)
+            };
+            candidate.height = solved
+                .filter(|&(claim, _)| claim == expected_claim)
+                .map(|(_, height)| height);
+        }
     }
 
     fn research(
