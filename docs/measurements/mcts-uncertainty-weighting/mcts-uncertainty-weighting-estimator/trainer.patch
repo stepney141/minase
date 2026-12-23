@@ -1,0 +1,1333 @@
+diff -ruN orig/tools/train/zero/minase_zero/data.py mod_trainer/tools/train/zero/minase_zero/data.py
+--- a/tools/train/zero/minase_zero/data.py	2026-12-23 09:49:30.000000000 +0900
++++ b/tools/train/zero/minase_zero/data.py	2026-12-23 12:01:14.358687061 +0900
+@@ -101,6 +101,8 @@
+     legal_offsets: NDArray[np.uint64]
+     legal_labels: NDArray[np.uint16]
+ 
++    short_term_values: NDArray[np.float32] | None = None
++
+     def __len__(self) -> int:
+         """選別後の局面数を返す。"""
+         return len(self.games)
+@@ -145,6 +147,17 @@
+ def _dataset(raw: dict, info: FileInfo) -> Dataset:
+     path, header = info.path, info.header
+     games = np.frombuffer(raw["games"], dtype="<u4")
++    short_term_values = None
++    if header.teacher_kind == 1:
++        if "short_term_values" not in raw:
++            raise ValueError(f"{path}: missing short_term_values for MCTS teacher")
++        short_term_values = np.frombuffer(raw["short_term_values"], dtype="<f4")
++        if len(short_term_values) != len(games) or not np.all(
++            np.isfinite(short_term_values) & (short_term_values >= 0) & (short_term_values <= 1)
++        ):
++            raise ValueError(f"{path}: invalid short_term_values")
++    elif "short_term_values" in raw:
++        raise ValueError(f"{path}: short_term_values require an MCTS teacher")
+     boards = np.frombuffer(raw["boards"], dtype=np.uint8).reshape(len(games), BOARD_SQUARES)
+     sides = np.frombuffer(raw["sides"], dtype=np.uint8)
+     lions = np.frombuffer(raw["lions"], dtype=np.uint8)
+@@ -191,6 +204,7 @@
+         file_indices=np.zeros(len(games), dtype=np.uint32),
+         policy_offsets=offsets, policy_labels=labels, policy_probabilities=probabilities,
+         legal_offsets=legal_offsets, legal_labels=legal_labels,
++        short_term_values=short_term_values,
+     )
+ 
+ 
+@@ -322,6 +336,8 @@
+         for prefix in prefixes:
+             offset_parts[prefix].append(getattr(dataset, f"{prefix}_offsets")[:-1] + np.uint64(counts[prefix]))
+             counts[prefix] += len(getattr(dataset, f"{prefix}_labels"))
++    if any(dataset.short_term_values is None for dataset in datasets):
++        raise ValueError("MCTS replay data must contain short_term_values")
+     columns = {
+         field.name: np.concatenate([getattr(dataset, field.name) for dataset in datasets])
+         for field in fields(Dataset) if field.name not in {f"{prefix}_offsets" for prefix in prefixes}
+diff -ruN orig/tools/train/zero/minase_zero/__main__.py mod_trainer/tools/train/zero/minase_zero/__main__.py
+--- a/tools/train/zero/minase_zero/__main__.py	2026-12-23 09:49:30.000000000 +0900
++++ b/tools/train/zero/minase_zero/__main__.py	2026-12-23 12:02:27.803507095 +0900
+@@ -13,6 +13,7 @@
+   --momentum、--weight-decay、--clip-grad-norm、--value-lambda、--precision（bf16かfp32）、
+   --checkpoint-steps、--device（cudaかcpu）、--replay-threads、--trainer-commit（40桁の16進数字）。
+ - train --resume <出力先> --device --replay-threads --lr：学習率を保存値と照合し、チェックポイントの設定で学習を続ける。
++- train-uncertainty：学習済みネットを凍結し、短期価値と誤差の推定器を学習する。
+ - export-onnx：--checkpointからONNXだけを--outへ書き出す。
+ - fixture-eval：--checkpoint、--onnx、--fixture、--out。
+ - external-eval：--checkpoint、--data（探索なしの検証用MNSD 1ファイル）、--device、--out。
+@@ -89,6 +90,18 @@
+         train.add_argument("--precision", choices=("bf16", "fp32"), required=True)
+         train.add_argument("--trainer-commit", required=True)
+ 
++    uncertainty = commands.add_parser("train-uncertainty", allow_abbrev=False)
++    for name in ("init", "data-list", "out-dir"):
++        uncertainty.add_argument(f"--{name}", type=Path, required=True)
++    for name in ("seed", "batch-size", "micro-batch-size", "checkpoint-steps", "replay-threads"):
++        uncertainty.add_argument(f"--{name}", type=int, required=True)
++    for name in ("lr", "momentum", "weight-decay", "clip-grad-norm"):
++        uncertainty.add_argument(f"--{name}", type=float, required=True)
++    uncertainty.add_argument("--samples", type=_samples, required=True)
++    uncertainty.add_argument("--precision", choices=("bf16", "fp32"), required=True)
++    uncertainty.add_argument("--device", choices=("cuda", "cpu"), required=True)
++    uncertainty.add_argument("--trainer-commit", required=True)
++
+     export = commands.add_parser("export-onnx", allow_abbrev=False)
+     for name in ("checkpoint", "out"):
+         export.add_argument(f"--{name}", type=Path, required=True)
+@@ -134,6 +147,11 @@
+         elif command == "run-cycles":
+             options = Options(**args)
+             Runner(options, Remote(options.session)).run()
++        elif command == "train-uncertainty":
++            from .uncertainty import train_uncertainty
++
++            out_dir = args.pop("out_dir")
++            train_uncertainty(args, out_dir)
+         elif "resume" in args:
+             resume(args["resume"], args["device"], args["replay_threads"], args["lr"])
+         else:
+diff -ruN orig/tools/train/zero/minase_zero/uncertainty.py mod_trainer/tools/train/zero/minase_zero/uncertainty.py
+--- a/tools/train/zero/minase_zero/uncertainty.py	1970-01-01 09:00:00.000000000 +0900
++++ b/tools/train/zero/minase_zero/uncertainty.py	2026-12-23 12:27:26.767220803 +0900
+@@ -0,0 +1,482 @@
++"""凍結したZeroNetの共通層から短期価値とその予測誤差を学習する。"""
++
++from __future__ import annotations
++
++from contextlib import nullcontext
++import copy
++import hashlib
++import math
++from pathlib import Path
++import sys
++import time
++from typing import NamedTuple
++
++import numpy as np
++import onnx
++import torch
++from torch import nn
++from torch.nn import functional as F
++
++from .data import read_replay_buffer
++from .encoding import INPUT_PLANES, encode_planes
++from .net import ZeroNet
++from .train import (
++    _atomic_path, _environment, _file_provenance, _load_checkpoint, _model,
++    _prepare_output, _read_data_list, _save_checkpoint, _sha256, _update_order_digest,
++    _validate_common, _validate_device, _write_json,
++)
++
++
++class UncertaintyOutputs(NamedTuple):
++    short_term_value: torch.Tensor
++    error: torch.Tensor
++
++
++class UncertaintyHead(nn.Module):
++    def __init__(self, channels: int) -> None:
++        super().__init__()
++        self.stem = nn.Sequential(
++            nn.Conv2d(channels, 1, 1, bias=False), nn.BatchNorm2d(1),
++            nn.ReLU(), nn.Flatten(1), nn.Linear(144, 256), nn.ReLU(),
++        )
++        self.short_term_value = nn.Linear(256, 1)
++        self.error = nn.Linear(256, 1)
++
++    @torch.no_grad()
++    def copy_value_head(self, value_head: nn.Sequential) -> None:
++        for index in (0, 1, 4):
++            self.stem[index].load_state_dict(value_head[index].state_dict())
++        self.short_term_value.load_state_dict(value_head[6].state_dict())
++
++    def forward_logits(self, features: torch.Tensor) -> UncertaintyOutputs:
++        hidden = self.stem(features)
++        return UncertaintyOutputs(self.short_term_value(hidden), self.error(hidden))
++
++    def forward(self, features: torch.Tensor) -> UncertaintyOutputs:
++        return UncertaintyOutputs(*(logits.sigmoid() for logits in self.forward_logits(features)))
++
++
++class UncertaintyModel(nn.Module):
++    def __init__(self, backbone: ZeroNet, head: UncertaintyHead | None = None) -> None:
++        super().__init__()
++        self.backbone = backbone
++        self.head = UncertaintyHead(backbone.trunk[0].out_channels) if head is None else head
++        self.backbone.requires_grad_(False)
++        self.backbone.eval()
++
++    def train(self, mode: bool = True) -> UncertaintyModel:
++        super().train(mode)
++        self.backbone.eval()
++        return self
++
++    def forward_logits(self, x: torch.Tensor) -> UncertaintyOutputs:
++        with torch.no_grad():
++            features = self.backbone.trunk(x)
++        return self.head.forward_logits(features)
++
++    def forward(self, x: torch.Tensor) -> UncertaintyOutputs:
++        return UncertaintyOutputs(*(logits.sigmoid() for logits in self.forward_logits(x)))
++
++
++def compute_uncertainty_losses(
++    short_term_logits: torch.Tensor, error_logits: torch.Tensor, short_term_targets: torch.Tensor,
++) -> tuple[torch.Tensor, torch.Tensor]:
++    s_logits, e_logits, y = (
++        tensor.float().reshape(-1) for tensor in (short_term_logits, error_logits, short_term_targets)
++    )
++    if not s_logits.numel() == e_logits.numel() == y.numel() or y.numel() == 0:
++        raise ValueError("logits and targets must have the same nonzero number of elements")
++    if not torch.all(torch.isfinite(y) & (y >= 0) & (y <= 1)):
++        raise ValueError("short-term targets must be finite and between 0 and 1")
++    short_term_loss = F.binary_cross_entropy_with_logits(s_logits, y)
++    error_targets = torch.clamp(4.0 * (y.detach() - s_logits.sigmoid().detach()).square(), max=1.0)
++    return short_term_loss, F.mse_loss(e_logits.sigmoid(), error_targets)
++
++
++def uncertainty_parameter_groups(head: UncertaintyHead, weight_decay: float) -> list[dict]:
++    if not math.isfinite(weight_decay) or weight_decay < 0:
++        raise ValueError("weight_decay must be finite and nonnegative")
++    groups = [{"params": [], "weight_decay": weight_decay}, {"params": [], "weight_decay": 0.0}]
++    for _, parameter in head.named_parameters():
++        groups[int(parameter.ndim < 2)]["params"].append(parameter)
++    return groups
++
++
++def _finite_vectors(*arrays: np.ndarray) -> tuple[np.ndarray, ...]:
++    vectors = tuple(np.asarray(array, dtype=np.float64) for array in arrays)
++    shape = vectors[0].shape
++    if len(shape) != 1 or shape[0] == 0 or any(
++        vector.shape != shape or not np.isfinite(vector).all() for vector in vectors
++    ):
++        raise ValueError("expected nonempty finite vectors of equal length")
++    return vectors
++
++
++def fit_error_baselines(
++    s_pred: np.ndarray, error_targets: np.ndarray, *, weights: np.ndarray | None = None,
++) -> dict[str, float]:
++    s, targets = _finite_vectors(s_pred, error_targets)
++    if weights is not None:
++        _, weights = _finite_vectors(s, weights)
++        if np.any(weights <= 0):
++            raise ValueError("weights must be positive")
++    x = s * (1.0 - s)
++    mean = np.average(targets, weights=weights)
++    x_mean = np.average(x, weights=weights)
++    centered = x - x_mean
++    variance = np.average(centered ** 2, weights=weights)
++    if variance <= 0 or not np.any(x != x[0]):
++        raise ValueError("s_pred * (1 - s_pred) must have positive variance")
++    slope = np.average(centered * (targets - mean), weights=weights) / variance
++    return {"constant_mean": float(mean), "quadratic_a": float(slope),
++            "quadratic_b": float(mean - slope * x_mean)}
++
++
++def _game_indices(game_keys: np.ndarray, count: int) -> tuple[np.ndarray, np.ndarray]:
++    keys = np.asarray(game_keys)
++    if (keys.ndim not in (1, 2) or len(keys) != count or keys.dtype.kind not in "iu"
++            or (keys.ndim == 2 and keys.shape[1] == 0)):
++        raise ValueError("game_keys must identify each position with integers")
++    _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
++    return inverse.reshape(-1), counts.astype(np.int64, copy=False)
++
++
++def _bootstrap_draws(game_count: int, resamples: int, seed: int):
++    if resamples <= 0 or seed < 0:
++        raise ValueError("resamples must be positive and seed must be nonnegative")
++    rng = np.random.Generator(np.random.PCG64(seed))
++    for _ in range(resamples):
++        yield rng.integers(0, game_count, size=game_count)
++
++
++def _interval(estimate: float, sampled: np.ndarray) -> dict:
++    return {"estimate": float(estimate),
++            "ci95": np.quantile(sampled, [0.025, 0.975], method="linear").tolist()}
++
++
++def paired_quintile_diff_bootstrap(
++    scores: np.ndarray, values: np.ndarray, game_keys: np.ndarray, *,
++    resamples: int = 10_000, seed: int,
++) -> dict:
++    scores, values = _finite_vectors(scores, values)
++    unique_scores, score_inv, tie_counts = np.unique(scores, return_inverse=True, return_counts=True)
++    if len(unique_scores) < 5:
++        raise ValueError("quintiles require at least five distinct score values")
++    inverse, counts = _game_indices(game_keys, len(scores))
++    game_count = len(counts)
++
++    # 境界を5倍して整数で表し、境界をまたぐ同値の局面に同じ重みを配る。
++    n = len(scores)
++    tie_counts5 = tie_counts.astype(np.int64) * 5
++    ends5 = np.cumsum(tie_counts5)
++    starts5 = ends5 - tie_counts5
++    lex_order = np.lexsort((values, scores))
++    unique_means = np.bincount(score_inv[lex_order], weights=values[lex_order]) / tie_counts
++    means = []
++    for quintile in range(5):
++        lo5 = quintile * n
++        hi5 = (quintile + 1) * n
++        overlap5 = np.maximum(0, np.minimum(ends5, hi5) - np.maximum(starts5, lo5))
++        overlap = overlap5.astype(np.float64)
++        means.append(float((overlap * unique_means).sum() / n))
++        if quintile not in (0, 4):
++            continue
++        weights = (overlap / tie_counts5)[score_inv]
++        weighted_values = weights * values
++        if quintile == 0:
++            sum_bot = np.bincount(inverse, weights=weighted_values, minlength=game_count)
++            count_bot = np.bincount(inverse, weights=weights, minlength=game_count)
++        elif quintile == 4:
++            sum_top = np.bincount(inverse, weights=weighted_values, minlength=game_count)
++            count_top = np.bincount(inverse, weights=weights, minlength=game_count)
++    estimate = means[-1] - means[0]
++    sampled = []
++    for draw in _bootstrap_draws(game_count, resamples, seed):
++        top_n = count_top[draw].sum()
++        bot_n = count_bot[draw].sum()
++        if top_n <= 0 or bot_n <= 0:
++            raise ValueError("bootstrap draw has an empty top or bottom quintile")
++        sampled.append(sum_top[draw].sum() / top_n - sum_bot[draw].sum() / bot_n)
++    difference = _interval(estimate, np.asarray(sampled))
++    return {
++        "game_count": game_count, "position_count": len(scores),
++        "quintile_counts": [n / 5.0] * 5, "quintile_means": means,
++        "strictly_increasing": all(
++            b > a and not math.isclose(a, b, rel_tol=0.0, abs_tol=1e-12)
++            for a, b in zip(means, means[1:])
++        ),
++        "top_minus_bottom": difference,
++        "passes_top_gt_bottom": bool(estimate > 1e-12 and difference["ci95"][0] > 1e-12),
++    }
++
++
++def evaluate_validation_diagnostics(
++    *, s_pred: np.ndarray, e_pred: np.ndarray, error_targets: np.ndarray,
++    file_indices: np.ndarray, games: np.ndarray, plies: np.ndarray,
++    baselines: dict[str, float], resamples: int = 10_000, seed: int,
++) -> dict:
++    s, e, targets = _finite_vectors(s_pred, e_pred, error_targets)
++    file_indices, games, plies = map(np.asarray, (file_indices, games, plies))
++    if any(column.shape != s.shape or column.dtype.kind not in "iu"
++           for column in (file_indices, games, plies)):
++        raise ValueError("file_indices, games and plies must be integer vectors matching predictions")
++    keys = np.stack((file_indices, games), axis=1)
++    inverse, counts = _game_indices(keys, len(s))
++    quadratic = baselines["quadratic_a"] * s * (1.0 - s) + baselines["quadratic_b"]
++    losses = _finite_vectors(
++        (e - targets) ** 2, (baselines["constant_mean"] - targets) ** 2, (quadratic - targets) ** 2,
++    )
++    sums = np.stack([np.bincount(inverse, weights=loss) for loss in losses], axis=1)
++    differences = sums[:, :1] - sums[:, 1:]
++    estimates = differences.sum(axis=0) / len(s)
++    sampled = np.array([
++        differences[draw].sum(axis=0) / counts[draw].sum()
++        for draw in _bootstrap_draws(len(counts), resamples, seed)
++    ])
++    constant = _interval(estimates[0], sampled[:, 0])
++    quadratic_s = _interval(estimates[1], sampled[:, 1])
++    criterion_1 = {
++        "mse_estimator": float(losses[0].mean()), "mse_constant": float(losses[1].mean()),
++        "mse_quadratic_s": float(losses[2].mean()),
++        "diff_vs_constant": constant, "diff_vs_quadratic_s": quadratic_s,
++        "passes": all(
++            diff["estimate"] < -1e-12 and diff["ci95"][1] < -1e-12
++            for diff in (constant, quadratic_s)
++        ),
++    }
++
++    overall = paired_quintile_diff_bootstrap(e, targets, keys, resamples=resamples, seed=seed)
++    subsets = {}
++    for name, mask in (("opening_30", plies < 30), ("after_31", plies >= 30), ("no_resign", games % 10 == 1)):
++        try:
++            result = paired_quintile_diff_bootstrap(
++                e[mask], targets[mask], keys[mask], resamples=resamples, seed=seed,
++            )
++        except ValueError as error:
++            raise ValueError(f"{name}: {error}") from error
++        subsets[name] = {**result, "passes": result["passes_top_gt_bottom"]}
++    return {"criterion_1": criterion_1, "criterion_2": {
++        "overall": overall, "subsets": subsets,
++        "passes": overall["strictly_increasing"] and all(sub["passes"] for sub in subsets.values()),
++    }}
++
++
++def uncertainty_learning_rate(base_lr: float, step: int, total_steps: int, warmup_steps: int = 250) -> float:
++    if not 0 <= step < total_steps or warmup_steps <= 0:
++        raise ValueError("invalid step, total_steps or warmup_steps")
++    if not math.isfinite(base_lr) or base_lr <= 0:
++        raise ValueError("base_lr must be finite and positive")
++    warmup = min(1.0, (step + 1) / warmup_steps)
++    cosine = 1.0
++    if total_steps > 1:
++        cosine = 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * step / (total_steps - 1)))
++    return base_lr * warmup * cosine
++
++
++class _OnnxEstimator(nn.Module):
++    def __init__(self, model: UncertaintyModel) -> None:
++        super().__init__()
++        self.model = model
++
++    def forward(self, x: torch.Tensor) -> UncertaintyOutputs:
++        return self.model(x.float())
++
++
++def export_uncertainty_onnx(model: UncertaintyModel, path: Path) -> None:
++    estimator = _OnnxEstimator(model).eval()
++    example = torch.zeros((1, INPUT_PLANES, 12, 12), dtype=torch.uint8, device=next(model.parameters()).device)
++    names = ("input", "short_term_value", "error")
++    torch.onnx.export(
++        estimator, (example,), str(path), opset_version=17, dynamo=False,
++        input_names=names[:1], output_names=names[1:],
++        dynamic_axes={name: {0: "batch"} for name in names},
++    )
++    onnx.checker.check_model(str(path))
++
++
++def _validate_config(config: dict) -> torch.device:
++    for name in ("seed", "batch_size", "micro_batch_size", "checkpoint_steps", "replay_threads"):
++        if type(config[name]) is not int or (name != "seed" and config[name] <= 0):
++            raise ValueError(f"invalid integer for {name}")
++    _validate_common(config["seed"], config["trainer_commit"])
++    if config["batch_size"] % config["micro_batch_size"]:
++        raise ValueError("batch_size must be divisible by micro_batch_size")
++    for name in ("lr", "momentum", "clip_grad_norm", "weight_decay"):
++        value = config[name]
++        if (type(value) not in (int, float) or not math.isfinite(value)
++                or value < 0 or (value == 0 and name != "weight_decay")):
++            raise ValueError(f"invalid value for {name}")
++    return _validate_device(config["device"], config["precision"])
++
++
++def _losses(averages: np.ndarray) -> dict[str, float]:
++    return dict(zip(("short_term_value", "error"), averages.tolist(), strict=True))
++
++
++def train_uncertainty(config: dict, out_dir: Path) -> dict:
++    started = time.perf_counter()
++    device = _validate_config(config)
++    _prepare_output(out_dir)
++    init_path = Path(config["init"])
++    initial = _load_checkpoint(init_path)
++    if initial["completed_steps"] != initial["total_steps"]:
++        raise ValueError("init checkpoint must have completed all training steps")
++    files = _read_data_list(Path(config["data_list"]))
++    batch_size, micro_batch = config["batch_size"], config["micro_batch_size"]
++    data, infos, selected, retained = read_replay_buffer(
++        files, files, config["seed"], samples=config["samples"], rank=0, world_size=1,
++        batch_size=batch_size, micro_batch_size=micro_batch, replay_threads=config["replay_threads"],
++    )
++    validation = np.flatnonzero(data.validation)
++    if not len(validation):
++        raise ValueError("validation set must contain positions")
++    training_sample = np.flatnonzero(data.training_sample)
++    if not len(training_sample):
++        raise ValueError("training_sample set must contain positions")
++    targets = data.short_term_values
++    if targets is None:
++        raise ValueError("MCTS replay data must contain short_term_values")
++
++    torch.manual_seed(config["seed"])
++    backbone = _model(initial)
++    head = UncertaintyHead(backbone.trunk[0].out_channels)
++    head.copy_value_head(backbone.value_head)
++    model = UncertaintyModel(backbone, head).to(device).train()
++    optimizer = torch.optim.SGD(
++        uncertainty_parameter_groups(head, config["weight_decay"]),
++        lr=config["lr"], momentum=config["momentum"], nesterov=True,
++    )
++
++    def batch_logits(indices: np.ndarray, *, bf16: bool = False) -> tuple[UncertaintyOutputs, torch.Tensor]:
++        inputs = encode_planes(*(
++            torch.from_numpy(column[indices]).to(device)
++            for column in (data.boards, data.sides, data.lions)
++        ))
++        y = torch.from_numpy(targets[indices]).to(device)
++        with torch.autocast("cuda", dtype=torch.bfloat16) if bf16 else nullcontext():
++            outputs = model.forward_logits(inputs)
++        return outputs, y
++
++    def predict(indices: np.ndarray) -> np.ndarray:
++        predictions = np.empty((3, len(indices)), dtype=np.float32)
++        for first in range(0, len(indices), micro_batch):
++            outputs, y = batch_logits(indices[first:first + micro_batch])
++            short = outputs.short_term_value.sigmoid().flatten()
++            error = outputs.error.sigmoid().flatten()
++            target = (4.0 * (y - short).square()).clamp(max=1.0)
++            predictions[:, first:first + micro_batch] = torch.stack((short, error, target)).cpu().numpy()
++        return predictions
++
++    total_steps = len(selected) // batch_size
++    ordinals = selected[:total_steps * batch_size]
++    order = np.flatnonzero(~data.validation)[np.searchsorted(retained, ordinals)]
++    state = {
++        "blocks": initial["config"]["blocks"], "channels": initial["config"]["channels"],
++        "total_steps": total_steps, "seed": config["seed"],
++        "config": {key: str(value) if isinstance(value, Path) else value for key, value in config.items()},
++        "provenance": {
++            **_environment(config["trainer_commit"], device),
++            "init": {"path": str(init_path), "sha256": _sha256(init_path)},
++            "data": [_file_provenance(path, info) for path, info in zip(files, infos, strict=True)],
++        },
++        "sample_sha256": hashlib.sha256(selected.astype("<i8").tobytes()).hexdigest(),
++        "data_order_sha256": bytes(32).hex(),
++        "learning_curve": [],
++    }
++    total_losses = np.zeros(2)
++    interval_losses = np.zeros(2)
++    interval_steps = 0
++    interval_started = time.perf_counter()
++    training_started = interval_started
++    accumulation = batch_size // micro_batch
++    for step in range(total_steps):
++        start = step * batch_size
++        optimizer.zero_grad(set_to_none=True)
++        step_losses = torch.zeros(2, device=device)
++        for first in range(start, start + batch_size, micro_batch):
++            outputs, y = batch_logits(order[first:first + micro_batch], bf16=config["precision"] == "bf16")
++            losses = compute_uncertainty_losses(*outputs, y)
++            (sum(losses) / accumulation).backward()
++            step_losses += torch.stack(losses).detach()
++        torch.nn.utils.clip_grad_norm_(head.parameters(), config["clip_grad_norm"], error_if_nonfinite=True)
++        lr = uncertainty_learning_rate(config["lr"], step, total_steps)
++        for group in optimizer.param_groups:
++            group["lr"] = lr
++        optimizer.step()
++        averages = step_losses.cpu().numpy() / accumulation
++        total_losses += averages
++        interval_losses += averages
++        interval_steps += 1
++        completed = step + 1
++        state["data_order_sha256"] = _update_order_digest(
++            state["data_order_sha256"], ordinals[start:start + batch_size],
++        )
++        if completed % config["checkpoint_steps"] == 0 or completed == total_steps:
++            interval_elapsed = max(time.perf_counter() - interval_started, 1e-9)
++            interval_mean = _losses(interval_losses / interval_steps)
++            state["learning_curve"].append({
++                "completed_steps": completed, "lr": lr,
++                "training_losses": interval_mean,
++            })
++            state.update(completed_steps=completed, backbone=backbone.state_dict(),
++                         uncertainty_head=head.state_dict())
++            if completed < total_steps:
++                _save_checkpoint(out_dir / "checkpoint.pt", state)
++            print(
++                f"steps={completed}/{total_steps} "
++                f"short_term_value={interval_mean['short_term_value']:.6f} "
++                f"error={interval_mean['error']:.6f} "
++                f"positions_per_second={interval_steps * batch_size / interval_elapsed:.2f}",
++                file=sys.stderr, flush=True,
++            )
++            interval_losses.fill(0)
++            interval_steps = 0
++            interval_started = time.perf_counter()
++    training_seconds = max(time.perf_counter() - training_started, 1e-9)
++
++    for key, tensor in backbone.state_dict().items():
++        if not torch.equal(tensor.cpu(), initial["model"][key]):
++            raise RuntimeError(f"frozen backbone changed: {key}")
++
++    _save_checkpoint(out_dir / "checkpoint.pt", state)
++    onnx_path = out_dir / "estimator.onnx"
++    with _atomic_path(onnx_path) as temporary:
++        export_uncertainty_onnx(copy.deepcopy(model).cpu().float().eval(), temporary)
++
++    diagnostics = {}
++    model.eval()
++    with torch.inference_mode():
++        unique_rows, counts = np.unique(order, return_counts=True)
++        train_s, _, train_error_targets = predict(unique_rows)
++        baselines = fit_error_baselines(train_s, train_error_targets, weights=counts.astype(np.float64))
++        val_s, val_e, val_error_targets = predict(validation)
++        validation_criteria = evaluate_validation_diagnostics(
++            s_pred=val_s, e_pred=val_e, error_targets=val_error_targets,
++            file_indices=data.file_indices[validation], games=data.games[validation],
++            plies=data.plies[validation], baselines=baselines, resamples=10_000, seed=config["seed"],
++        )
++        for name, indices in (("validation", validation), ("training_sample", training_sample)):
++            sums = np.zeros(2)
++            for start in range(0, len(indices), micro_batch):
++                batch = indices[start:start + micro_batch]
++                outputs, y = batch_logits(batch)
++                sums += torch.stack(compute_uncertainty_losses(*outputs, y)).cpu().numpy() * len(batch)
++            games = np.unique(np.stack((data.file_indices[indices], data.games[indices]), axis=1), axis=0)
++            diagnostics[name] = {
++                "game_count": len(games), "position_count": len(indices),
++                **_losses(sums / len(indices)),
++            }
++
++    summary = {
++        **{key: state[key] for key in (
++            "completed_steps", "total_steps", "learning_curve", "sample_sha256", "data_order_sha256",
++        )},
++        "positions_seen": len(ordinals), "training_losses": _losses(total_losses / total_steps),
++        "diagnostics": diagnostics, "estimator_onnx_sha256": _sha256(onnx_path),
++        "training_seconds": training_seconds,
++        "positions_per_second": len(ordinals) / training_seconds,
++        "training_baselines": baselines, "validation_criteria": validation_criteria,
++        "elapsed_seconds": time.perf_counter() - started,
++    }
++    _write_json(out_dir / "summary.json", summary)
++    return summary
+diff -ruN orig/tools/train/zero/mnsd_reader/src/lib.rs mod_trainer/tools/train/zero/mnsd_reader/src/lib.rs
+--- a/tools/train/zero/mnsd_reader/src/lib.rs	2026-12-23 09:49:30.000000000 +0900
++++ b/tools/train/zero/mnsd_reader/src/lib.rs	2026-12-23 12:19:12.871038755 +0900
+@@ -36,6 +36,7 @@
+ //! | `sides` | u8 | n。先手0、後手1 |
+ //! | `lions` | u8 | n。先獅子のdense_index。なしは255 |
+ //! | `values` | i32 | n。αβはセンチポーン、MCTSは0〜65,535、探索なしは0 |
++//! | `short_term_values` | f32 | n。MCTSのみ。対局末尾から平滑した短期価値 |
+ //! | `outcomes` | u8 | n。先手勝ち0、後手勝ち1、引き分け2 |
+ //! | `visits` | u32 | n。根の総訪問回数。αβと探索なしは0 |
+ //! | `policy_offsets` | u64 | n+1。各局面の候補区間。先頭0、末尾m |
+@@ -84,6 +85,8 @@
+         expected: Origin,
+         actual: Origin,
+     },
++    /// MCTS対局の末尾以外に価値のない項目がある。
++    MissingValueBeforeEnd { game: u32, index: usize },
+     /// 開始手数と項目の添字の和がu16に収まらない。
+     PlyOverflow { game: u32, index: usize },
+     /// 抽出の番号が厳密な昇順でないか、訓練局面数の範囲外である。
+@@ -114,6 +117,12 @@
+             } => {
+                 write!(f, "game {game}: mixed origins ({expected:?}, {actual:?})")
+             }
++            Self::MissingValueBeforeEnd { game, index } => {
++                write!(
++                    f,
++                    "game {game}, entry {index}: missing MCTS value before end"
++                )
++            }
+             Self::PlyOverflow { game, index } => {
+                 write!(f, "game {game}, entry {index}: ply exceeds u16")
+             }
+@@ -205,6 +214,8 @@
+     pub sides: Vec<u8>,
+     pub lions: Vec<u8>,
+     pub values: Vec<i32>,
++    /// MCTS対局の全項目から計算した短期価値。保持した局面の順に並ぶ。
++    pub short_term_values: Option<Vec<f32>>,
+     pub outcomes: Vec<u8>,
+     pub visits: Vec<u32>,
+     pub policy_offsets: Vec<u64>,
+@@ -223,6 +234,7 @@
+ impl Records {
+     fn new(header: Header) -> Self {
+         Self {
++            short_term_values: (header.teacher_kind() == TeacherKind::Mcts).then(Vec::new),
+             info: FileInfo::new(header),
+             training_indices: Vec::new(),
+             games: Vec::new(),
+@@ -362,8 +374,30 @@
+             Outcome::Game(GameResult::Draw { .. }) | Outcome::MaxPlyDraw => 2,
+             Outcome::NotFromGame => return Err(Error::SyntheticOrigin { game: number }),
+         };
+-        for (index, (entry, position)) in record.entries().iter().zip(game.positions()).enumerate()
+-        {
++        let entries = record.entries();
++        let mut short_term_values = Vec::new();
++        if output.short_term_values.is_some() {
++            let mut next = None;
++            for (index, entry) in entries.iter().enumerate().rev() {
++                let raw = match entry.value() {
++                    Value::Mcts(raw) => raw,
++                    Value::None if index + 1 == entries.len() => continue,
++                    Value::None => {
++                        return Err(Error::MissingValueBeforeEnd {
++                            game: number,
++                            index,
++                        });
++                    }
++                    Value::AlphaBeta(_) => return Err(records::Error::ValueKindMismatch.into()),
++                };
++                let value = f64::from(raw) / 65_535.0;
++                let target = next.map_or(value, |next| value / 6.0 + (5.0 / 6.0) * (1.0 - next));
++                short_term_values.push(target as f32);
++                next = Some(target);
++            }
++            short_term_values.reverse();
++        }
++        for (index, (entry, position)) in entries.iter().zip(game.positions()).enumerate() {
+             let eligible = if validation_data {
+                 entry.played_move().is_some()
+             } else {
+@@ -415,6 +449,9 @@
+                     .map_or(255, |square| square.dense_index() as u8),
+             );
+             output.values.push(value);
++            if let Some(values) = &mut output.short_term_values {
++                values.push(short_term_values[index]);
++            }
+             output.outcomes.push(outcome);
+             output.visits.push(visits);
+             match entry.policy() {
+diff -ruN orig/tools/train/zero/mnsd_reader/src/python.rs mod_trainer/tools/train/zero/mnsd_reader/src/python.rs
+--- a/tools/train/zero/mnsd_reader/src/python.rs	2026-12-23 09:49:30.000000000 +0900
++++ b/tools/train/zero/mnsd_reader/src/python.rs	2026-12-23 12:05:29.065719324 +0900
+@@ -56,6 +56,7 @@
+ /// legal_offsetsはu64の局面数+1、legal_from、legal_mid、legal_to、legal_promoteは
+ /// u8の全合法手数で、升と成りの表現は候補列と同じである。
+ /// valuesはαβのセンチポーンまたはMCTSの0〜65,535、候補の確率は65,535を1とする。
++/// MCTSのときだけ、対局末尾から平滑したf32のshort_term_values（長さは局面数）も返す。
+ /// 探索なしのファイルは価値がないため、局面を返さない。
+ /// 入出力の失敗はOSError、形式と内容の誤りはValueErrorを送出する。
+ #[pyfunction]
+@@ -169,6 +170,7 @@
+     Ok(output)
+ }
+ 
++/// 局面列を辞書に変換する。短期価値はMCTSの場合だけリトルエンディアンのf32で返す。
+ fn record_dict<'py>(py: Python<'py>, records: &Records) -> PyResult<Bound<'py, PyDict>> {
+     let output = info_dict(py, &records.info)?;
+     output.set_item(
+@@ -178,6 +180,9 @@
+     output.set_item("games", bytes(py, &records.games, |v| v.to_le_bytes())?)?;
+     output.set_item("plies", bytes(py, &records.plies, |v| v.to_le_bytes())?)?;
+     output.set_item("values", bytes(py, &records.values, |v| v.to_le_bytes())?)?;
++    if let Some(values) = &records.short_term_values {
++        output.set_item("short_term_values", bytes(py, values, |v| v.to_le_bytes())?)?;
++    }
+     output.set_item("visits", bytes(py, &records.visits, |v| v.to_le_bytes())?)?;
+     output.set_item(
+         "policy_offsets",
+diff -ruN orig/tools/train/zero/mnsd_reader/src/tests.rs mod_trainer/tools/train/zero/mnsd_reader/src/tests.rs
+--- a/tools/train/zero/mnsd_reader/src/tests.rs	2026-12-23 09:49:30.000000000 +0900
++++ b/tools/train/zero/mnsd_reader/src/tests.rs	2026-12-23 11:58:26.950762016 +0900
+@@ -151,6 +151,8 @@
+     assert!(training.games.is_empty());
+     assert!(training.boards.is_empty());
+     assert_eq!(training.policy_offsets, [0]);
++    assert_eq!(actual.short_term_values, None);
++    assert_eq!(training.short_term_values, None);
+ }
+ 
+ #[test]
+@@ -514,11 +516,12 @@
+     assert_eq!(actual.info.header.seed(), 11);
+     assert_eq!(actual.info.header.game_count(), 2);
+     assert_eq!(actual.info.header.entry_count(), 14);
++    assert_eq!(actual.short_term_values, None);
+ }
+ 
+ #[test]
+ fn mcts_preserves_resignation_search_and_expands_played_policy() {
+-    // 生成器の契約: 序盤と合意終局の最終項目には価値がなく、投了時には探索結果がある。
++    // 生成器の契約: 合意終局の最終項目だけ価値がなく、それより前の項目と投了時の最終項目には探索価値がある。
+     let fixture = Fixture::new();
+     let mut game = Game::new(Rules::JCSA);
+     let opening = sorted_legal_moves(&game).unwrap()[0];
+@@ -533,10 +536,10 @@
+         vec![
+             Entry::new(
+                 Some(opening),
+-                Value::None,
++                Value::Mcts(0),
+                 Exclusion::None,
+                 Policy::None,
+-                Some(0),
++                Some(1),
+             )
+             .unwrap(),
+             Entry::new(
+@@ -603,6 +606,10 @@
+     assert_eq!(actual.values, [65535, 37]);
+     assert_eq!(actual.outcomes, [2, 1]);
+     assert_eq!(actual.visits, [31, u32::MAX]);
++    let short_term = actual.short_term_values.as_ref().unwrap();
++    assert_eq!(short_term.len(), 2);
++    assert!((short_term[0] - 1.0).abs() < 1e-6);
++    assert!((short_term[1] - (37.0_f64 / 65_535.0) as f32).abs() < 1e-6);
+     assert_eq!(actual.policy_offsets, [0, 1, 3]);
+     assert!(actual.legal_offsets[1] > 1);
+     assert!(actual.legal_offsets[2] - actual.legal_offsets[1] > 2);
+@@ -655,7 +662,7 @@
+         for index in 0..6 {
+             let mv = sorted_legal_moves(&game).unwrap()[0];
+             let (value, policy, exclusion, visits) = match index {
+-                0 => (Value::None, Policy::None, Exclusion::None, 0),
++                0 => (Value::Mcts(100), Policy::None, Exclusion::None, 1),
+                 1 => (Value::Mcts(111), Policy::None, Exclusion::None, 2),
+                 2 => (
+                     Value::Mcts(222),
+@@ -1209,3 +1216,82 @@
+     assert_eq!(records.plies, [0, 1]);
+     assert_eq!(records.outcomes, [2, 2]);
+ }
++
++#[test]
++fn short_term_values_smooth_backward_with_perspective_flip_and_ignore_selection_filtering() {
++    let fixture = Fixture::new();
++    // 非投了対局: 末尾(index=4)は価値なしのため j=3、index=1 は方策なしで不採用だが平滑には入る。
++    let non_resign = mcts_game(
++        Color::Black,
++        &[Some(65_535), Some(0), Some(32_768), Some(65_535), None],
++        &[true, false, true, true, false],
++        draw(),
++    );
++    // 投了対局: 末尾(index=1)まで価値を持つため j=1。
++    let resigned_base = mcts_game(
++        Color::White,
++        &[Some(0), Some(65_535)],
++        &[true, true],
++        Outcome::Game(GameResult::Win {
++            winner: Color::Black,
++            reason: WinReason::Resignation,
++        }),
++    );
++    let resigned = GameRecord::new(
++        2,
++        resigned_base.origin(),
++        resigned_base.outcome(),
++        10,
++        resigned_base.start_position().clone(),
++        resigned_base.entries().to_vec(),
++    )
++    .unwrap();
++    let path = fixture.write(TeacherKind::Mcts, &[non_resign, resigned]);
++
++    let v = [1.0_f64, 0.0, 32_768.0 / 65_535.0, 1.0];
++    let y3 = v[3];
++    let y2 = v[2] / 6.0 + (5.0 / 6.0) * (1.0 - y3);
++    let y1 = v[1] / 6.0 + (5.0 / 6.0) * (1.0 - y2);
++    let y0 = v[0] / 6.0 + (5.0 / 6.0) * (1.0 - y1);
++    let r1 = 1.0_f64;
++    let r0 = 0.0_f64 / 6.0 + (5.0 / 6.0) * (1.0 - r1);
++    let expected = [y0 as f32, y2 as f32, y3 as f32, r0 as f32, r1 as f32];
++
++    let all = read_file(&path).unwrap();
++    assert_eq!(all.games, [1, 1, 1, 2, 2]);
++    assert_eq!(all.plies, [0, 2, 3, 10, 11]);
++    let actual = all.short_term_values.as_ref().unwrap();
++    assert_eq!(actual.len(), expected.len());
++    for (index, (&got, &want)) in actual.iter().zip(&expected).enumerate() {
++        assert!((got - want).abs() <= 1e-6, "index {index}: got {got}, want {want}");
++    }
++
++    // 後続の採用局面(plies 2, 3, 11)を抽出から外しても、先の局面の短期価値は一切変わらない。
++    let selected = read_selected(&path, &[0, 3], &[], false).unwrap();
++    assert_eq!(selected.games, [1, 2]);
++    assert_eq!(selected.plies, [0, 10]);
++    let selected_st = selected.short_term_values.as_ref().unwrap();
++    assert_eq!(selected_st.len(), 2);
++    assert!((selected_st[0] - expected[0]).abs() <= 1e-6);
++    assert!((selected_st[1] - expected[3]).abs() <= 1e-6);
++}
++
++#[test]
++fn mcts_rejects_missing_value_before_final_entry() {
++    let fixture = Fixture::new();
++    for (values, full, bad_index) in [
++        (&[None, Some(32_768)][..], &[false, true][..], 0_usize),
++        (&[Some(32_768), None, None][..], &[true, false, false][..], 1_usize),
++    ] {
++        let bad = mcts_game(Color::Black, values, full, draw());
++        let path = fixture.write(TeacherKind::Mcts, &[bad]);
++        assert!(matches!(
++            read_file(&path),
++            Err(Error::MissingValueBeforeEnd { game: 1, index }) if index == bad_index
++        ));
++        assert!(matches!(
++            read_selected(&path, &[], &[], false),
++            Err(Error::MissingValueBeforeEnd { game: 1, index }) if index == bad_index
++        ));
++    }
++}
+diff -ruN orig/tools/train/zero/tests/test_data.py mod_trainer/tools/train/zero/tests/test_data.py
+--- a/tools/train/zero/tests/test_data.py	2026-12-23 09:49:30.000000000 +0900
++++ b/tools/train/zero/tests/test_data.py	2026-12-23 11:59:41.135097412 +0900
+@@ -157,6 +157,7 @@
+         self.assertEqual(raw["visits"], b"\x80\0\0\0")
+         self.assertEqual(raw["policy_offsets"], struct.pack("<QQ", 0, 1))
+         self.assertEqual(raw["policy_probabilities"], b"\xff\xff")
++        self.assertEqual(raw["short_term_values"], struct.pack("<f", 0x1234 / 65535.0))
+ 
+     def test_same_normalized_path_is_rejected(self) -> None:
+         alias = self.directory / "alias.mnsd"
+@@ -348,6 +349,55 @@
+         with self.assertRaises(ValueError):
+             minase_mnsd_reader.read(str(path))
+ 
++    def test_short_term_values_match_backward_recurrence_and_omit_validation_column(self) -> None:
++        data = self.dataset
++        self.assertIsNotNone(data.short_term_values)
++        assert data.short_term_values is not None
++        self.assertEqual(data.short_term_values.dtype, np.float32)
++        self.assertEqual(data.short_term_values.shape, (len(data),))
++        self.assertTrue(np.all(np.isfinite(data.short_term_values)))
++        self.assertTrue(np.all((data.short_term_values >= 0.0) & (data.short_term_values <= 1.0)))
++
++        # 2手対局（first_move=0で2項目ともに同じ価値を持つ）で y(1)=v, y(0)=(1/6)v+(5/6)(1-v) を照合する。
++        path = self.directory / "two_ply.mnsd"
++        raw_v = 16_384
++        write_small(path, [single_game(3, 0, 0, raw_v, (65_535,), first_move=0)], "lishogi")
++        two_ply, _ = read_file(path)
++        assert two_ply.short_term_values is not None
++        v = raw_v / 65_535.0
++        expected = np.array([(v / 6.0) + (5.0 / 6.0) * (1.0 - v), v], dtype=np.float32)
++        np.testing.assert_allclose(two_ply.short_term_values, expected, rtol=0, atol=1e-6)
++
++        # リプレイバッファ経由でも short_term_values が保持した行順で連結される。
++        second = self.directory / "second_st.mnsd"
++        write_small(second, [single_game(9, 1, 1, 49_152, (65_535,))], "lishogi")
++        merged, _, _, _ = read_replay_buffer(
++            [path, second], [path, second], 42,
++            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
++        )
++        assert merged.short_term_values is not None
++        np.testing.assert_allclose(
++            merged.short_term_values,
++            np.array([expected[0], expected[1], 49_152 / 65_535.0], dtype=np.float32),
++            rtol=0, atol=1e-6,
++        )
++
++        # 探索なしの検証用データでは short_term_values 列を返さない。
++        no_search_path = self.directory / "nosearch.mnsd"
++        board = bytearray(144)
++        board[0], board[12], board[143], board[131] = 12, 8, 76, 65
++        game_header = struct.pack("<IBBBBHI", 1, 2, 0, 7, 0, 0, 2)
++        move0 = struct.pack("<HhBH", 0, 0, 8 | 16, 0)
++        final = struct.pack("<HhBH", 65_535, 0, 8, 0)
++        file_header = (
++            b"MNSD" + struct.pack("<I", 3) + b"lishogi".ljust(32, b"\0")
++            + b"a" * 40 + bytes(32)
++            + struct.pack("<B7xQQQQ", 2, 0, 11, 1, 2)
++        )
++        no_search_path.write_bytes(file_header + game_header + board + bytes([0, 255, 0]) + move0 + final)
++        validation_raw = minase_mnsd_reader.read_validation(str(no_search_path))
++        self.assertNotIn("short_term_values", validation_raw)
++
+ 
+ 
+ if __name__ == "__main__":
+diff -ruN orig/tools/train/zero/tests/test_uncertainty.py mod_trainer/tools/train/zero/tests/test_uncertainty.py
+--- a/tools/train/zero/tests/test_uncertainty.py	1970-01-01 09:00:00.000000000 +0900
++++ b/tools/train/zero/tests/test_uncertainty.py	2026-12-23 12:26:18.226634105 +0900
+@@ -0,0 +1,423 @@
++"""凍結ネット上の短期価値・誤差推定器の構造、損失、凍結不変条件、診断統計、およびONNX出力を検証する。"""
++
++import copy
++import json
++import math
++from pathlib import Path
++import tempfile
++import unittest
++
++import numpy as np
++import onnx
++import torch
++from torch import nn
++
++from minase_zero.__main__ import main
++from minase_zero.encoding import INPUT_PLANES
++from minase_zero.net import ZeroNet
++from minase_zero.uncertainty import (
++    UncertaintyHead,
++    UncertaintyModel,
++    compute_uncertainty_losses,
++    evaluate_validation_diagnostics,
++    export_uncertainty_onnx,
++    fit_error_baselines,
++    paired_quintile_diff_bootstrap,
++    train_uncertainty,
++    uncertainty_learning_rate,
++    uncertainty_parameter_groups,
++)
++from tests.cli import assert_cli_error, invoke_main
++from tests.test_data import single_game, write_small
++from tests.training import save_initial
++
++
++class UncertaintyTests(unittest.TestCase):
++    def setUp(self) -> None:
++        previous = torch.get_num_threads()
++        torch.set_num_threads(1)
++        self.addCleanup(torch.set_num_threads, previous)
++        rng = torch.random.fork_rng(devices=[])
++        self.enterContext(rng)
++        torch.random.default_generator.manual_seed(17)
++        directory = tempfile.TemporaryDirectory(prefix="minase-zero-uncertainty-")
++        self.addCleanup(directory.cleanup)
++        self.directory = Path(directory.name)
++
++    def test_head_architecture_and_copy_value_head_match_main_value_output(self) -> None:
++        backbone = ZeroNet(1, 8).eval()
++        head = UncertaintyHead(8)
++        self.assertEqual(
++            [type(layer) for layer in head.stem],
++            [nn.Conv2d, nn.BatchNorm2d, nn.ReLU, nn.Flatten, nn.Linear, nn.ReLU],
++        )
++        self.assertIsInstance(head.short_term_value, nn.Linear)
++        self.assertIsInstance(head.error, nn.Linear)
++        self.assertEqual((head.short_term_value.in_features, head.short_term_value.out_features), (256, 1))
++        self.assertEqual((head.error.in_features, head.error.out_features), (256, 1))
++
++        backbone.train()
++        _ = backbone(torch.randn(4, INPUT_PLANES, 12, 12))
++        backbone.eval()
++        head.copy_value_head(backbone.value_head)
++        model = UncertaintyModel(backbone, head).eval()
++
++        inputs = torch.randn(3, INPUT_PLANES, 12, 12)
++        with torch.inference_mode():
++            _, main_value = backbone(inputs)
++            outputs = model(inputs)
++        torch.testing.assert_close(outputs.short_term_value, main_value, rtol=0, atol=1e-6)
++        self.assertEqual(outputs.error.shape, (3, 1))
++        self.assertTrue(torch.all((outputs.error >= 0.0) & (outputs.error <= 1.0)))
++
++    def test_parameter_groups_apply_weight_decay_only_to_conv_and_linear_weights(self) -> None:
++        head = UncertaintyHead(8)
++        groups = uncertainty_parameter_groups(head, 1e-4)
++        self.assertEqual([group["weight_decay"] for group in groups], [1e-4, 0.0])
++        id_to_name = {id(param): name for name, param in head.named_parameters()}
++        decayed = {id_to_name[id(param)] for param in groups[0]["params"]}
++        undecayed = {id_to_name[id(param)] for param in groups[1]["params"]}
++        self.assertEqual(
++            decayed,
++            {"stem.0.weight", "stem.4.weight", "short_term_value.weight", "error.weight"},
++        )
++        self.assertEqual(
++            undecayed,
++            {"stem.1.weight", "stem.1.bias", "stem.4.bias", "short_term_value.bias", "error.bias"},
++        )
++
++    def test_loss_matches_hand_calculation_clamps_above_one_and_stops_gradients(self) -> None:
++        # s = sigmoid(0) = 0.5 (y=0.75 -> 4*(0.25)^2 = 0.25),
++        # s = sigmoid(-ln 3) = 0.25 (y=1.0 -> 4*(0.75)^2 = 2.25 -> 1.0 に切り詰め)。
++        # e = [0.75, 0.75] なので、上限切り詰めが 1.0 なら (0.75-1.0)^2 = 0.0625 かつ勾配は負になる
++        # （仮に誤って 0 へ切り詰めると (0.75-0)^2 = 0.5625 かつ勾配が正になり検出できる）。
++        s_logits = torch.tensor([[0.0], [-math.log(3.0)]], dtype=torch.float32, requires_grad=True)
++        e_logits = torch.tensor([[math.log(3.0)], [math.log(3.0)]], dtype=torch.float32, requires_grad=True)
++        targets = torch.tensor([0.75, 1.0], dtype=torch.float32, requires_grad=True)
++
++        s_loss, e_loss = compute_uncertainty_losses(s_logits, e_logits, targets)
++        expected_s_loss = (math.log(2.0) + math.log(4.0)) / 2.0
++        expected_e_loss = (0.25 + 0.0625) / 2.0
++        self.assertAlmostEqual(s_loss.item(), expected_s_loss, places=6)
++        self.assertAlmostEqual(e_loss.item(), expected_e_loss, places=6)
++
++        # e_loss 単独を逆伝播しても、s_logits と教師 targets のどちらにも勾配は流れない。
++        e_loss.backward(retain_graph=True)
++        self.assertIsNone(s_logits.grad)
++        self.assertIsNone(targets.grad)
++        assert e_logits.grad is not None
++        self.assertGreater(e_logits.grad[0, 0].item(), 0.0)
++        self.assertLess(e_logits.grad[1, 0].item(), 0.0)
++
++        # s_loss + e_loss を逆伝播したときの s_logits の勾配は s_loss 単独と完全一致する。
++        e_logits.grad = None
++        (s_loss + e_loss).backward()
++        assert s_logits.grad is not None
++        combined_s_grad = s_logits.grad.detach().clone()
++
++        s_only = s_logits.detach().clone().requires_grad_(True)
++        e_only = e_logits.detach().clone().requires_grad_(True)
++        s_loss_only, _ = compute_uncertainty_losses(s_only, e_only, targets.detach())
++        s_loss_only.backward()
++        assert s_only.grad is not None
++        torch.testing.assert_close(combined_s_grad, s_only.grad, rtol=0, atol=0)
++        self.assertIsNone(e_only.grad)
++
++        for invalid in (torch.tensor([-0.01]), torch.tensor([1.01]), torch.tensor([float("nan")])):
++            with self.subTest(invalid=invalid.tolist()), self.assertRaises(ValueError):
++                compute_uncertainty_losses(torch.zeros(1, 1), torch.zeros(1, 1), invalid)
++
++    def test_frozen_backbone_preserves_weights_and_batchnorm_stats_across_updates(self) -> None:
++        backbone = ZeroNet(1, 4)
++        backbone.train()
++        _ = backbone(torch.randn(4, INPUT_PLANES, 12, 12))
++        backbone.eval()
++        head = UncertaintyHead(4)
++        head.copy_value_head(backbone.value_head)
++        model = UncertaintyModel(backbone, head)
++
++        frozen_before = copy.deepcopy(model.backbone.state_dict())
++        head_before = copy.deepcopy(model.head.state_dict())
++        self.assertTrue(all(not p.requires_grad for p in model.backbone.parameters()))
++        self.assertTrue(all(p.requires_grad for p in model.head.parameters()))
++
++        optimizer = torch.optim.SGD(
++            uncertainty_parameter_groups(model.head, 1e-4), lr=0.05, momentum=0.9, nesterov=True,
++        )
++        for _ in range(4):
++            model.train()
++            self.assertFalse(model.backbone.training)
++            self.assertTrue(model.head.training)
++            inputs = torch.randn(4, INPUT_PLANES, 12, 12)
++            targets = torch.tensor([0.1, 0.9, 0.2, 0.8], dtype=torch.float32)
++            optimizer.zero_grad(set_to_none=True)
++            outputs = model.forward_logits(inputs)
++            s_loss, e_loss = compute_uncertainty_losses(outputs.short_term_value, outputs.error, targets)
++            (s_loss + e_loss).backward()
++            optimizer.step()
++
++        for key, before_tensor in frozen_before.items():
++            self.assertTrue(
++                torch.equal(model.backbone.state_dict()[key], before_tensor),
++                f"frozen backbone entry changed: {key}",
++            )
++        changed_keys = [
++            key for key, before_tensor in head_before.items()
++            if not torch.equal(model.head.state_dict()[key], before_tensor)
++        ]
++        self.assertIn("short_term_value.weight", changed_keys)
++        self.assertIn("error.weight", changed_keys)
++        self.assertIn("stem.1.running_mean", changed_keys)
++
++    def test_learning_rate_schedule_combines_warmup_and_cosine_floor(self) -> None:
++        self.assertAlmostEqual(uncertainty_learning_rate(0.01, 0, 1, warmup_steps=250), 0.01 / 250)
++        self.assertAlmostEqual(uncertainty_learning_rate(0.01, 249, 250, warmup_steps=250), 0.001)
++        self.assertAlmostEqual(uncertainty_learning_rate(0.01, 0, 11, warmup_steps=1), 0.01)
++        self.assertAlmostEqual(uncertainty_learning_rate(0.01, 5, 11, warmup_steps=1), 0.0055)
++        self.assertAlmostEqual(uncertainty_learning_rate(0.01, 10, 11, warmup_steps=1), 0.001)
++
++    def test_fit_error_baselines_and_validation_diagnostics_pass_and_fail_conditions(self) -> None:
++        # 訓練側: 非共線の3点で重みを無視すると傾き・切片が変わるデータを与え、重みつき最小二乗を厳密照合する。
++        train_s = np.array([0.1, 0.2, 0.5], dtype=np.float64)
++        train_x = train_s * (1.0 - train_s)  # [0.09, 0.16, 0.25]
++        train_target = np.array([0.20, 0.55, 0.60], dtype=np.float64)
++        weights = np.array([1.0, 5.0, 2.0], dtype=np.float64)
++        baselines = fit_error_baselines(train_s, train_target, weights=weights)
++        unweighted = fit_error_baselines(train_s, train_target)
++        self.assertNotAlmostEqual(baselines["quadratic_a"], unweighted["quadratic_a"], places=3)
++        w_mean_x = float(np.average(train_x, weights=weights))
++        w_mean_y = float(np.average(train_target, weights=weights))
++        expected_a = float(
++            np.average((train_x - w_mean_x) * (train_target - w_mean_y), weights=weights)
++            / np.average((train_x - w_mean_x) ** 2, weights=weights)
++        )
++        self.assertAlmostEqual(baselines["constant_mean"], w_mean_y, places=10)
++        self.assertAlmostEqual(baselines["quadratic_a"], expected_a, places=10)
++        self.assertAlmostEqual(baselines["quadratic_b"], w_mean_y - expected_a * w_mean_x, places=10)
++
++        # s(1-s) の分散が 0 のときは定数予測へフォールバックせず ValueError とする。
++        with self.assertRaises(ValueError):
++            fit_error_baselines(np.array([0.5, 0.5, 0.5]), np.array([0.1, 0.2, 0.3]))
++
++        # 検証側: 投了禁止5対局(game=1,11,...,41) + 通常15対局(game=2,12,...,142)、対局ごとに誤差水準をずらす。
++        rng = np.random.Generator(np.random.PCG64(7))
++        game_ids, file_ids, plies, val_s, val_e, val_target = [], [], [], [], [], []
++        for g_idx in range(20):
++            game_num = (1 + 10 * g_idx) if g_idx < 5 else (2 + 10 * (g_idx - 5))
++            game_shift = 0.01 * (g_idx - 10)
++            for k in range(10):
++                ply = k if k < 5 else 30 + (k - 5)
++                level = np.clip(0.10 + 0.08 * k + game_shift, 0.01, 0.99)
++                file_ids.append(0)
++                game_ids.append(game_num)
++                plies.append(ply)
++                val_s.append(0.2 + 0.03 * (k % 5))
++                val_e.append(float(level))
++                val_target.append(float(np.clip(level + 0.005 * rng.standard_normal(), 0.0, 1.0)))
++
++        s_arr = np.array(val_s, dtype=np.float64)
++        e_arr = np.array(val_e, dtype=np.float64)
++        t_arr = np.array(val_target, dtype=np.float64)
++        f_arr = np.array(file_ids, dtype=np.uint32)
++        g_arr = np.array(game_ids, dtype=np.uint32)
++        p_arr = np.array(plies, dtype=np.uint16)
++        fit_val_base = fit_error_baselines(s_arr, t_arr)
++
++        diag = evaluate_validation_diagnostics(
++            s_pred=s_arr, e_pred=e_arr, error_targets=t_arr,
++            file_indices=f_arr, games=g_arr, plies=p_arr,
++            baselines=fit_val_base, resamples=500, seed=42,
++        )
++        self.assertTrue(diag["criterion_1"]["passes"])
++        self.assertLess(diag["criterion_1"]["diff_vs_constant"]["ci95"][1], 0.0)
++        self.assertLess(diag["criterion_1"]["diff_vs_quadratic_s"]["ci95"][1], 0.0)
++        self.assertTrue(diag["criterion_2"]["passes"])
++        self.assertTrue(diag["criterion_2"]["overall"]["strictly_increasing"])
++        self.assertEqual(diag["criterion_2"]["subsets"]["no_resign"]["game_count"], 5)
++        for subset in ("opening_30", "after_31", "no_resign"):
++            self.assertTrue(diag["criterion_2"]["subsets"][subset]["passes"], subset)
++            self.assertGreater(diag["criterion_2"]["subsets"][subset]["top_minus_bottom"]["ci95"][0], 0.0)
++
++        # 入力順を逆転しても（境界に同値があっても）結果が入力順に依存しないことを確かめる。
++        tied_e = np.round(e_arr, 1)
++        forward_tied = evaluate_validation_diagnostics(
++            s_pred=s_arr, e_pred=tied_e, error_targets=t_arr,
++            file_indices=f_arr, games=g_arr, plies=p_arr,
++            baselines=fit_val_base, resamples=300, seed=42,
++        )
++        rev = np.arange(len(s_arr) - 1, -1, -1)
++        reverse_tied = evaluate_validation_diagnostics(
++            s_pred=s_arr[rev], e_pred=tied_e[rev], error_targets=t_arr[rev],
++            file_indices=f_arr[rev], games=g_arr[rev], plies=p_arr[rev],
++            baselines=fit_val_base, resamples=300, seed=42,
++        )
++        np.testing.assert_allclose(
++            forward_tied["criterion_2"]["overall"]["quintile_means"],
++            reverse_tied["criterion_2"]["overall"]["quintile_means"],
++            rtol=0, atol=1e-12,
++        )
++
++        # 中央3分位すべてが同一の予測値・教師値で埋まる場合、丸め誤差で単調増加と誤判定しない。
++        flat_mid_scores = np.array([0, 1] * 10 + [2] * 124 + [3, 4] * 10, dtype=np.float64) / 4.0
++        flat_mid_vals = np.where(flat_mid_scores == 0.5, float(np.float32(0.3)), flat_mid_scores)
++        flat_mid_games = np.arange(164, dtype=np.uint32) % 10
++        for perm_seed in (None, 0, 1):
++            idx = (
++                np.arange(164)
++                if perm_seed is None
++                else np.random.Generator(np.random.PCG64(perm_seed)).permutation(164)
++            )
++            flat_res = paired_quintile_diff_bootstrap(
++                scores=flat_mid_scores[idx],
++                values=flat_mid_vals[idx],
++                game_keys=flat_mid_games[idx],
++                resamples=50,
++                seed=1,
++            )
++            self.assertFalse(flat_res["strictly_increasing"])
++
++        # 投了禁止対局(全体の25%)だけで教師を一定値 float32(0.3) に潰すと（重みが 22/5 と 22/30 に割れる構成でも）、
++        # 丸め誤差(5.55e-17)で通過せず、overall・30手目まで・31手目以降は合格したまま no_resign だけが不合格になる。
++        bad_targets = t_arr.copy()
++        nr_mask = (g_arr % 10) == 1
++        bad_targets[nr_mask] = float(np.float32(0.3))
++        failed_nr = evaluate_validation_diagnostics(
++            s_pred=s_arr, e_pred=e_arr, error_targets=bad_targets,
++            file_indices=f_arr, games=g_arr, plies=p_arr,
++            baselines=fit_val_base, resamples=300, seed=42,
++        )
++        self.assertTrue(failed_nr["criterion_2"]["overall"]["strictly_increasing"])
++        self.assertTrue(failed_nr["criterion_2"]["subsets"]["opening_30"]["passes"])
++        self.assertTrue(failed_nr["criterion_2"]["subsets"]["after_31"]["passes"])
++        self.assertFalse(failed_nr["criterion_2"]["subsets"]["no_resign"]["passes"])
++        self.assertFalse(failed_nr["criterion_2"]["passes"])
++
++        # [2,1,1,1,6]×10対局で全教師が同一 float32(0.3) の場合、5.55e-17 の丸め差で passes_top_gt_bottom が真にならない。
++        rounding_scores = np.tile(np.repeat(np.arange(5, dtype=np.float64) / 4.0, [2, 1, 1, 1, 6]), 10)
++        rounding_vals = np.full(len(rounding_scores), float(np.float32(0.3)), dtype=np.float64)
++        rounding_games = np.repeat(np.arange(10, dtype=np.uint32), 11)
++        rounding_res = paired_quintile_diff_bootstrap(
++            scores=rounding_scores, values=rounding_vals, game_keys=rounding_games, resamples=50, seed=1,
++        )
++        self.assertFalse(rounding_res["strictly_increasing"])
++        self.assertFalse(rounding_res["passes_top_gt_bottom"])
++
++        # 定数予測（または異なる予測値が5種類未満）や5局面未満では入力順相関で通過させずエラーにする。
++        for bad_scores, bad_vals, bad_keys in (
++            (np.full(50, 0.5), np.linspace(0.0, 1.0, 50), np.arange(50) // 5),
++            (np.array([0.1, 0.2, 0.3, 0.4]), np.array([0.1, 0.2, 0.3, 0.4]), np.array([0, 1, 2, 3])),
++        ):
++            with self.assertRaises(ValueError):
++                paired_quintile_diff_bootstrap(
++                    scores=bad_scores, values=bad_vals, game_keys=bad_keys, resamples=100, seed=42,
++                )
++
++    def test_onnx_export_matches_pytorch_outputs_and_schema(self) -> None:
++        import onnxruntime as ort
++
++        backbone = ZeroNet(1, 8).eval()
++        model = UncertaintyModel(backbone).eval()
++        onnx_path = self.directory / "estimator.onnx"
++        export_uncertainty_onnx(model, onnx_path)
++        loaded = onnx.load(onnx_path)
++        self.assertEqual([(op.domain, op.version) for op in loaded.opset_import], [("", 17)])
++        self.assertEqual([entry.name for entry in loaded.graph.input], ["input"])
++        self.assertEqual([entry.name for entry in loaded.graph.output], ["short_term_value", "error"])
++        for entry, shape, dtype in zip(
++            [*loaded.graph.input, *loaded.graph.output],
++            [(159, 12, 12), (1,), (1,)],
++            [onnx.TensorProto.UINT8, onnx.TensorProto.FLOAT, onnx.TensorProto.FLOAT],
++        ):
++            tensor = entry.type.tensor_type
++            self.assertEqual(tensor.elem_type, dtype)
++            self.assertEqual(tensor.shape.dim[0].dim_param, "batch")
++            self.assertEqual(tuple(dim.dim_value for dim in tensor.shape.dim[1:]), shape)
++
++        options = ort.SessionOptions()
++        options.intra_op_num_threads = 1
++        session = ort.InferenceSession(str(onnx_path), sess_options=options, providers=["CPUExecutionProvider"])
++        for batch in (1, 3):
++            inputs = torch.randint(0, 2, (batch, INPUT_PLANES, 12, 12), dtype=torch.uint8)
++            with torch.inference_mode():
++                expected = model(inputs.float())
++            actual_s, actual_e = session.run(["short_term_value", "error"], {"input": inputs.numpy()})
++            self.assertEqual(actual_s.dtype, np.dtype("float32"))
++            self.assertEqual(actual_e.dtype, np.dtype("float32"))
++            np.testing.assert_allclose(actual_s, expected.short_term_value.numpy(), rtol=0, atol=1e-5)
++            np.testing.assert_allclose(actual_e, expected.error.numpy(), rtol=0, atol=1e-5)
++
++    def test_train_uncertainty_and_cli_preserve_backbone_and_write_outputs(self) -> None:
++        init_ckpt = self.directory / "init.pt"
++        save_initial(init_ckpt, seed=5)
++        initial_state = torch.load(init_ckpt, map_location="cpu", weights_only=True)
++
++        mnsd_path = self.directory / "selfplay.mnsd"
++        # 検証対局（投了禁止 80 局、各局 start_ply=29 の2手で 30手目と31手目の両方を含む）と
++        # 訓練診断標本対局 20 局を含む小さな自己対局ファイルを作る。
++        from minase_zero.data import is_training_sample, is_validation
++
++        candidates = np.arange(1, 25_000, dtype=np.uint32)
++        val_mask = is_validation(20261038, candidates)
++        no_resign_val = candidates[val_mask & ((candidates - 1) % 10 == 0)][:80].tolist()
++        train_sample = candidates[is_training_sample(20261038, candidates)][:20].tolist()
++        games = []
++        for index, game in enumerate(sorted([*no_resign_val, *train_sample])):
++            raw = bytearray(
++                single_game(int(game), index % 2, index % 3, (1000 * (index + 1)) % 65_535, (65_535,), first_move=0)
++            )
++            # 先手の飛車の位置を対局ごとに変えて異なる入力面を作る（王将の着手 0->1 は常に合法）。
++            raw[14 + 12] = 0
++            raw[14 + 12 + (index % 24)] = 8
++            raw[8:10] = (29).to_bytes(2, "little")
++            games.append(bytes(raw))
++        write_small(mnsd_path, games, "lishogi", seed=20261038)
++        data_list = self.directory / "data.json"
++        data_list.write_text(json.dumps([str(mnsd_path)]), encoding="utf-8")
++
++        out_dir = self.directory / "out"
++        commit = "a1" * 20
++        args = [
++            "train-uncertainty",
++            "--init", str(init_ckpt),
++            "--data-list", str(data_list),
++            "--samples", "32",
++            "--out-dir", str(out_dir),
++            "--seed", "99",
++            "--batch-size", "4",
++            "--micro-batch-size", "2",
++            "--lr", "0.02",
++            "--momentum", "0.9",
++            "--weight-decay", "0.0001",
++            "--clip-grad-norm", "10.0",
++            "--precision", "fp32",
++            "--checkpoint-steps", "4",
++            "--device", "cpu",
++            "--replay-threads", "1",
++            "--trainer-commit", commit,
++        ]
++        result = invoke_main(main, args)
++        self.assertEqual(result.returncode, 0, result.stderr)
++
++        ckpt = torch.load(out_dir / "checkpoint.pt", map_location="cpu", weights_only=True)
++        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
++        self.assertTrue((out_dir / "estimator.onnx").is_file())
++        self.assertEqual(summary["completed_steps"], 8)
++        self.assertEqual(summary["total_steps"], 8)
++        self.assertEqual(summary["positions_seen"], 32)
++        self.assertEqual(len(summary["learning_curve"]), 2)
++        for key in ("short_term_value", "error"):
++            self.assertTrue(math.isfinite(summary["training_losses"][key]))
++            self.assertTrue(math.isfinite(summary["diagnostics"]["validation"][key]))
++            self.assertTrue(math.isfinite(summary["diagnostics"]["training_sample"][key]))
++        self.assertIn("validation_criteria", summary)
++        self.assertIn("criterion_1", summary["validation_criteria"])
++        self.assertIn("criterion_2", summary["validation_criteria"])
++
++        for key, tensor in initial_state["model"].items():
++            self.assertTrue(torch.equal(ckpt["backbone"][key], tensor), key)
++
++        assert_cli_error(self, invoke_main(main, args), "output directory must be empty")
++
++
++if __name__ == "__main__":
++    unittest.main()

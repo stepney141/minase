@@ -417,6 +417,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年11月28日 [AlphaZero型探索の実行器は、工程の成果物を一括で受け取り、プロセスの終了を借りた機械の側で待ち、送信して照合したファイルの検査和を使い回す](receive-zero-outputs-in-batches-and-wait-for-process-ends-on-the-rented-machine.md)
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
 - 2026年12月22日 [MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)
+- 2026年12月23日 [凍結したネットに後付けした価値誤差の推定器で対局用MCTSの葉に重みを付けない](do-not-weight-mcts-playouts-by-a-post-hoc-value-error-estimator.md)
 
 ### 棋力測定と係数調整
 
