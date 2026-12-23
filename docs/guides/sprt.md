@@ -307,6 +307,7 @@ cargo run --release --bin minase -- match run \
 
 測定は、終了した時点で直ちに `docs/measurements/<設計書名>/<測定名>.md` へ1測定1ファイルで記録し、設計書からは測定名でリンクする。
 `<設計書名>` はその測定を計画した設計書のファイル名から `.md` を除いたものであり、どの設計書も計画していない測定は `docs/measurements/adhoc/` に置く。
+ただし、minaseを無人で改善するループの実行の中で行った測定の記録は `docs/measurements/` には置かず、その実行の終了後に振り返りとあわせて `docs/loop/<実行の名前>/` に置く（[docs/loop/README.md](../loop/README.md)）。
 置き場所の決め方と見出しの順序は、`docs/plans/README.md` の「測定記録」節が定める。
 
 測定記録には、次の項目を含める。

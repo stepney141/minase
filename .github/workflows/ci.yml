@@ -170,6 +170,12 @@ jobs:
           python3 scripts/vast/nnue/test_teacher_generation.py
           python3 scripts/vast/nnue/test_generation_chain.py
           python3 scripts/vast/spsa/test_spsa.py
+          python3 scripts/vast/zero/test_vast_zero.py
+          python3 scripts/loop/test_loop_phase1.py
+          python3 scripts/loop/test_loop_phase2.py
+          python3 scripts/loop/test_loop_phase3.py
+          python3 scripts/loop/test_loop_phase5.py
+          python3 scripts/loop/test_loop_phase6.py
           python3 scripts/ci/test_check_doc_links.py
           python3 scripts/ci/test_check_research_archive.py
           python3 scripts/ci/check_research_archive.py

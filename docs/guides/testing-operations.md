@@ -137,7 +137,8 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 | 変更したファイルや領域 | マージ前に実行するコマンドと注意点 |
 |---|---|
 | `scripts/lishogi/fetch_lishogi_games.py` | `python3 scripts/lishogi/test_fetch_lishogi_games.py` |
-| `scripts/vast/`（vast.aiの計算機を操作するスクリプト群） | `python3 scripts/vast/common/test_common.py`、`python3 scripts/vast/nnue/test_teacher_generation.py`、`python3 scripts/vast/nnue/test_generation_chain.py`、`python3 scripts/vast/spsa/test_spsa.py`。調整機のPythonは3.11なので、手元のPythonに加えて3.11でも実行する。 |
+| `scripts/vast/`（vast.aiの計算機を操作するスクリプト群） | `python3 scripts/vast/common/test_common.py`、`python3 scripts/vast/nnue/test_teacher_generation.py`、`python3 scripts/vast/nnue/test_generation_chain.py`、`python3 scripts/vast/spsa/test_spsa.py`、および`python3 scripts/vast/zero/test_vast_zero.py`。vast.aiで借りる計算機のPythonは3.11なので、手元のPythonに加えてPython 3.11でも実行する。 |
+| `scripts/loop/`（minaseを無人で改善するループの実行器） | `python3 scripts/loop/test_loop_phase1.py`、`python3 scripts/loop/test_loop_phase2.py`、`python3 scripts/loop/test_loop_phase3.py`、`python3 scripts/loop/test_loop_phase5.py`、および`python3 scripts/loop/test_loop_phase6.py`。手元のPythonに加えてPython 3.11でも実行する。 |
 | `scripts/bench/bench_compare.py` | `python3 scripts/bench/test_bench_compare.py` |
 | `scripts/lishogi/select_validation_games.py` | `python3 scripts/lishogi/test_select_validation_games.py` |
 | `scripts/release/release_checks.py` | `python3 scripts/release/test_release_checks.py` |
