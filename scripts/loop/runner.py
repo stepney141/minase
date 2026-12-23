@@ -20,12 +20,12 @@ from uuid import uuid4
 
 if __package__:
     from .training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_vast_budget
-    from . import guards, kinds, ledger, match_exec, session, zero_eval
+    from . import guards, kinds, ledger, match_exec, retrospective, session, zero_eval
     from ..vast.zero import rental, zero_vast
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from scripts.loop.training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_vast_budget
-    from scripts.loop import guards, kinds, ledger, match_exec, session, zero_eval
+    from scripts.loop import guards, kinds, ledger, match_exec, retrospective, session, zero_eval
     from scripts.vast.zero import rental, zero_vast
 
 
@@ -531,7 +531,7 @@ class LoopRunner:
     def _must_stop(self, remaining_seconds):
         return (self.directory / "STOP").exists() or self._expired() or remaining_seconds <= 0
 
-    def _execute_match(self, args, path, proposal):
+    def _execute_match(self, args, path, proposal, *, audit_manifest=None, finish_fixed_pairs=False):
         manifest_checked = False
         checked_pairs = set()
         error = None
@@ -567,20 +567,22 @@ class LoopRunner:
                         pair_fault = False
                         try:
                             if not manifest_checked and manifest_path.exists():
-                                verdict = self._manifest_verdict(
-                                    json.loads(manifest_path.read_text()), proposal,
-                                )
+                                manifest = json.loads(manifest_path.read_text())
+                                verdict = (audit_manifest(manifest) if audit_manifest is not None
+                                           else self._manifest_verdict(manifest, proposal))
                                 error = None if verdict.ok else verdict
                                 manifest_checked = True
-                            for record in (path / "pairs").glob("*.json"):
+                            for record in (() if audit_manifest is not None else (path / "pairs").glob("*.json")):
                                 if record not in checked_pairs:
                                     pair = json.loads(record.read_text())
                                     pair_fault |= any(match_exec.game_failures(game) for game in pair["games"])
                                     checked_pairs.add(record)
                         except (KeyError, TypeError, ValueError, OSError) as failure:
                             error = guards.Verdict(False, f"invalid match records: {failure}")
-                        if (terminated or error or pair_fault
-                                or self._must_stop(remaining - (time.monotonic() - started))):
+                        stop = ((self.directory / "STOP").exists() if finish_fixed_pairs
+                                else self._must_stop(float("inf") if audit_manifest is not None
+                                                     else remaining - (time.monotonic() - started)))
+                        if terminated or error or pair_fault or stop:
                             stopping = True
                             for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
                                 signal_group(sig)
@@ -600,10 +602,11 @@ class LoopRunner:
         if terminated:
             raise MatchInterrupted
         if error:
-            return stdout, error
+            return stdout, error, False
         if stopping or process.returncode in (0, 130, -signal.SIGINT):
-            return stdout, None
-        return stdout, guards.Verdict(False, f"match exited with code {process.returncode}: {stderr.strip()}")
+            return stdout, None, process.returncode == 0 and not stopping
+        error = guards.Verdict(False, f"match exited with code {process.returncode}: {stderr.strip()}")
+        return stdout, error, False
 
     def _investigate(self, proposal, reason):
         self._update(proposal, status="needs_investigation", reason=reason)
@@ -643,7 +646,11 @@ class LoopRunner:
             ),
         )
         if key not in state.measurements_started:
-            self._event("match_started", proposal_id=pid, stage=stage)
+            gate_time = {}
+            if proposal.constituent_commits and stage == "stc":
+                gate_time["gate_remaining_hours"] = min(self._remaining_seconds(state),
+                                                        self._deadline_remaining()) / 3600
+            self._event("match_started", proposal_id=pid, stage=stage, **gate_time)
         binary = self.directory / "bin/minase"
         args = ["compute", str(binary), "match", "run"]
         if (path / "manifest.json").exists():
@@ -680,7 +687,7 @@ class LoopRunner:
             commands.write(command_line + "\n")
             commands.flush()
             os.fsync(commands.fileno())
-        stdout, error = self._execute_match(args, path, proposal)
+        stdout, error, _ = self._execute_match(args, path, proposal)
         if error:
             self._measurement_error(proposal, error)
             return
@@ -699,8 +706,10 @@ class LoopRunner:
         if not verdict.ok:
             self._measurement_error(proposal, verdict)
             return
+        ratios = guards.check_post_match_resource_ratios(records.games, max_ratio=settings["max_resource_ratio"])
         self._event("match_time_recorded", proposal_id=pid, stage=stage,
-                    cumulative_seconds=records.active_wall_time_seconds)
+                    cumulative_seconds=records.active_wall_time_seconds,
+                    cpu_ratio=ratios.cpu_ratio, rss_ratio=ratios.rss_ratio)
         if summary is not None and (
             summary.seed != seed
             or summary.pentanomial != records.integrated_pentanomial
@@ -709,7 +718,6 @@ class LoopRunner:
         ):
             self._investigate(proposal, "match stdout does not agree with saved records")
             return
-        ratios = guards.check_post_match_resource_ratios(records.games, max_ratio=settings["max_resource_ratio"])
         ltc_h0_before = self.shared_ledger.consecutive_ltc_h0(before=(self.name, pid))
         decision = match_exec.decide_staged_gate(
             stage=stage, summary=summary, is_first_match_in_run=first,
@@ -1027,15 +1035,18 @@ class LoopRunner:
             return
         ratio = state.bench_attempts[kept[-1]][-1]["candidate_vs_baseline_nps"]
         state = self.run_ledger.derive_state()
+        workstation_hours = self._remaining_seconds(state) / 3600
+        deadline_hours = self._deadline_remaining() / 3600
         if not should_run_speed_staged_gate(
             candidate_vs_baseline_nps=ratio,
-            remaining_workstation_hours=self._remaining_seconds(state) / 3600,
-            remaining_deadline_hours=self._deadline_remaining() / 3600,
+            remaining_workstation_hours=workstation_hours,
+            remaining_deadline_hours=deadline_hours,
             min_cumulative_nps_gain=definition.settings["min_cumulative_nps_gain"],
             min_remaining_gate_hours=definition.settings["min_remaining_gate_hours"],
         ):
             self._event("kind_completed", kind=kind, decision="gate_skipped",
                         candidate_vs_baseline_nps=ratio,
+                        gate_remaining_hours=min(workstation_hours, deadline_hours),
                         skip_reason=("insufficient_gain"
                                      if ratio < 1.0 + definition.settings["min_cumulative_nps_gain"]
                                      else "insufficient_time"))
@@ -1239,7 +1250,8 @@ class LoopRunner:
             return (running() and state.run_status != "needs_investigation" and not state.vast_disabled_reason
                     and state.kind_seconds.get(definition.name, 0)
                     < self.config["kind_limits"].get(definition.name, float("inf")) * 3600
-                    and self._deadline_remaining() >= (config["estimated_branch_hours"] + 10) * 3600)
+                    and self._deadline_remaining() >= (config["estimated_branch_hours"] + 10
+                        + retrospective.estimate_end_of_run_hours(retrospective.count_loop_adoptions(state))) * 3600)
 
         def submit():
             while True:
@@ -1418,7 +1430,10 @@ class LoopRunner:
                         if undecided:
                             self._status("interrupted")
                             return
-                        self._status("completed")
+                        if session_runner is None:
+                            self._finalize_completion(via_finish=False)
+                        else:
+                            self._status("completed")
                         return
                     if self._external_measurement():
                         if state.run_status != "waiting_for_machine":
@@ -1435,7 +1450,10 @@ class LoopRunner:
                         if kind not in state.completed_kinds:
                             break
                     else:
-                        self._status("completed" if session_runner is None else "ready")
+                        if session_runner is None:
+                            self._finalize_completion(via_finish=False)
+                        else:
+                            self._status("ready")
                         return
                     if definition.strategy == kinds.Strategy.TRAINING_BRANCH:
                         if state.vast_disabled_reason and self.config["vast_budget_usd"] > 0:
@@ -1463,7 +1481,8 @@ class LoopRunner:
                             and limit - state.kind_seconds.get(kind, 0) >= 1
                             and len(state.kept_proposals.get(kind, [])) < cap
                             and (session_runner is not None or budget > 0)
-                            and self._deadline_remaining() >= 1
+                            and self._deadline_remaining() >= max(1.0, 3600 * retrospective.estimate_end_of_run_hours(
+                                retrospective.count_loop_adoptions(state)))
                         )
                         if may_submit:
                             if definition.strategy != kinds.Strategy.SINGLE_GATE:
@@ -1484,7 +1503,7 @@ class LoopRunner:
                             if submission is not None:
                                 self.enqueue_prepared_proposal(kind=kind, **submission)
                                 continue
-                            self._event("session_finished", kind=kind, outcome="exhausted")
+                            self._event("session_finished", kind=kind, outcome="exhausted", cost_usd=0.0)
                         self._finish_kind(definition, state)
                         continue
                     try:
@@ -1576,25 +1595,317 @@ class LoopRunner:
                         self._update(proposal, status="held")
                 self._status("interrupted")
 
+    def _wait_for_audit(self, binary, eval_file):
+        while True:
+            if (self.directory / "STOP").exists():
+                raise MatchInterrupted
+            if self._expired():
+                return False
+            if not self._external_measurement():
+                break
+            time.sleep(1)
+        self._check_cargo(self.repo_root)
+        if _sha256(eval_file) != self.config["eval_sha256"]:
+            raise ValueError("audit evaluation file SHA-256 mismatch")
+        if _sha256(binary) != self.config["minase_sha256"]:
+            raise ValueError("audit harness SHA-256 mismatch")
+        return True
+
+    def _audit_paths(self, name):
+        path = self.directory / "matches" / name
+        return path, path.with_suffix(".commands"), self.directory / "measurements" / f"{name}.md"
+
+    def _prepare_completion_audit(self, name, commit, *, via_finish):
+        path, commands, report = self._audit_paths(name)
+        if not path.exists():
+            return False
+        if not all((path / filename).is_file() for filename in ("manifest.json", "invocations.json", "summary.json")):
+            if any((path / "pairs").glob("*.json")):
+                raise ValueError(f"{path}: audit metadata missing with saved pairs")
+            if not via_finish:
+                shutil.rmtree(path)
+            return False
+        manifest = json.loads((path / "manifest.json").read_text())
+        identity = manifest["candidate"]["identity"]
+        old_commit = identity["hash"]
+        if identity["kind"] != "commit":
+            raise ValueError(f"{path}: invalid audit candidate identity")
+        if old_commit == commit:
+            return True
+        start = self.config["start_commit"]
+        ancestors = _git(self.repo_root, "rev-list", f"{start}..{commit}").splitlines()
+        if name == "audit-hachu-start" or old_commit not in ancestors:
+            raise ValueError(f"{path}: audit candidate is outside the loop ancestry")
+        if not via_finish:
+            archive = path.with_name(f"superseded-{name}-{old_commit[:12]}")
+            if archive.exists():
+                raise ValueError(f"{archive}: audit archive already exists")
+            path.rename(archive)
+            for artifact in (commands, report):
+                if artifact.exists():
+                    artifact.rename(archive / artifact.name)
+        return False
+
+    def _run_completion_audit(self, name, commit, *, resume, baseline=None, via_finish=False):
+        if via_finish and not resume:
+            return None
+        path, commands, report = self._audit_paths(name)
+        binary = self.directory / "bin/minase"
+        eval_file = Path(self.config["eval_file"])
+        measurement_id = name if name == "audit-hachu-start" else f"{name}-{commit[:12]}"
+        seed = self.shared_ledger.allocate_seed(self.name, measurement_id)
+        eval_sha = self.config["eval_sha256"]
+        hash_mb = self.config["hash_mb"]
+        threads = self.config["engine_threads"]
+        hachu = baseline is None
+        hachu_inputs = dict(expected_eval_file=eval_file, expected_threads=threads,
+                            expected_hachu_bin=self.config["hachu_bin"])
+        manifest_path = path / "manifest.json"
+        prefix = ["compute", str(binary), "match", "run"]
+        saved_stdout = path / "audit-result.txt"
+
+        def validate(manifest):
+            if hachu:
+                retrospective.check_hachu_manifest(manifest, seed, commit, eval_sha, hash_mb, **hachu_inputs)
+                return guards.Verdict(True)
+            limit = retrospective.time_limit(60000, 200)
+            retrospective.check_audit_conditions(
+                manifest, seed=seed, rules="JCSA",
+                mode={"kind": "gsprt", "h0_elo": 0.0, "h1_elo": 10.0, "alpha": 0.05, "beta": 0.05},
+                candidate_limit=limit, baseline_limit=limit,
+            )
+            for side in ("candidate", "baseline"):
+                if ["EvalFile", str(eval_file)] not in manifest[side]["options"]:
+                    raise ValueError(f"overall LTC {side} EvalFile does not match audit inputs")
+            result = guards.check_manifest_resources(
+                manifest, expected_threads=threads, expected_hash_mb=hash_mb,
+                expected_eval_sha256=eval_sha, expected_candidate_commit=commit,
+                expected_baseline_commit=baseline,
+            )
+            if not result.ok:
+                raise ValueError(result.reason)
+            return result
+
+        def command_history():
+            return commands.read_text().rstrip() if commands.is_file() else ""
+
+        def render_hachu(*, allow_replayed_active=False):
+            summary = retrospective.inspect_hachu_benchmark(
+                path, expected_seed=seed, expected_candidate_commit=commit,
+                expected_eval_sha256=eval_sha, expected_hash_mb=hash_mb,
+                allow_replayed_active=allow_replayed_active, **hachu_inputs,
+            )
+            markdown = retrospective.render_hachu_markdown(
+                name, commit, seed, summary, command_line=command_history(),
+            )
+            report.write_text(markdown)
+            return f"### {name}\n" + markdown.partition("\n")[2].rstrip() + "\n"
+
+        def render_overall(summary, records):
+            report.write_text(match_exec.render_measurement_markdown(
+                title=name, purpose="実行全体の棋力を確認する。",
+                command_line=command_history(), gsprt=summary, inspection=records,
+                conclusion=f"判定は {summary.decision} だった。",
+            ))
+            return f"{name} の判定は {summary.decision} だった。"
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        report.parent.mkdir(parents=True, exist_ok=True)
+        if resume:
+            validate(json.loads(manifest_path.read_text()))
+        if hachu:
+            if resume:
+                records = match_exec.inspect_match_records(path)
+                if records.invocation_active is False and records.completed_pairs == 100:
+                    return render_hachu()
+            if via_finish:
+                return None
+            args = retrospective.build_hachu_handicap_command(
+                harness=binary, run_dir=path, seed=seed, candidate_commit=commit,
+                eval_file=eval_file, hachu_bin=self.config["hachu_bin"],
+                concurrency=self._concurrency(), hash_mb=hash_mb,
+            )
+        else:
+            settings = self.kind_defs["strength"].settings
+            args = prefix + [
+                "--run-dir", str(path), "--seed", str(seed),
+                "--candidate", f"commit:{commit}", "--baseline", f"commit:{baseline}",
+                "--candidate-option", f"EvalFile={eval_file}", "--baseline-option", f"EvalFile={eval_file}",
+                "--rules", "JCSA", "--concurrency", str(self._concurrency()),
+                "--candidate-hash", str(hash_mb), "--baseline-hash", str(hash_mb),
+                "--max-ply", "4096", "--response-timeout", "120",
+                "--each", "time=60000+200", "gsprt", "--max-pairs", str(settings["ltc_initial_max_pairs"]),
+            ]
+        resume_args = prefix + ["--resume", str(path)]
+        if resume:
+            args = resume_args
+        # A verified clean run can leave the active flag set after replay.
+        allow_replayed_active = not hachu and resume and saved_stdout.is_file()
+        if allow_replayed_active:
+            stdout = saved_stdout.read_text()
+        elif via_finish:
+            return None
+        else:
+            stdout = None
+
+        while True:
+            if stdout is None:
+                if not self._wait_for_audit(binary, eval_file):
+                    raise MatchInterrupted
+                with commands.open("a") as log:
+                    log.write(shlex.join(args) + "\n")
+                    log.flush()
+                    os.fsync(log.fileno())
+                stdout, error, allow_replayed_active = self._execute_match(
+                    args, path, None, audit_manifest=validate, finish_fixed_pairs=hachu,
+                )
+                if (self.directory / "STOP").exists():
+                    raise MatchInterrupted
+                if error:
+                    raise ValueError(error.reason)
+                if hachu:
+                    return render_hachu(allow_replayed_active=allow_replayed_active)
+                if self._expired() and not (path / "summary.json").is_file():
+                    raise MatchInterrupted
+            summary = match_exec.parse_gsprt_stdout(stdout)
+            if summary is None:
+                if self._expired() and not via_finish:
+                    raise MatchInterrupted
+                raise ValueError("missing overall LTC result")
+            records = match_exec.inspect_match_records(path, integrated_pairs=summary.pairs)
+            validate(records.manifest)
+            if records.invocation_active and not allow_replayed_active:
+                if via_finish:
+                    return None
+                if self._expired():
+                    raise MatchInterrupted
+            self._verify_audit_result(summary, records, seed, allow_replayed_active=allow_replayed_active)
+            if summary.decision == "pending":
+                target = records.invocations[-1]["target_pairs"]
+                if self._expired() and not via_finish and summary.pairs != 1_000_000:
+                    raise MatchInterrupted
+                if type(target) is not int or summary.pairs != target:
+                    raise ValueError("overall LTC stopped before reaching its target")
+                if summary.pairs < 1_000_000:
+                    if via_finish:
+                        return None
+                    target = min(1_000_000, target + settings["ltc_extend_step_pairs"])
+                    args = resume_args + ["--target-pairs", str(target)]
+                    # A restored intermediate result must not mask the next invocation.
+                    saved_stdout.unlink(missing_ok=True)
+                    stdout = None
+                    continue
+                if summary.pairs != 1_000_000:
+                    raise ValueError("overall LTC exceeded its maximum target")
+            if not via_finish and allow_replayed_active:
+                pending = saved_stdout.with_suffix(".tmp")
+                pending.write_text(stdout)
+                pending.replace(saved_stdout)
+            return render_overall(summary, records)
+
+    @staticmethod
+    def _verify_audit_result(summary, records, seed, *, allow_replayed_active=False):
+        if ((not allow_replayed_active and records.invocation_active is not False)
+                or summary.seed != seed
+                or summary.pentanomial != records.integrated_pentanomial
+                or summary.discarded_pairs != records.integrated_discarded_pairs
+                or summary.failures != records.integrated_failures):
+            raise ValueError("overall LTC stdout does not agree with saved records")
+
+    def _finalize_completion(self, *, via_finish):
+        def stop(_signum, _frame):
+            raise MatchInterrupted
+
+        previous = signal.signal(signal.SIGTERM, stop)
+        try:
+            state = self.run_ledger.derive_state()
+            reservations = self.shared_ledger._reservations()
+            vast_checked = bool(self.config["vast_budget_usd"] > 0 or state.training_branches
+                                or state.pending_vast_intents
+                                or any(owner == self.name for owner, _, _ in reservations.values()))
+            if vast_checked:
+                if not self._recover_training_rentals():
+                    if self.run_ledger.derive_state().run_status != "needs_investigation":
+                        self._status("needs_investigation", reason="Vast rental deletion unconfirmed")
+                    return
+                reservations = self.shared_ledger._reservations()
+                if any(owner == self.name and actual is None for owner, _, actual in reservations.values()):
+                    self._status("needs_investigation", reason="unsettled vast budget reservation")
+                    return
+            state = self.run_ledger.derive_state()
+            start = self.config["start_commit"]
+            ref = f"refs/heads/{self.branch}"
+            ok, reason = retrospective.verify_loop_branch_commits(
+                self.repo_root, start_commit=start, loop_branch_ref=ref, state=state,
+            )
+            if not ok:
+                self._status("needs_investigation", reason=reason)
+                return
+            head = _git(self.repo_root, "rev-parse", ref)
+            adoptions = retrospective.count_loop_adoptions(state)
+            checks = []
+            for names, minimum, hours, insufficient in (
+                (("audit-overall-ltc",), 2, retrospective.OVERALL_LTC_ESTIMATED_HOURS, "採用件数が2件未満"),
+                (("audit-hachu-start", "audit-hachu-head"), 1, retrospective.HACHU_AUDIT_ESTIMATED_HOURS, "採用件数が0件"),
+            ):
+                if adoptions < minimum and not via_finish:
+                    checks.append(f"{' と '.join(names)} は{insufficient}のため省略した。")
+                    continue
+                audits = [(name, start if name == "audit-hachu-start" else head) for name in names]
+                resumable = [self._prepare_completion_audit(name, commit, via_finish=via_finish)
+                             for name, commit in audits]
+                if not via_finish and not any(resumable) and self._deadline_remaining() < hours * 3600:
+                    checks.append(f"{' と '.join(names)} は期限までの残り時間不足のため省略した。")
+                    continue
+                for (name, commit), resume in zip(audits, resumable, strict=True):
+                    if not via_finish and not resume and self._deadline_remaining() < (hours / len(names)) * 3600:
+                        checks.append(f"{name} は期限までの残り時間不足のため省略した。")
+                        continue
+                    result = self._run_completion_audit(
+                        name, commit, resume=resume, baseline=start if minimum == 2 else None,
+                        via_finish=via_finish,
+                    )
+                    if result is not None:
+                        checks.append(result)
+                    elif resume:
+                        checks.append(f"{name} はfinishによる終了時点で未完了だった。")
+                    else:
+                        checks.append(f"{name} はfinishによる終了のため省略した。")
+            if not via_finish and (self.directory / "STOP").exists():
+                raise MatchInterrupted
+            if via_finish:
+                for proposal in state.proposals.values():
+                    if proposal.status in ("pending", "needs_investigation"):
+                        self._update(proposal, status="unadopted_on_finish")
+                for kind in state.kept_proposals.keys() - state.completed_kinds:
+                    self._event("kind_completed", kind=kind, decision="unadopted_on_finish")
+                state = self.run_ledger.derive_state()
+            events = self.run_ledger.read_events()
+            spent = sum(actual for owner, _, actual in reservations.values() if owner == self.name)
+            report = retrospective.render_retrospective_markdown(
+                name=self.name, config=self.config, head=head, state=state,
+                events=events, kind_defs=self.kind_defs, checks=checks,
+                via_finish=via_finish, vast_spent=spent, vast_checked=vast_checked,
+            )
+            pending = self.directory / "retrospective.tmp"
+            pending.write_text(report)
+            pending.replace(self.directory / "retrospective.md")
+            self._status("completed")
+        except MatchInterrupted:
+            self._status("interrupted")
+        except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
+            self._status("needs_investigation", reason=str(error))
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
     def finish(self):
         with acquire_loop_lock(self.data_loop_dir):
             state = self.run_ledger.derive_state()
             if state.run_status not in ("interrupted", "needs_investigation"):
                 raise ValueError("only interrupted runs can be finished")
-            if self.config.get("alphazero_root") and self.config["vast_budget_usd"] > 0:
-                if not self._recover_training_rentals():
-                    return
-            elif state.pending_vast_intents:
-                raise ValueError("the outstanding vast reservation must be reconciled first")
             self._reconcile_sessions(state)
             self._reconcile_branches(state)
-            state = self.run_ledger.derive_state()
-            for proposal in state.proposals.values():
-                if proposal.status in ("pending", "needs_investigation"):
-                    self._update(proposal, status="unadopted_on_finish")
-            for kind in state.kept_proposals.keys() - state.completed_kinds:
-                self._event("kind_completed", kind=kind, decision="unadopted_on_finish")
-            self._status("completed")
+            self._finalize_completion(via_finish=True)
 
     def status(self):
         state = self.run_ledger.derive_state()

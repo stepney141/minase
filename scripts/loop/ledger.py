@@ -82,6 +82,7 @@ class RunState:
     run_status: str = "ready"
     status_reason: str | None = None
     proposals: dict[str, Proposal] = field(default_factory=dict)
+    adopted_proposals: list[str] = field(default_factory=list)
     pending_session_intents: dict = field(default_factory=dict)
     pending_match_intents: dict = field(default_factory=dict)
     pending_branch_intents: dict = field(default_factory=dict)
@@ -209,6 +210,8 @@ class RunLedger(EventLog):
                         state.kept_proposals.setdefault(proposal.kind, []).append(pid)
                     else:
                         proposal.status = "adopted"
+                        if pid not in state.adopted_proposals:
+                            state.adopted_proposals.append(pid)
                     state.pending_branch_intents.pop(pid, None)
                 elif kind == "training_branch_registered":
                     branch = TrainingBranch(**event)
