@@ -1133,9 +1133,14 @@ pub(super) fn verify<'a>(
     }
     let started = work.clock.elapsed();
     let tables = tables.into();
-    tables.reuse.clear();
+    let reuse_enabled = request.claim != VerifyClaim::BoundedDisproof
+        && tables.reuse.can_record()
+        && reuse_enabled(request.game);
+    if reuse_enabled {
+        tables.reuse.clear();
+    }
     let prior_research = work.stats.research_duration;
-    let result = verify_tree(tables, request, work, advice);
+    let result = verify_tree(tables, reuse_enabled, request, work, advice);
     let research_duration = work.stats.research_duration - prior_research;
     work.stats.verify_duration += work
         .clock
@@ -1148,6 +1153,7 @@ pub(super) fn verify<'a>(
 // Traverses the proof or disproof using the records belonging to this verification.
 fn verify_tree(
     VerifyTables { reuse, lower_bound }: VerifyTables<'_>,
+    reuse_enabled: bool,
     request: VerifyRequest<'_>,
     work: &mut Work<'_, '_, '_>,
     advice: &mut dyn Advice,
@@ -1166,7 +1172,6 @@ fn verify_tree(
     let proof = claim.advice_claim() == Claim::Proof;
     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
     let disproof_line = disproof_line.filter(|_| bounded_disproof);
-    let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
     let root_disproof = back_edge_enabled(root_game, claim.advice_claim());
     let back_edge_enabled = !bounded_disproof && root_disproof;
     let mut lower_bound = lower_bound.filter(|_| {

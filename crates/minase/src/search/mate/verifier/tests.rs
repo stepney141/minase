@@ -1635,6 +1635,7 @@ fn article_31_r1_unbounded_proof_restores_the_longest_line_through_a_reused_subt
     let check = mv(&later, "3c1c");
     let reused = verify_tree(
         (&mut table).into(),
+        true,
         unbounded_request(&later, Claim::Proof, 3, false, Some(check)),
         &mut work,
         &mut Known(&[]),
@@ -1731,7 +1732,7 @@ fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
         );
         assert!(matches!(result, Verification::Passed(_)), "{result:?}");
         assert_eq!(work.stats.reuses(), 0);
-        assert_eq!(record_at(&table, &first), Lookup::Miss);
+        assert_eq!(record_at(&table, &first).remaining_plies(), Some(2));
     }
 }
 
@@ -2707,6 +2708,7 @@ fn article_32_e1_reused_defender_record_keeps_the_first_equal_reply() {
         let mut work = ledger(&stop, 32);
         let result = verify_tree(
             (&mut reuse).into(),
+            true,
             VerifyRequest {
                 root_witness: Some(mv(game, check)),
                 ..bounded_request(game, Color::Black, VerifyClaim::BoundedProof, 3)
@@ -2776,6 +2778,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
     let mut replayed_convergence = false;
     let first = verify_tree(
         (&mut reuse).into(),
+        true,
         VerifyRequest {
             root_witness: Some(mv(&root, "12d11b")),
             ..bounded_request(&root, Color::Black, VerifyClaim::BoundedProof, 5)
@@ -2805,6 +2808,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
     let mut work = ledger(&stop, 1);
     let second = verify_tree(
         (&mut reuse).into(),
+        true,
         VerifyRequest {
             root_witness: Some(mv(&alternative, "12c11b")),
             ..bounded_request(&alternative, Color::Black, VerifyClaim::BoundedProof, 7)
@@ -2864,6 +2868,7 @@ fn bounded_reply_proof(
 ) -> Verified {
     let result = verify_tree(
         table.into(),
+        true,
         VerifyRequest {
             root_witness: check.map(|text| mv(root, text)),
             ..bounded_request(root, Color::Black, VerifyClaim::BoundedProof, cap)
