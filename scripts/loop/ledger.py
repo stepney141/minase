@@ -7,6 +7,7 @@ from math import isfinite
 import os
 from pathlib import Path
 import re
+from shutil import copyfile
 
 
 class LedgerError(ValueError):
@@ -62,9 +63,13 @@ class RunState:
     run_status: str = "ready"
     status_reason: str | None = None
     proposals: dict[str, Proposal] = field(default_factory=dict)
+    pending_session_intents: dict = field(default_factory=dict)
     pending_match_intents: dict = field(default_factory=dict)
     pending_branch_intents: dict = field(default_factory=dict)
     pending_vast_intents: dict = field(default_factory=dict)
+    exhausted_kinds: set[str] = field(default_factory=set)
+    session_cost_usd: float = 0.0
+    out_of_scope_ideas: list[dict] = field(default_factory=list)
     disabled_kinds: set[str] = field(default_factory=set)
     kind_seconds: dict[str, float] = field(default_factory=dict)
     measurements_started: set[tuple[str, str]] = field(default_factory=set)
@@ -115,6 +120,19 @@ class EventLog:
 
 
 class RunLedger(EventLog):
+    def restore_after_tampering(self, snapshot, reason):
+        # Restore the trusted prefix and publish the investigation status together.
+        temporary = self.path.with_suffix(".recovery")
+        recovery = EventLog(temporary)
+        temporary.unlink(missing_ok=True)
+        with temporary.open("xb") as target:
+            target.write(snapshot)
+        recovery.append({"event_type": "run_status", "status": "needs_investigation", "reason": reason})
+        if self.path.exists():
+            copyfile(self.path, self.path.with_name(self.path.name + ".tampered"))
+        temporary.replace(self.path)
+
+
     def next_proposal_id(self):
         proposals = self.derive_state().proposals
         return f"p{max((int(key[1:]) for key in proposals), default=0) + 1:04d}"
@@ -165,8 +183,16 @@ class RunLedger(EventLog):
                     state.pending_vast_intents[event["reservation_id"]] = event
                 elif kind == "vast_reconciled":
                     state.pending_vast_intents.pop(event["reservation_id"], None)
+                elif kind == "intent_session_start":
+                    state.pending_session_intents[event["session_id"]] = event
                 elif kind == "session_finished":
+                    state.pending_session_intents.pop(event.get("session_id"), None)
                     name = event["kind"]
+                    if event["outcome"] == "exhausted":
+                        state.exhausted_kinds.add(name)
+                    state.session_cost_usd += _amount(event.get("cost_usd", 0.0))
+                    if event.get("out_of_scope_ideas"):
+                        state.out_of_scope_ideas.append(event)
                     streaks[name] = streaks.get(name, 0) + 1 if event["outcome"] == "failed" else 0
                     if streaks[name] >= 2:
                         state.disabled_kinds.add(name)

@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 import fcntl
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -15,14 +15,16 @@ import signal
 import subprocess
 import sys
 import time
+from uuid import uuid4
 
 if __package__:
-    from . import guards, kinds, ledger, match_exec
+    from . import guards, kinds, ledger, match_exec, session
 else:
     import guards
     import kinds
     import ledger
     import match_exec
+    import session
 
 
 class MatchInterrupted(KeyboardInterrupt):
@@ -89,8 +91,7 @@ def _name(value):
     return value
 
 
-@contextmanager
-def _worktree(repo, path, commit):
+def _remove_worktree(repo, path):
     registered = _git(repo, "worktree", "list", "--porcelain", "-z").split("\0")
     if f"worktree {path}" in registered:
         _git(repo, "worktree", "remove", "--force", str(path))
@@ -98,6 +99,11 @@ def _worktree(repo, path, commit):
         shutil.rmtree(path)
     elif path.exists() or path.is_symlink():
         path.unlink()
+
+
+@contextmanager
+def _worktree(repo, path, commit):
+    _remove_worktree(repo, path)
     _git(repo, "worktree", "add", "--detach", str(path), commit)
     try:
         yield path
@@ -129,15 +135,22 @@ class LoopRunner:
         _deadline(config["deadline"])
         for key in ("workstation_budget_hours", "vast_budget_usd", "external_rl3_spent_usd", "session_budget_usd"):
             ledger._amount(config[key])
+        seconds = config.setdefault("session_max_time_seconds", 1800)
+        cost = ledger._amount(config.setdefault("session_max_cost_usd", 2.0))
+        if type(seconds) is not int or seconds <= 0 or cost <= 0:
+            raise ValueError("session time and cost limits must be positive")
         if config["vast_budget_usd"] > 0 and not config["notify_cmd"]:
             raise ValueError("--notify-cmd is required with a positive vast budget")
-        for command in ("git", "cargo", "cargo-nextest", "compute", "omp", "lscpu", "ps", config["hachu_bin"], config["clock_python"]):
+        for command in ("git", "cargo", "cargo-nextest", "compute", "omp", "systemd-run", "systemctl", "lscpu", "ps", config["hachu_bin"], config["clock_python"]):
             if not shutil.which(command):
                 raise ValueError(f"required executable not found: {command}")
         if config["notify_cmd"] and not shutil.which(shlex.split(config["notify_cmd"])[0]):
             raise ValueError("notification command not found")
         validate_performance_cpu(config["bench_cpu"], sysfs_cpus_path=Path(config["sysfs_cpus_path"]))
         source = repo_root / "scripts/loop"
+        perspectives = (source / "perspectives.md").read_bytes()
+        if not perspectives.decode("utf-8").strip():
+            raise ValueError("perspectives.md is empty")
         definitions = kinds.load_kinds_dir(source / "kinds")
         if config["kind_limits"].keys() - {kind.name for kind in definitions}:
             raise ValueError("unknown kind in --kind-limit")
@@ -149,8 +162,7 @@ class LoopRunner:
             directory.mkdir()
             try:
                 shutil.copytree(source / "kinds", directory / "kinds")
-                if (source / "perspectives.md").exists():
-                    shutil.copy2(source / "perspectives.md", directory)
+                (directory / "perspectives.md").write_bytes(perspectives)
                 with _worktree(repo_root, directory / "start-source", commit) as checkout:
                     shutil.copytree(checkout / "scripts/bench", directory / "bench")
                     target = directory / "build"
@@ -210,10 +222,45 @@ class LoopRunner:
                     baseline_commit=baseline, perspective=perspective, claim=claim,
                     diagnosis=asdict(diagnosis),
                     parent_proposal_id=self.shared_ledger.normalize_parent(parent_proposal_id, self.name))
+        self._ensure_proposal_ref(pid, commit)
         return pid
 
-    def reconcile_startup(self):
-        state = self.run_ledger.derive_state()
+    def _ensure_proposal_ref(self, pid, commit):
+        ref = f"refs/loop/{self.name}/proposals/{pid}"
+        current = _run(self.repo_root, "git", "rev-parse", "--verify", ref, check=False)
+        if current.returncode:
+            _git(self.repo_root, "update-ref", ref, commit, "")
+        elif current.stdout.strip() != commit:
+            raise ledger.LedgerError(f"proposal ref does not match the ledger: {ref}")
+
+    def _reconcile_sessions(self, state):
+        ref = f"refs/heads/{self.branch}"
+        for pid, proposal in state.proposals.items():
+            self._ensure_proposal_ref(pid, proposal.proposal_commit)
+        for session_id, event in state.pending_session_intents.items():
+            checkout = self.directory / f"session-{session_id}"
+            session_dir = self.directory / "sessions" / session_id
+            scope = f"minase-loop-{session_id}.scope"
+            if (
+                not re.fullmatch(r"[A-Za-z0-9_-]+", session_id)
+                or Path(event["worktree"]) != checkout
+                or Path(event["session_dir"]) != session_dir
+                or event["scope"] != scope
+            ):
+                raise ledger.LedgerError("invalid session intent paths or scope")
+            session.stop_scope(scope)
+            _remove_worktree(self.repo_root, checkout)
+            cost, verified = session.recover_session_cost(session_dir)
+            if self._session_branch_changed(ref, event["parent"]):
+                self._status("needs_investigation", reason="loop branch changed during session")
+            if not verified:
+                self._status("needs_investigation", reason="unverified omp session cost")
+            self._event(
+                "session_finished", session_id=session_id, kind=event["kind"],
+                outcome="interrupted", cost_usd=cost,
+            )
+
+    def _reconcile_branches(self, state):
         ref = f"refs/heads/{self.branch}"
         for pid, event in state.pending_branch_intents.items():
             proposal = state.proposals[pid]
@@ -224,6 +271,13 @@ class LoopRunner:
             if current != target:
                 _git(self.repo_root, "update-ref", ref, target, proposal.baseline_commit)
             self._event("branch_advanced", proposal_id=pid)
+
+    def reconcile_startup(self):
+        self._reconcile_sessions(self.run_ledger.derive_state())
+        state = self.run_ledger.derive_state()
+        if state.run_status == "needs_investigation":
+            return
+        self._reconcile_branches(state)
         for pid, event in state.pending_match_intents.items():
             path = self._match_path(pid, event["stage"])
             if path != Path(event["match_run_dir"]):
@@ -551,6 +605,102 @@ class LoopRunner:
                 }[action]
                 self._update(proposal, status=status, reason=action.value)
 
+    @contextmanager
+    def _guard_session_ledger(self):
+        snapshot = self.run_ledger._bytes()
+        digest = sha256(snapshot).hexdigest()
+        try:
+            yield
+        finally:
+            try:
+                self.run_ledger.verify_unchanged(digest)
+            except ledger.LedgerTamperedError as error:
+                self.run_ledger.restore_after_tampering(snapshot, str(error))
+                raise
+
+    def _session_branch_changed(self, ref, parent):
+        current = _run(self.repo_root, "git", "rev-parse", "--verify", ref, check=False)
+        return current.returncode != 0 or current.stdout.strip() != parent
+
+    def _deadline_remaining(self):
+        return (_deadline(self.config["deadline"]) - datetime.now(timezone.utc)).total_seconds()
+
+    def _run_session(self, state, kind, budget, omp):
+        session_id = uuid4().hex
+        ref = f"refs/heads/{self.branch}"
+        parent = _git(self.repo_root, "rev-parse", ref)
+        prompt = session.build_session_prompt(
+            kind=self.kind_defs[kind],
+            ledger_summary=session.summarize_ledger_for_prompt(state, kind_name=kind),
+            perspectives_text=(self.directory / "perspectives.md").read_text(encoding="utf-8"),
+        )
+        self._status("running")
+        checkout = self.directory / f"session-{session_id}"
+        session_dir = self.directory / "sessions" / session_id
+        scope = f"minase-loop-{session_id}.scope"
+        self._event(
+            "intent_session_start", session_id=session_id, kind=kind, scope=scope,
+            worktree=str(checkout), session_dir=str(session_dir), parent=parent,
+        )
+        with _worktree(self.repo_root, checkout, parent):
+            deadline_remaining = self._deadline_remaining()
+            max_time = int(min(self.config["session_max_time_seconds"], deadline_remaining))
+            if max_time < 1:
+                self._event("session_finished", session_id=session_id, kind=kind,
+                            outcome="interrupted", cost_usd=0)
+                return
+            started = time.monotonic()
+            with self._guard_session_ledger():
+                result = omp(
+                    worktree=checkout, session_dir=session_dir, scope=scope,
+                    prompt=prompt, max_time=max_time,
+                    hard_timeout=min(deadline_remaining, max_time + 30),
+                    max_cost=min(budget, self.config["session_max_cost_usd"]),
+                )
+            elapsed = time.monotonic() - started
+            output = result.output
+            failure = result.failure
+            commit = None
+            branch_changed = self._session_branch_changed(ref, parent)
+            if branch_changed:
+                failure = session.SessionOutputError("loop branch changed during session")
+                output = None
+            if not result.cost_verified:
+                failure = session.SessionOutputError("unverified omp session cost")
+                output = None
+            if output is not None:
+                head = _git(checkout, "rev-parse", "HEAD")
+                if output.outcome == "submit":
+                    ancestry = _git(checkout, "rev-list", "--parents", "-n", "1", head).split()
+                    if head == parent or ancestry != [head, parent]:
+                        failure = session.SessionOutputError("submit requires one commit on the current parent")
+                    else:
+                        commit = head
+                elif head != parent:
+                    failure = session.SessionOutputError("terminal outcome requires unchanged HEAD")
+            if branch_changed or not result.cost_verified:
+                self._status("needs_investigation", reason=str(failure))
+            self._event(
+                "session_finished", kind=kind, session_id=session_id, cost_usd=result.cost_usd,
+                elapsed_seconds=elapsed,
+                outcome=("interrupted" if isinstance(failure, session.SessionInterrupted)
+                         else "failed" if failure else output.outcome),
+                reason=str(failure) if failure else output.reason,
+                out_of_scope_ideas=output.out_of_scope_ideas if output else None,
+            )
+            if isinstance(failure, session.SessionInterrupted):
+                raise MatchInterrupted
+            if failure:
+                return
+            if commit is not None:
+                self.enqueue_prepared_proposal(
+                    kind=kind, proposal_commit=commit, perspective=output.perspective,
+                    claim=output.claim, diagnosis=output.diagnosis,
+                    parent_proposal_id=output.parent_proposal_id,
+                )
+            elif output.outcome == "needs_user":
+                self._status("needs_investigation", reason=output.reason)
+
     def run(self, *, max_proposals=None, session_runner=None):
         with acquire_loop_lock(self.data_loop_dir):
             try:
@@ -568,30 +718,39 @@ class LoopRunner:
                         self._status("interrupted" if undecided else "completed")
                         return
                     proposal = next((item for item in state.proposals.values() if item.status == "pending"), None)
-                    if proposal is None:
-                        submitted = False
-                        if session_runner is not None and not undecided:
-                            for kind in self.kind_defs:
-                                limit = self.config["kind_limits"].get(kind)
-                                if kind in state.disabled_kinds or (
-                                    limit is not None and state.kind_seconds.get(kind, 0) >= limit * 3600
-                                ):
-                                    continue
-                                digest = self.run_ledger.sha256()
-                                submission = session_runner(self, kind)
-                                self.run_ledger.verify_unchanged(digest)
-                                if submission is not None:
-                                    self.enqueue_prepared_proposal(kind=kind, **submission)
-                                    submitted = True
-                                    break
-                        if submitted:
-                            continue
-                        self._status("interrupted" if undecided else "ready")
-                        return
                     if self._external_measurement():
                         if state.run_status != "waiting_for_machine":
                             self._status("waiting_for_machine")
                         time.sleep(1)
+                        continue
+                    if proposal is None:
+                        if self._deadline_remaining() < 1:
+                            self._status("completed")
+                            return
+                        limits = self.config["kind_limits"]
+                        eligible = [
+                            kind for kind in self.kind_defs
+                            if kind not in state.disabled_kinds and kind not in state.exhausted_kinds
+                            and (kind not in limits
+                                 or limits[kind] * 3600 - state.kind_seconds.get(kind, 0) >= 1)
+                        ]
+                        if session_runner is None:
+                            budget = round(self.config["session_budget_usd"] - state.session_cost_usd, 12)
+                            if not eligible or budget <= 0:
+                                self._status("completed")
+                                return
+                            kind = eligible[0]
+                            self._run_session(state, kind, budget, session.OmpSessionRunner())
+                            continue
+                        for kind in eligible:
+                            with self._guard_session_ledger():
+                                submission = session_runner(self, kind)
+                            if submission is not None:
+                                self.enqueue_prepared_proposal(kind=kind, **submission)
+                                break
+                        else:
+                            self._status("ready")
+                            return
                         continue
                     try:
                         self._check_cargo(self.repo_root)
@@ -636,6 +795,8 @@ class LoopRunner:
                     if updated.proposals[proposal.proposal_id].status != "pending":
                         completed += 1
                 self._status("ready")
+            except ledger.LedgerTamperedError:
+                return
             except MatchInterrupted:
                 self._status("interrupted")
             except KeyboardInterrupt:
@@ -646,7 +807,8 @@ class LoopRunner:
                     self._status("needs_investigation", reason=str(error))
                 raise
 
-    def extend(self, *, deadline=None, add_workstation_budget_hours=0, add_vast_budget_usd=0):
+    def extend(self, *, deadline=None, add_workstation_budget_hours=0, add_vast_budget_usd=0,
+               add_session_budget_usd=0):
         with acquire_loop_lock(self.data_loop_dir):
             state = self.run_ledger.derive_state()
             if state.run_status not in ("interrupted", "needs_investigation"):
@@ -659,6 +821,7 @@ class LoopRunner:
                 self.config["deadline"] = deadline
             self.config["workstation_budget_hours"] += ledger._amount(add_workstation_budget_hours)
             self.config["vast_budget_usd"] += ledger._amount(add_vast_budget_usd)
+            self.config["session_budget_usd"] += ledger._amount(add_session_budget_usd)
             if self.config["vast_budget_usd"] and not self.config["notify_cmd"]:
                 raise ValueError("a positive vast budget requires a notification command")
             temporary = self.directory / "config.json.tmp"
@@ -677,6 +840,9 @@ class LoopRunner:
                 raise ValueError("only interrupted runs can be finished")
             if state.pending_vast_intents:
                 raise ValueError("the outstanding vast reservation must be reconciled first")
+            self._reconcile_sessions(state)
+            self._reconcile_branches(state)
+            state = self.run_ledger.derive_state()
             for proposal in state.proposals.values():
                 if proposal.status in ("pending", "needs_investigation"):
                     self._update(proposal, status="unadopted_on_finish")
@@ -698,5 +864,9 @@ class LoopRunner:
                 external_rl3_spent_usd=self.config["external_rl3_spent_usd"],
             ),
             "disabled_kinds": sorted(state.disabled_kinds),
+            "exhausted_kinds": sorted(state.exhausted_kinds),
+            "session_cost_usd": state.session_cost_usd,
+            "remaining_session_usd": max(0, self.config["session_budget_usd"] - state.session_cost_usd),
+            "out_of_scope_ideas": state.out_of_scope_ideas,
             "proposals": {pid: asdict(proposal) for pid, proposal in state.proposals.items()},
         }

@@ -1,0 +1,85 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "outcome",
+    "parent_proposal_id",
+    "perspective",
+    "claim",
+    "diagnosis",
+    "reason",
+    "out_of_scope_ideas"
+  ],
+  "properties": {
+    "outcome": {
+      "enum": [
+        "submit",
+        "exhausted",
+        "needs_user"
+      ],
+      "type": "string"
+    },
+    "parent_proposal_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "perspective": {
+      "enum": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "該当なし",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "claim": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "diagnosis": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "condition": {
+          "type": "string"
+        },
+        "observed": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "condition",
+        "observed",
+        "reason"
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "out_of_scope_ideas": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

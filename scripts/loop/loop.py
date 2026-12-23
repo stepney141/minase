@@ -31,6 +31,8 @@ def main(argv=None):
     start.add_argument("--vast-budget-usd", type=float, required=True)
     start.add_argument("--external-rl3-spent-usd", type=float, required=True)
     start.add_argument("--session-budget-usd", type=float, required=True)
+    start.add_argument("--session-max-time-seconds", type=int, default=1800)
+    start.add_argument("--session-max-cost-usd", type=float, default=2.0)
     start.add_argument("--notify-cmd")
     start.add_argument("--eval-file", type=Path, required=True)
     start.add_argument("--hachu-bin", required=True)
@@ -42,13 +44,16 @@ def main(argv=None):
     extend.add_argument("--add-workstation-budget-hours", type=float, default=0)
     extend.add_argument("--add-vast-budget-usd", type=float, default=0)
 
+    extend.add_argument("--add-session-budget-usd", type=float, default=0)
+
     args = vars(parser.parse_args(argv))
     action = args.pop("command")
     repo = args.pop("repo_root").resolve()
     data = args.pop("data_loop_dir")
-    if data is None:
-        data = repo / "data/loop"
     try:
+        if data is None:
+            git_dir = runner._git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+            data = Path(git_dir).parent / "data/loop"
         if action == "start":
             limits = {}
             for limit in args.pop("kind_limit"):

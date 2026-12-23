@@ -1,0 +1,1145 @@
+#!/usr/bin/env python3
+"""無人改善ループ（フェーズ2：ompセッション、指示組み立て、観点一覧、異常・残留プロセス処理）を検証する。
+
+根拠:
+- docs/plans/unattended-improvement-loop.md（「ループの実行の進行」「台帳」「セッション」「実装フェーズ」フェーズ2、「検証」）
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import kinds
+import ledger
+import loop
+import runner
+import session
+from test_loop_phase1 import SAMPLE_PARAMS_RS, SAMPLE_SEARCH_RS, _git
+
+
+EXPECTED_PERSPECTIVES = [
+    "1. 採否の測定の条件で、その改良は発動するか。安全のために適用を除外する条件が、対象の大半を除外していないか。",
+    "2. 中将棋の着手と規則の構造に合っているか（捕獲手の多さ、獅子、王駒が2枚になり得ること）。",
+    "3. 探索木の中でのノードの種類の比と、ノードごとの固定の費用はどうか。",
+    "4. 係数は、既存の係数と一緒に調整したか。式の形は先行実装と合っているか。",
+    "5. 自己対局の外でも成り立つか。",
+]
+
+
+def _init_repo_for_phase2(root: Path) -> tuple[Path, str]:
+    repo = root / "repo"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-b", "master")
+    (repo / "crates/minase/src/search/alphabeta").mkdir(parents=True)
+    (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(SAMPLE_SEARCH_RS)
+    (repo / "crates/minase/src/search/alphabeta/time.rs").write_text("pub fn budget() -> u64 { 100 }\n")
+    (repo / "crates/minase/src/search/params.rs").write_text(SAMPLE_PARAMS_RS)
+    (repo / "scripts/bench").mkdir(parents=True)
+    (repo / "scripts/bench/bench_compare.py").write_text("#!/usr/bin/env python3\nprint('bench')\n")
+    (repo / "scripts/ci").mkdir(parents=True)
+    for py_script in (
+        "check_clock_exceptions.py",
+        "check_workflow_tests.py",
+        "check_engine_launches.py",
+        "check_cfg_test.py",
+    ):
+        p = repo / "scripts/ci" / py_script
+        p.write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
+        p.chmod(0o755)
+    for sh_script in ("run_feature_only_tests.sh", "check_msrv.sh"):
+        p = repo / "scripts/ci" / sh_script
+        p.write_text("#!/usr/bin/env bash\nexit 0\n")
+        p.chmod(0o755)
+    loop_dir = Path(__file__).resolve().parent
+    (repo / "scripts/loop/kinds").mkdir(parents=True)
+    (repo / "scripts/loop/kinds/strength.toml").write_text(
+        (loop_dir / "kinds" / "strength.toml").read_text()
+    )
+    (repo / "scripts/loop/perspectives.md").write_text(
+        (loop_dir / "perspectives.md").read_text()
+    )
+    (repo / ".cargo").mkdir()
+    (repo / ".cargo/config.toml").write_text("[build]\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "chore: initial phase2 repo")
+    return repo, _git(repo, "rev-parse", "HEAD")
+
+
+class PerspectivesAndSchemaUnitTests(unittest.TestCase):
+    def test_perspectives_md_matches_exact_five_lines_from_plan(self):
+        path = Path(__file__).resolve().parent / "perspectives.md"
+        self.assertTrue(path.is_file())
+        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(lines, EXPECTED_PERSPECTIVES)
+
+    def test_output_schema_json_is_valid_strict_object_schema(self):
+        path = Path(__file__).resolve().parent / "output_schema.json"
+        self.assertTrue(path.is_file())
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(schema["type"], "object")
+        self.assertIs(schema["additionalProperties"], False)
+        for forbidden_keyword in ("if", "then", "else", "oneOf", "allOf"):
+            self.assertNotIn(forbidden_keyword, schema)
+        self.assertEqual(schema["properties"]["outcome"]["type"], "string")
+        self.assertEqual(
+            set(schema["properties"]["outcome"]["enum"]),
+            {"submit", "exhausted", "needs_user"},
+        )
+        for field in (
+            "outcome",
+            "parent_proposal_id",
+            "perspective",
+            "claim",
+            "diagnosis",
+            "reason",
+            "out_of_scope_ideas",
+        ):
+            self.assertIn(field, schema["properties"])
+            self.assertIn(field, schema["required"])
+
+    def test_parse_session_output_validates_all_three_outcomes_and_rejects_malformed(self):
+        valid_submit = json.dumps(
+            {
+                "outcome": "submit",
+                "parent_proposal_id": "p0001",
+                "perspective": "1",
+                "claim": "relax futility guard on non-capture moves",
+                "diagnosis": {
+                    "condition": "bench depth 9",
+                    "observed": "activated 18,420 times across 32 positions",
+                    "reason": "guard previously excluded 91% of nodes",
+                },
+                "reason": None,
+                "out_of_scope_ideas": "consider separate mate-search table compaction",
+            }
+        )
+        parsed = session.parse_session_output(valid_submit)
+        self.assertEqual(parsed.outcome, "submit")
+        self.assertEqual(parsed.parent_proposal_id, "p0001")
+        self.assertEqual(parsed.perspective, "1")
+        self.assertEqual(parsed.claim, "relax futility guard on non-capture moves")
+        assert parsed.diagnosis is not None
+        self.assertIn("18,420", parsed.diagnosis.observed)
+        self.assertEqual(parsed.out_of_scope_ideas, "consider separate mate-search table compaction")
+
+        valid_none_persp = json.dumps(
+            {
+                "outcome": "submit",
+                "parent_proposal_id": None,
+                "perspective": "該当なし",
+                "claim": "tighten razor margin",
+                "diagnosis": {
+                    "condition": "bench depth 9",
+                    "observed": "hits=940",
+                    "reason": "active at STC depth",
+                },
+                "reason": None,
+                "out_of_scope_ideas": "   ",
+            }
+        )
+        parsed2 = session.parse_session_output(valid_none_persp)
+        self.assertEqual(parsed2.perspective, "該当なし")
+        self.assertIsNone(parsed2.out_of_scope_ideas)
+
+        for terminal in ("exhausted", "needs_user"):
+            out = session.parse_session_output(
+                json.dumps(
+                    {
+                        "outcome": terminal,
+                        "parent_proposal_id": None,
+                        "perspective": None,
+                        "claim": None,
+                        "diagnosis": None,
+                        "reason": "no remaining low-risk search ideas within allowed paths",
+                    }
+                )
+            )
+            self.assertEqual(out.outcome, terminal)
+            self.assertIsNotNone(out.reason)
+            self.assertIsNone(out.out_of_scope_ideas)
+
+        for invalid_payload in (
+            "not json at all",
+            '{"outcome": "unknown", "parent_proposal_id": null, "perspective": null, "claim": null, "diagnosis": null, "reason": "x", "out_of_scope_ideas": null}',
+            '{"outcome": "submit", "parent_proposal_id": null, "perspective": "6", "claim": "c", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
+            '{"outcome": "submit", "parent_proposal_id": null, "perspective": "1", "claim": "", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
+            '{"outcome": "submit", "parent_proposal_id": null, "perspective": "1", "claim": "c", "diagnosis": null, "reason": null, "out_of_scope_ideas": null}',
+            '{"outcome": "submit", "parent_proposal_id": "bad id!", "perspective": "1", "claim": "c", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
+            '{"outcome": "exhausted", "parent_proposal_id": null, "perspective": null, "claim": null, "diagnosis": null, "reason": "", "out_of_scope_ideas": null}',
+            '{"outcome": "needs_user", "parent_proposal_id": null, "perspective": null, "claim": null, "diagnosis": null, "reason": null, "out_of_scope_ideas": null}',
+            '{"outcome": "exhausted", "parent_proposal_id": null, "perspective": null, "claim": null, "diagnosis": null, "reason": "done", "out_of_scope_ideas": null, "extra": 1}',
+        ):
+            with self.subTest(payload=invalid_payload):
+                with self.assertRaises(session.SessionOutputError):
+                    session.parse_session_output(invalid_payload)
+
+    def test_build_session_prompt_includes_only_five_required_components(self):
+        strength = kinds.load_kind_file(Path(__file__).resolve().parent / "kinds" / "strength.toml")
+        state = ledger.RunState()
+        state.proposals["p0001"] = ledger.Proposal(
+            proposal_id="p0001",
+            parent_proposal_id=None,
+            kind="strength",
+            perspective="1",
+            claim="previous rejected idea",
+            diagnosis=ledger.Diagnosis(condition="bench", observed="10", reason="low"),
+            baseline_commit="0" * 40,
+            proposal_commit="1" * 40,
+            stage="stc",
+            status="rejected",
+            reason="reject",
+        )
+        summary = session.summarize_ledger_for_prompt(state, kind_name="strength")
+        self.assertIn("p0001", summary)
+        self.assertIn("previous rejected idea", summary)
+
+        perspectives_text = "\n".join(EXPECTED_PERSPECTIVES)
+        prompt = session.build_session_prompt(
+            kind=strength,
+            ledger_summary=summary,
+            perspectives_text=perspectives_text,
+        )
+        for expected in (
+            "strength",
+            "crates/minase/src/search/alphabeta/",
+            "crates/minase/src/search/alphabeta/time.rs",
+            "crates/minase/src/search/params.rs",
+            "feat",
+            "fix",
+            "p0001",
+            EXPECTED_PERSPECTIVES[0],
+            EXPECTED_PERSPECTIVES[4],
+            "submit",
+            "exhausted",
+            "needs_user",
+            "該当なし",
+        ):
+            self.assertIn(expected, prompt)
+
+
+class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
+    def _setup_env(self, root: Path) -> tuple[Path, str, Path, dict[str, str]]:
+        repo, base = _init_repo_for_phase2(root)
+        bin_dir = root / "fake-bin"
+        bin_dir.mkdir()
+        eval_file = root / "eval.bin"
+        eval_file.write_bytes(b"phase2-eval-weights")
+        eval_sha = hashlib.sha256(eval_file.read_bytes()).hexdigest()
+        sysfs_cpus = root / "cpu_core_cpus"
+        sysfs_cpus.write_text("0-15\n")
+        state_file = root / "fake_state.json"
+        state_file.write_text(
+            json.dumps(
+                {
+                    "calls": [],
+                    "omp_queue": [],
+                    "stopped_units": [],
+                    "spawn_detached_sleeper": False,
+                    "tamper_ledger_path": None,
+                }
+            )
+        )
+
+        # Fake `compute`
+        compute_bin = bin_dir / "compute"
+        compute_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args and args[0] == '--': args = args[1:]\n"
+            "os.execvp(args[0], args)\n"
+        )
+        compute_bin.chmod(0o755)
+
+        # Fake `systemd-run`: records unit name and runs command, tracking unit PID file for fake `systemctl`
+        systemd_run_bin = bin_dir / "systemd-run"
+        systemd_run_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, pathlib, subprocess, sys\n"
+            f"st_path = pathlib.Path({str(state_file)!r})\n"
+            f"units_dir = pathlib.Path({str(root / 'units')!r})\n"
+            "units_dir.mkdir(parents=True, exist_ok=True)\n"
+            "args = sys.argv[1:]\n"
+            "data = json.loads(st_path.read_text())\n"
+            "data['calls'].append(['systemd-run', *args])\n"
+            "st_path.write_text(json.dumps(data))\n"
+            "assert '--user' in args and '--scope' in args, args\n"
+            "assert any(a == '--slice=compute.slice' or (a == '--slice' and 'compute.slice' in args) for a in args), args\n"
+            "unit = None\n"
+            "for i, a in enumerate(args):\n"
+            "    if a.startswith('--unit='):\n"
+            "        unit = a.split('=', 1)[1]\n"
+            "    elif a == '--unit':\n"
+            "        unit = args[i + 1]\n"
+            "assert unit, f'missing --unit in {args}'\n"
+            "sep = args.index('--')\n"
+            "cmd = args[sep + 1:]\n"
+            "unit_name = unit if unit.endswith('.scope') else unit + '.scope'\n"
+            "env = {**os.environ, 'FAKE_SYSTEMD_UNIT_FILE': str(units_dir / unit_name)}\n"
+            "res = subprocess.run(cmd, env=env)\n"
+            "sys.exit(res.returncode)\n"
+        )
+        systemd_run_bin.chmod(0o755)
+
+        # Fake `systemctl`: only kills leftover PIDs on `kill` or `stop`, recording per-unit actions
+        systemctl_bin = bin_dir / "systemctl"
+        systemctl_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, pathlib, signal, sys\n"
+            f"st_path = pathlib.Path({str(state_file)!r})\n"
+            f"units_dir = pathlib.Path({str(root / 'units')!r})\n"
+            "args = sys.argv[1:]\n"
+            "data = json.loads(st_path.read_text())\n"
+            "data['calls'].append(['systemctl', *args])\n"
+            "is_kill_or_stop = any(a in ('kill', 'stop') for a in args)\n"
+            "for a in args:\n"
+            "    if a.endswith('.scope') and is_kill_or_stop:\n"
+            "        if a not in data['stopped_units']:\n"
+            "            data['stopped_units'].append(a)\n"
+            "        uf = units_dir / a\n"
+            "        if uf.exists():\n"
+            "            for line in uf.read_text().splitlines():\n"
+            "                if line.strip().isdigit():\n"
+            "                    try:\n"
+            "                        os.kill(int(line.strip()), signal.SIGKILL)\n"
+            "                    except ProcessLookupError:\n"
+            "                        pass\n"
+            "st_path.write_text(json.dumps(data))\n"
+            "sys.exit(0)\n"
+        )
+        systemctl_bin.chmod(0o755)
+
+        # Fake `omp`: validates `-p`, `--output-schema`, `--max-time`, `--max-cost`, writes real omp JSONL cost format
+        omp_bin = bin_dir / "omp"
+        omp_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, pathlib, subprocess, sys\n"
+            f"st_path = pathlib.Path({str(state_file)!r})\n"
+            "args = sys.argv[1:]\n"
+            "data = json.loads(st_path.read_text())\n"
+            "for prev_pid in data.get('detached_sleeper_pids', []):\n"
+            "    try:\n"
+            "        stat_txt = pathlib.Path(f'/proc/{prev_pid}/stat').read_text()\n"
+            "        if ') Z ' not in stat_txt:\n"
+            "            raise AssertionError(f'previous session sleeper {prev_pid} still alive!')\n"
+            "    except FileNotFoundError:\n"
+            "        pass\n"
+            "data['calls'].append(['omp', *args])\n"
+            "assert '-p' in args or '--print' in args, args\n"
+            "def flag_val(name):\n"
+            "    for i, a in enumerate(args):\n"
+            "        if a.startswith(name + '='):\n"
+            "            return a.split('=', 1)[1]\n"
+            "        if a == name:\n"
+            "            return args[i + 1]\n"
+            "    raise AssertionError(f'missing {name} in {args}')\n"
+            "schema_file = pathlib.Path(flag_val('--output-schema'))\n"
+            "assert schema_file.is_file(), schema_file\n"
+            "max_time = float(flag_val('--max-time'))\n"
+            "max_cost = float(flag_val('--max-cost'))\n"
+            "data.setdefault('observed_limits', []).append({'max_time': max_time, 'max_cost': max_cost})\n"
+            "cwd = pathlib.Path(flag_val('--cwd')) if any(a == '--cwd' or a.startswith('--cwd=') for a in args) else pathlib.Path.cwd()\n"
+            "session_dir = pathlib.Path(flag_val('--session-dir')) if any(a == '--session-dir' or a.startswith('--session-dir=') for a in args) else None\n"
+            "if data.get('spawn_detached_sleeper'):\n"
+            "    proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
+            "    uf = os.environ.get('FAKE_SYSTEMD_UNIT_FILE')\n"
+            "    if uf:\n"
+            "        with open(uf, 'a') as f:\n"
+            "            f.write(f'{proc.pid}\\n')\n"
+            "    data.setdefault('detached_sleeper_pids', []).append(proc.pid)\n"
+            "if data.get('tamper_ledger_path'):\n"
+            "    lp = pathlib.Path(data['tamper_ledger_path'])\n"
+            "    lp.write_text(lp.read_text() + 'CORRUPTED_NON_JSON_PARTIAL_LINE')\n"
+            "step = data['omp_queue'].pop(0)\n"
+            "st_path.write_text(json.dumps(data))\n"
+            "if step.get('sleep_seconds'):\n"
+            "    import time\n"
+            "    time.sleep(step['sleep_seconds'])\n"
+            "if session_dir is not None and 'cost_usd' in step:\n"
+            "    session_dir.mkdir(parents=True, exist_ok=True)\n"
+            "    row = {'type': 'message', 'message': {'role': 'assistant', 'usage': {'cost': {'total': step['cost_usd']}}}}\n"
+            "    (session_dir / 'session.jsonl').write_text(json.dumps(row) + '\\n')\n"
+            "if step.get('make_commit'):\n"
+            "    target = cwd / step['file']\n"
+            "    target.write_text(step['content'])\n"
+            "    env = {**os.environ, 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1',\n"
+            "           'GIT_AUTHOR_NAME': 'Omp', 'GIT_AUTHOR_EMAIL': 'omp@example.com',\n"
+            "           'GIT_COMMITTER_NAME': 'Omp', 'GIT_COMMITTER_EMAIL': 'omp@example.com'}\n"
+            "    subprocess.run(['git', '-C', str(cwd), 'add', step['file']], check=True, env=env, capture_output=True)\n"
+            "    subprocess.run(['git', '-C', str(cwd), 'commit', '-m', step['subject']], check=True, env=env, capture_output=True)\n"
+            "if step.get('move_branch'):\n"
+            "    subprocess.run(['git', '-C', str(cwd), 'branch', '-f', step['move_branch'], 'HEAD'], check=True, capture_output=True)\n"
+            "sys.stdout.write(step.get('stdout', ''))\n"
+            "sys.stderr.write(step.get('stderr', ''))\n"
+            "sys.exit(step.get('code', 0))\n"
+        )
+        omp_bin.chmod(0o755)
+
+        # Fake `minase` and `cargo`
+        fake_minase = root / "fake_minase.py"
+        fake_minase.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, pathlib, sys\n"
+            f"eval_sha = {eval_sha!r}\n"
+            "args = sys.argv[1:]\n"
+            "if args == ['--protocol', 'usi']:\n"
+            "    _ = sys.stdin.read()\n"
+            "    print('option name Threads type spin default 1 min 1 max 256')\n"
+            "    print('option name USI_Hash type spin default 256 min 1 max 131072')\n"
+            "    print('usiok')\n"
+            "    sys.exit(0)\n"
+            "is_resume = '--resume' in args\n"
+            "run_dir = pathlib.Path(args[args.index('--resume' if is_resume else '--run-dir') + 1])\n"
+            "(run_dir / 'pairs').mkdir(parents=True, exist_ok=True)\n"
+            "seed = int(args[args.index('--seed') + 1]) if not is_resume else json.loads((run_dir / 'manifest.json').read_text())['seed']\n"
+            "if not is_resume:\n"
+            "    cand = args[args.index('--candidate') + 1].removeprefix('commit:')\n"
+            "    base = args[args.index('--baseline') + 1].removeprefix('commit:')\n"
+            "    conc = int(args[args.index('--concurrency') + 1])\n"
+            "    (run_dir / 'manifest.json').write_text(json.dumps({\n"
+            "        'format_version': 8, 'ponder': False,\n"
+            "        'candidate': {'identity': {'kind': 'commit', 'hash': cand, 'sha256': 'c'*64, 'args': [], 'working_directory': os.getcwd()},\n"
+            "                      'limit': {'kind': 'time', 'base_ms': 10000, 'increment_ms': 100, 'byoyomi_ms': 0},\n"
+            "                      'options': [['EvalFile', 'eval.bin']], 'network_sha256': eval_sha},\n"
+            "        'baseline': {'identity': {'kind': 'commit', 'hash': base, 'sha256': 'b'*64, 'args': [], 'working_directory': os.getcwd()},\n"
+            "                     'limit': {'kind': 'time', 'base_ms': 10000, 'increment_ms': 100, 'byoyomi_ms': 0},\n"
+            "                     'options': [['EvalFile', 'eval.bin']], 'network_sha256': eval_sha},\n"
+            "        'rules_source': 'JCSA', 'canonical_rules': ['L1'],\n"
+            "        'mode': {'kind': 'gsprt', 'h0_elo': 0.0, 'h1_elo': 10.0, 'alpha': 0.05, 'beta': 0.05},\n"
+            "        'seed': seed, 'max_ply': 4096, 'response_timeout_secs': 120,\n"
+            "        'engine_threads': {'candidate': 1, 'baseline': 1},\n"
+            "        'hash_mb': {'candidate': 256, 'baseline': 256}, 'concurrency': conc,\n"
+            "    }))\n"
+            "(run_dir / 'invocations.json').write_text(json.dumps([{'runner': {'version': '0.1.0', 'sha256': 'f'*64},\n"
+            "    'cpu': {'model': 'FakeCPU', 'physical_cores': 20, 'logical_cores': 28, 'physical_memory_bytes': 64000000000}, 'target_pairs': 3000}]))\n"
+            "g = {'candidate_color': 'black', 'candidate_seed': 1, 'baseline_seed': 2, 'wall_time_ns': 1000000,\n"
+            "     'candidate_cpu_time_ns': 1000000, 'baseline_cpu_time_ns': 1000000,\n"
+            "     'candidate_peak_rss_bytes': 10000000, 'baseline_peak_rss_bytes': 10000000,\n"
+            "     'turns': [], 'termination': {'kind': 'adjudicated_win', 'winner': 'black', 'reason': 'RoyalExtinction'}}\n"
+            "(run_dir / 'pairs/00000000000000000001.json').write_text(json.dumps({'pair_number': 1, 'pair_seed': 1, 'opening': {'seed': 1, 'moves': []}, 'category': 4, 'games': [g, {**g, 'candidate_color': 'white'}]}))\n"
+            "(run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 1000000000, 'interrupted': False, 'invocation_active': False}))\n"
+            "print(f'seed: {seed}')\n"
+            "print('summary: mode=gsprt pairs=1 valid_pairs=1 discarded_pairs=0')\n"
+            "print('pentanomial: [0, 0, 0, 0, 1]')\n"
+            "print('llr: 2.9800000000')\n"
+            "print('decision: H1')\n"
+            "print('engine_failures: illegal_moves=0 crashes=0 timeouts=0 time_forfeits=0 rejected_moves=0')\n"
+            "print('elapsed: 1.000000 s')\n"
+        )
+        fake_minase.chmod(0o755)
+
+        cargo_bin = bin_dir / "cargo"
+        cargo_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import os, pathlib, shutil, sys\n"
+            f"tpl = pathlib.Path({str(fake_minase)!r})\n"
+            "args = sys.argv[1:]\n"
+            "if args and args[0] == 'build':\n"
+            "    td = pathlib.Path(args[args.index('--target-dir') + 1]) if '--target-dir' in args else pathlib.Path('target')\n"
+            "    out = td / ('release' if '--release' in args else 'debug') / 'minase'\n"
+            "    out.parent.mkdir(parents=True, exist_ok=True)\n"
+            "    shutil.copy2(tpl, out)\n"
+            "    out.chmod(0o755)\n"
+            "sys.exit(0)\n"
+        )
+        cargo_bin.chmod(0o755)
+
+        for tool in ("cargo-nextest", "hachu", "clock-python"):
+            p = bin_dir / tool
+            p.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(0)\n")
+            p.chmod(0o755)
+
+        ps_bin = bin_dir / "ps"
+        ps_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, pathlib\n"
+            f"st_path = pathlib.Path({str(state_file)!r})\n"
+            "data = json.loads(st_path.read_text())\n"
+            "for line in data.get('fake_ps_lines', [f'{os.getpid()} python3 loop.py']):\n"
+            "    print(line)\n"
+        )
+        ps_bin.chmod(0o755)
+
+        lscpu_bin = bin_dir / "lscpu"
+        lscpu_bin.write_text(
+            f"#!{sys.executable}\n"
+            "for i in range(20):\n"
+            "    print(f'0,{i}')\n"
+        )
+        lscpu_bin.chmod(0o755)
+
+        meta = {
+            "eval_file": str(eval_file),
+            "hachu_bin": str(bin_dir / "hachu"),
+            "clock_python": str(bin_dir / "clock-python"),
+            "sysfs_cpus": str(sysfs_cpus),
+            "state_file": str(state_file),
+            "bin_dir": str(bin_dir),
+        }
+        return repo, base, root / "data-loop", meta
+
+    def test_start_requires_perspectives_md_and_session_reads_copied_perspectives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, _, data_loop, meta = self._setup_env(root)
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
+                # Removing perspectives.md causes `start` to fail fast
+                persp = repo / "scripts/loop/perspectives.md"
+                saved_text = persp.read_text()
+                persp.unlink()
+                code_missing = loop.main(
+                    [
+                        "start",
+                        "--name",
+                        "r-no-persp",
+                        "--deadline",
+                        "2099-01-01T00:00:00+00:00",
+                        "--workstation-budget-hours",
+                        "10",
+                        "--bench-cpu",
+                        "2",
+                        "--vast-budget-usd",
+                        "0",
+                        "--external-rl3-spent-usd",
+                        "0",
+                        "--session-budget-usd",
+                        "5",
+                        "--eval-file",
+                        meta["eval_file"],
+                        "--hachu-bin",
+                        meta["hachu_bin"],
+                        "--repo-root",
+                        str(repo),
+                        "--data-loop-dir",
+                        str(data_loop),
+                        "--clock-python",
+                        meta["clock_python"],
+                        "--sysfs-cpus-path",
+                        meta["sysfs_cpus"],
+                    ]
+                )
+                self.assertNotEqual(code_missing, 0)
+
+                # Restore perspectives.md -> start succeeds, and modifying repo perspectives.md afterwards
+                # does NOT affect the copied perspectives passed to omp!
+                persp.write_text(saved_text)
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-copy-persp",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "5",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                persp.write_text("1. 書き換えられた観点（読まれてはならない）\n")
+                st_path = Path(meta["state_file"])
+                data = json.loads(st_path.read_text())
+                data["spawn_detached_sleeper"] = True
+                data["omp_queue"] = [
+                    {
+                        "code": 0,
+                        "cost_usd": 0.4,
+                        "make_commit": True,
+                        "file": "crates/minase/src/search/alphabeta/search.rs",
+                        "content": SAMPLE_SEARCH_RS.replace("80", "85"),
+                        "subject": "feat(search): session proposal 1",
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "submit",
+                                "parent_proposal_id": None,
+                                "perspective": "1",
+                                "claim": "increase futility multiplier",
+                                "diagnosis": {
+                                    "condition": "bench depth 9",
+                                    "observed": "1,420 activations",
+                                    "reason": "active in STC",
+                                },
+                                "reason": None,
+                                "out_of_scope_ideas": "future memory idea",
+                            }
+                        ),
+                    },
+                    {
+                        "code": 0,
+                        "cost_usd": 0.2,
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "exhausted",
+                                "parent_proposal_id": None,
+                                "perspective": None,
+                                "claim": None,
+                                "diagnosis": None,
+                                "reason": "all ideas tried",
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    },
+                ]
+                st_path.write_text(json.dumps(data))
+
+                lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-copy-persp")
+                lr.run()
+
+                after = json.loads(st_path.read_text())
+                # Verify EVERY detached sleeper spawned inside compute scopes was killed (not zombie/alive)
+                self.assertEqual(len(after["detached_sleeper_pids"]), 2)
+                for sleeper_pid in after["detached_sleeper_pids"]:
+                    if Path(f"/proc/{sleeper_pid}/stat").exists():
+                        self.assertIn(") Z ", Path(f"/proc/{sleeper_pid}/stat").read_text())
+                self.assertTrue(len(after["stopped_units"]) >= 2)
+
+                # Verify pinned proposal git ref exists and temporary session-* worktrees were cleaned up
+                self.assertTrue(
+                    _git(repo, "rev-parse", "--verify", "refs/loop/r-copy-persp/proposals/p0001")
+                )
+                self.assertEqual(list((data_loop / "r-copy-persp").glob("session-*")), [])
+
+                # Verify prompt passed to omp read the copied perspectives, NOT the edited repo file
+                omp_calls = [c for c in after["calls"] if c[0] == "omp"]
+                self.assertEqual(len(omp_calls), 2)
+                self.assertNotIn("書き換えられた観点", " ".join(omp_calls[0]))
+                self.assertIn(EXPECTED_PERSPECTIVES[0], " ".join(omp_calls[0]))
+
+                # Proposal p0001 was adopted onto loop/r-copy-persp, out_of_scope_ideas recorded, and exhausted completed run
+                derived = lr.run_ledger.derive_state()
+                self.assertEqual(derived.proposals["p0001"].status, "adopted")
+                self.assertIn("strength", derived.exhausted_kinds)
+                self.assertEqual(derived.run_status, "completed")
+                self.assertAlmostEqual(derived.session_cost_usd, 0.6)
+                self.assertTrue(any("future memory idea" in str(item) for item in derived.out_of_scope_ideas))
+            finally:
+                os.environ["PATH"] = old_path
+
+    def test_invalid_schema_session_two_consecutive_failures_needs_user_and_ledger_tamper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, _, data_loop, meta = self._setup_env(root)
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
+                # 1. Invalid schema + timeout/no-commit = 2 consecutive failures -> disables kind without starting match
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-fail2",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "5",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                st_path = Path(meta["state_file"])
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [
+                    # Exit 0 with malformed non-schema stdout ("検証": 型に合わない終わり方をしたセッション)
+                    {"code": 0, "cost_usd": 0.15, "stdout": '{"unexpected": "shape"}'},
+                    {
+                        # Valid JSON "submit" but agent forgot to make any git commit -> counts as 2nd failure!
+                        "code": 0,
+                        "cost_usd": 0.10,
+                        "make_commit": False,
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "submit",
+                                "parent_proposal_id": None,
+                                "perspective": "1",
+                                "claim": "forgot commit",
+                                "diagnosis": {"condition": "bench", "observed": "10", "reason": "ok"},
+                                "reason": None,
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    },
+                ]
+                st_path.write_text(json.dumps(data))
+
+                lr_fail = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-fail2")
+                lr_fail.run()
+                st_fail = lr_fail.run_ledger.derive_state()
+                self.assertIn("strength", st_fail.disabled_kinds)
+                self.assertEqual(st_fail.proposals, {})
+                self.assertEqual(st_fail.run_status, "completed")
+
+                # 2. `needs_user` outcome transitions run to `needs_investigation`
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-needs-user",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "5",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [
+                    {
+                        "code": 0,
+                        "cost_usd": 0.05,
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "needs_user",
+                                "parent_proposal_id": None,
+                                "perspective": None,
+                                "claim": None,
+                                "diagnosis": None,
+                                "reason": "ambiguous invariant in search stack",
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    }
+                ]
+                st_path.write_text(json.dumps(data))
+
+                lr_nu = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-needs-user")
+                lr_nu.run()
+                self.assertEqual(lr_nu.run_ledger.derive_state().run_status, "needs_investigation")
+
+                # 3. Session tampering with ledger.jsonl is caught and transitions to `needs_investigation`
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-tamper",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "5",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                data = json.loads(st_path.read_text())
+                data["tamper_ledger_path"] = str(data_loop / "r-tamper" / "ledger.jsonl")
+                data["omp_queue"] = [
+                    {
+                        "code": 0,
+                        "cost_usd": 0.05,
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "exhausted",
+                                "parent_proposal_id": None,
+                                "perspective": None,
+                                "claim": None,
+                                "diagnosis": None,
+                                "reason": "done",
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    }
+                ]
+                st_path.write_text(json.dumps(data))
+
+                lr_tamper = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-tamper")
+                lr_tamper.run()
+                # Even when tampering left non-JSON garbage in ledger.jsonl, derive_state() & status() must report needs_investigation
+                # and preserve the tampered file as ledger.jsonl.tampered!
+                tampered_state = lr_tamper.run_ledger.derive_state()
+                self.assertEqual(tampered_state.run_status, "needs_investigation")
+                self.assertIn("checksum", (tampered_state.status_reason or "").lower())
+                self.assertTrue((data_loop / "r-tamper" / "ledger.jsonl.tampered").is_file())
+                self.assertEqual(lr_tamper.status()["status"], "needs_investigation")
+
+                # 4. `--max-cost` clamped to remaining session budget, `extend --add-session-budget-usd`,
+                #    session time NOT deducted from measurement workstation_budget_hours,
+                #    and unfinished `intent_session_start` crash reconciliation (charges incurred cost & stops scope)
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-sbudget",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "0.5",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                lr_sb = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-sbudget")
+                parent_commit = _git(repo, "rev-parse", "refs/heads/loop/r-sbudget")
+                # Simulate crashed session with 0.2 USD cleanly flushed in its session.jsonl
+                crash_sdir = data_loop / "r-sbudget" / "sessions" / "crashed1"
+                crash_sdir.mkdir(parents=True)
+                (crash_sdir / "session.jsonl").write_text(
+                    json.dumps({"type": "message", "message": {"role": "assistant", "usage": {"cost": {"total": 0.2}}}})
+                    + "\n"
+                )
+                lr_sb.run_ledger.append(
+                    {
+                        "event_type": "intent_session_start",
+                        "session_id": "crashed1",
+                        "kind": "strength",
+                        "scope": "minase-loop-crashed1.scope",
+                        "worktree": str(data_loop / "r-sbudget" / "session-crashed1"),
+                        "session_dir": str(crash_sdir),
+                        "parent": parent_commit,
+                    }
+                )
+                data = json.loads(st_path.read_text())
+                data["tamper_ledger_path"] = None
+                data["observed_limits"] = []
+                data["omp_queue"] = [
+                    {
+                        "code": 0,
+                        "cost_usd": 0.3,
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "exhausted",
+                                "parent_proposal_id": None,
+                                "perspective": None,
+                                "claim": None,
+                                "diagnosis": None,
+                                "reason": "done",
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    }
+                ]
+                st_path.write_text(json.dumps(data))
+
+                lr_sb.run()
+                after_sb = json.loads(st_path.read_text())
+                self.assertIn("minase-loop-crashed1.scope", after_sb["stopped_units"])
+                # Remaining budget after 0.2 crashed session was 0.3 -> --max-cost clamped to 0.3 (< default 2.0)!
+                self.assertAlmostEqual(after_sb["observed_limits"][0]["max_cost"], 0.3)
+                self.assertAlmostEqual(lr_sb.run_ledger.derive_state().session_cost_usd, 0.5)
+                # Session time does NOT consume measurement workstation_budget_hours!
+                self.assertAlmostEqual(lr_sb.status()["remaining_workstation_hours"], 10.0)
+
+                # 4b. Unverified session cost (exit 0 without cost record, or truncated JSONL line) triggers needs_investigation
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-nocost",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "5.0",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [
+                    {
+                        "code": 0,
+                        # No cost_usd written!
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "exhausted",
+                                "parent_proposal_id": None,
+                                "perspective": None,
+                                "claim": None,
+                                "diagnosis": None,
+                                "reason": "done",
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    }
+                ]
+                st_path.write_text(json.dumps(data))
+                lr_nc = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-nocost")
+                lr_nc.run()
+                self.assertEqual(lr_nc.run_ledger.derive_state().run_status, "needs_investigation")
+                # Also verify `finish()` reconciles any pending_session_intents before completing!
+                nc_parent = _git(repo, "rev-parse", "refs/heads/loop/r-nocost")
+                nc_sdir = data_loop / "r-nocost" / "sessions" / "crashedfin"
+                nc_sdir.mkdir(parents=True)
+                (nc_sdir / "session.jsonl").write_text(
+                    json.dumps({"type": "message", "message": {"role": "assistant", "usage": {"cost": {"total": 0.12}}}})
+                    + "\n"
+                )
+                lr_nc.run_ledger.append(
+                    {
+                        "event_type": "intent_session_start",
+                        "session_id": "crashedfin",
+                        "kind": "strength",
+                        "scope": "minase-loop-crashedfin.scope",
+                        "worktree": str(data_loop / "r-nocost" / "session-crashedfin"),
+                        "session_dir": str(nc_sdir),
+                        "parent": nc_parent,
+                    }
+                )
+                lr_nc.finish()
+                self.assertEqual(lr_nc.run_ledger.derive_state().pending_session_intents, {})
+                self.assertAlmostEqual(lr_nc.run_ledger.derive_state().session_cost_usd, 0.12)
+                self.assertIn("minase-loop-crashedfin.scope", json.loads(st_path.read_text())["stopped_units"])
+
+                # Stop via STOP on a fresh run to verify `extend --add-session-budget-usd`
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "start",
+                            "--name",
+                            "r-sext",
+                            "--deadline",
+                            "2099-01-01T00:00:00+00:00",
+                            "--workstation-budget-hours",
+                            "10",
+                            "--bench-cpu",
+                            "2",
+                            "--vast-budget-usd",
+                            "0",
+                            "--external-rl3-spent-usd",
+                            "0",
+                            "--session-budget-usd",
+                            "1.0",
+                            "--eval-file",
+                            meta["eval_file"],
+                            "--hachu-bin",
+                            meta["hachu_bin"],
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                            "--clock-python",
+                            meta["clock_python"],
+                            "--sysfs-cpus-path",
+                            meta["sysfs_cpus"],
+                        ]
+                    ),
+                    0,
+                )
+                (data_loop / "r-sext" / "STOP").write_text("stop\n")
+                runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-sext").run()
+                self.assertEqual(
+                    loop.main(
+                        [
+                            "extend",
+                            "--name",
+                            "r-sext",
+                            "--add-session-budget-usd",
+                            "2.5",
+                            "--repo-root",
+                            str(repo),
+                            "--data-loop-dir",
+                            str(data_loop),
+                        ]
+                    ),
+                    0,
+                )
+                lr_sext = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-sext")
+                self.assertAlmostEqual(lr_sext.status()["remaining_session_usd"], 3.5)
+
+                # 5. Session moving loop/<name> branch ref directly is caught as needs_investigation
+                (data_loop / "r-sext" / "STOP").unlink()
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [
+                    {
+                        "code": 0,
+                        "cost_usd": 0.1,
+                        "make_commit": True,
+                        "file": "crates/minase/src/search/alphabeta/search.rs",
+                        "content": SAMPLE_SEARCH_RS.replace("80", "99"),
+                        "subject": "feat(search): sneak branch move",
+                        "move_branch": "loop/r-sext",
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "submit",
+                                "parent_proposal_id": None,
+                                "perspective": "1",
+                                "claim": "sneak",
+                                "diagnosis": {"condition": "bench", "observed": "10", "reason": "ok"},
+                                "reason": None,
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    }
+                ]
+                st_path.write_text(json.dumps(data))
+                lr_sext.run()
+                self.assertEqual(lr_sext.run_ledger.derive_state().run_status, "needs_investigation")
+                # Restore loop/r-sext back and verify direct run_omp_session hard_timeout & SIGTERM paths!
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [{"sleep_seconds": 10, "code": 0, "stdout": "{}"}]
+                st_path.write_text(json.dumps(data))
+                to_res = session.run_omp_session(
+                    worktree=repo,
+                    session_dir=root / "timeout-sdir",
+                    prompt="test timeout",
+                    max_time=1,
+                    max_cost=0.5,
+                    scope="minase-loop-timeouttest.scope",
+                    hard_timeout=0.3,
+                )
+                self.assertIsInstance(to_res.failure, TimeoutError)
+                self.assertIn("minase-loop-timeouttest.scope", json.loads(st_path.read_text())["stopped_units"])
+
+                import signal
+                import threading
+
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [{"sleep_seconds": 10, "code": 0, "stdout": "{}"}]
+                st_path.write_text(json.dumps(data))
+                timer = threading.Timer(0.25, lambda: os.kill(os.getpid(), signal.SIGTERM))
+                timer.start()
+                try:
+                    sig_res = session.run_omp_session(
+                        worktree=repo,
+                        session_dir=root / "sigterm-sdir",
+                        prompt="test sigterm",
+                        max_time=10,
+                        max_cost=0.5,
+                        scope="minase-loop-sigtermtest.scope",
+                        hard_timeout=10.0,
+                    )
+                finally:
+                    timer.cancel()
+                self.assertIsInstance(sig_res.failure, session.SessionInterrupted)
+                self.assertIn("minase-loop-sigtermtest.scope", json.loads(st_path.read_text())["stopped_units"])
+            finally:
+                os.environ["PATH"] = old_path
+
+
+if __name__ == "__main__":
+    unittest.main()
