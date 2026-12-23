@@ -1,0 +1,342 @@
+"""Durable event logs for a single run and shared measurement allocations."""
+
+from dataclasses import dataclass, field
+from hashlib import sha256
+import json
+from math import isfinite
+import os
+from pathlib import Path
+import re
+
+
+class LedgerError(ValueError):
+    pass
+
+
+class LedgerTamperedError(LedgerError):
+    pass
+
+
+class BudgetExceededError(LedgerError):
+    pass
+
+
+@dataclass(frozen=True)
+class Diagnosis:
+    condition: str
+    observed: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class SubmissionVerdict:
+    ok: bool
+    reason: str | None = None
+
+
+@dataclass
+class Proposal:
+    proposal_id: str
+    parent_proposal_id: str | None
+    kind: str
+    perspective: str
+    claim: str
+    diagnosis: Diagnosis
+    baseline_commit: str
+    proposal_commit: str
+    stage: str = "queued"
+    status: str = "pending"
+    match_run_dir: str | None = None
+    verdict: str | None = None
+    reason: str | None = None
+    workstation_seconds: float = 0
+    cost_usd: float = 0
+    stc_seed: int | None = None
+    ltc_seed: int | None = None
+    target_pairs: int | None = None
+    match_seconds: float = 0
+
+
+@dataclass
+class RunState:
+    run_status: str = "ready"
+    status_reason: str | None = None
+    proposals: dict[str, Proposal] = field(default_factory=dict)
+    pending_match_intents: dict = field(default_factory=dict)
+    pending_branch_intents: dict = field(default_factory=dict)
+    pending_vast_intents: dict = field(default_factory=dict)
+    disabled_kinds: set[str] = field(default_factory=set)
+    kind_seconds: dict[str, float] = field(default_factory=dict)
+    measurements_started: set[tuple[str, str]] = field(default_factory=set)
+
+
+class EventLog:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def _bytes(self):
+        try:
+            return self.path.read_bytes()
+        except FileNotFoundError:
+            return b""
+
+    def sha256(self):
+        return sha256(self._bytes()).hexdigest()
+
+    def verify_unchanged(self, digest):
+        if self.sha256() != digest:
+            raise LedgerTamperedError(f"{self.path}: ledger checksum changed")
+
+    @staticmethod
+    def _event(event):
+        if not isinstance(event, dict) or not isinstance(event.get("event_type"), str):
+            raise LedgerError("ledger event requires event_type")
+        return event
+
+    def read_events(self):
+        try:
+            data = self._bytes()
+            if data and not data.endswith(b"\n"):
+                raise LedgerError("incomplete final ledger entry")
+            return [self._event(json.loads(line)) for line in data.splitlines()]
+        except (OSError, ValueError) as error:
+            raise LedgerError(f"{self.path}: {error}") from error
+
+    def append(self, event):
+        try:
+            line = json.dumps(self._event(event), ensure_ascii=False, allow_nan=False) + "\n"
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as target:
+                target.write(line)
+                target.flush()
+                os.fsync(target.fileno())
+        except (OSError, ValueError, TypeError) as error:
+            raise LedgerError(f"{self.path}: {error}") from error
+
+
+class RunLedger(EventLog):
+    def next_proposal_id(self):
+        proposals = self.derive_state().proposals
+        return f"p{max((int(key[1:]) for key in proposals), default=0) + 1:04d}"
+
+    def derive_state(self):
+        state = RunState()
+        streaks = {}
+        try:
+            for row in self.read_events():
+                event = row.copy()
+                kind = event.pop("event_type")
+                if kind == "proposal_registered":
+                    event["diagnosis"] = Diagnosis(**event["diagnosis"])
+                    proposal = Proposal(**event)
+                    if not re.fullmatch(r"p[0-9]+", proposal.proposal_id) or proposal.proposal_id in state.proposals:
+                        raise LedgerError("invalid or duplicate proposal ID")
+                    state.proposals[proposal.proposal_id] = proposal
+                elif kind == "proposal_updated":
+                    pid = event.pop("proposal_id")
+                    for key, value in event.items():
+                        if key not in ("stage", "status", "match_run_dir", "verdict", "reason",
+                                       "target_pairs", "match_seconds"):
+                            raise LedgerError(f"invalid proposal update: {key}")
+                        setattr(state.proposals[pid], key, value)
+                elif kind == "run_status":
+                    state.run_status = event["status"]
+                    state.status_reason = event.get("reason")
+                elif kind == "intent_match_start":
+                    pid, stage = event["proposal_id"], event["stage"]
+                    if stage not in ("stc", "ltc"):
+                        raise LedgerError(f"invalid stage: {stage}")
+                    proposal = state.proposals[pid]
+                    proposal.stage = stage
+                    proposal.match_run_dir = event["match_run_dir"]
+                    setattr(proposal, f"{stage}_seed", event["seed"])
+                    state.pending_match_intents[pid] = event
+                elif kind == "match_started":
+                    pid = event["proposal_id"]
+                    state.measurements_started.add((pid, event["stage"]))
+                    state.pending_match_intents.pop(pid, None)
+                elif kind == "intent_branch_advance":
+                    state.pending_branch_intents[event["proposal_id"]] = event
+                elif kind == "branch_advanced":
+                    pid = event["proposal_id"]
+                    state.proposals[pid].status = "adopted"
+                    state.pending_branch_intents.pop(pid, None)
+                elif kind == "intent_vast_create":
+                    state.pending_vast_intents[event["reservation_id"]] = event
+                elif kind == "vast_reconciled":
+                    state.pending_vast_intents.pop(event["reservation_id"], None)
+                elif kind == "session_finished":
+                    name = event["kind"]
+                    streaks[name] = streaks.get(name, 0) + 1 if event["outcome"] == "failed" else 0
+                    if streaks[name] >= 2:
+                        state.disabled_kinds.add(name)
+                elif kind == "match_time_recorded":
+                    proposal = state.proposals[event["proposal_id"]]
+                    if event["stage"] != proposal.stage:
+                        raise LedgerError("measurement time does not match proposal stage")
+                    cumulative = _amount(event["cumulative_seconds"])
+                    delta = _amount(cumulative - proposal.match_seconds)
+                    proposal.match_seconds = cumulative
+                    proposal.workstation_seconds += delta
+                    state.kind_seconds[proposal.kind] = state.kind_seconds.get(proposal.kind, 0) + delta
+                elif kind == "kind_time_recorded":
+                    name = event["kind"]
+                    seconds = _amount(event["workstation_seconds"])
+                    state.kind_seconds[name] = state.kind_seconds.get(name, 0) + seconds
+                else:
+                    raise LedgerError(f"unknown run event: {kind}")
+        except (KeyError, TypeError, ValueError) as error:
+            raise LedgerError(f"{self.path}: {error}") from error
+        return state
+
+
+def _amount(value):
+    if type(value) not in (int, float) or not isfinite(value) or value < 0:
+        raise LedgerError(f"invalid nonnegative amount: {value!r}")
+    return value
+
+
+class SharedLedger(EventLog):
+    def allocate_seed(self, run_name, measurement_id, *, span=1_000_000, initial_base=1_000_000):
+        if type(span) is not int or span <= 0 or type(initial_base) is not int or initial_base <= 0:
+            raise LedgerError("seed span and initial base must be positive integers")
+        seed = initial_base
+        for event in self.read_events():
+            if event["event_type"] != "seed_allocated":
+                continue
+            if (event["run_name"], event["measurement_id"]) == (run_name, measurement_id):
+                return event["seed"]
+            seed = max(seed, event["seed"] + event["span"])
+        if seed + span > 2 ** 64:
+            raise LedgerError("seed interval exceeds u64")
+        self.append(dict(event_type="seed_allocated", run_name=run_name, measurement_id=measurement_id,
+                         seed=seed, span=span))
+        return seed
+
+    @staticmethod
+    def normalize_parent(parent, run_name):
+        if parent and run_name and re.fullmatch(r"p[0-9]+", parent):
+            return f"{run_name}:{parent}"
+        return parent
+
+    def check_submission_allowed(self, *, patch_id, parent_proposal_id, diagnosis,
+                                 run_name=None, registered_parents=None):
+        started, outcomes = {}, {}
+        for event in self.read_events():
+            if event["event_type"] not in ("measurement_started", "proposal_outcome"):
+                continue
+            key = f'{event["run_name"]}:{event["proposal_id"]}'
+            if event["event_type"] == "measurement_started":
+                if event["patch_id"] == patch_id:
+                    return SubmissionVerdict(False, "patch already measured")
+                started[key] = event
+            elif event["stage"] == "stc":
+                outcomes[key] = event["outcome"]
+        if parent_proposal_id is None:
+            return SubmissionVerdict(True)
+        parents = dict(registered_parents or {})
+        parents.update({
+            key: self.normalize_parent(event["parent_proposal_id"], event["run_name"])
+            for key, event in started.items()
+        })
+
+        def root(proposal_id):
+            seen = set()
+            while parents.get(proposal_id) is not None:
+                if proposal_id in seen:
+                    raise LedgerError("cycle in proposal lineage")
+                seen.add(proposal_id)
+                proposal_id = parents[proposal_id]
+            return proposal_id
+
+        parent = self.normalize_parent(parent_proposal_id, run_name)
+        if parent not in parents:
+            return SubmissionVerdict(False, "unknown parent proposal")
+        ancestor = root(parent)
+        lineage = {key for key in started if root(key) == ancestor}
+        if any(started[key]["stage"] == "ltc" or outcomes.get(key) != "H0" for key in lineage):
+            return SubmissionVerdict(False, "lineage must have been rejected in STC")
+        if lineage and (
+            not diagnosis or not diagnosis.condition.strip() or not diagnosis.reason.strip()
+            or not re.search(r"\d", diagnosis.observed)
+        ):
+            return SubmissionVerdict(False, "resubmission requires a numerical diagnosis")
+        if len(lineage) >= 3:
+            return SubmissionVerdict(False, "lineage has exhausted its two resubmissions")
+        return SubmissionVerdict(True)
+
+    def record_measurement_started(self, *, run_name, proposal_id, parent_proposal_id, patch_id, stage):
+        event = dict(event_type="measurement_started", run_name=run_name, proposal_id=proposal_id,
+                     parent_proposal_id=self.normalize_parent(parent_proposal_id, run_name),
+                     patch_id=patch_id, stage=stage)
+        rows = [row for row in self.read_events() if row["event_type"] == "measurement_started"]
+        for row in rows:
+            if (row["run_name"], row["proposal_id"]) == (run_name, proposal_id):
+                if row["stage"] == stage:
+                    row["parent_proposal_id"] = self.normalize_parent(row["parent_proposal_id"], run_name)
+                    if row != event:
+                        raise LedgerError("conflicting measurement start")
+                    return
+            elif row["patch_id"] == patch_id:
+                raise LedgerError("patch already measured")
+        self.append(event)
+
+    def record_proposal_outcome(self, *, run_name, proposal_id, stage, outcome, is_overall_audit=False):
+        event = dict(event_type="proposal_outcome", run_name=run_name, proposal_id=proposal_id,
+                     stage=stage, outcome=outcome, is_overall_audit=is_overall_audit)
+        if event not in self.read_events():
+            self.append(event)
+        return self.consecutive_ltc_h0()
+
+    def consecutive_ltc_h0(self, *, before=None):
+        streak = 0
+        for event in self.read_events():
+            if event["event_type"] == "proposal_outcome" and event["stage"] == "ltc" and not event["is_overall_audit"]:
+                if (event["run_name"], event["proposal_id"]) == before:
+                    break
+                streak = streak + 1 if event["outcome"] == "H0" else 0
+        return streak
+
+    def _reservations(self):
+        reservations = {}
+        for event in self.read_events():
+            if event["event_type"] == "vast_reserved":
+                reservations[event["reservation_id"]] = (event["run_name"], event["amount_usd"], None)
+            elif event["event_type"] == "vast_settled":
+                key = event["reservation_id"]
+                owner, amount, _ = reservations[key]
+                reservations[key] = (owner, amount, event["actual_cost_usd"])
+        return reservations
+
+    def available_vast_budget(self, *, run_name, run_budget_usd, external_rl3_spent_usd):
+        shared = 100 - _amount(external_rl3_spent_usd)
+        run = _amount(run_budget_usd)
+        for owner, amount, actual in self._reservations().values():
+            charge = amount if actual is None else actual
+            shared -= charge
+            if owner == run_name:
+                run -= charge
+        return max(0, min(shared, run))
+
+    def reserve_vast_budget(self, *, reservation_id, run_name, amount_usd, run_budget_usd, external_rl3_spent_usd):
+        amount = _amount(amount_usd)
+        previous = self._reservations().get(reservation_id)
+        if previous is not None:
+            if previous[:2] != (run_name, amount):
+                raise LedgerError("conflicting budget reservation")
+            return
+        if amount > self.available_vast_budget(run_name=run_name, run_budget_usd=run_budget_usd,
+                                               external_rl3_spent_usd=external_rl3_spent_usd):
+            raise BudgetExceededError("vast budget exceeded")
+        self.append(dict(event_type="vast_reserved", reservation_id=reservation_id, run_name=run_name, amount_usd=amount))
+
+    def settle_vast_budget(self, *, reservation_id, run_name, actual_cost_usd):
+        actual = _amount(actual_cost_usd)
+        previous = self._reservations().get(reservation_id)
+        if previous is None or previous[0] != run_name:
+            raise LedgerError("unknown budget reservation")
+        if previous[2] is not None:
+            if actual != previous[2]:
+                raise LedgerError("conflicting budget settlement")
+            return
+        self.append(dict(event_type="vast_settled", reservation_id=reservation_id, run_name=run_name, actual_cost_usd=actual))

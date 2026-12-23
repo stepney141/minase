@@ -1,0 +1,702 @@
+"""Execute the improvement loop and reconcile durable operation intents."""
+
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import datetime, timezone
+import fcntl
+from hashlib import file_digest
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+if __package__:
+    from . import guards, kinds, ledger, match_exec
+else:
+    import guards
+    import kinds
+    import ledger
+    import match_exec
+
+
+class MatchInterrupted(KeyboardInterrupt):
+    pass
+
+
+class LoopLockError(RuntimeError):
+    pass
+
+
+@contextmanager
+def acquire_loop_lock(data_loop_dir):
+    data_loop_dir.mkdir(parents=True, exist_ok=True)
+    with (data_loop_dir / ".loop.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise LoopLockError("another loop holds the measurement lock") from error
+        yield
+
+
+def validate_performance_cpu(cpu, *, sysfs_cpus_path=Path("/sys/devices/cpu_core/cpus")):
+    text = sysfs_cpus_path.read_text().strip()
+    if not re.fullmatch(r"\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*", text):
+        raise ValueError(f"invalid CPU list: {text!r}")
+    ranges = []
+    for item in text.split(","):
+        lo, _, hi = item.partition("-")
+        bounds = int(lo), int(hi or lo)
+        if bounds[0] > bounds[1]:
+            raise ValueError(f"invalid CPU range: {item}")
+        ranges.append(bounds)
+    if not any(lo <= cpu <= hi for lo, hi in ranges):
+        raise ValueError(f"CPU {cpu} is outside the performance core list")
+
+
+def _run(cwd, *args, check=True, env=None):
+    return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True, env=env)
+
+
+def _preflight_error(error):
+    return f"preflight failed: {error}: {(error.stderr or '').strip()}"
+
+
+def _git(repo, *args):
+    return _run(repo, "git", *args).stdout.rstrip("\n")
+
+
+def _sha256(path):
+    with path.open("rb") as source:
+        return file_digest(source, "sha256").hexdigest()
+
+
+def _deadline(value):
+    date = datetime.fromisoformat(value)
+    if date.tzinfo is None:
+        raise ValueError("deadline requires a UTC offset")
+    return date
+
+
+def _name(value):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", value):
+        raise ValueError(f"invalid loop name: {value}")
+    return value
+
+
+@contextmanager
+def _worktree(repo, path, commit):
+    registered = _git(repo, "worktree", "list", "--porcelain", "-z").split("\0")
+    if f"worktree {path}" in registered:
+        _git(repo, "worktree", "remove", "--force", str(path))
+    elif path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif path.exists() or path.is_symlink():
+        path.unlink()
+    _git(repo, "worktree", "add", "--detach", str(path), commit)
+    try:
+        yield path
+    finally:
+        _git(repo, "worktree", "remove", "--force", str(path))
+
+
+class LoopRunner:
+    def __init__(self, repo_root, data_loop_dir, name, config):
+        self.repo_root = Path(repo_root).resolve()
+        self.data_loop_dir = Path(data_loop_dir).resolve()
+        self.name = _name(name)
+        self.directory = self.data_loop_dir / name
+        self.branch = f"loop/{name}"
+        self.config = config
+        self.run_ledger = ledger.RunLedger(self.directory / "ledger.jsonl")
+        self.shared_ledger = ledger.SharedLedger(self.data_loop_dir / "shared-ledger.jsonl")
+        self.kind_defs = {kind.name: kind for kind in kinds.load_kinds_dir(self.directory / "kinds")}
+
+    @classmethod
+    def load(cls, *, repo_root, data_loop_dir, name):
+        path = Path(data_loop_dir) / _name(name) / "config.json"
+        return cls(repo_root, data_loop_dir, name, json.loads(path.read_text()))
+
+    @classmethod
+    def start(cls, *, repo_root, data_loop_dir, config):
+        repo_root, data_loop_dir = repo_root.resolve(), data_loop_dir.resolve()
+        name = _name(config["name"])
+        _deadline(config["deadline"])
+        for key in ("workstation_budget_hours", "vast_budget_usd", "external_rl3_spent_usd", "session_budget_usd"):
+            ledger._amount(config[key])
+        if config["vast_budget_usd"] > 0 and not config["notify_cmd"]:
+            raise ValueError("--notify-cmd is required with a positive vast budget")
+        for command in ("git", "cargo", "cargo-nextest", "compute", "omp", "lscpu", "ps", config["hachu_bin"], config["clock_python"]):
+            if not shutil.which(command):
+                raise ValueError(f"required executable not found: {command}")
+        if config["notify_cmd"] and not shutil.which(shlex.split(config["notify_cmd"])[0]):
+            raise ValueError("notification command not found")
+        validate_performance_cpu(config["bench_cpu"], sysfs_cpus_path=Path(config["sysfs_cpus_path"]))
+        source = repo_root / "scripts/loop"
+        definitions = kinds.load_kinds_dir(source / "kinds")
+        if config["kind_limits"].keys() - {kind.name for kind in definitions}:
+            raise ValueError("unknown kind in --kind-limit")
+        config["eval_sha256"] = _sha256(Path(config["eval_file"]))
+        with acquire_loop_lock(data_loop_dir):
+            cls._check_cargo(repo_root)
+            commit = _git(repo_root, "rev-parse", "--verify", "master^{commit}")
+            directory = data_loop_dir / name
+            directory.mkdir()
+            try:
+                shutil.copytree(source / "kinds", directory / "kinds")
+                if (source / "perspectives.md").exists():
+                    shutil.copy2(source / "perspectives.md", directory)
+                with _worktree(repo_root, directory / "start-source", commit) as checkout:
+                    shutil.copytree(checkout / "scripts/bench", directory / "bench")
+                    target = directory / "build"
+                    _run(checkout, "compute", "cargo", "build", "--release", "--bin", "minase",
+                         "--target-dir", str(target))
+                binary = directory / "bin/minase"
+                binary.parent.mkdir()
+                shutil.move(target / "release/minase", binary)
+                shutil.rmtree(target)
+                options = subprocess.run(
+                    [str(binary), "--protocol", "usi"], cwd=repo_root,
+                    input="usi\nquit\n", text=True, capture_output=True, check=True, timeout=10,
+                ).stdout
+                for option, key in (("Threads", "engine_threads"), ("USI_Hash", "hash_mb")):
+                    defaults = re.findall(
+                        rf"^option name {option} type spin default ([0-9]+)(?=\s|$)",
+                        options, re.MULTILINE,
+                    )
+                    if len(defaults) != 1 or int(defaults[0]) <= 0:
+                        raise ValueError(f"invalid USI default for {option}")
+                    config[key] = int(defaults[0])
+                subprocess.run(
+                    [config["hachu_bin"]], cwd=repo_root, input="xboard\nquit\n",
+                    text=True, capture_output=True, check=True, timeout=10,
+                )
+                config["minase_sha256"] = _sha256(binary)
+                config["start_commit"] = commit
+                (directory / "config.json").write_text(json.dumps(config) + "\n")
+                _git(repo_root, "branch", f"loop/{name}", commit)
+            except BaseException:
+                shutil.rmtree(directory)
+                raise
+        return cls(repo_root, data_loop_dir, name, config)
+
+    @staticmethod
+    def _check_cargo(repo_root):
+        if _git(repo_root, "status", "--porcelain", "--untracked-files=all", "--", ".cargo/"):
+            raise ValueError(".cargo/ contains uncommitted changes")
+
+    def _event(self, event_type, **fields):
+        self.run_ledger.append(dict(event_type=event_type, **fields))
+
+    def _status(self, status, **fields):
+        self._event("run_status", status=status, **fields)
+
+    def _update(self, proposal, **fields):
+        self._event("proposal_updated", proposal_id=proposal.proposal_id, **fields)
+
+    def enqueue_prepared_proposal(self, *, kind, proposal_commit, perspective, claim, diagnosis,
+                                  parent_proposal_id=None):
+        if kind not in self.kind_defs:
+            raise ValueError(f"unknown kind: {kind}")
+        pid = self.run_ledger.next_proposal_id()
+        baseline = _git(self.repo_root, "rev-parse", f"refs/heads/{self.branch}")
+        commit = _git(self.repo_root, "rev-parse", "--verify", proposal_commit + "^{commit}")
+        self._event("proposal_registered", proposal_id=pid, kind=kind, proposal_commit=commit,
+                    baseline_commit=baseline, perspective=perspective, claim=claim,
+                    diagnosis=asdict(diagnosis),
+                    parent_proposal_id=self.shared_ledger.normalize_parent(parent_proposal_id, self.name))
+        return pid
+
+    def reconcile_startup(self):
+        state = self.run_ledger.derive_state()
+        ref = f"refs/heads/{self.branch}"
+        for pid, event in state.pending_branch_intents.items():
+            proposal = state.proposals[pid]
+            target = event["target_commit"]
+            if event["branch"] != self.branch or target != proposal.proposal_commit:
+                raise ledger.LedgerError("branch advance does not match the proposal")
+            current = _git(self.repo_root, "rev-parse", ref)
+            if current != target:
+                _git(self.repo_root, "update-ref", ref, target, proposal.baseline_commit)
+            self._event("branch_advanced", proposal_id=pid)
+        for pid, event in state.pending_match_intents.items():
+            path = self._match_path(pid, event["stage"])
+            if path != Path(event["match_run_dir"]):
+                raise ledger.LedgerError("match intent path does not match its proposal")
+            seed = self.shared_ledger.allocate_seed(self.name, f'{pid}-{event["stage"]}')
+            if seed != event["seed"]:
+                raise ledger.LedgerError("match intent seed does not match its allocation")
+        # Phase 1 has no provider capable of confirming that a rental was created.
+        if state.pending_vast_intents and state.run_status != "needs_investigation":
+            self._status("needs_investigation", reason="unresolved vast creation intent")
+
+    def _match_path(self, pid, stage):
+        return self.directory / "matches" / f"{pid}-{stage}"
+
+    def _check_proposal(self, proposal, definition):
+        diff = guards.inspect_proposal_commit(self.repo_root, proposal.baseline_commit, proposal.proposal_commit)
+        if not diff.ok:
+            return diff, diff.reason
+        for verdict in (
+            guards.check_commit_subject(diff.subject, definition.commit_types),
+            guards.check_allowed_paths(diff.touched_paths, definition.allowed_paths, definition.excluded_paths),
+            guards.check_added_lines_content(line for change in diff.files.values() for line in change.added_lines),
+        ):
+            if not verdict.ok:
+                return diff, verdict.reason
+        for change in diff.files.values():
+            if change.path in definition.forbid_time_params_in or change.old_path in definition.forbid_time_params_in:
+                verdict = guards.check_time_params_untouched(change.old_text, change.new_text, change.added_lines)
+                if not verdict.ok:
+                    return diff, verdict.reason
+        return diff, None
+
+    def _preflight(self, checkout, *, merge):
+        cargo = ("compute", "cargo")
+        if not merge:
+            commands = [
+                (*cargo, "fmt", "--all", "--check"),
+                ("compute", self.config["clock_python"], "scripts/ci/check_clock_exceptions.py"),
+                (*cargo, "nextest", "run", "--workspace"),
+                ("compute", "scripts/ci/run_feature_only_tests.sh"),
+            ]
+        else:
+            configurations = [
+                ("-p", "minase-core"), ("-p", "minase"),
+                ("-p", "minase", "--lib", "--no-default-features"),
+                ("-p", "minase", "--lib", "--no-default-features", "--features", "embedded-pst-search"),
+                ("-p", "minase", "--features", "embedded-pst-search,search-stats"),
+            ]
+            commands = [(*cargo, "doc", "--no-deps", *flags) for flags in configurations]
+            commands += [
+                (*cargo, "test", "--workspace", "--doc"),
+                (*cargo, "test", "--doc", "-p", "minase", "--no-default-features"),
+                (*cargo, "test", "--doc", "-p", "minase", "--no-default-features",
+                 "--features", "embedded-pst-search"),
+                (*cargo, "test", "--doc", "-p", "minase", "--features", "embedded-pst-search,search-stats"),
+            ]
+            commands += [("compute", "scripts/ci/check_msrv.sh", package) for package in ("minase-core", "minase")]
+            commands += [(sys.executable, f"scripts/ci/{name}.py")
+                         for name in ("check_workflow_tests", "check_engine_launches", "check_cfg_test")]
+        for command in commands:
+            env = {**os.environ, "RUSTDOCFLAGS": "-D warnings"} if command[:3] == (*cargo, "doc") else None
+            _run(checkout, *command, env=env)
+
+    def _external_measurement(self):
+        entries = []
+        for row in _run(self.repo_root, "ps", "-eo", "pid=,args=").stdout.splitlines():
+            pid, command = row.strip().split(maxsplit=1)
+            entries.append((int(pid), command))
+        return match_exec.has_external_measurement_running(entries, own_pids={os.getpid()}, own_run_dir=None)
+
+    def _concurrency(self):
+        text = _run(self.repo_root, "lscpu", "-p=SOCKET,CORE").stdout
+        cores = {line for line in text.splitlines() if line and not line.startswith("#")}
+        return match_exec.compute_loop_concurrency(physical_cores=len(cores))
+
+    def _manifest_verdict(self, manifest, proposal):
+        return guards.check_manifest_resources(
+            manifest, expected_threads=self.config["engine_threads"],
+            expected_hash_mb=self.config["hash_mb"],
+            expected_eval_sha256=_sha256(Path(self.config["eval_file"])),
+            expected_candidate_commit=proposal.proposal_commit,
+            expected_baseline_commit=proposal.baseline_commit,
+        )
+
+    def _remaining_seconds(self, state):
+        return self.config["workstation_budget_hours"] * 3600 - sum(state.kind_seconds.values())
+
+    def _must_stop(self, remaining_seconds):
+        return (self.directory / "STOP").exists() or self._expired() or remaining_seconds <= 0
+
+    def _execute_match(self, args, path, proposal):
+        manifest_checked = False
+        checked_pairs = set()
+        error = None
+        manifest_path = path / "manifest.json"
+        remaining = self._remaining_seconds(self.run_ledger.derive_state())
+        started = time.monotonic()
+        terminated = False
+
+        def request_stop(_signum, _frame):
+            nonlocal terminated
+            terminated = True
+
+        previous = signal.signal(signal.SIGTERM, request_stop)
+        try:
+            with subprocess.Popen(args, cwd=self.repo_root, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, start_new_session=True) as process:
+                def signal_group(sig):
+                    if process.returncode is not None:
+                        return
+                    try:
+                        os.killpg(process.pid, sig)
+                    except ProcessLookupError:
+                        pass
+
+                stopping = False
+                try:
+                    while True:
+                        try:
+                            stdout, stderr = process.communicate(timeout=0.2)
+                            break
+                        except subprocess.TimeoutExpired:
+                            pass
+                        pair_fault = False
+                        try:
+                            if not manifest_checked and manifest_path.exists():
+                                verdict = self._manifest_verdict(
+                                    json.loads(manifest_path.read_text()), proposal,
+                                )
+                                error = None if verdict.ok else verdict
+                                manifest_checked = True
+                            for record in (path / "pairs").glob("*.json"):
+                                if record not in checked_pairs:
+                                    pair = json.loads(record.read_text())
+                                    pair_fault |= any(match_exec.game_failures(game) for game in pair["games"])
+                                    checked_pairs.add(record)
+                        except (KeyError, TypeError, ValueError, OSError) as failure:
+                            error = guards.Verdict(False, f"invalid match records: {failure}")
+                        if (terminated or error or pair_fault
+                                or self._must_stop(remaining - (time.monotonic() - started))):
+                            stopping = True
+                            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+                                signal_group(sig)
+                                try:
+                                    stdout, stderr = process.communicate(timeout=2)
+                                    break
+                                except subprocess.TimeoutExpired:
+                                    continue
+                            else:
+                                stdout, stderr = process.communicate()
+                            break
+                finally:
+                    signal_group(signal.SIGKILL)
+                    process.wait()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        if terminated:
+            raise MatchInterrupted
+        if error:
+            return stdout, error
+        if stopping or process.returncode in (0, 130, -signal.SIGINT):
+            return stdout, None
+        return stdout, guards.Verdict(False, f"match exited with code {process.returncode}: {stderr.strip()}")
+
+    def _investigate(self, proposal, reason):
+        self._update(proposal, status="needs_investigation", reason=reason)
+        self._status("needs_investigation", reason=reason)
+
+    def _measurement_error(self, proposal, verdict):
+        reason = verdict.reason
+        if verdict.side == "candidate":
+            self._update(proposal, status="rejected", reason=reason)
+        else:
+            self._investigate(proposal, reason)
+
+    def _expired(self):
+        return datetime.now(timezone.utc) >= _deadline(self.config["deadline"])
+
+    def _measure(self, proposal, definition, diff):
+        state = self.run_ledger.derive_state()
+        if self._must_stop(self._remaining_seconds(state)):
+            self._status("interrupted")
+            return
+        pid = proposal.proposal_id
+        stage = "stc" if proposal.stage == "queued" else proposal.stage
+        key = pid, stage
+        path = self._match_path(pid, stage)
+        settings = definition.settings
+        target = proposal.target_pairs or settings["stc_max_pairs" if stage == "stc" else "ltc_initial_max_pairs"]
+        seed = getattr(proposal, f"{stage}_seed")
+        if seed is None:
+            seed = self.shared_ledger.allocate_seed(self.name, f"{pid}-{stage}")
+            self._event("intent_match_start", proposal_id=pid, stage=stage, match_run_dir=str(path), seed=seed)
+        first = not (state.measurements_started - {key})
+        self.shared_ledger.record_measurement_started(
+            run_name=self.name, proposal_id=pid, parent_proposal_id=proposal.parent_proposal_id,
+            patch_id=diff.patch_id, stage=stage,
+        )
+        if key not in state.measurements_started:
+            self._event("match_started", proposal_id=pid, stage=stage)
+        binary = self.directory / "bin/minase"
+        args = ["compute", str(binary), "match", "run"]
+        if (path / "manifest.json").exists():
+            try:
+                manifest = json.loads((path / "manifest.json").read_text())
+                if manifest["seed"] != seed:
+                    raise ValueError("saved match seed does not match the allocation")
+                verdict = self._manifest_verdict(manifest, proposal)
+                invocations = json.loads((path / "invocations.json").read_text())
+                if not isinstance(invocations, list):
+                    raise ValueError("invalid match invocations")
+            except (KeyError, TypeError, ValueError, OSError) as failure:
+                self._investigate(proposal, f"invalid saved match records: {failure}")
+                return
+            if not verdict.ok:
+                self._measurement_error(proposal, verdict)
+                return
+            args += ["--resume", str(path)]
+            if invocations and target > invocations[-1]["target_pairs"]:
+                args += ["--target-pairs", str(target)]
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            time_control = "10000+100" if stage == "stc" else "60000+200"
+            option = f'EvalFile={self.config["eval_file"]}'
+            args += ["--run-dir", str(path), "--seed", str(seed),
+                     "--candidate", f"commit:{proposal.proposal_commit}",
+                     "--baseline", f"commit:{proposal.baseline_commit}",
+                     "--candidate-option", option, "--baseline-option", option,
+                     "--rules", "JCSA", "--concurrency", str(self._concurrency()),
+                     "--each", f"time={time_control}", "gsprt", "--max-pairs", str(target)]
+        command_line = shlex.join(args)
+        commands_path = path.parent / f"{path.name}.commands"
+        with commands_path.open("a") as commands:
+            commands.write(command_line + "\n")
+            commands.flush()
+            os.fsync(commands.fileno())
+        stdout, error = self._execute_match(args, path, proposal)
+        if error:
+            self._measurement_error(proposal, error)
+            return
+        try:
+            summary = match_exec.parse_gsprt_stdout(stdout)
+            if not (path / "summary.json").exists() and summary is None:
+                self._status("interrupted")
+                return
+            records = match_exec.inspect_match_records(
+                path, integrated_pairs=summary.pairs if summary is not None else None,
+            )
+        except ValueError as failure:
+            self._investigate(proposal, str(failure))
+            return
+        verdict = self._manifest_verdict(records.manifest, proposal)
+        if not verdict.ok:
+            self._measurement_error(proposal, verdict)
+            return
+        self._event("match_time_recorded", proposal_id=pid, stage=stage,
+                    cumulative_seconds=records.active_wall_time_seconds)
+        if summary is not None and (
+            summary.seed != seed
+            or summary.pentanomial != records.integrated_pentanomial
+            or summary.discarded_pairs != records.integrated_discarded_pairs
+            or summary.failures != records.integrated_failures
+        ):
+            self._investigate(proposal, "match stdout does not agree with saved records")
+            return
+        ratios = guards.check_post_match_resource_ratios(records.games, max_ratio=settings["max_resource_ratio"])
+        ltc_h0_before = self.shared_ledger.consecutive_ltc_h0(before=(self.name, pid))
+        decision = match_exec.decide_staged_gate(
+            stage=stage, summary=summary, is_first_match_in_run=first,
+            candidate_faults=records.candidate_failures.total, baseline_faults=records.baseline_failures.total,
+            resource_ratio_exceeded=not ratios.ok or ratios.exceeded,
+            modifies_existing_tests=guards.detect_existing_test_modification(diff.files),
+            consecutive_ltc_h0_before=ltc_h0_before,
+            stc_max_pairs=settings["stc_max_pairs"], current_target_pairs=target,
+            ltc_extend_step_pairs=settings["ltc_extend_step_pairs"],
+        )
+        action = decision.action
+        if summary is not None:
+            destination = self.directory / "measurements"
+            destination.mkdir(exist_ok=True)
+            (destination / f"{pid}-{stage}.md").write_text(match_exec.render_measurement_markdown(
+                title=f"{pid} {stage.upper()}", purpose=proposal.claim, command_line=commands_path.read_text().rstrip("\n"),
+                gsprt=summary, inspection=records, conclusion=action.value,
+            ))
+        if action == match_exec.GateAction.NEEDS_INVESTIGATION:
+            if (stage == "ltc" and summary is not None and summary.decision == "H0"
+                    and not (records.candidate_failures.total or records.baseline_failures.total)
+                    and ltc_h0_before >= 2):
+                self.shared_ledger.record_proposal_outcome(run_name=self.name, proposal_id=pid,
+                                                           stage=stage, outcome="H0")
+                reason = "three consecutive LTC H0 results"
+                self._update(proposal, status="rejected", reason=reason)
+                self._status("needs_investigation", reason=reason)
+            else:
+                self._investigate(proposal, "engine failure in first match or on baseline side")
+            return
+        if action == match_exec.GateAction.RESUME_SAME_DIR:
+            self._status("interrupted")
+        elif action == match_exec.GateAction.EXTEND_LTC_PAIRS:
+            if decision.next_target_pairs > 1_000_000:
+                self._investigate(proposal, "LTC extension exceeds the allocated seed interval")
+                return
+            self._update(proposal, target_pairs=decision.next_target_pairs)
+        elif action == match_exec.GateAction.ADVANCE_TO_LTC:
+            self._update(proposal, stage="ltc", target_pairs=None, match_seconds=0)
+        else:
+            if summary is not None and not (records.candidate_failures.total or records.baseline_failures.total):
+                outcome = "H0" if stage == "stc" and action == match_exec.GateAction.REJECT else summary.decision
+                self.shared_ledger.record_proposal_outcome(run_name=self.name, proposal_id=pid,
+                                                           stage=stage, outcome=outcome)
+            if action == match_exec.GateAction.ADOPT:
+                with _worktree(self.repo_root, self.directory / f"{pid}-checks", proposal.proposal_commit) as checkout:
+                    try:
+                        self._preflight(checkout, merge=True)
+                    except subprocess.CalledProcessError as failure:
+                        self._update(proposal, status="rejected", reason=_preflight_error(failure))
+                        return
+                self._event("intent_branch_advance", proposal_id=pid, branch=self.branch,
+                            target_commit=proposal.proposal_commit)
+                self.reconcile_startup()
+            else:
+                status = {
+                    match_exec.GateAction.REJECT: "rejected",
+                    match_exec.GateAction.HOLD_FOR_USER: "held",
+                }[action]
+                self._update(proposal, status=status, reason=action.value)
+
+    def run(self, *, max_proposals=None, session_runner=None):
+        with acquire_loop_lock(self.data_loop_dir):
+            try:
+                self.reconcile_startup()
+                completed = 0
+                while max_proposals is None or completed < max_proposals:
+                    state = self.run_ledger.derive_state()
+                    if state.run_status in ("needs_investigation", "completed"):
+                        return
+                    undecided = any(item.status == "pending" for item in state.proposals.values())
+                    if (self.directory / "STOP").exists():
+                        self._status("interrupted")
+                        return
+                    if self._expired() or sum(state.kind_seconds.values()) >= self.config["workstation_budget_hours"] * 3600:
+                        self._status("interrupted" if undecided else "completed")
+                        return
+                    proposal = next((item for item in state.proposals.values() if item.status == "pending"), None)
+                    if proposal is None:
+                        submitted = False
+                        if session_runner is not None and not undecided:
+                            for kind in self.kind_defs:
+                                limit = self.config["kind_limits"].get(kind)
+                                if kind in state.disabled_kinds or (
+                                    limit is not None and state.kind_seconds.get(kind, 0) >= limit * 3600
+                                ):
+                                    continue
+                                digest = self.run_ledger.sha256()
+                                submission = session_runner(self, kind)
+                                self.run_ledger.verify_unchanged(digest)
+                                if submission is not None:
+                                    self.enqueue_prepared_proposal(kind=kind, **submission)
+                                    submitted = True
+                                    break
+                        if submitted:
+                            continue
+                        self._status("interrupted" if undecided else "ready")
+                        return
+                    if self._external_measurement():
+                        if state.run_status != "waiting_for_machine":
+                            self._status("waiting_for_machine")
+                        time.sleep(1)
+                        continue
+                    try:
+                        self._check_cargo(self.repo_root)
+                    except ValueError as failure:
+                        self._status("needs_investigation", reason=str(failure))
+                        return
+                    if _sha256(Path(self.config["eval_file"])) != self.config["eval_sha256"]:
+                        self._status("needs_investigation", reason="EvalFile SHA-256 mismatch")
+                        return
+                    binary = self.directory / "bin/minase"
+                    if not binary.is_file() or _sha256(binary) != self.config["minase_sha256"]:
+                        self._status("needs_investigation", reason="pinned minase SHA-256 mismatch")
+                        return
+                    self._status("running")
+                    definition = self.kind_defs[proposal.kind]
+                    diff, reason = self._check_proposal(proposal, definition)
+                    if reason is None and proposal.stage == "queued":
+                        verdict = self.shared_ledger.check_submission_allowed(
+                            patch_id=diff.patch_id, parent_proposal_id=proposal.parent_proposal_id,
+                            diagnosis=proposal.diagnosis, run_name=self.name,
+                            registered_parents={
+                                f"{self.name}:{item.proposal_id}": self.shared_ledger.normalize_parent(
+                                    item.parent_proposal_id, self.name)
+                                for item in state.proposals.values()
+                            },
+                        )
+                        reason = verdict.reason
+                        if reason is None:
+                            with _worktree(self.repo_root, self.directory / f"{proposal.proposal_id}-checks",
+                                           proposal.proposal_commit) as checkout:
+                                try:
+                                    self._preflight(checkout, merge=False)
+                                except subprocess.CalledProcessError as failure:
+                                    reason = _preflight_error(failure)
+                    if reason is not None:
+                        self._update(proposal, status="rejected", reason=reason)
+                    else:
+                        self._measure(proposal, definition, diff)
+                    updated = self.run_ledger.derive_state()
+                    if updated.run_status in ("interrupted", "needs_investigation"):
+                        return
+                    if updated.proposals[proposal.proposal_id].status != "pending":
+                        completed += 1
+                self._status("ready")
+            except MatchInterrupted:
+                self._status("interrupted")
+            except KeyboardInterrupt:
+                self._status("interrupted")
+                raise
+            except Exception as error:
+                if self.run_ledger.derive_state().run_status == "running":
+                    self._status("needs_investigation", reason=str(error))
+                raise
+
+    def extend(self, *, deadline=None, add_workstation_budget_hours=0, add_vast_budget_usd=0):
+        with acquire_loop_lock(self.data_loop_dir):
+            state = self.run_ledger.derive_state()
+            if state.run_status not in ("interrupted", "needs_investigation"):
+                raise ValueError("only interrupted runs can be extended")
+            if state.pending_vast_intents:
+                raise ValueError("the outstanding vast reservation must be reconciled first")
+            if deadline is not None:
+                if _deadline(deadline) <= _deadline(self.config["deadline"]):
+                    raise ValueError("new deadline must be later")
+                self.config["deadline"] = deadline
+            self.config["workstation_budget_hours"] += ledger._amount(add_workstation_budget_hours)
+            self.config["vast_budget_usd"] += ledger._amount(add_vast_budget_usd)
+            if self.config["vast_budget_usd"] and not self.config["notify_cmd"]:
+                raise ValueError("a positive vast budget requires a notification command")
+            temporary = self.directory / "config.json.tmp"
+            temporary.write_text(json.dumps(self.config) + "\n")
+            temporary.replace(self.directory / "config.json")
+            if state.run_status == "needs_investigation":
+                for proposal in state.proposals.values():
+                    if proposal.status == "needs_investigation":
+                        self._update(proposal, status="held")
+                self._status("interrupted")
+
+    def finish(self):
+        with acquire_loop_lock(self.data_loop_dir):
+            state = self.run_ledger.derive_state()
+            if state.run_status not in ("interrupted", "needs_investigation"):
+                raise ValueError("only interrupted runs can be finished")
+            if state.pending_vast_intents:
+                raise ValueError("the outstanding vast reservation must be reconciled first")
+            for proposal in state.proposals.values():
+                if proposal.status in ("pending", "needs_investigation"):
+                    self._update(proposal, status="unadopted_on_finish")
+            self._status("completed")
+
+    def status(self):
+        state = self.run_ledger.derive_state()
+        return {
+            "status": state.run_status,
+            "status_reason": state.status_reason,
+            "deadline": self.config["deadline"],
+            "remaining_workstation_hours": max(0, self.config["workstation_budget_hours"] - sum(state.kind_seconds.values()) / 3600),
+            "remaining_kind_hours": {
+                name: max(0, limit - state.kind_seconds.get(name, 0) / 3600)
+                for name, limit in self.config["kind_limits"].items()
+            },
+            "remaining_vast_usd": self.shared_ledger.available_vast_budget(
+                run_name=self.name, run_budget_usd=self.config["vast_budget_usd"],
+                external_rl3_spent_usd=self.config["external_rl3_spent_usd"],
+            ),
+            "disabled_kinds": sorted(state.disabled_kinds),
+            "proposals": {pid: asdict(proposal) for pid, proposal in state.proposals.items()},
+        }
