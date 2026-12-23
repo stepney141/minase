@@ -1435,6 +1435,22 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
             p.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(0)\n")
             p.chmod(0o755)
 
+        ps_bin = bin_dir / "ps"
+        ps_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import os\n"
+            "print(f'{os.getpid()} python3 loop.py')\n"
+        )
+        ps_bin.chmod(0o755)
+
+        lscpu_bin = bin_dir / "lscpu"
+        lscpu_bin.write_text(
+            f"#!{sys.executable}\n"
+            "for i in range(20):\n"
+            "    print(f'0,{i}')\n"
+        )
+        lscpu_bin.chmod(0o755)
+
         # Minimal CI scripts in temp repo so pre-match and pre-merge check commands succeed
         (repo / "scripts/ci").mkdir(parents=True)
         for py_script in (
