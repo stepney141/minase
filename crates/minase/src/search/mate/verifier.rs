@@ -892,32 +892,45 @@ impl Tree {
         let position = game.position();
         let attacking = position.side_to_move() == self.attacker;
         let one_suffices = attacking == (self.claim.advice_claim() == Claim::Proof);
-        let mut context = CheckContext::default();
-        let mut classify = |mv| {
-            let capture = attacking && captures_last_royal(position, mv);
-            (!attacking || capture || context.gives_check(position, &self.generator, mv))
-                .then_some(capture)
-        };
         let legal = game.legal_moves();
-        if game.rules().repetition != RepetitionRule::R1 && (attacking || one_suffices) {
-            let mut board_moves = Vec::new();
-            self.generator.generate_moves(position, &mut board_moves);
-            if board_moves.len() != legal.len()
-                && board_moves
-                    .into_iter()
-                    .any(|mv| !legal.contains(&mv) && classify(mv).is_some())
-            {
-                note(&mut approximation, MateReason::ApproxRepetition);
+        let candidates = if one_suffices
+            && attacking
+            && let Some(mv) = legal
+                .iter()
+                .copied()
+                .find(|&mv| captures_last_royal(position, mv))
+        {
+            // The first legal full capture wins on replay, so neither the remaining
+            // candidates nor repetition approximations can affect the verdict.
+            vec![Candidate::new(mv, true)]
+        } else {
+            let mut context = CheckContext::default();
+            let mut classify = |mv| {
+                let capture = attacking && captures_last_royal(position, mv);
+                (!attacking || capture || context.gives_check(position, &self.generator, mv))
+                    .then_some(capture)
+            };
+            if game.rules().repetition != RepetitionRule::R1 && (attacking || one_suffices) {
+                let mut board_moves = Vec::new();
+                self.generator.generate_moves(position, &mut board_moves);
+                if board_moves.len() != legal.len()
+                    && board_moves
+                        .into_iter()
+                        .any(|mv| !legal.contains(&mv) && classify(mv).is_some())
+                {
+                    note(&mut approximation, MateReason::ApproxRepetition);
+                }
             }
-        }
 
-        let mut candidates: Vec<_> = legal
-            .into_iter()
-            .filter_map(|mv| Some(Candidate::new(mv, classify(mv)?)))
-            .collect();
-        if candidates.iter().any(|candidate| candidate.capture) {
-            candidates.sort_by_key(|candidate| !candidate.capture);
-        }
+            let mut candidates: Vec<_> = legal
+                .into_iter()
+                .filter_map(|mv| Some(Candidate::new(mv, classify(mv)?)))
+                .collect();
+            if candidates.iter().any(|candidate| candidate.capture) {
+                candidates.sort_by_key(|candidate| !candidate.capture);
+            }
+            candidates
+        };
         Frame {
             position: PackedPosition::new(position),
             undo: None,

@@ -123,6 +123,125 @@ fn articles_21_3_and_31_r1_mate_can_depend_on_repetition_loss_with_two_royals() 
     }
 }
 
+const TWO_CAPTURE_MOVES: &str = "9K1+R/11k/12/11+R/12/12/12/12/12/12/12/12 b - 1";
+
+#[test]
+fn article_21_immediate_proof_uses_the_first_legal_royal_capture() {
+    for codes in ["L0,P0,R1,E2", "L0,P0,R2,E2", "L0,P0,R3,E2"] {
+        let root = game(TWO_CAPTURE_MOVES, codes);
+        let captures: Vec<_> = root
+            .legal_moves()
+            .into_iter()
+            .filter(|&candidate| {
+                root.clone().play(candidate)
+                    == Ok(GameStatus::Finished(GameResult::Win {
+                        winner: Color::Black,
+                        reason: WinReason::RoyalCapture,
+                    }))
+            })
+            .collect();
+        assert_eq!(captures.len(), 2, "{codes}: {captures:?}");
+
+        let result = verify(
+            &mut ReuseTable::default(),
+            unbounded_request(&root, Claim::Proof, 1, false, Some(captures[1])),
+            &mut ledger(&AtomicBool::new(false), 1),
+            &mut Known(&[]),
+        );
+        let verified = passed(&result);
+        assert_eq!(verified.root_move, Some(captures[0]));
+        assert_eq!(verified.upper_bound_line, [captures[0]]);
+    }
+}
+
+#[test]
+fn articles_20_and_21_immediate_proof_requires_capturing_both_royals() {
+    let root = game(
+        "K9R1/12/12/12/12/12/12/12/11+e/10Nk/12/12 b - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let legal = root.legal_moves();
+    let (first_royal_capture, expected_win) = {
+        let mut first = None;
+        let mut win = None;
+        for candidate in legal {
+            let mut replay = root.clone();
+            let status = replay.play(candidate).unwrap();
+            if replay.position().royal_pieces(Color::White).popcount() < 2 {
+                first.get_or_insert(status);
+            }
+            if status
+                == GameStatus::Finished(GameResult::Win {
+                    winner: Color::Black,
+                    reason: WinReason::RoyalCapture,
+                })
+            {
+                win = Some(candidate);
+                break;
+            }
+        }
+        (first, win.expect("the lion can capture both royals"))
+    };
+    assert_eq!(first_royal_capture, Some(GameStatus::Ongoing));
+
+    let result = verify(
+        &mut ReuseTable::default(),
+        unbounded_request(&root, Claim::Proof, 1, false, None),
+        &mut ledger(&AtomicBool::new(false), 1),
+        &mut Known(&[]),
+    );
+    assert_eq!(passed(&result).upper_bound_line, [expected_win]);
+}
+
+#[test]
+fn articles_8_and_21_equal_height_escape_outranks_immediate_capture() {
+    let root = game(ESCAPE_REPLIES, "L0,P0,R1,E0");
+    assert_reply_order(&root, &["1b1c", "1b2a"]);
+    let exposed = played(root.clone(), &["1b1c"]);
+    let capture_result = Ok(GameStatus::Finished(GameResult::Win {
+        winner: Color::Black,
+        reason: WinReason::RoyalCapture,
+    }));
+    assert_eq!(exposed.clone().play(mv(&exposed, "2d1c")), capture_result);
+    assert_escape_mates(&root, "1b2a", "2d5a");
+
+    let mut table = ReuseTable::with_max_entries(8).unwrap();
+    let verified = bounded_reply_proof(
+        &mut table,
+        &root,
+        None,
+        2,
+        &mut ledger(&AtomicBool::new(false), 32),
+        &mut Script(ESCAPE_MATES, Claim::Proof),
+    );
+    assert_eq!(
+        verified.upper_bound_line,
+        [
+            mv(&root, "1b2a"),
+            mv(&played(root.clone(), &["1b2a"]), "2d5a")
+        ]
+    );
+    assert!(matches!(record_at(&table, &exposed), Lookup::Miss));
+}
+
+#[test]
+fn immediate_capture_spends_the_last_visit_of_the_budget() {
+    let root = game(TWO_CAPTURE_MOVES, "L0,P0,R1,E2");
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 2);
+    work.visit(0).unwrap();
+    let request = || unbounded_request(&root, Claim::Proof, 1, false, None);
+    let mut table = ReuseTable::default();
+    let result = verify(&mut table, request(), &mut work, &mut Known(&[]));
+    assert_eq!(passed(&result).height, 1);
+    assert_eq!(work.stats.verifier_positions, 1);
+
+    assert_eq!(
+        verify(&mut table, request(), &mut work, &mut Known(&[])),
+        Verification::Incomplete(Failure::new(MateReason::NodeBudget, root.position()))
+    );
+}
+
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
 
 fn game(sfen: &str, codes: &str) -> Game {
