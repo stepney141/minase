@@ -94,7 +94,9 @@ def classify_new_failure(returncode, stdout, stderr):
     output = (stdout + "\n" + stderr).lower()
     if any(marker in output for marker in ("authorization code", "unauthorized", "eoferror")):
         return "auth"
-    if returncode and any(marker in output for marker in ("allocation refused", "backend rejected accelerator")):
+    if returncode and any(marker in output for marker in (
+        "allocation refused", "backend rejected accelerator", "service unavailable",
+    )):
         return "refused"
     return "ambiguous"
 
@@ -191,12 +193,19 @@ def query_state():
         raise ColabAuthError(f"invalid Colab status: {error}") from error
 
 
+def _summarize_failure(returncode, stdout, stderr):
+    lines = [line.strip() for line in (stderr + "\n" + stdout).splitlines() if line.strip()]
+    tail = " | ".join(lines[-3:]) if lines else ""
+    return f"rc={returncode}: {tail}" if tail else f"rc={returncode}"
+
+
 def create_session(*, config_path, session_name, gpu, expected_account_email=None, timeout=180):
     env = {
         **os.environ,
         "COLAB_CLI_ASSIGN_RETRIES": "0",
         "COLAB_CLI_REQUEST_TIMEOUT": "60",
     }
+    detail = ""
     try:
         result = subprocess.run(
             ["colab", "--config", str(config_path), "new", "-s", session_name, "--gpu", gpu],
@@ -207,19 +216,23 @@ def create_session(*, config_path, session_name, gpu, expected_account_email=Non
             if endpoint:
                 return endpoint
         kind = classify_new_failure(result.returncode, result.stdout, result.stderr)
-    except (OSError, subprocess.SubprocessError, ValueError, ColabError):
+        detail = _summarize_failure(result.returncode, result.stdout, result.stderr)
+    except (OSError, subprocess.SubprocessError, ValueError, ColabError) as error:
         kind = "ambiguous"
+        detail = str(error)
     try:
         state = query_state()
     except ColabError as error:
-        raise ColabAmbiguousCreateError("cannot verify Colab allocation after create") from error
+        raise ColabAmbiguousCreateError(
+            f"cannot verify Colab allocation after create ({detail})"
+        ) from error
     if (not state.assignments and state.consumption.assignments_count == 0
             and (expected_account_email is None or state.account_email == expected_account_email)):
         if kind == "refused":
-            raise ColabAllocationRefused("Colab refused the allocation")
+            raise ColabAllocationRefused(f"Colab refused the allocation ({detail})")
         if kind == "auth":
-            raise ColabAuthError("Colab authentication failed")
-    raise ColabAmbiguousCreateError("Colab allocation could not be verified")
+            raise ColabAuthError(f"Colab authentication failed ({detail})")
+    raise ColabAmbiguousCreateError(f"Colab allocation could not be verified ({detail})")
 
 
 def unassign_and_verify(*, endpoint, expected_account_email):

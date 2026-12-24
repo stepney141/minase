@@ -82,6 +82,12 @@ class ColabParsingUnitTests(unittest.TestCase):
         )
         self.assertEqual(
             colab_ops.classify_new_failure(
+                1, "", "ColabRequestError: Failed to issue request POST /tun/m/assign: Service Unavailable"
+            ),
+            "refused",
+        )
+        self.assertEqual(
+            colab_ops.classify_new_failure(
                 1, "", "Enter the authorization code: EOFError"
             ),
             "auth",
