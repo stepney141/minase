@@ -75,6 +75,13 @@ def assert_cli_error(case, result: subprocess.CompletedProcess[str], reason: str
     case.assertIn(reason, errors[0])
 
 
+def assert_single_cli_error(case, result: subprocess.CompletedProcess[str], reason: str) -> None:
+    """A direct CLI invocation emits only one diagnostic, on stderr."""
+    assert_cli_error(case, result, reason)
+    case.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+    case.assertEqual(result.stdout, "")
+
+
 def isolated_cpu_fabric():
     """Use a real single-device Fabric for cases that reject before distributed work."""
     from contextlib import nullcontext

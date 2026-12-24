@@ -27,6 +27,10 @@ def record_rows(out):
 
 
 def record_clipping(out):
+    return _record_clipping(out, include_gradients=False)
+
+
+def _record_clipping(out, *, include_gradients):
     accumulate = train.accumulate_gradients
     observed = {}
     parameters = []
@@ -35,6 +39,8 @@ def record_clipping(out):
         losses = accumulate(fabric, model, optimizer, data, batches, config, mask, step)
         parameters.extend(model.parameters())
         gradients = [parameter.grad.double() for parameter in parameters]
+        if include_gradients:
+            observed["preclip"] = gradients
         norm = sum(g.square().sum() for g in gradients).sqrt().item()
         observed["norm"] = norm
         observed["expected"] = []
@@ -63,4 +69,6 @@ if __name__ == "__main__":
         raise SystemExit(record_rows(root / f"rows-{rank}.jsonl"))
     if mode == "clip":
         raise SystemExit(record_clipping(root / f"clip-{rank}.pt"))
+    if mode == "synchronized-clip":
+        raise SystemExit(_record_clipping(root / f"clip-{rank}.pt", include_gradients=True))
     raise ValueError(f"unknown update observation: {mode}")

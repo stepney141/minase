@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import minase_mnsd_reader
+import numpy as np
 import torch
 
 from minase_zero import external
@@ -240,8 +241,10 @@ class ExternalEvaluationTests(unittest.TestCase):
         args = self.arguments(out)
         args[args.index("--data") + 1] = str(alias)
         require_success(run_cli(args))
-        text = out.read_text(encoding="utf-8")
-        summary = json.loads(text)
+        summary = json.loads(
+            out.read_text(encoding="utf-8"),
+            parse_constant=lambda token: self.fail(f"not a JSON number: {token}"),
+        )
         self.assertEqual(self.checkpoint.read_bytes(), before)
         self.assertEqual(self.data.read_bytes(), data_bytes)
         self.assertEqual(set(summary), {"checkpoint_sha256", "blocks", "channels", "data", "device",
@@ -254,9 +257,9 @@ class ExternalEvaluationTests(unittest.TestCase):
             "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "lishogi",
             "generation_commit": "a" * 40, "seed": 11, "game_count": 3,
         })
-        self.assertEqual(text, json.dumps(summary, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
 
-        # Advance a local clock at actual I/O, inference and serialization boundaries.
+    def test_elapsed_seconds_include_input_and_aggregation_but_exclude_json_output(self) -> None:
+        # Advance a local clock at input, inference, aggregation and output boundaries.
         seconds = 10
 
         def takes(duration, action):
@@ -267,14 +270,23 @@ class ExternalEvaluationTests(unittest.TestCase):
                 return value
             return run
 
+        output_starts = []
+
+        def serialize(*args, **kwargs):
+            output_starts.append(seconds)
+            return takes(7, json.dumps)(*args, **kwargs)
+
+        started_input = seconds
         timed = self.directory / "timed.json"
         with (patch.object(external, "time", SimpleNamespace(perf_counter=lambda: seconds)),
-              patch.object(external.minase_mnsd_reader, "read_validation",
-                           takes(2, external.minase_mnsd_reader.read_validation)),
+              patch.object(minase_mnsd_reader, "read_validation", takes(2, minase_mnsd_reader.read_validation)),
+              patch.object(hashlib, "file_digest", takes(4, hashlib.file_digest)),
               patch.object(ZeroNet, "forward_logits", takes(3, ZeroNet.forward_logits)),
-              patch.object(external, "json", SimpleNamespace(dumps=takes(7, json.dumps)))):
+              patch.object(np, "bincount", takes(1, np.bincount)),
+              patch.object(external, "json", SimpleNamespace(dumps=serialize))):
             external_eval(self.checkpoint, self.data, "cpu", timed)
-        self.assertEqual(json.loads(timed.read_text())["elapsed_seconds"], 5)
+        self.assertTrue(output_starts, "the diagnostic report was not serialized")
+        self.assertEqual(json.loads(timed.read_text())["elapsed_seconds"], output_starts[0] - started_input)
 
 
 class ExternalArgumentTests(unittest.TestCase):
@@ -285,23 +297,26 @@ class ExternalArgumentTests(unittest.TestCase):
         return ["external-eval", "--checkpoint", str(self.directory / "unused.pt"), "--data", str(data),
                 "--device", device, "--out", str(self.directory / "result.json")]
 
-    def assert_argument_error(self, args, reason):
+    def assert_argument_error(self, args, token, *details):
         result = invoke_main(main, args)
-        assert_cli_error(self, result, reason)
+        assert_cli_error(self, result, token)
         self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        self.assertEqual([detail for detail in details if detail not in result.stderr], [], result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertFalse((self.directory / "result.json").exists())
 
     def test_external_eval_requires_its_arguments(self) -> None:
         args = self.arguments(self.directory / "unused.mnsd")
         for index in range(1, len(args), 2):
             with self.subTest(option=args[index]):
                 self.assert_argument_error(args[:index] + args[index + 2:], args[index])
-        self.assert_argument_error([*args, "unexpected"], "unrecognized arguments")
+        self.assert_argument_error([*args, "unexpected"], "unexpected")
 
     def test_external_eval_accepts_only_cpu_and_cuda_device_names(self) -> None:
         for device in ("auto", "cpu:0", "cuda:0", "mps"):
             with self.subTest(device=device):
                 args = self.arguments(self.directory / "unused.mnsd", device)
-                self.assert_argument_error(args, "invalid choice")
+                self.assert_argument_error(args, "--device", device)
 
     def test_external_eval_reports_cuda_unavailable_after_parsing(self) -> None:
         data = self.directory / "validation.mnsd"
@@ -309,6 +324,7 @@ class ExternalArgumentTests(unittest.TestCase):
         with patch("torch.cuda.is_available", return_value=False):
             result = invoke_main(main, self.arguments(data, "cuda"))
         assert_cli_error(self, result, "CUDA is unavailable")
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
         self.assertFalse((self.directory / "result.json").exists())
 
     def test_existing_output_and_dangling_symlink_are_rejected_immediately(self) -> None:

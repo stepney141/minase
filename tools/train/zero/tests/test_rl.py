@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 import tempfile
@@ -37,10 +38,11 @@ class SeedLedgerTests(unittest.TestCase):
 
     def assert_rejected(self, name: str, seed: int, games: int, reason: str):
         before = self.ledger.read_bytes()
-        with self.assertRaisesRegex(ValueError, reason):
+        with self.assertRaisesRegex(ValueError, reason) as rejected:
             register_seed_range(self.ledger, name, seed, games)
         self.assertEqual(self.ledger.read_bytes(), before)
         self.assertEqual(list(self.root.iterdir()), [self.ledger])
+        return rejected.exception
 
     def test_empty_ledger_records_interval_and_utc_seconds(self) -> None:
         # Patch the source of wall-clock time in the actual CLI child, not the ledger output.
@@ -116,49 +118,67 @@ with patch("minase_zero.rl.datetime") as clock:
         self.ledger.unlink()
         result = self.register("missing", 0, 1)
         assert_cli_error(self, result, str(self.ledger))
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_malformed_lines_are_rejected_without_writing(self) -> None:
-        for contents, reason in ((b"{broken\n", "Expecting"), (b"[]\n", "entry must have"),
-                                 (b"\n", "Expecting"), (b"\xff\n", "utf-8")):
+        location = re.escape(f"{self.ledger}:1:")
+        for contents, reason, error_type in (
+            (b"{broken\n", location, json.JSONDecodeError),
+            (b"[]\n", location + ".*registered_at", ValueError),
+            (b"\n", location, json.JSONDecodeError),
+            (b"\xff\n", "utf-8", UnicodeDecodeError),
+        ):
             with self.subTest(contents=contents):
                 self.ledger.write_bytes(contents)
-                self.assert_rejected("new", 100, 1, reason)
+                error = self.assert_rejected("new", 100, 1, reason)
+                self.assertIs(type(error.__cause__ or error), error_type)
 
     def test_existing_fields_are_validated_before_registration(self) -> None:
-        # 欄ごとの境界は公開関数でも検証し、ファイルは実物を読み書きする。
-        invalid = [{key: value for key, value in ENTRY.items() if key != field} for field in ENTRY]
-        invalid += [{**ENTRY, field: value} for field, value in (
-            ("name", 1), ("name", ""), ("name", "a b"),
-            ("seed", "10"), ("seed", True), ("seed", -1),
-            ("games", 10.0), ("games", False), ("games", 0),
-            ("low", True), ("low", 11.0), ("low", 10),
-            ("high", "20"), ("high", False), ("high", 21),
-            ("registered_at", 123), ("registered_at", "2026-02-30T01:02:03Z"),
-            ("registered_at", "2026-10-28T01:02:03+00:00"),
-            ("registered_at", "2026-10-28t01:02:03z"),
-            ("registered_at", "2026-10-28T01:02:03.000Z"),
+        invalid = [({key: value for key, value in ENTRY.items() if key != field}, "entry must have")
+                   for field in ENTRY]
+        invalid += [({**ENTRY, field: value}, reason) for field, value, reason in (
+            ("name", 1, "name must"), ("name", "", "name must"), ("name", "a b", "name must"),
+            ("seed", "10", "seed must"), ("seed", True, "seed must"), ("seed", -1, "seed must"),
+            ("games", 10.0, "games must"), ("games", False, "games must"), ("games", 0, "games must"),
+            ("low", True, "low and high"), ("low", 11.0, "low and high"), ("low", 10, "low and high"),
+            ("high", "20", "low and high"), ("high", False, "low and high"),
+            ("high", 21, "low and high"), ("high", 20.0, "low and high"),
+            ("registered_at", 123, "registered_at"),
+            ("registered_at", "2026-02-30T01:02:03Z", None),
+            ("registered_at", "2026-10-28T01:02:03+00:00", "registered_at"),
+            ("registered_at", "2026-10-28t01:02:03z", "registered_at"),
+            ("registered_at", "2026-10-28T01:02:03.000Z", "registered_at"),
         )]
-        invalid += [{**ENTRY, "extra": 1}, {
-            **ENTRY, "seed": 2**64 - 1, "games": 1, "low": 2**64, "high": 2**64,
-        }]
-        for entry in invalid:
+        # 真偽値を整数として受理すると、これらの区間は値の比較だけでは拒否されない。
+        invalid += [
+            ({**ENTRY, "seed": True, "games": 1, "low": 2, "high": 2}, "seed must"),
+            ({**ENTRY, "games": True, "low": 11, "high": 11}, "games must"),
+            ({**ENTRY, "seed": 0, "games": 1, "low": True, "high": 1}, "low and high"),
+            ({**ENTRY, "seed": 0, "games": 1, "low": 1, "high": True}, "low and high"),
+            ({**ENTRY, "extra": 1}, "entry must have"),
+            ({**ENTRY, "seed": 2**64 - 1, "games": 1, "low": 2**64, "high": 2**64}, "wrap"),
+        ]
+        location = re.escape(f"{self.ledger}:1:")
+        for entry, reason in invalid:
             with self.subTest(entry=entry):
-                contents = (json.dumps(entry) + "\n").encode("utf-8")
-                self.ledger.write_bytes(contents)
-                with self.assertRaises(ValueError):
-                    register_seed_range(self.ledger, "new", 100, 1)
-                self.assertEqual(self.ledger.read_bytes(), contents)
-                self.assertEqual(list(self.root.iterdir()), [self.ledger])
+                self.ledger.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+                error = self.assert_rejected("new", 100, 1, location if reason is None else location + ".*" + reason)
+                self.assertIs(type(error), ValueError)
 
     def test_duplicate_existing_names_and_broken_later_lines_are_rejected(self) -> None:
         first = json.dumps(ENTRY) + "\n"
         duplicate = {**ENTRY, "seed": 20, "low": 21, "high": 30}
-        for tail, reason in ((json.dumps(duplicate) + "\n", "duplicate name"), ("{broken\n", "Expecting")):
+        location = re.escape(f"{self.ledger}:2:")
+        for tail, reason, error_type in (
+            (json.dumps(duplicate) + "\n", location + ".*duplicate name: cycle-0", ValueError),
+            ("{broken\n", location, json.JSONDecodeError),
+        ):
             with self.subTest(tail=tail):
                 self.ledger.write_text(first + tail, encoding="utf-8")
-                self.assert_rejected("new", 100, 1, f":2:.*{reason}")
+                error = self.assert_rejected("new", 100, 1, reason)
+                self.assertIs(type(error.__cause__), error_type)
 
     def test_file_sync_replace_and_directory_sync_commit_in_order(self) -> None:
         # fsyncと置換の順序は耐久性の契約なので、実際の入出力を保ったまま記録する。
@@ -204,6 +224,7 @@ with patch("minase_zero.rl.datetime") as clock:
             with self.subTest(argument=arguments[offset]):
                 result = invoke_main(main, ["seed-ledger", *arguments[:offset], *arguments[offset + 2:]])
                 assert_cli_error(self, result, arguments[offset])
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(self.ledger.read_bytes(), b"")
 
@@ -302,14 +323,17 @@ class ResignCalibrationTests(unittest.TestCase):
     def test_summary_argument_is_required_and_files_must_be_readable_json(self) -> None:
         broken = self.root / "broken.json"
         broken.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(json.JSONDecodeError) as syntax_error:
+            resign_calibration([broken])
         missing = self.root / "missing.json"
         for arguments, reason in (
             ([], "--summary"), (["--summary"], "--summary"),
-            (["--summary", str(missing)], str(missing)), (["--summary", str(broken)], "Expecting property name"),
+            (["--summary", str(missing)], str(missing)), (["--summary", str(broken)], str(syntax_error.exception)),
         ):
             with self.subTest(arguments=arguments):
                 result = invoke_main(main, ["resign-calibration", *arguments])
                 assert_cli_error(self, result, reason)
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                 self.assertEqual(result.stdout, "")
 
 

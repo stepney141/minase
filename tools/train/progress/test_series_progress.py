@@ -787,26 +787,58 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(len(figure.axes), 6)
         for axis in figure.axes[1:]:
             self.assertTrue(figure.axes[0].get_shared_x_axes().joined(figure.axes[0], axis))
-        metrics = {item.get_gid(): item for item in artists(figure, "cycles:")}
-        expected = {
-            "train_policy": [2.0, 1.9, 1.8], "validation_policy": [2.2, 2.1, 2.0],
-            "train_value_result": [0.6, 0.5, 0.4], "validation_value_result": [0.7, 0.6, 0.5],
-            "plies_per_game": [10.0, 20.0, 30.0], "draws": [0.1] * 3,
-            "max_ply_games": [0.2] * 3, "resigned_games": [0.3] * 3,
-        }
-        self.assertEqual(len(metrics), len(expected))
-        for name, values in expected.items():
-            np.testing.assert_allclose(metrics[f"cycles:{name}"].get_ydata(), values)
-            np.testing.assert_allclose(metrics[f"cycles:{name}"].get_xdata(), [1.0, 3.0, 6.0])
-        self.assertIn("per position", metrics["cycles:train_value_result"].get_label())
+        for panel, expected in (
+            (1, {"train_policy": [2.0, 1.9, 1.8], "validation_policy": [2.2, 2.1, 2.0]}),
+            (2, {"train_value_result": [0.6, 0.5, 0.4], "validation_value_result": [0.7, 0.6, 0.5]}),
+            (4, {"plies_per_game": [10.0, 20.0, 30.0]}),
+            (5, {"draws": [0.1] * 3, "max_ply_games": [0.2] * 3, "resigned_games": [0.3] * 3}),
+        ):
+            with self.subTest(panel=panel):
+                lines = [line for line in figure.axes[panel].get_lines()
+                         if (line.get_gid() or "").startswith("cycles:")]
+                self.assertCountEqual([line.get_gid() for line in lines], [f"cycles:{name}" for name in expected])
+                for line in lines:
+                    name = line.get_gid().split(":", 1)[1]
+                    np.testing.assert_allclose(line.get_ydata(), expected[name], err_msg=name)
+                    np.testing.assert_allclose(line.get_xdata(), [1.0, 3.0, 6.0], err_msg=name)
+        for panel in (0, 3):
+            self.assertEqual([line.get_gid() for line in figure.axes[panel].get_lines()
+                              if (line.get_gid() or "").startswith("cycles:")], [])
+        strength = artists(figure, "strength:main:", ":line")
+        self.assertEqual(len(strength), 1)
+        self.assertIs(strength[0].axes, figure.axes[0])
+        np.testing.assert_allclose(strength[0].get_xydata(), [[3.0, 0.0]])
+        for name in ("train_value_result", "validation_value_result"):
+            self.assertIn("per position", artists(figure, f"cycles:{name}")[0].get_label())
         external = artists(figure, "validation:main:value_result")[0]
+        self.assertIs(external.axes, figure.axes[2])
         self.assertIn("per game", external.get_label())
         np.testing.assert_allclose(external.get_xdata(), [0.0, 6.0])
         np.testing.assert_allclose(external.get_ydata(), [0.7, 0.7])
         baseline = artists(figure, "value:ln2")[0]
+        self.assertIs(baseline.axes, figure.axes[2])
         np.testing.assert_allclose(baseline.get_ydata(), [math.log(2), math.log(2)])
+        agreements = [line for line in figure.axes[3].get_lines()
+                      if (line.get_gid() or "").startswith("validation:main:")]
+        expected_agreements = {
+            "policy_agreement": 0.25,
+            "policy_agreement_1_40": 0.0,
+            "policy_agreement_41_100": 0.25,
+            "policy_agreement_101_200": 0.5,
+            "policy_agreement_201_up": np.nan,
+        }
+        self.assertCountEqual([line.get_gid() for line in agreements],
+                              [f"validation:main:{name}" for name in expected_agreements])
+        for line in agreements:
+            name = line.get_gid().rsplit(":", 1)[1]
+            np.testing.assert_allclose(line.get_xydata(),
+                                       [[0.0, expected_agreements[name]], [6.0, expected_agreements[name]]],
+                                       err_msg=name)
         for index in (3, 5):
-            self.assertIsInstance(figure.axes[index].yaxis.get_major_formatter(), PercentFormatter)
+            with self.subTest(index=index):
+                formatter = figure.axes[index].yaxis.get_major_formatter()
+                self.assertIsInstance(formatter, PercentFormatter)
+                self.assertRegex(formatter.format_data(0.25), r"^25(?:\.0+)?%$")
         top_axis = figure.axes[0].child_axes[0]
         np.testing.assert_allclose(top_axis.get_xticks(), [0.0, 3.0, 6.0])
         self.assertEqual([item.get_text() for item in top_axis.get_xticklabels()], ["c0", "c2", "c3"])

@@ -12,12 +12,13 @@ import torch
 
 from minase_zero.data import read_file
 from minase_zero.encoding import encode_planes, policy_mask
-from minase_zero.net import ZeroNet
+from minase_zero.net import TrainingLogits, ZeroNet
 from minase_zero.train import (
     LOSS_NAMES, PolicyTargets, accumulate_gradients, compile_training, compute_training_losses, total_loss,
 )
 
 from tests.cli import ZERO
+from tests.training import single_thread, tiny_data, workspace
 
 
 class AccumulationTests(unittest.TestCase):
@@ -107,16 +108,6 @@ class AccumulationTests(unittest.TestCase):
             self.assertIsNotNone(reference.grad, name)
             torch.testing.assert_close(reference.grad, parameter.grad)
 
-    def test_every_loss_is_checked_including_the_monitoring_value_result(self):
-        for index, name in enumerate(LOSS_NAMES):
-            for nonfinite in (float("nan"), float("inf")):
-                with self.subTest(loss=name, value=nonfinite):
-                    losses = [torch.tensor(1.0, requires_grad=True) for _ in LOSS_NAMES]
-                    losses[index] = torch.tensor(nonfinite)
-                    with patch("minase_zero.train.compute_training_losses", return_value=tuple(losses)):
-                        with self.assertRaisesRegex(ValueError, "non-finite training loss at update 1, rank 0"):
-                            self.accumulate()
-
     def test_each_forward_disables_backward_autocast_and_restores_the_callers_setting(self):
         settings = []
 
@@ -129,3 +120,35 @@ class AccumulationTests(unittest.TestCase):
                 self.accumulate()
             self.assertEqual(torch._functorch.config.backward_pass_autocast, "same_as_forward")
         self.assertEqual(settings, ["off"] * 8)
+
+
+class FiniteLossTests(unittest.TestCase):
+    def test_every_loss_is_checked_including_the_monitoring_value_result(self):
+        class ConstantLogits(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.value = torch.nn.Parameter(torch.tensor(1.0))
+
+            def forward(self, inputs):
+                return TrainingLogits(self.value.expand(len(inputs), 35_856), self.value.expand(len(inputs), 1))
+
+        single_thread(self)
+        root = workspace(self)
+        data, _ = read_file(tiny_data(root / "one-position.mnsd", (3,)))
+        device = torch.device("cpu")
+        fabric = Fabric(accelerator="cpu", devices=1, strategy=SingleDeviceStrategy(device=device))
+        probe = ConstantLogits()
+        model, optimizer = fabric.setup(probe, torch.optim.SGD(probe.parameters(), lr=0.01))
+        config = {"batch_size": 1, "micro_batch_size": 1, "precision": "fp32", "value_lambda": 0.333}
+        batches = np.array([[0]], dtype=np.int64)
+        mask = torch.from_numpy(policy_mask())
+        for index, name in enumerate(("policy", "value", "value_result")):
+            for nonfinite in (float("nan"), float("inf")):
+                with self.subTest(loss=name, value=nonfinite):
+                    # Keep a gradient path so starting backward before rejection is observable.
+                    losses = [probe.value] * 3
+                    losses[index] = probe.value * nonfinite
+                    with patch("minase_zero.train.compute_training_losses", return_value=tuple(losses)):
+                        with self.assertRaisesRegex(ValueError, "non-finite training loss at update 1, rank 0"):
+                            accumulate_gradients(fabric, model, optimizer, data, batches, config, mask, 0)
+                    self.assertIsNone(probe.value.grad)

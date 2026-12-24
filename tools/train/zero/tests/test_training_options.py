@@ -4,11 +4,14 @@ from dataclasses import replace
 import hashlib
 import json
 import math
+from pathlib import Path
+import shlex
 import signal
 import unittest
 
 import numpy as np
 import torch
+from torch.nn import functional as F
 
 from minase_zero import data as data_module
 from minase_zero import runner as runner_module
@@ -27,9 +30,13 @@ from tests.cli import (
 )
 from tests.test_runner import RunnerCase
 from tests.training import (
+    SHORT_ORDER,
+    assert_training_outputs_equal,
     initial_state,
+    order_digest,
     resume_arguments,
     save_initial,
+    saved_cycle,
     short_arguments,
     short_replay,
     single_thread,
@@ -110,66 +117,97 @@ class ConstantBaselineEquivalenceTests(unittest.TestCase):
 
         # Independent single-pass, single-group SGD reference calculation.
         initial = torch.load(initial_path, map_location="cpu", weights_only=True)
-        dataset, _, _, retained = data_module.read_replay_buffer(
-            paths,
-            paths[-1:],
-            42,
-            samples="latest",
-            sample_multiplier=1,
-            rank=0,
-            world_size=1,
-            batch_size=4,
-            micro_batch_size=2,
-            replay_threads=1,
-        )
-        selected = data_module.sample_training_indices(16, 13, 42)
+        selected = np.array(SHORT_ORDER[:13], dtype="<i8")
         self.assertEqual(
             actual_summary["sample_sha256"],
-            hashlib.sha256(selected.astype("<i8").tobytes()).hexdigest(),
+            hashlib.sha256(selected.tobytes()).hexdigest(),
         )
-        ref_net = ZeroNet(1, 2)
-        ref_net.load_state_dict(initial["model"])
-        ref_net.train()
-        ref_opt = torch.optim.SGD(
-            ref_net.parameters(), lr=0.01, momentum=0.9, weight_decay=0.0001, nesterov=True,
-        )
-        compiled = train.compile_training(ref_net)
         mask = torch.from_numpy(policy_mask())
-        training_rows = np.flatnonzero(~dataset.validation)
-        assigned = data_module.rank_microbatches(selected, 4, 2, 0, 1)
-        order = training_rows[np.searchsorted(retained, assigned)]
+        older, latest = (data_module.read_file(path)[0] for path in paths)
+        # At these header seeds, validation games are older 4 and latest 6 and 8.
+        rows = [(older, row) for row in (0, 2, 3)] + [
+            (latest, row) for row in (0, 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 14)
+        ]
+        columns = [rows[index] for index in selected[:12]]
+        positions = encode_planes(*(
+            torch.from_numpy(np.stack([getattr(ds, name)[row] for ds, row in columns]))
+            for name in ("boards", "sides", "lions")
+        ))
+        labels = torch.tensor([int(ds.policy_labels[ds.policy_offsets[row]]) for ds, row in columns])
+        results = torch.tensor([ds.results[row] for ds, row in columns])
+        roots = torch.tensor([ds.values[row] for ds, row in columns], dtype=torch.float32)
+        value_targets = results * (1 - 0.333) + roots * (0.333 / 65_535)
 
-        total_sums = {name: 0.0 for name in train.LOSS_NAMES}
-        expected_curve = []
-        for step in range(3):
-            ref_opt.zero_grad(set_to_none=True)
-            step_sums = torch.zeros(len(train.LOSS_NAMES), dtype=torch.float32)
-            for micro in order[step]:
-                with train.compiled_forward_context():
-                    tensors = train._batch(compiled, dataset, micro, torch.device("cpu"), {"precision": "fp32"})
-                losses = train.compute_training_losses(*tensors, 0.333, mask)
-                (train.total_loss(losses) * 0.5).backward()
-                with torch.no_grad():
-                    step_sums.add_(torch.stack([loss.detach() for loss in losses]) * 2)
-            torch.nn.utils.clip_grad_norm_(compiled.parameters(), 10.0, error_if_nonfinite=True)
-            lr = 0.01 * min(1.0, (step + 1) / 250)
-            for group in ref_opt.param_groups:
-                group["lr"] = lr
-            ref_opt.step()
-            step_dict = {name: 0.0 for name in train.LOSS_NAMES}
-            train._accumulate(total_sums, tuple(step_sums), 1)
-            train._accumulate(step_dict, tuple(step_sums), 1)
-            expected_curve.append((step + 1, lr, train._mean(step_dict, 4)))
+        names = ("policy", "value", "value_result")
 
-        ref_state = ref_net.state_dict()
-        self.assertEqual(actual_state["model"].keys(), ref_state.keys())
-        for key in sorted(ref_state):
-            self.assertTrue(torch.equal(actual_state["model"][key], ref_state[key]), key)
-        self.assertEqual(actual_summary["training_losses"], train._mean(total_sums, 12))
-        self.assertEqual(
-            [(p["completed_steps"], p["lr"], p["training_losses"]) for p in actual_summary["learning_curve"]],
-            expected_curve,
-        )
+        def means(sums, count):
+            return dict(zip(names, (sums / count).tolist(), strict=True))
+
+        def single_group_reference(calculate_losses):
+            with torch.random.fork_rng(devices=[]):
+                ref_net = ZeroNet(1, 2)
+            ref_net.load_state_dict(initial["model"])
+            ref_net.train()
+            ref_opt = torch.optim.SGD(
+                ref_net.parameters(), lr=0.01, momentum=0.9, weight_decay=0.0001, nesterov=True,
+            )
+            compiled = train.compile_training(ref_net)
+            total_sums = torch.zeros(3)
+            curve = []
+            for step in range(3):
+                ref_opt.zero_grad(set_to_none=True)
+                step_sums = torch.zeros(3)
+                for start in (4 * step, 4 * step + 2):
+                    micro = slice(start, start + 2)
+                    with train.compiled_forward_context():
+                        policy, value = compiled(positions[micro])
+                    policy_loss, value_loss, result_loss = calculate_losses(policy, value, micro)
+                    ((policy_loss + value_loss) * 0.5).backward()
+                    step_sums += torch.stack((policy_loss.detach(), value_loss.detach(), result_loss)) * 2
+                torch.nn.utils.clip_grad_norm_(compiled.parameters(), 10.0, error_if_nonfinite=True)
+                lr = 0.01 * min(1.0, (step + 1) / 250)
+                ref_opt.param_groups[0]["lr"] = lr
+                ref_opt.step()
+                total_sums += step_sums
+                curve.append((step + 1, lr, means(step_sums, 4)))
+            return ref_net.state_dict(), means(total_sums, 12), curve
+
+        def independent_losses(policy, value, micro):
+            # Each fixture position assigns all its probability to one move.
+            return (
+                F.cross_entropy(policy.masked_fill(~mask, -torch.inf), labels[micro]),
+                F.binary_cross_entropy_with_logits(value.flatten(), value_targets[micro]),
+                F.binary_cross_entropy_with_logits(value.detach().flatten(), results[micro]),
+            )
+
+        actual_curve = [(p["completed_steps"], p["lr"], p["training_losses"]) for p in actual_summary["learning_curve"]]
+        weights, losses, curve = single_group_reference(independent_losses)
+        torch.testing.assert_close(actual_state["model"], weights, rtol=1e-6, atol=1e-7)
+
+        def assert_losses_close(actual, expected):
+            self.assertEqual(actual.keys(), expected.keys())
+            np.testing.assert_allclose([actual[name] for name in names], [expected[name] for name in names], rtol=1e-6)
+
+        assert_losses_close(actual_summary["training_losses"], losses)
+        self.assertEqual(len(actual_curve), len(curve))
+        for (actual_step, actual_lr, actual_losses), (step, lr, losses) in zip(actual_curve, curve, strict=True):
+            with self.subTest(completed_steps=step):
+                self.assertEqual(actual_step, step)
+                self.assertAlmostEqual(actual_lr, lr, delta=1e-15)
+                assert_losses_close(actual_losses, losses)
+
+        # The phase 4 compatibility check uses the old single-group calculation
+        # with the same loss primitives and float32 reduction order as the trainer.
+        def legacy_losses(policy, value, micro):
+            return train.compute_losses(
+                policy, value, torch.arange(2), labels[micro], torch.full((2,), 65_535),
+                results[micro], roots[micro], 0.333, mask,
+            )
+
+        weights, losses, curve = single_group_reference(legacy_losses)
+        torch.testing.assert_close(actual_state["model"], weights, rtol=0, atol=0)
+        self.assertEqual(actual_summary["training_losses"], losses)
+        self.assertEqual(actual_curve, curve)
 
 
 class CliOptionValidationTests(unittest.TestCase):
@@ -201,16 +239,16 @@ class CliOptionValidationTests(unittest.TestCase):
                 self.assertFalse((self.root / "out").exists())
 
     def test_integer_samples_rejects_sample_multiplier_other_than_one(self):
-        paths = short_replay(self.root)
-        initial = save_initial(self.root / "initial.pt")
         out = self.root / "out"
-        args = short_arguments(initial, out, paths, samples=8, sample_multiplier=2)
+        args = train_arguments(self.root / "unused.pt", out, paths=[self.root / "unused.mnsd"],
+                               samples=8, sample_multiplier=2)
+        Path(args[args.index("--data-list") + 1]).unlink()
         with isolated_cpu_fabric():
-            assert_cli_error(self, invoke_main(main, args), "sample_multiplier")
+            assert_cli_error(self, invoke_main(main, args), "sample_multiplier must be 1 when samples is an integer")
         self.assertFalse(out.exists())
 
-    def test_resume_rejects_options_on_cli_and_requires_them_in_checkpoint_config(self):
-        out = self.root / "resume-dir"
+    def test_resume_rejects_training_options_on_the_cli(self):
+        out = self.root / "unused"
         base = resume_arguments(out)
         for extra in (
             ["--lr-schedule", "cosine"],
@@ -219,28 +257,61 @@ class CliOptionValidationTests(unittest.TestCase):
         ):
             with self.subTest(extra=extra):
                 assert_cli_error(self, invoke_main(main, [*base, *extra]), f"unrecognized arguments: {extra[0]}")
+                self.assertFalse(out.exists())
 
-        out.mkdir()
-        complete_config = {
-            "blocks": 1,
-            "channels": 2,
-            "samples": "latest",
-            "sample_multiplier": 1,
-            "lr_schedule": "constant",
-            "weight_decay_targets": "all",
-            "lr": 0.01,
-        }
+    def test_resume_rejects_missing_training_options_without_writing(self):
+        data = tiny_data(self.root / "tiny.mnsd")
+        state = saved_cycle(self.root / "complete", (data,), completed_steps=1)
         for missing in ("sample_multiplier", "lr_schedule", "weight_decay_targets"):
             with self.subTest(missing_in_checkpoint=missing):
-                partial_config = {k: v for k, v in complete_config.items() if k != missing}
-                torch.save(
-                    {**initial_state(optimizer_steps=1, completed_steps=1, total_steps=3), "config": partial_config},
-                    out / "checkpoint.pt",
-                )
-                assert_cli_error(self, invoke_main(main, base), f"resume requires {missing} in checkpoint config")
+                out = self.root / missing
+                out.mkdir()
+                partial_config = {key: value for key, value in state["config"].items() if key != missing}
+                checkpoint = out / "checkpoint.pt"
+                torch.save({**state, "config": partial_config}, checkpoint)
+                before = checkpoint.read_bytes()
+                with isolated_cpu_fabric():
+                    result = invoke_main(main, resume_arguments(out))
+                assert_cli_error(self, result, f"resume requires {missing} in checkpoint config")
+                self.assertEqual(checkpoint.read_bytes(), before)
+                self.assertFalse((out / "summary.json").exists())
 
 
 class RunnerTrainingOptionsTests(RunnerCase):
+    def write_generation_result(self, directory, options):
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in ("chunk-00000.mnsd", "chunk-00000.json", "chunk-00001.mnsd", "chunk-00001.json"):
+            (directory / name).write_bytes(b"chunk")
+        (directory / "config.json").write_text(json.dumps({
+            "generation_commit": options.generation_commit,
+            "network_sha256": hashlib.sha256((self.root / "cycles/cycle-0000/model.onnx").read_bytes()).hexdigest(),
+            "nn_backend": "tensorrt",
+            "seed": 1_000_000_000,
+            "games": 10,
+            "chunk_games": 5,
+            "simulations": 32,
+            "resign_threshold": 0.0,
+            "start_position": "initial",
+        }) + "\n")
+        (directory / "summary.json").write_text(json.dumps({
+            "games": 10,
+            "chunks": 2,
+            "target_positions": 1000,
+            "training_positions": 1000,
+            "training_files": ["chunk-00000.mnsd", "chunk-00001.mnsd"],
+            "resign_calibration_games": [],
+        }) + "\n")
+
+    def write_training_result(self, directory, config):
+        directory.mkdir(parents=True, exist_ok=True)
+        network = b"trained-onnx"
+        (directory / "model.onnx").write_bytes(network)
+        (directory / "checkpoint.pt").write_bytes(b"trained-ckpt")
+        (directory / "summary.json").write_text(json.dumps({
+            "cycle": 1, "lr": 0.01, "config": config,
+            "network_sha256": hashlib.sha256(network).hexdigest(),
+        }))
+
     def test_options_rejects_invalid_batch_pairs_schedules_multipliers_and_decay_targets(self):
         for changes in (
             {"micro_batch_size": 0},
@@ -277,7 +348,7 @@ class RunnerTrainingOptionsTests(RunnerCase):
         self.assertEqual((self.root / "seed-ledger.jsonl").read_bytes(), b"")
         self.assertFalse((self.root / "cycles/cycle-0001/train-data.json").exists())
 
-    def test_runner_forwards_options_records_logs_and_rejects_mismatched_saved_training_config(self):
+    def test_runner_forwards_training_options_and_records_them_in_logs(self):
         (self.root / "seed-ledger.jsonl").touch()
         self.remote.hardware.update(gpu_count=4, cpus_available=16)
         good_options = replace(
@@ -295,73 +366,16 @@ class RunnerTrainingOptionsTests(RunnerCase):
         )
         good_runner = runner_module.Runner(good_options, self.remote)
         self.addCleanup(good_runner.remote.trace.close)
-        cmd = good_runner.training_command(1, ["a.mnsd"], ["a.mnsd"])
-        self.assertEqual(cmd[cmd.index("--batch-size") + 1], "256")
-        self.assertEqual(cmd[cmd.index("--micro-batch-size") + 1], "64")
-        self.assertEqual(cmd[cmd.index("--lr-schedule") + 1], "cosine")
-        self.assertEqual(cmd[cmd.index("--sample-multiplier") + 1], "4")
-        self.assertEqual(cmd[cmd.index("--weight-decay-targets") + 1], "weights")
-        (self.root / "cycles/cycle-0001/train-data.json").unlink()
+        settings = {
+            "batch_size": 256, "micro_batch_size": 64, "lr_schedule": "cosine",
+            "sample_multiplier": 4, "weight_decay_targets": "weights",
+        }
 
         def complete(stem, body):
             if stem.endswith("/selfplay"):
-                for name in ("chunk-00000.mnsd", "chunk-00000.json", "chunk-00001.mnsd", "chunk-00001.json"):
-                    (self.remote_root / stem / name).parent.mkdir(parents=True, exist_ok=True)
-                    (self.remote_root / stem / name).write_bytes(b"chunk")
-                (self.remote_root / stem / "config.json").write_text(
-                    json.dumps(
-                        {
-                            "generation_commit": good_options.generation_commit,
-                            "network_sha256": hashlib.sha256(
-                                (self.root / "cycles/cycle-0000/model.onnx").read_bytes()
-                            ).hexdigest(),
-                            "nn_backend": "tensorrt",
-                            "seed": 1_000_000_000,
-                            "games": 10,
-                            "chunk_games": 5,
-                            "simulations": 32,
-                            "resign_threshold": 0.0,
-                            "start_position": "initial",
-                        }
-                    )
-                    + "\n"
-                )
-                (self.remote_root / stem / "summary.json").write_text(
-                    json.dumps(
-                        {
-                            "games": 10,
-                            "chunks": 2,
-                            "target_positions": 1000,
-                            "training_positions": 1000,
-                            "training_files": ["chunk-00000.mnsd", "chunk-00001.mnsd"],
-                            "resign_calibration_games": [],
-                        }
-                    )
-                    + "\n"
-                )
+                self.write_generation_result(self.remote_root / stem, good_options)
             elif stem.endswith("/train"):
-                (self.remote_root / stem).mkdir(parents=True, exist_ok=True)
-                net_bytes = b"trained-onnx"
-                (self.remote_root / stem / "model.onnx").write_bytes(net_bytes)
-                (self.remote_root / stem / "checkpoint.pt").write_bytes(b"trained-ckpt")
-                (self.remote_root / stem / "summary.json").write_text(
-                    json.dumps(
-                        {
-                            "cycle": 1,
-                            "lr": 0.01,
-                            "config": {
-                                "batch_size": 256,
-                                "micro_batch_size": 64,
-                                "lr": 0.01,
-                                "lr_schedule": "cosine",
-                                "sample_multiplier": 4,
-                                "weight_decay_targets": "weights",
-                            },
-                            "network_sha256": hashlib.sha256(net_bytes).hexdigest(),
-                        }
-                    )
-                    + "\n"
-                )
+                self.write_training_result(self.remote_root / stem, {**settings, "lr": 0.01})
             elif stem.endswith("/check"):
                 (self.remote_root / stem).mkdir(parents=True, exist_ok=True)
                 (self.remote_root / stem / "elapsed-seconds").write_text("5\n")
@@ -373,6 +387,16 @@ class RunnerTrainingOptionsTests(RunnerCase):
 
         self.remote.on_start = complete
         good_runner.run()
+
+        starts = [body for stem, body, _, _ in self.remote.starts if stem.endswith("/train")]
+        self.assertEqual(len(starts), 1)
+        arguments = shlex.split(starts[0])
+        for key, expected in settings.items():
+            flag = "--" + key.replace("_", "-")
+            self.assertEqual(arguments.count(flag), 1, f"{flag}: {arguments}")
+            index = arguments.index(flag)
+            self.assertEqual(arguments[index + 1:index + 2], [str(expected)], flag)
+
         cycle_row = json.loads((self.root / "cycles.jsonl").read_text())
         session_row = json.loads((self.root / "sessions.jsonl").read_text())
         for row in (cycle_row, session_row):
@@ -382,19 +406,49 @@ class RunnerTrainingOptionsTests(RunnerCase):
             self.assertEqual(row["sample_multiplier"], 4)
             self.assertEqual(row["weight_decay_targets"], "weights")
 
-        # Re-invoking training() on a cycle whose saved summary["config"] disagrees with Options must fail fast.
-        for mismatch in (
-            {"batch_size": 512},
-            {"micro_batch_size": 32},
-            {"lr_schedule": "constant"},
-            {"sample_multiplier": 1},
-            {"weight_decay_targets": "all"},
+    def test_existing_training_summary_with_mismatched_options_is_rejected(self):
+        options = replace(self.options, micro_batch_size=64, lr_schedule="cosine",
+                          sample_multiplier=4, weight_decay_targets="weights")
+        settings = {
+            "batch_size": 256, "micro_batch_size": 64, "lr": 0.01,
+            "lr_schedule": "cosine", "sample_multiplier": 4, "weight_decay_targets": "weights",
+        }
+        directory = self.root / "cycles/cycle-0001/train"
+        for field, wrong in (
+            ("batch_size", 512), ("micro_batch_size", 32), ("lr_schedule", "constant"),
+            ("sample_multiplier", 1), ("weight_decay_targets", "all"),
         ):
-            with self.subTest(mismatch=mismatch):
-                mismatched_runner = runner_module.Runner(replace(good_options, **mismatch), self.remote)
-                self.addCleanup(mismatched_runner.remote.trace.close)
-                with self.assertRaisesRegex(ValueError, "does not match"):
-                    mismatched_runner.training(1, ["a.mnsd"], ["a.mnsd"])
+            for saved, requested in ((settings[field], wrong), (wrong, settings[field])):
+                with self.subTest(field=field, saved=saved, requested=requested):
+                    self.write_training_result(directory, {**settings, field: saved})
+                    before = (directory / "summary.json").read_bytes()
+                    runner = runner_module.Runner(replace(options, **{field: requested}), self.remote)
+                    self.addCleanup(runner.remote.trace.close)
+                    with self.assertRaisesRegex(ValueError, f"{field}.*does not match"):
+                        runner.training(1, ["a.mnsd"], ["a.mnsd"])
+                    self.assertEqual((directory / "summary.json").read_bytes(), before)
+                    self.assertEqual(self.remote.starts, [])
+
+    def test_new_training_summary_mismatch_is_rejected_before_committing_cycle(self):
+        (self.root / "seed-ledger.jsonl").touch()
+
+        def complete(stem, body):
+            if stem.endswith("/selfplay"):
+                self.write_generation_result(self.remote_root / stem, self.options)
+            elif stem.endswith("/train"):
+                self.write_training_result(self.remote_root / stem, {
+                    "batch_size": 256, "micro_batch_size": 256, "lr": 0.01, "lr_schedule": "cosine",
+                    "sample_multiplier": 1, "weight_decay_targets": "all",
+                })
+            return 0
+
+        self.remote.on_start = complete
+        with self.assertRaisesRegex(ValueError, "lr_schedule.*does not match"):
+            self.runner.run()
+        self.assertEqual([Path(stem).name for stem, _, _, _ in self.remote.starts], ["selfplay", "train"])
+        self.assertFalse((self.root / "cycles/cycle-0001/train/summary.json").exists())
+        self.assertFalse((self.root / "cycles.jsonl").exists())
+        self.assertFalse((self.root / "sessions.jsonl").exists())
 
     def test_remote_summary_mismatch_is_rejected_before_committing_local_summary(self):
         (self.root / "seed-ledger.jsonl").touch()
@@ -402,82 +456,26 @@ class RunnerTrainingOptionsTests(RunnerCase):
         runner = runner_module.Runner(options, self.remote)
         self.addCleanup(runner.remote.trace.close)
 
-        def complete_mismatched(stem, body):
-            if stem.endswith("/selfplay"):
-                for name in ("chunk-00000.mnsd", "chunk-00000.json", "chunk-00001.mnsd", "chunk-00001.json"):
-                    (self.remote_root / stem / name).parent.mkdir(parents=True, exist_ok=True)
-                    (self.remote_root / stem / name).write_bytes(b"chunk")
-                (self.remote_root / stem / "config.json").write_text(
-                    json.dumps(
-                        {
-                            "generation_commit": options.generation_commit,
-                            "network_sha256": hashlib.sha256(
-                                (self.root / "cycles/cycle-0000/model.onnx").read_bytes()
-                            ).hexdigest(),
-                            "nn_backend": "tensorrt",
-                            "seed": 1_000_000_000,
-                            "games": 10,
-                            "chunk_games": 5,
-                            "simulations": 32,
-                            "resign_threshold": 0.0,
-                            "start_position": "initial",
-                        }
-                    )
-                    + "\n"
-                )
-                (self.remote_root / stem / "summary.json").write_text(
-                    json.dumps(
-                        {
-                            "games": 10,
-                            "chunks": 2,
-                            "target_positions": 1000,
-                            "training_positions": 1000,
-                            "training_files": ["chunk-00000.mnsd", "chunk-00001.mnsd"],
-                            "resign_calibration_games": [],
-                        }
-                    )
-                    + "\n"
-                )
-            elif stem.endswith("/train"):
-                (self.remote_root / stem).mkdir(parents=True, exist_ok=True)
-                net_bytes = b"trained-onnx"
-                (self.remote_root / stem / "model.onnx").write_bytes(net_bytes)
-                (self.remote_root / stem / "checkpoint.pt").write_bytes(b"trained-ckpt")
-                (self.remote_root / stem / "summary.json").write_text(
-                    json.dumps(
-                        {
-                            "cycle": 1,
-                            "lr": 0.01,
-                            "config": {
-                                "batch_size": 256,
-                                "micro_batch_size": 256,
-                                "lr": 0.01,
-                                "lr_schedule": "cosine",
-                                "sample_multiplier": 1,
-                                "weight_decay_targets": "all",
-                            },
-                            "network_sha256": hashlib.sha256(net_bytes).hexdigest(),
-                        }
-                    )
-                    + "\n"
-                )
-            return 0
+        stem = "cycles/cycle-0001/train"
+        self.write_training_result(self.remote_root / stem, {
+            "batch_size": 256, "micro_batch_size": 256, "lr": 0.01, "lr_schedule": "cosine",
+            "sample_multiplier": 1, "weight_decay_targets": "all",
+        })
+        (self.remote_root / f"{stem}.log").write_text("process log\n")
 
-        self.remote.on_start = complete_mismatched
         with self.assertRaisesRegex(ValueError, "lr_schedule.*does not match"):
-            runner.run()
-        self.assertFalse((self.root / "cycles/cycle-0001/train/summary.json").exists())
-        self.assertFalse((self.root / "cycles.jsonl").exists())
-        self.assertFalse((self.root / "sessions.jsonl").exists())
+            runner.training(1, ["a.mnsd"], ["a.mnsd"])
+        self.assertEqual((self.root / stem / "model.onnx").read_bytes(), b"trained-onnx")
+        self.assertEqual(self.remote.starts, [])
+        self.assertFalse((self.root / stem / "summary.json").exists())
 
 
 class CosineScheduleTests(unittest.TestCase):
     def test_cosine_formula_at_start_quarter_midpoint_three_quarter_end_single_step_and_warmup(self):
-        # Post-warmup (optimizer_steps >= 249): warmup factor = 1.0, U = 5 -> t in {0, 1, 2, 3, 4}.
-        expected_u5 = [
-            0.01 * (0.1 + 0.9 * (1.0 + math.cos(math.pi * t / 4)) / 2.0)
-            for t in range(5)
-        ]
+        # The midpoint is halfway between 0.010 and 0.001. At the quarter
+        # points, cos(π/4) = √2/2 and cos(3π/4) = −√2/2.
+        quarter_offset = 0.0045 * math.sqrt(0.5)
+        expected_u5 = (0.01, 0.0055 + quarter_offset, 0.0055, 0.0055 - quarter_offset, 0.001)
         for t, expected in enumerate(expected_u5):
             with self.subTest(t=t):
                 self.assertAlmostEqual(
@@ -485,9 +483,6 @@ class CosineScheduleTests(unittest.TestCase):
                     expected,
                     places=15,
                 )
-        self.assertAlmostEqual(expected_u5[0], 0.01, places=15)
-        self.assertAlmostEqual(expected_u5[2], 0.0055, places=15)
-        self.assertAlmostEqual(expected_u5[4], 0.001, places=15)
 
         # U == 1: cosine factor is 1.0.
         self.assertAlmostEqual(
@@ -530,15 +525,12 @@ class CosineScheduleTests(unittest.TestCase):
         self.assertEqual(interrupt_after_checkpoint(args_res, root / "ready", 1), -signal.SIGKILL)
         require_success(run_cli(resume_arguments(resumed), 1))
 
-        summary_cont = json.loads((continuous / "summary.json").read_text(encoding="utf-8"))
-        summary_res = json.loads((resumed / "summary.json").read_text(encoding="utf-8"))
+        _, summary_cont = assert_training_outputs_equal(self, continuous, resumed)
         rates = [point["lr"] for point in summary_cont["learning_curve"]]
         self.assertEqual(len(rates), 6)
         expected_rates = [0.01 * (0.1 + 0.9 * (1.0 + math.cos(math.pi * t / 5)) / 2.0) for t in range(6)]
         for actual, expected in zip(rates, expected_rates, strict=True):
             self.assertAlmostEqual(actual, expected, places=15)
-        self.assertEqual(summary_cont["learning_curve"], summary_res["learning_curve"])
-        self.assertEqual((continuous / "model.onnx").read_bytes(), (resumed / "model.onnx").read_bytes())
 
         # Next cycle resets completed_steps t to 0 while continuing optimizer_steps s from 255.
         cycle2_out = root / "cycle2"
@@ -601,16 +593,15 @@ class SampleMultiplierTests(unittest.TestCase):
         self.assertEqual(interrupt_after_checkpoint(args_res, root / "ready", 1), -signal.SIGKILL)
         require_success(run_cli(resume_arguments(resumed), 1))
 
-        summary_cont = json.loads((continuous / "summary.json").read_text(encoding="utf-8"))
-        summary_res = json.loads((resumed / "summary.json").read_text(encoding="utf-8"))
+        _, summary_cont = assert_training_outputs_equal(self, continuous, resumed)
         self.assertEqual(summary_cont["sample_multiplier"], 3)
         self.assertEqual(summary_cont["sample_count"], 39)
         self.assertEqual(summary_cont["completed_steps"], 9)
         self.assertEqual(summary_cont["positions_seen"], 36)
         self.assertEqual(summary_cont["training_count"], 16)
-        self.assertEqual(summary_cont["data_order_sha256"], summary_res["data_order_sha256"])
-        self.assertEqual(summary_cont["training_losses"], summary_res["training_losses"])
-        self.assertEqual((continuous / "model.onnx").read_bytes(), (resumed / "model.onnx").read_bytes())
+        selected = np.array(reference_multipass_schedule(16, 39, 42), dtype="<i8")
+        self.assertEqual(summary_cont["sample_sha256"], hashlib.sha256(selected.tobytes()).hexdigest())
+        self.assertEqual(summary_cont["data_order_sha256"], order_digest(selected[:36], 4))
 
 
 class WeightDecayTargetsTests(unittest.TestCase):
@@ -790,12 +781,8 @@ class WeightDecayTargetsTests(unittest.TestCase):
         self.assertEqual(interrupt_after_checkpoint(args_res, self.root / "ready", 1), -signal.SIGKILL)
         require_success(run_cli(resume_arguments(resumed), 1))
 
-        ckpt_cont = torch.load(continuous / "checkpoint.pt", weights_only=True)
-        ckpt_res = torch.load(resumed / "checkpoint.pt", weights_only=True)
+        ckpt_res, _ = assert_training_outputs_equal(self, continuous, resumed)
         self.assertEqual([g["weight_decay"] for g in ckpt_res["optimizer"]["param_groups"]], [0.0001, 0.0])
-        for key in sorted(ckpt_cont["model"]):
-            self.assertTrue(torch.equal(ckpt_cont["model"][key], ckpt_res["model"][key]), key)
-        self.assertEqual((continuous / "model.onnx").read_bytes(), (resumed / "model.onnx").read_bytes())
 
 
 if __name__ == "__main__":

@@ -44,14 +44,20 @@ class FabricTests(unittest.TestCase):
         args[args.index("--lr") + 1] = "25"
         require_success(run_command([
             sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node", "2",
-            "-m", "tests.update_worker", "clip", str(self.root), *args,
+            "-m", "tests.update_worker", "synchronized-clip", str(self.root), *args,
         ]))
-        for rank in (0, 1):
+        first = torch.load(self.root / "clip-0.pt", weights_only=True)
+        second = torch.load(self.root / "clip-1.pt", weights_only=True)
+        torch.testing.assert_close(second["preclip"], first["preclip"], rtol=0, atol=0)
+        # Only parameters, not BatchNorm running statistics, are synchronized by this update.
+        torch.testing.assert_close(second["updated"], first["updated"], rtol=0, atol=0)
+        for rank, observed in enumerate((first, second)):
             with self.subTest(rank=rank):
-                observed = torch.load(self.root / f"clip-{rank}.pt", weights_only=True)
                 self.assertGreater(observed["norm"], 0.1)
-                for actual, expected in zip(observed["updated"], observed["expected"], strict=True):
-                    torch.testing.assert_close(actual.double(), expected, rtol=1e-6, atol=2e-7)
+                torch.testing.assert_close(
+                    [parameter.double() for parameter in observed["updated"]],
+                    observed["expected"], rtol=1e-6, atol=2e-7,
+                )
 
     def test_only_rank_zero_computes_provenance(self):
         path = tiny_data(self.root / "provenance.mnsd")
@@ -61,7 +67,7 @@ class FabricTests(unittest.TestCase):
         args = train_arguments(initial, out, paths=[original_path], batch_size=2, micro_batch_size=1)
         require_success(run_command([
             sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node", "2",
-            "-m", "tests.provenance_worker", *args,
+            "-m", "tests.provenance_worker", "rank-measurements", *args,
         ]))
         summary = json.loads((out / "summary.json").read_text())
         provenance = summary["provenance"]
@@ -70,8 +76,9 @@ class FabricTests(unittest.TestCase):
         self.assertEqual(provenance["files"][0]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(provenance["init_sha256"], hashlib.sha256(initial.read_bytes()).hexdigest())
         self.assertEqual(torch.load(out / "checkpoint.pt", weights_only=True)["provenance"], provenance)
-        self.assertEqual(summary["elapsed_seconds"], {"loading": 2.0, "training": 3.0, "diagnostics": 15.0})
-        self.assertGreater(summary["loading_peak_rss_bytes"], 0)
+        # Rank 0 also hashes two inputs (2 s each), so its total is 6 s vs. 5 s on rank 1.
+        self.assertEqual(summary["elapsed_seconds"], {"loading": 6.0, "training": 3.0, "diagnostics": 15.0})
+        self.assertEqual(summary["loading_peak_rss_bytes"], 1024 * 1024)
 
     def test_preclip_gradients_are_independent_of_world_size(self):
         states = {}

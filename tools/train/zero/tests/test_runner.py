@@ -856,6 +856,27 @@ class GenerationTests(RunnerCase):
 
 
 class ResumeTests(RunnerCase):
+    def assert_resumes_from_checkpoint_locations(self, runner, cycle, files, checkpoint, expected):
+        nas = self.root / checkpoint
+        remote = self.remote_root / checkpoint
+        saved = b"saved checkpoint"
+        self.assertEqual(self.remote.uploads, [])
+        for location, nas_contents, remote_contents, uploads in (
+            ("nas", saved, None, [checkpoint]),
+            ("both", saved, saved, []),
+            ("remote", None, saved, []),
+        ):
+            with self.subTest(location=location):
+                for path, contents in ((nas, nas_contents), (remote, remote_contents)):
+                    if contents is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        write(path, contents)
+                before = len(self.remote.uploads)
+                self.assertEqual(runner.training_command(cycle, files, files), expected)
+                self.assertEqual(self.remote.uploads[before:], uploads)
+                self.assertEqual(remote.read_bytes(), saved)
+
     def test_training_uses_four_processes_and_floors_replay_threads_for_new_and_resumed_cycles(self):
         self.remote.hardware.update(gpu_count=4, cpus_available=18)
         options = replace(self.options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
@@ -870,15 +891,10 @@ class ResumeTests(RunnerCase):
         self.assertEqual(command[command.index("--batch-size") + 1], "1024")
         self.assertEqual(command[command.index("--micro-batch-size") + 1], "256")
         self.assertEqual(command[command.index("--replay-threads") + 1], "4")
-        checkpoint = "cycles/cycle-0001/train/checkpoint.pt"
-        write(self.root / checkpoint, b"saved checkpoint")
-        for location in ("nas", "remote"):
-            with self.subTest(location=location):
-                command = runner.training_command(1, files, files)
-                self.assertEqual(command, [*prefix, "--resume", "cycles/cycle-0001/train",
-                                           "--device", "cuda", "--replay-threads", "4", "--lr", "0.01"])
-                self.assertNotIn("--micro-batch-size", command)
-        self.assertEqual(self.remote.uploads, [checkpoint])
+        self.assert_resumes_from_checkpoint_locations(
+            runner, 1, files, "cycles/cycle-0001/train/checkpoint.pt",
+            [*prefix, "--resume", "cycles/cycle-0001/train", "--device", "cuda", "--replay-threads", "4", "--lr", "0.01"],
+        )
 
     def test_training_requires_one_cpu_per_gpu_before_upload_or_launch(self):
         self.remote.hardware.update(gpu_count=4, cpus_available=3)
@@ -968,15 +984,13 @@ class ResumeTests(RunnerCase):
             command = runner.training_command(cycle, files, files)
             self.assertEqual(command[command.index("--init") + 1], initial)
             self.assertEqual(command[command.index("--out-dir") + 1], f"cycles-branch/cycle-{cycle:04d}/train")
-        checkpoint = "cycles-branch/cycle-0003/train/checkpoint.pt"
-        write(self.root / checkpoint, b"branch checkpoint")
-        for location in ("nas", "remote"):
-            with self.subTest(location=location):
-                command = runner.training_command(3, files, files)
-                self.assertEqual(command[command.index("train"):],
-                                 ["train", "--resume", "cycles-branch/cycle-0003/train", "--device", "cuda", "--replay-threads", "12", "--lr", "0.01"])
-                self.assertEqual((self.remote_root / checkpoint).read_bytes(), b"branch checkpoint")
-        self.assertEqual(self.remote.uploads, [checkpoint])
+        self.assert_resumes_from_checkpoint_locations(
+            runner, 3, ["cycles-branch/cycle-0003/selfplay/chunk-00000.mnsd"],
+            "cycles-branch/cycle-0003/train/checkpoint.pt",
+            ["uv", "run", "--frozen", "--project", "/content/src/tools/train/zero", "torchrun",
+             "--standalone", "--nproc-per-node", "1", "-m", "minase_zero", "train",
+             "--resume", "cycles-branch/cycle-0003/train", "--device", "cuda", "--replay-threads", "12", "--lr", "0.01"],
+        )
 
     def test_new_training_passes_replay_buffer_and_every_explicit_setting(self):
         latest = ["cycles/cycle-0003/selfplay/chunk-00000.mnsd",
@@ -1421,10 +1435,22 @@ class RemoteTests(unittest.TestCase):
             lost = subprocess.CompletedProcess([], 255, "", "connection lost")
             limited = subprocess.CompletedProcess([], 1, "", "HTTP 429 Too Many Requests")
             recovered = subprocess.CompletedProcess([], 0, "Current balance: 12.5 compute units\n", "")
+            attempts = iter(((2, lost), (2, limited), (3, recovered), (1, lost), (1, recovered)))
+            now = 100
+
+            def advance(seconds):
+                nonlocal now
+                now += seconds
+
+            def run(*args, **kwargs):
+                duration, result = next(attempts)
+                advance(duration)
+                return result
+
             try:
-                with (patch.object(runner_module.time, "sleep"),
-                      patch.object(runner_module.time, "time", side_effect=(100, 102, 132, 134, 164, 167, 200, 230)),
-                      patch.object(runner_module.subprocess, "run", side_effect=(lost, limited, recovered, lost, recovered))):
+                with (patch.object(runner_module.time, "sleep", side_effect=advance),
+                      patch.object(runner_module.time, "time", side_effect=lambda: now),
+                      patch.object(runner_module.subprocess, "run", side_effect=run)):
                     self.assertEqual(remote.usage(), 12.5)
                     self.assertEqual(colab_remote("l4-one").usage(), 12.5)
                 contents = path.read_text()
@@ -1443,9 +1469,16 @@ class RemoteTests(unittest.TestCase):
             remote = colab_remote("local")
             remote.trace = Trace(path)
             self.assertFalse(path.exists())
+            now = 10
+
+            def time_out(argv, *, timeout, **kwargs):
+                nonlocal now
+                now += timeout
+                raise subprocess.TimeoutExpired(argv, timeout)
+
             try:
-                with (patch.object(runner_module.time, "time", side_effect=(10, 130)),
-                      patch.object(runner_module.subprocess, "run", side_effect=subprocess.TimeoutExpired("ssh", 120)),
+                with (patch.object(runner_module.time, "time", side_effect=lambda: now),
+                      patch.object(runner_module.subprocess, "run", side_effect=time_out),
                       self.assertRaisesRegex(RuntimeError, "timed out")):
                     remote.shell("true", 120)
                 row = json.loads(path.read_text())
@@ -1539,8 +1572,14 @@ class RemoteTests(unittest.TestCase):
             with patch.object(remote, "shell", side_effect=shell):
                 self.assertEqual(remote.wait("job", None, frozenset(), 2.5), (7, []))
             self.assertEqual(sleeps, [1])
+            path = root / "trace.jsonl"
+            remote.trace = Trace(path)
+            self.addCleanup(remote.trace.close)
             with patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)):
                 self.assertEqual(remote.wait("job", None, frozenset(), 2.5), (7, []))
+            row = json.loads(path.read_text())
+            self.assertEqual((row["event"], row["kind"], row["label"], row["result"]),
+                             ("span", "status", "job", 7))
 
     def test_wait_returns_running_when_no_change_occurs_before_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1618,15 +1657,6 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(pid_file.read_text().strip(), str(pid))
         self.assertEqual({name: (root / name).read_bytes() for name in (out, err)}, before)
 
-    def test_detached_start_redirects_all_streams_and_records_exit_after_failure(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            write(root / "env.sh", b"# test environment\n")
-            remote = colab_remote("local")
-            execute = local_ssh(root, environment=("/content/src/tools/train/zero", root / "env.sh"))
-            with patch.object(runner_module.subprocess, "run", side_effect=execute):
-                self.assert_detached_job(remote, root, "job", "echo output", code=7)
-
     def test_detached_job_records_clock_at_start_and_end_for_success_and_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1644,14 +1674,15 @@ fi
             date.chmod(0o755)
             path = root / "cycles-trace.jsonl"
             remote = colab_remote("local")
-            remote.trace = Trace(path)
+            trace = Trace(path)
 
             try:
-                for code in (0, 7):
-                    with self.subTest(code=code):
-                        stem = f"branch's runs/job-{code}"
+                for stem, code, traced in (("job", 7, False), ("branch's runs/job-0", 0, True),
+                                           ("branch's runs/job-7", 7, True)):
+                    with self.subTest(stem=stem, code=code, traced=traced):
+                        remote.trace = trace if traced else None
                         env = {**os.environ, "PATH": f"{date.parent}{os.pathsep}{os.environ['PATH']}",
-                               "CLOCK_TICK": str(root / f"clock-tick-{code}")}
+                               "CLOCK_TICK": str(root / (stem + ".tick"))}
                         execute = local_ssh(root, environment=("/content/src/tools/train/zero", root / "env.sh"), env=env)
                         with patch.object(runner_module.subprocess, "run", side_effect=execute):
                             self.assert_detached_job(remote, root, stem, "echo output", code=code)
@@ -1659,7 +1690,7 @@ fi
                         self.assertEqual((root / (stem + ".clock-end")).read_text(), "1700000007.987654321\n")
                 rows = [json.loads(line) for line in path.read_text().splitlines()]
             finally:
-                remote.trace.close()
+                trace.close()
             spans = [row for row in rows if row["event"] == "span"]
             self.assertEqual([(row["kind"], row["label"], row["ok"]) for row in spans], [
                 (kind, f"branch's runs/job-{code}", True)
@@ -1849,8 +1880,13 @@ class CycleTests(RunnerCase):
         ledger_path = self.root / "seed-ledger.jsonl"
         seed_registration(ledger_path, "cycle-0001-gen", 10**9, 10)
         ledger = ledger_path.read_bytes()
+        summary_path = self.root / out / "summary.json"
+        original_summary = summary_path.read_bytes() if location == "nas" else None
         with self.assertRaisesRegex(ValueError, "learning rate.*0.04.*0.004"):
             self.execute(replace(options, lr=0.004))
+        saved_summary = summary_path.read_bytes() if summary_path.exists() else None
+        self.assertEqual(saved_summary, original_summary)
+        self.assertFalse((self.root / "sessions.jsonl").exists())
         self.assertFalse((self.root / "cycles.jsonl").exists())
         self.assertFalse((self.root / "nets/cycle-0001.onnx").exists())
         self.assertEqual(ledger_path.read_bytes(), ledger)
@@ -1885,6 +1921,8 @@ class CycleTests(RunnerCase):
         self.remote.on_start = complete
         with self.assertRaisesRegex(ValueError, "learning rate.*0.04.*0.004"):
             self.execute(replace(self.options, lr=0.004))
+        self.assertFalse((self.root / "cycles/cycle-0001/train/summary.json").exists())
+        self.assertFalse((self.root / "sessions.jsonl").exists())
         self.assertFalse((self.root / "cycles.jsonl").exists())
         self.assertEqual([Path(item[0]).name for item in self.remote.starts], ["selfplay", "train"])
 
@@ -1931,10 +1969,11 @@ class CycleTests(RunnerCase):
         calibration = rows[0]["resign_calibration"]
         self.assertEqual(calibration["threshold"], 0.035)
         self.assertEqual(calibration["games"], 3466)
-        decay = 4999 / 5000
-        for index, estimate in enumerate(calibration["estimates"]):
-            expected = 0.10 * decay**3466 if index < 7 else 1 - 0.90 * decay**3466
-            self.assertAlmostEqual(estimate, expected, delta=1e-13)
+        decay = (4999 / 5000)**3466
+        expected = [0.10 * decay] * 7 + [1 - 0.90 * decay] * 57
+        self.assertEqual(len(calibration["estimates"]), 64)
+        for index, (estimate, target) in enumerate(zip(calibration["estimates"], expected, strict=True)):
+            self.assertAlmostEqual(estimate, target, delta=1e-13, msg=f"estimate {index}")
         self.assertEqual(rows[0]["generation"]["resign_threshold"], calibration["threshold"])
 
     def test_calibration_survives_resume_after_committed_chunks(self):
@@ -2302,35 +2341,50 @@ if engine:
         self.assertFalse((self.root / "cycles.jsonl").exists())
 
     def test_complete_cycle_records_spans_and_one_clock_per_monitored_job(self):
-        self.remote.states["cycles/cycle-0001/selfplay"] = ["new", "running", 0]
+        stems = [f"cycles/cycle-0001/{stage}" for stage in ("selfplay", "train", "check")]
+        self.remote.states[stems[0]] = ["new", "running", 0]
+        connection = colab_remote("local")
+        connection.trace = self.remote.trace
         now = 100
-        shell = self.remote.shell
 
-        def clock(script, timeout):
+        def shell(script, timeout, input_text=None):
             nonlocal now
-            result = shell(script, timeout)
-            now += 2
-            return result
+            if script == "date +%s.%N":
+                now += 2
+                return "1700000000.123456789\n"
+            stem = next(stem for stem in stems if stem + ".exit" in script)
+            state = str(self.remote._state(stem))
+            if input_text is None:
+                return state + "\n"
+            watch = shlex.split(script)[4]
+            names = self.remote.files(watch) if watch else []
+            return json.dumps([state, names])
 
-        with (patch.object(runner_module.time, "sleep") as sleep,
-              patch.object(runner_module.time, "time", side_effect=lambda: now),
-              patch.object(self.remote, "shell", side_effect=clock)):
+        with (patch.object(runner_module, "time") as clock,
+              patch.object(connection, "shell", side_effect=shell),
+              patch.object(self.remote, "status", connection.status),
+              patch.object(self.remote, "wait", connection.wait),
+              patch.object(self.remote, "clock", connection.clock)):
+            clock.time.side_effect = lambda: now
             self.runner.run()
-        sleep.assert_not_called()
+        clock.sleep.assert_not_called()
         self.assertEqual(json.loads((self.root / "cycles.jsonl").read_text())["cycle"], 1)
         rows = [json.loads(line) for line in (self.root / "cycles-trace.jsonl").read_text().splitlines()]
         spans = [row for row in rows if row["event"] == "span"]
         kinds = {row["kind"] for row in spans}
         self.assertTrue({"receive", "send", "status", "start", "local"} <= kinds)
         self.assertNotIn("sleep", kinds)
-        self.assertEqual([(Path(row["label"]).name, row["result"]) for row in spans if row["kind"] == "status"],
-                         [("selfplay", "new"), ("selfplay", "running"), ("selfplay", 0),
-                          ("train", "new"), ("train", 0), ("check", "new"), ("check", 0)])
+        self.assertEqual(
+            [(row["event"], Path(row.get("stem", row.get("label", ""))).name, row.get("result"))
+             for row in rows if row["event"] == "clock" or row.get("kind") == "status"],
+            [("span", "selfplay", "new"), ("clock", "selfplay", None),
+             ("span", "selfplay", "running"), ("span", "selfplay", 0),
+             ("span", "train", "new"), ("clock", "train", None), ("span", "train", 0),
+             ("span", "check", "new"), ("clock", "check", None), ("span", "check", 0)],
+        )
         self.assertTrue(all(row["ok"] is True for row in spans))
         clocks = [row for row in rows if row["event"] == "clock"]
-        self.assertEqual([row["stem"] for row in clocks], [
-            "cycles/cycle-0001/selfplay", "cycles/cycle-0001/train", "cycles/cycle-0001/check",
-        ])
+        self.assertEqual([row["stem"] for row in clocks], stems)
         for index, row in enumerate(clocks):
             self.assertAlmostEqual(row["remote"], 1700000000.123456789, places=6)
             self.assertEqual((row["started"], row["ended"]), (100 + 2 * index, 102 + 2 * index))
@@ -2356,6 +2410,7 @@ if engine:
             if stem.endswith("/check") and status == 0:
                 index = int(stem.split("/")[1].removeprefix("cycle-")) - 1
                 write(self.remote_root / stem / "elapsed-seconds", f"{(7, 13)[index]}\n".encode())
+                self.clock.now.return_value = NOW + timedelta(minutes=(5, 12)[index])
             if stem == "cycles/cycle-0001/selfplay":
                 path = self.remote_root / stem / "summary.json"
                 summary = json.loads(path.read_text())
@@ -2364,6 +2419,7 @@ if engine:
 
         self.remote.on_start = complete
         self.remote.on_download = before_download
+        self.remote.balances = [100.0, 98.0, 97.5, 96.0]
         args = self.arguments()
         for flag, value in (("--last-cycle", "2"), ("--target-positions", "1000"),
                             ("--chunks", "2"), ("--session", "test-session")):
@@ -2411,8 +2467,15 @@ if engine:
         self.assertEqual([row["machine_kind"] for row in intervals], ["colab", "colab"])
         self.assertEqual([row["session"] for row in intervals], ["test-session", "test-session"])
         self.assertEqual([row["balance_difference"] for row in intervals], [2, 2])
-        self.assertEqual(intervals[1]["started_at"], intervals[0]["ended_at"])
-        self.assertEqual(intervals[1]["start_balance"], intervals[0]["end_balance"])
+        self.assertEqual(
+            [(row["started_at"], row["ended_at"]) for row in intervals],
+            [(NOW.isoformat(), (NOW + timedelta(minutes=5)).isoformat()),
+             ((NOW + timedelta(minutes=5)).isoformat(), (NOW + timedelta(minutes=12)).isoformat())],
+        )
+        self.assertEqual(
+            [(row["start_balance"], row["end_balance"]) for row in intervals],
+            [(100.0, 98.0), (98.0, 96.0)],
+        )
         for record in [*rows, *intervals]:
             self.assertEqual(record["lr"], 0.01)
         for row in rows:
@@ -2439,14 +2502,19 @@ if engine:
             "fixture-eval", "--checkpoint", "cycles/cycle-0001/train/checkpoint.pt", "--onnx", "cycles/cycle-0001/train/model.onnx",
             "--fixture", FIXTURE, "--out", "cycles/cycle-0001/check/pytorch.json",
         ])
-        for command in first_commands[1:]:
-            if "--candidate" in command:
-                cpu = "/cpu-" in command[command.index("--candidate") + 1]
-                self.assertEqual(command[command.index("--policy") + 1], "fp16-logits" if cpu else "probabilities")
-                self.assertEqual(command[command.index("--policy-tolerance") + 1], "1e-4" if cpu else "5e-2")
-                self.assertEqual(command[command.index("--value-tolerance") + 1], "1e-4" if cpu else "5e-2")
-            else:
-                self.assertEqual(command, ["--protocol", "usi", "--search", "mcts"])
+        flags = ("--reference", "--candidate", "--policy", "--policy-tolerance", "--value-tolerance")
+        self.assertCountEqual(
+            [tuple(command[command.index(flag) + 1] for flag in flags)
+             for command in check_commands if any(arg.endswith("/nn_compare.py") for arg in command)],
+            [(f"cycles/cycle-{cycle:04d}/check/pytorch.json",
+              f"cycles/cycle-{cycle:04d}/check/{backend}-b{batch}.json", policy, tolerance, tolerance)
+             for cycle in (1, 2) for batch in (1, 7, 256)
+             for backend, policy, tolerance in (("cpu", "fp16-logits", "1e-4"), ("trt", "probabilities", "5e-2"))],
+        )
+        self.assertEqual(
+            [command for command in first_commands[1:] if "--candidate" not in command],
+            [["--protocol", "usi", "--search", "mcts"]] * 6,
+        )
         self.assert_usi_commands("/content/cache", (1, 2))
         for cycle, row in enumerate(rows, 1):
             target = self.root / f"nets/cycle-{cycle:04d}.onnx"
@@ -2978,7 +3046,9 @@ class ArgumentTests(RunnerCase):
         before = self.root_contents()
         with (patch.object(subprocess, "Popen", side_effect=AssertionError("invalid arguments spawned a process")),
               patch.object(socket.socket, "connect", side_effect=AssertionError("invalid arguments connected"))):
-            assert_cli_error(self, invoke_main(main, args), reason)
+            result = invoke_main(main, args)
+        assert_cli_error(self, result, reason)
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
         self.assertEqual(self.root_contents(), before)
 
     def test_reference_is_required_exactly_for_first_cycle_one(self):

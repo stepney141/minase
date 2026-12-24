@@ -375,11 +375,27 @@ fn control_planes_reject_invalid_codes_deferred_promotion_shapes_and_sides() {
         );
     }
     assert!(control_planes(&[], &[]).unwrap().is_empty());
-    assert!(
-        control_planes(&[0; 144], &[0])
-            .unwrap()
-            .iter()
-            .all(|&value| value == 0.0)
+    assert_eq!(control_planes(&[0; 144], &[0]).unwrap(), vec![0.0; 9216]);
+}
+
+#[test]
+fn article_9_pawn_controls_only_the_square_one_step_forward() {
+    let mut pawn = [0; 144];
+    pawn[square(6, 8).dense_index()] = 1;
+    let target = square(6, 9).dense_index();
+    let planes = control_planes(&pawn, &[0]).unwrap();
+    assert_eq!(planes.len(), 9216);
+    let active: Vec<_> = planes
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, value)| value != 0.0)
+        .collect();
+    assert_eq!(
+        active,
+        [
+            (PieceKind::Pawn.index() * 144 + target, 1.0),
+            (29 * 144 + target, 1.0)
+        ]
     );
 }
 
@@ -396,6 +412,10 @@ impl Fixture {
         Self(path)
     }
 
+    fn path(&self) -> PathBuf {
+        self.0.join("games.mnsd")
+    }
+
     fn write(&self, kind: TeacherKind, games: &[GameRecord]) -> PathBuf {
         let header =
             Header::new("JCSA".into(), "a1".repeat(20), [37; 32], kind, 1_234, 11).unwrap();
@@ -403,7 +423,7 @@ impl Fixture {
         for game in games {
             writer.write_game(game).unwrap();
         }
-        let path = self.0.join("games.mnsd");
+        let path = self.path();
         fs::write(&path, writer.finish().unwrap().into_inner()).unwrap();
         path
     }
@@ -462,7 +482,7 @@ fn alpha_game(number: u32, start_ply: u16, start: Position) -> GameRecord {
 }
 
 #[test]
-fn alpha_beta_policy_positions_match_trainer_records_in_original_order() {
+fn article_15_4_5_alpha_beta_policy_positions_match_trainer_records_in_original_order() {
     // 訓練・検証集合の区別によらず、価値と方策を持つ項目をαβ学習器の同じ項目と比較する。
     let fixture = Fixture::new();
     let mut black = Position::initial();
@@ -490,10 +510,16 @@ fn alpha_beta_policy_positions_match_trainer_records_in_original_order() {
     assert_eq!(trainer.record_count(), 6);
     assert_eq!(trainer.training_indices(), [0, 1, 2]);
     assert_eq!(trainer.validation_indices(), [3, 4, 5]);
-    for (index, board) in actual.boards.as_chunks::<144>().0.iter().enumerate() {
+    assert_eq!(actual.boards.len(), 576);
+    assert_eq!(actual.lions, [255; 4]);
+    assert_eq!(actual.sides.len(), 4);
+    for (index, sample_index) in [1, 2, 4, 5].into_iter().enumerate() {
         // αβの学習器は価値だけの項目も使う。方策を持つ項目だけを対応させる。
-        let sample = trainer.record([1, 2, 4, 5][index]).unwrap();
-        assert_eq!(board, sample.board_codes());
+        let sample = trainer.record(sample_index).unwrap();
+        assert_eq!(
+            &actual.boards[index * 144..(index + 1) * 144],
+            sample.board_codes()
+        );
         assert_eq!(actual.sides[index], sample.side_to_move() as u8);
         assert_eq!(
             actual.lions[index],
@@ -514,6 +540,25 @@ fn alpha_beta_policy_positions_match_trainer_records_in_original_order() {
     assert_eq!(actual.info.header.seed(), 11);
     assert_eq!(actual.info.header.game_count(), 2);
     assert_eq!(actual.info.header.entry_count(), 14);
+
+    let mut start = Position::initial();
+    let lion_square = square(1, 8);
+    start.set_lion_capture(Some(lion_square)).unwrap();
+    let game = Game::from_position(Rules::JCSA, start.clone());
+    let entry = Entry::new(
+        None,
+        Value::AlphaBeta(100),
+        Exclusion::None,
+        Policy::Candidates(vec![(sorted_legal_moves(&game).unwrap()[0], 65_535)]),
+        None,
+    )
+    .unwrap();
+    let game = GameRecord::new(1, Origin::RandomSelfplay, draw(), 0, start, vec![entry]).unwrap();
+    let path = fixture.write(TeacherKind::AlphaBeta, &[game]);
+    assert_eq!(
+        read_file(&path).unwrap().lions,
+        [lion_square.dense_index() as u8]
+    );
 }
 
 #[test]
@@ -897,7 +942,11 @@ fn truncated_and_overflowing_input_return_typed_format_errors() {
     fs::write(&path, overflow).unwrap();
     let error = read_file(&path).unwrap_err();
     assert!(matches!(error, Error::Format(records::Error::PlyOverflow)));
-    assert!(std::error::Error::source(&error).is_some());
+    assert!(matches!(
+        std::error::Error::source(&error)
+            .and_then(|source| source.downcast_ref::<records::Error>()),
+        Some(records::Error::PlyOverflow)
+    ));
     fs::write(&path, &original[..records::HEADER_LEN - 1]).unwrap();
     assert!(matches!(
         read_file(&path),
@@ -908,7 +957,9 @@ fn truncated_and_overflowing_input_return_typed_format_errors() {
     fs::write(&path, &original[..original.len() - 1]).unwrap();
     assert!(matches!(
         read_file(&path),
-        Err(Error::Format(records::Error::Truncated(_)))
+        Err(Error::Format(records::Error::Truncated(
+            records::Section::Candidate
+        )))
     ));
 }
 
@@ -917,7 +968,12 @@ fn missing_file_preserves_io_error_cause() {
     let fixture = Fixture::new();
     let error = read_file(&fixture.0.join("missing.mnsd")).unwrap_err();
     assert!(matches!(error, Error::Io(ref source) if source.kind() == io::ErrorKind::NotFound));
-    assert!(std::error::Error::source(&error).is_some());
+    assert_eq!(
+        std::error::Error::source(&error)
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .map(io::Error::kind),
+        Some(io::ErrorKind::NotFound)
+    );
 }
 
 #[test]
@@ -928,7 +984,8 @@ fn legal_columns_match_generated_moves_in_record_order() {
     let mut reader = Reader::new(BufReader::new(File::open(&path).unwrap())).unwrap();
     let generator = MoveGenerator::new(reader.header().rules().moves);
     let mut index = 0;
-    assert_eq!(actual.legal_offsets.len(), actual.games.len() + 1);
+    assert_eq!(actual.games.len(), 4401);
+    assert_eq!(actual.legal_offsets.len(), 4402);
     assert_eq!(actual.legal_offsets[0], 0);
     assert_eq!(
         *actual.legal_offsets.last().unwrap() as usize,
@@ -962,11 +1019,20 @@ fn legal_columns_match_generated_moves_in_record_order() {
             assert!(generated.iter().all(|mv| decoded.contains(mv)));
             // 履歴を持たないGameで、recordsが規定する順序を独立に照合する。
             let without_history = Game::from_position(reader.header().rules(), position.clone());
-            assert_eq!(decoded, sorted_legal_moves(&without_history).unwrap());
+            let expected = sorted_legal_moves(&without_history).unwrap();
+            assert_eq!(decoded, expected);
+            assert!(
+                actual.legal_promote[start..end]
+                    .iter()
+                    .copied()
+                    .eq(expected.iter().map(|mv| u8::from(mv.promote))),
+                "position {index}: expected canonical promotion bytes, got {:?}",
+                &actual.legal_promote[start..end]
+            );
             index += 1;
         }
     }
-    assert_eq!(index, actual.games.len());
+    assert_eq!(index, 4401);
 }
 
 #[test]
@@ -1033,15 +1099,32 @@ fn mcts_scan_and_selected_columns_match_the_generated_fixture() {
     assert_eq!((info.training_count, info.validation_count), (3808, 593));
     assert_eq!(info.validation_count as usize, 4401 - training.len());
     assert_eq!(info.game_numbers, all.info.game_numbers);
-    let ordinals = [0, 50, training.len() as u64 - 1];
+    let ordinals = [0, 50, 3807];
     let selected = read_selected(&path, &ordinals, &[], false).unwrap();
+    assert_eq!(selected.training_indices, ordinals);
     assert_eq!(selected.games.len(), 3);
     assert_eq!(selected.boards.len(), 3 * 144);
+    for length in [
+        selected.plies.len(),
+        selected.sides.len(),
+        selected.lions.len(),
+        selected.values.len(),
+        selected.outcomes.len(),
+        selected.visits.len(),
+    ] {
+        assert_eq!(length, 3);
+    }
+    assert_eq!(selected.policy_offsets.len(), 4);
+    assert_eq!(selected.legal_offsets.len(), 4);
     for (row, ordinal) in ordinals.into_iter().enumerate() {
         let source = training[ordinal as usize];
         assert_eq!(selected.games[row], all.games[source]);
         assert_eq!(selected.plies[row], all.plies[source]);
         assert_eq!(selected.values[row], all.values[source]);
+        assert_eq!(selected.sides[row], all.sides[source]);
+        assert_eq!(selected.lions[row], all.lions[source]);
+        assert_eq!(selected.outcomes[row], all.outcomes[source]);
+        assert_eq!(selected.visits[row], all.visits[source]);
         assert_eq!(
             &selected.boards[row * 144..(row + 1) * 144],
             &all.boards[source * 144..(source + 1) * 144]
@@ -1053,10 +1136,34 @@ fn mcts_scan_and_selected_columns_match_the_generated_fixture() {
             selected.policy_probabilities[policy.clone()],
             all.policy_probabilities[expected.clone()]
         );
-        assert_eq!(selected.policy_from[policy], all.policy_from[expected]);
+        assert_eq!(policy.len(), expected.len(), "policy at {ordinal}");
+        for (actual, reference) in [
+            (&selected.policy_from, &all.policy_from),
+            (&selected.policy_mid, &all.policy_mid),
+            (&selected.policy_to, &all.policy_to),
+            (&selected.policy_promote, &all.policy_promote),
+        ] {
+            assert_eq!(
+                actual[policy.clone()],
+                reference[expected.clone()],
+                "policy at {ordinal}"
+            );
+        }
         let legal = selected.legal_offsets[row] as usize..selected.legal_offsets[row + 1] as usize;
         let expected = all.legal_offsets[source] as usize..all.legal_offsets[source + 1] as usize;
-        assert_eq!(selected.legal_from[legal], all.legal_from[expected]);
+        assert_eq!(legal.len(), expected.len(), "legal moves at {ordinal}");
+        for (actual, reference) in [
+            (&selected.legal_from, &all.legal_from),
+            (&selected.legal_mid, &all.legal_mid),
+            (&selected.legal_to, &all.legal_to),
+            (&selected.legal_promote, &all.legal_promote),
+        ] {
+            assert_eq!(
+                actual[legal.clone()],
+                reference[expected.clone()],
+                "legal moves at {ordinal}"
+            );
+        }
     }
 }
 
@@ -1068,8 +1175,21 @@ fn scan_rejects_truncation_counts_flags_and_trailing_bytes() {
         &[alpha_game(1, 0, Position::initial())],
     );
     let original = fs::read(&path).unwrap();
-    let mut flags = original.clone();
-    flags[records::HEADER_LEN + records::GAME_HEADER_LEN + 4] = 32;
+    use records::{Error as FormatError, Section};
+    let first_entry = records::HEADER_LEN + records::GAME_HEADER_LEN;
+    for (cut, expected) in [
+        (records::HEADER_LEN - 1, Section::Header),
+        (first_entry - 1, Section::GameHeader),
+        (first_entry + 6, Section::Entry),
+        (original.len() - 1, Section::Candidate),
+    ] {
+        fs::write(&path, &original[..cut]).unwrap();
+        let error = scan_file(&path).unwrap_err();
+        assert!(
+            matches!(error, Error::Format(FormatError::Truncated(actual)) if actual == expected),
+            "cut {cut}: expected {expected:?}, got {error:?}"
+        );
+    }
     for invalid in [5, 6, 7, 32, 64, 128] {
         let mut malformed = original.clone();
         malformed[records::HEADER_LEN + records::GAME_HEADER_LEN + 4] = invalid;
@@ -1078,20 +1198,24 @@ fn scan_rejects_truncation_counts_flags_and_trailing_bytes() {
             matches!(scan_file(&path), Err(Error::Format(records::Error::InvalidEntryFlags(value))) if value == invalid)
         );
     }
-    let mut counts = original.clone();
-    counts[144..152].copy_from_slice(&8_u64.to_le_bytes());
-    let mut trailing = original.clone();
-    trailing.push(0);
-    for bytes in [
-        original[..151].to_vec(),
-        original[..original.len() - 1].to_vec(),
-        flags,
-        counts,
-        trailing,
-    ] {
-        fs::write(&path, bytes).unwrap();
-        assert!(matches!(scan_file(&path), Err(Error::Format(_))));
+    for count in [6_u64, 8] {
+        let mut counts = original.clone();
+        counts[144..152].copy_from_slice(&count.to_le_bytes());
+        fs::write(&path, counts).unwrap();
+        let error = scan_file(&path).unwrap_err();
+        assert!(
+            matches!(error, Error::Format(FormatError::EntryCountMismatch)),
+            "count {count}: got {error:?}"
+        );
     }
+    let mut trailing = original;
+    trailing.push(0);
+    fs::write(&path, trailing).unwrap();
+    let error = scan_file(&path).unwrap_err();
+    assert!(
+        matches!(error, Error::Format(FormatError::TrailingBytes)),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -1175,22 +1299,28 @@ fn scan_and_replay_exclude_check_and_accept_evaluation_adjudication() {
         .unwrap();
         let path = fixture.write(TeacherKind::Mcts, &[game]);
         let info = scan_file(&path).unwrap();
-        assert_eq!(info.training_count + info.validation_count, 1);
+        assert_eq!(
+            (info.training_count, info.validation_count),
+            (1, 0),
+            "{winner:?}"
+        );
         let records = read_file(&path).unwrap();
-        assert_eq!(records.plies, [1]);
-        assert_eq!(records.outcomes, [winner as u8]);
-        let mut bytes = fs::read(&path).unwrap();
-        bytes[4..8].copy_from_slice(&2_u32.to_le_bytes());
-        fs::write(&path, bytes).unwrap();
-        assert!(matches!(
-            scan_file(&path),
-            Err(Error::Format(records::Error::UnsupportedVersion(2)))
-        ));
-        assert!(matches!(
-            read_file(&path),
-            Err(Error::Format(records::Error::UnsupportedVersion(2)))
-        ));
+        assert_eq!(records.plies, [1], "{winner:?}");
+        assert_eq!(records.training_indices, [0], "{winner:?}");
+        assert_eq!(records.outcomes, [winner as u8], "{winner:?}");
     }
+    let path = fixture.path();
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[4..8].copy_from_slice(&2_u32.to_le_bytes());
+    fs::write(&path, bytes).unwrap();
+    assert!(matches!(
+        scan_file(&path),
+        Err(Error::Format(records::Error::UnsupportedVersion(2)))
+    ));
+    assert!(matches!(
+        read_file(&path),
+        Err(Error::Format(records::Error::UnsupportedVersion(2)))
+    ));
 }
 
 #[test]
@@ -1204,8 +1334,9 @@ fn max_ply_draw_keeps_all_policy_positions_with_draw_outcomes() {
     );
     let path = fixture.write(TeacherKind::Mcts, &[game]);
     let info = scan_file(&path).unwrap();
-    assert_eq!(info.training_count + info.validation_count, 2);
+    assert_eq!((info.training_count, info.validation_count), (2, 0));
     let records = read_file(&path).unwrap();
     assert_eq!(records.plies, [0, 1]);
+    assert_eq!(records.training_indices, [0, 1]);
     assert_eq!(records.outcomes, [2, 2]);
 }

@@ -81,6 +81,16 @@ class SamplingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sample count must not exceed total"):
             sample_training_indices(7, 8, 42)
 
+    def test_sampling_rejects_invalid_counts_totals_and_seeds(self) -> None:
+        for total, count, seed, reason in (
+            (1, 0, 0, "positive"),
+            (0, 2, 0, "positive"),
+            (1, 1, -1, "uint64"),
+            (1, 1, 1 << 64, "uint64"),
+        ):
+            with self.subTest(total=total, count=count, seed=seed), self.assertRaisesRegex(ValueError, reason):
+                sample_training_indices(total, count, seed)
+
 
 class ReplayBufferTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -117,8 +127,11 @@ class ReplayBufferTests(unittest.TestCase):
         actual_validation = set(zip(data.file_indices[data.validation].tolist(), data.games[data.validation].tolist()))
         self.assertEqual(actual_validation, {(1 if game < 40 else 2, game) for game in VALIDATION_GAMES[22]})
         latest_sample = data.training_sample & (data.file_indices >= 1)
-        self.assertTrue(np.any(latest_sample))
-        self.assertTrue(np.all(is_training_sample(22, data.games[latest_sample])))
+        # With seed 22, game 32 is the only remainder-one game in 0..79.
+        self.assertEqual(
+            list(zip(data.file_indices[latest_sample].tolist(), data.games[latest_sample].tolist(), strict=True)),
+            [(1, 32)],
+        )
         self.assertFalse(np.any(data.training_sample & data.validation))
 
     def test_extension_and_python_keep_only_sampled_rows_and_latest_validation(self) -> None:
@@ -156,17 +169,16 @@ class ReplayBufferTests(unittest.TestCase):
         self.assertEqual([info.training_count for info in infos], [36, 37, 73])
         self.assertEqual(len(selected), 73)
 
-    def test_latest_with_no_training_positions_and_invalid_sampling_ranges_raise(self) -> None:
+    def test_latest_without_training_positions_is_rejected_before_replay(self) -> None:
         path = self.paths[-1]
         # seed=20261038の対局番号によらず、価値なしの項目は訓練局面数に含まない。
         write_small(path, [single_game(100, 0, 2, None, ())], "lishogi")
-        with self.assertRaises(ValueError):
+        with (patch.object(minase_mnsd_reader, "read_selected",
+                           side_effect=AssertionError("replay must not start")),
+              self.assertRaisesRegex(ValueError, "latest.*no training positions")):
             read_replay_buffer(self.paths, [path], 42,
                 samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
             )
-        for total, count, seed in ((1, 0, 0), (0, 2, 0), (1, 1, -1), (1, 1, 1 << 64)):
-            with self.subTest(total=total, count=count, seed=seed), self.assertRaises(ValueError):
-                sample_training_indices(total, count, seed)
 
     def test_ranks_keep_assigned_occurrences_and_rank_zero_diagnostics_without_the_tail(self):
         keys = training_keys()
@@ -253,7 +265,9 @@ class ReplayBufferArgumentTests(unittest.TestCase):
         arguments = train_arguments(root / "unused.pt", out)
         index = arguments.index("--latest-data")
         del arguments[index:index + 2]
-        assert_cli_error(self, invoke_main(main, arguments), "--latest-data")
+        result = invoke_main(main, arguments)
+        assert_cli_error(self, result, "--latest-data")
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
         self.assertFalse(out.exists())
 
 
@@ -286,6 +300,14 @@ class ReplayBufferTrainTests(unittest.TestCase):
         self.assertFalse((out / "summary.json").exists())
         return state
 
+    def assert_batchnorm_updates(self, initial_model, model, count):
+        names = {key for key in initial_model if key.endswith(".num_batches_tracked")}
+        self.assertNotEqual(names, set(), "initial model has no BatchNorm counters")
+        self.assertEqual(
+            {key: value.item() for key, value in model.items() if key.endswith(".num_batches_tracked")},
+            dict.fromkeys(names, count),
+        )
+
     def test_sigkill_resume_matches_uninterrupted_training(self):
         single_thread(self)
         for ranks, samples, sample_count, initial_steps, rates in (
@@ -305,6 +327,7 @@ class ReplayBufferTrainTests(unittest.TestCase):
                                            completed_steps=1, total_steps=1)
                 with initial.open("rb") as stream:
                     initial_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                initial_model = torch.load(initial, weights_only=True)["model"]
                 continuous, resumed = root / "continuous", root / "resumed"
                 uninterrupted = run_cli(short_arguments(initial, continuous, paths, samples=samples), ranks)
                 require_success(uninterrupted)
@@ -334,9 +357,8 @@ class ReplayBufferTrainTests(unittest.TestCase):
                     self.assertEqual(left["provenance"]["world_size"], ranks)
                     self.assertEqual(left["provenance"]["init_sha256"], initial_digest)
                     self.assertNotIn("replay_threads", left["config"])
-                for name, value in checkpoints[0]["model"].items():
-                    if name.endswith("num_batches_tracked"):
-                        self.assertEqual(value.item(), 3 * (2 // ranks))
+                for checkpoint in checkpoints:
+                    self.assert_batchnorm_updates(initial_model, checkpoint["model"], 3 * (2 // ranks))
                 self.assertEqual((continuous / "model.onnx").read_bytes(), (resumed / "model.onnx").read_bytes())
 
     def test_resume_can_change_world_size_and_replay_threads(self):
@@ -353,6 +375,10 @@ class ReplayBufferTrainTests(unittest.TestCase):
         self.assertEqual((state["positions_seen"], state["optimizer_steps"]), (12, 3))
         self.assertEqual(state["sample_sha256"], partial["sample_sha256"])
         self.assertEqual(state["data_order_sha256"], order_digest(SHORT_ORDER[:13], 4))
+        initial_model = torch.load(initial, weights_only=True)["model"]
+        # The first update runs two microbatches on rank zero; each resumed update runs one.
+        self.assert_batchnorm_updates(initial_model, partial["model"], 2)
+        self.assert_batchnorm_updates(initial_model, state["model"], 4)
 
 
 if __name__ == "__main__":

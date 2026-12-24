@@ -1,7 +1,6 @@
 """生成器の固定データとMNSDの形式仕様を使い、読み込み境界とリプレイバッファを検証する。"""
 
 from pathlib import Path
-import shutil
 import struct
 import tempfile
 import unittest
@@ -19,22 +18,19 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "zero-selfplay-smal
 
 def single_game(
     number: int, side: int, outcome: int, value: int | None, probabilities: tuple[int, ...],
-    *, first_move: int | None = None,
+    *, moves: tuple[int, ...] = (),
 ) -> bytes:
-    """Write a small version-3 game with a final position and optionally one preceding move."""
+    """Write a small version-3 game with the given moves followed by a final position."""
     board = bytearray(144)
     # 先手の王将と飛車、後手の王将と歩兵を置き、合法手と両陣営の王駒を確保する。
     board[0], board[12], board[143], board[131] = 12, 8, 76, 65
     reason = 11 if outcome == 2 else 7
-    header = struct.pack("<IBBBBHI", number, 0, outcome, reason, 0, 23, 1 if first_move is None else 2)
+    header = struct.pack("<IBBBBHI", number, 0, outcome, reason, 0, 23, len(moves) + 1)
     flags = 8 if value is None else 0
     entry = struct.pack("<HBHI", 0 if value is None else value, flags, len(probabilities), 128)
-    candidates = b"".join(struct.pack("<HH", index, probability) for index, probability in enumerate(probabilities))
+    entry += b"".join(struct.pack("<HH", index, probability) for index, probability in enumerate(probabilities))
     prefix = header + board + bytes([side, 255, 0])
-    final = struct.pack("<H", 65_535) + entry + candidates
-    if first_move is None:
-        return prefix + final
-    return prefix + struct.pack("<H", first_move) + entry + candidates + final
+    return prefix + b"".join(struct.pack("<H", move) + entry for move in (*moves, 65_535))
 
 
 def write_small(path: Path, games: list[bytes], rule_set: str, *, seed=20261038) -> None:
@@ -48,16 +44,11 @@ def write_small(path: Path, games: list[bytes], rule_set: str, *, seed=20261038)
     path.write_bytes(header + b"".join(games))
 
 
-class DataTests(unittest.TestCase):
+class FixtureDataTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.raw = minase_mnsd_reader.read(str(FIXTURE))
         cls.dataset, cls.info = read_file(FIXTURE)
-
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory(prefix="minase-zero-data-")
-        self.addCleanup(directory.cleanup)
-        self.directory = Path(directory.name)
 
     def test_fixture_metadata_and_selection(self) -> None:
         # 生成器のsummary.json: 32局・先手19勝・後手13勝、価値と方策を持つ4401局面。
@@ -139,6 +130,13 @@ class DataTests(unittest.TestCase):
         self.assertTrue(np.any(data.training_sample))
         self.assertFalse(np.any(data.training_sample & data.validation))
 
+
+class DataTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory(prefix="minase-zero-data-")
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+
     def test_extension_returns_python_scalars_and_little_endian_bytes(self) -> None:
         path = self.directory / "scalars.mnsd"
         write_small(path, [single_game(0x10203040, 0, 1, 0x1234, (65535,))], "lishogi")
@@ -159,22 +157,15 @@ class DataTests(unittest.TestCase):
         self.assertEqual(raw["policy_probabilities"], b"\xff\xff")
 
     def test_same_normalized_path_is_rejected(self) -> None:
-        alias = self.directory / "alias.mnsd"
-        alias.symlink_to(FIXTURE)
-        for paths in ([FIXTURE, FIXTURE], [FIXTURE, alias]):
+        original, alias = self.directory / "original.mnsd", self.directory / "alias.mnsd"
+        write_small(original, [single_game(3, 0, 0, 123, (65535,))], "lishogi")
+        alias.symlink_to(original)
+        for paths in ([original, original], [original, alias]):
             with self.subTest(paths=paths):
                 with self.assertRaisesRegex(ValueError, "duplicate normalized MNSD path"):
                     read_replay_buffer(paths, paths, 42,
                         samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
                     )
-
-    def test_copied_games_are_rejected(self) -> None:
-        copy = self.directory / "copy.mnsd"
-        shutil.copyfile(FIXTURE, copy)
-        with self.assertRaises(ValueError):
-            read_replay_buffer([FIXTURE, copy], [copy], 42,
-                samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
-            )
 
     def test_same_seed_disjoint_games_preserve_input_and_candidate_order(self) -> None:
         first, second = self.directory / "first.mnsd", self.directory / "second.mnsd"
@@ -225,20 +216,34 @@ class DataTests(unittest.TestCase):
         np.testing.assert_array_equal(data.games, [1, 1])
         np.testing.assert_array_equal(data.results, [0.5, 0.5])
 
-    def test_unselected_games_still_participate_in_duplicate_detection(self) -> None:
+    def test_duplicate_games_are_rejected_with_or_without_training_positions(self) -> None:
         first, second = self.directory / "first.mnsd", self.directory / "second.mnsd"
+        seed = 20261038
         unselected = single_game(1, 0, 2, None, ())
-        write_small(first, [unselected, single_game(3, 0, 0, 123, (65535,))], "lishogi")
-        write_small(second, [unselected, single_game(9, 1, 0, 456, (65535,))], "lishogi")
-        for path, game in ((first, 3), (second, 9)):
-            data, info = read_file(path)
-            self.assertEqual(data.games.tolist(), [game])
-            self.assertEqual(info.training_count, 1)
-            self.assertEqual(info.game_numbers, (1, game))
-        with self.assertRaisesRegex(ValueError, r"duplicate game \(seed=20261038, game=1\)"):
-            read_replay_buffer([first, second], [second], 42,
-                samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
-            )
+        training_game = single_game(3, 0, 0, 123, (65535,))
+        other_game = single_game(9, 1, 0, 456, (65535,))
+        for case, duplicate, records, game_numbers in (
+            ("identical files with a training game", 3, ([training_game], [training_game]), ((3,), (3,))),
+            ("only the unselected game overlaps", 1,
+             ([unselected, training_game], [unselected, other_game]), ((1, 3), (1, 9))),
+        ):
+            with self.subTest(case=case):
+                for path, games, numbers in zip((first, second), records, game_numbers, strict=True):
+                    write_small(path, games, "lishogi", seed=seed)
+                    data, info = read_file(path)
+                    self.assertEqual(data.games.tolist(), [numbers[-1]], path.name)
+                    self.assertEqual(info.training_count, 1, path.name)
+                    self.assertEqual(info.game_numbers, numbers, path.name)
+                with self.assertRaisesRegex(ValueError, rf"duplicate game \(seed={seed}, game={duplicate}\)"):
+                    read_replay_buffer([first, second], [second], 42, samples="latest", sample_multiplier=1,
+                                       rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1)
+
+    def test_integer_sample_count_rejects_a_nonunit_multiplier(self) -> None:
+        path = self.directory / "one-game.mnsd"
+        write_small(path, [single_game(3, 0, 0, 123, (65535,))], "lishogi")
+        with self.assertRaisesRegex(ValueError, "sample_multiplier must be 1 when samples is an integer"):
+            read_replay_buffer([path], [path], 42, samples=1, sample_multiplier=2, rank=0,
+                               world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1)
 
     def test_empty_files_and_empty_replay_buffer(self) -> None:
         path = self.directory / "empty.mnsd"
@@ -259,7 +264,7 @@ class DataTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_replay_buffer([], [], 42, samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1)
 
-    def test_equivalent_rule_name_is_accepted_and_other_rules_rejected(self) -> None:
+    def test_article_33_6_equivalent_rule_name_is_accepted_and_other_rules_rejected(self) -> None:
         path = self.directory / "rules.mnsd"
         game = single_game(1, 0, 2, 32768, (65535,))
         for rules in ("lishogi", "L1,L2,P0,P3,R1,E1,E3"):
@@ -327,6 +332,20 @@ class DataTests(unittest.TestCase):
         write_small(path, [single_game(1, 0, 2, 123, (65534,))], "lishogi")
         with self.assertRaises(ValueError):
             read_file(path)
+
+    def test_probability_sums_are_checked_per_selected_position(self) -> None:
+        path = self.directory / "policy.mnsd"
+        write_small(path, [
+            single_game(1, 0, 2, 123, (65535,)),
+            single_game(3, 0, 2, 456, (32768, 32767)),
+        ], "lishogi")
+        raw = minase_mnsd_reader.read(str(path))
+        # The first position is short by one and the second has one extra.
+        # The aggregate is valid, but neither position's teacher is valid.
+        raw["policy_probabilities"] = struct.pack("<HHH", 65534, 32769, 32767)
+        with patch("minase_zero.data.minase_mnsd_reader.read", return_value=raw):
+            with self.assertRaisesRegex(ValueError, "policy probabilities must sum to 65535 per position"):
+                read_file(path)
 
     def test_mate_in_three_results_use_the_winners_color(self) -> None:
         path = self.directory / "mate.mnsd"

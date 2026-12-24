@@ -131,7 +131,7 @@ class CompareTests(unittest.TestCase):
 
     def test_best_move_mismatch_is_reported_without_failing(self) -> None:
         reference = inference_result([[0.0, 0.001]], [0.5])
-        candidate = inference_result([[0.001, 0.0]], [0.5])
+        candidate = inference_result([[0.002, 0.0]], [0.5])
         for policy in ("fp16-logits", "probabilities"):
             with self.subTest(policy=policy):
                 summary, problems = compare(reference, candidate, policy, 1e-2, 0)
@@ -282,8 +282,8 @@ class CompareTests(unittest.TestCase):
             for field in ("logit", "value"):
                 for invalid in (math.nan, math.inf, -math.inf):
                     with self.subTest(side=side, field=field, invalid=invalid):
-                        reference = inference_result([[0.0, 1.0]], [0.5])
-                        candidate = deepcopy(reference)
+                        reference = inference_result([[math.log(3), 0.0]], [0.25])
+                        candidate = inference_result([[0.0, math.log(2)]], [0.5])
                         position = (reference if side == "reference" else candidate)["positions"][0]
                         if field == "logit":
                             position["moves"][0][1] = invalid
@@ -292,13 +292,17 @@ class CompareTests(unittest.TestCase):
                         summary, problems = compare(reference, candidate, "probabilities", 1, 1)
                         self.assertTrue(any(f"{side} position 0: non-finite {field}" in problem
                                             for problem in problems), problems)
-                        if field == "logit":
-                            self.assertIsNone(summary["max_logit_abs_diff"])
-                            self.assertIsNone(summary["max_probability_abs_diff"])
-                            self.assertEqual(summary["max_value_abs_diff"], 0.0)
-                        else:
-                            self.assertIsNone(summary["max_value_abs_diff"])
-                            self.assertEqual(summary["max_probability_abs_diff"], 0.0)
+                        # The JSON contract uses null for a metric that cannot be compared.
+                        self.assertEqual(summary["max_value_abs_diff"], 0.25 if field == "logit" else None)
+                        self.assertEqual(summary["best_move_mismatches"], 1 if field == "value" else None)
+                        self.assertEqual(summary["best_move_mismatch_gaps"],
+                                         [[0, math.log(3)]] if field == "value" else None)
+                        expected_logit = math.log(3) if field == "value" else None
+                        self.assertEqual(summary["max_logit_abs_diff"], expected_logit)
+                        probability_diff = summary["max_probability_abs_diff"]
+                        # The move distributions are (3/4, 1/4) and (1/3, 2/3).
+                        self.assertEqual(None if probability_diff is None else round(probability_diff, 14),
+                                         round(5 / 12, 14) if field == "value" else None)
 
     def test_invalid_result_structure_still_reports_probability_metric(self) -> None:
         reference = inference_result([[0.0]], [0.5])

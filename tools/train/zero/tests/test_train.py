@@ -21,7 +21,8 @@ from minase_zero.net import TrainingLogits, ZeroNet
 from minase_zero.train import LOSS_NAMES, PolicyTargets, compute_losses, compute_training_losses, total_loss
 from minase_zero.__main__ import main
 
-from tests.cli import COMMIT, assert_cli_error, init_arguments, invoke_main, isolated_cpu_fabric, run_cli, train_arguments
+from tests.cli import (COMMIT, assert_cli_error, assert_single_cli_error, init_arguments,
+                       invoke_main, isolated_cpu_fabric, run_cli, train_arguments)
 from tests.training import (SHORT_ORDER, initial_state, order_digest, resume_arguments, save_initial,
                             saved_cycle, short_arguments, short_replay, single_thread, tiny_data, train_config,
                             workspace)
@@ -166,10 +167,10 @@ class TrainValidationTests(unittest.TestCase):
         self.assertFalse(out.exists())
 
     def test_training_cli_reports_one_error_line_and_exits_one(self):
-        assert_cli_error(self, run_cli(["init"]), "--blocks")
-        assert_cli_error(self, invoke_main(main, []), "command")
-        assert_cli_error(self, invoke_main(main, [*resume_arguments(self.root / "unused"), "--seed", "1"]),
-                         "unrecognized arguments: --seed")
+        assert_single_cli_error(self, run_cli(["init"]), "--blocks")
+        assert_single_cli_error(self, invoke_main(main, []), "command")
+        assert_single_cli_error(self, invoke_main(main, [*resume_arguments(self.root / "unused"), "--seed", "1"]),
+                                "unrecognized arguments: --seed")
 
     def test_missing_checkpoint_does_not_create_output(self):
         out = self.root / "train"
@@ -373,6 +374,14 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(checkpoint.read_bytes(), before)
         self.assertFalse((out / "summary.json").exists())
 
+    def test_resume_rejects_indivisible_saved_batch_before_reading_data(self):
+        path = tiny_data(self.root / "tiny.mnsd")
+        out = self.root / "partial"
+        state = saved_cycle(out, (path,), completed_steps=1)
+        state["config"].update(batch_size=3, micro_batch_size=2)
+        path.unlink()
+        self.assert_resume_rejected(out, state, "batch_size must be a multiple of micro_batch_size")
+
     def test_resume_rejects_changed_base_learning_rate_before_loading(self):
         torch.save({**initial_state(optimizer_steps=1, completed_steps=1, total_steps=3),
                     "config": {"blocks": 1, "channels": 2, "samples": "latest", "sample_multiplier": 1,
@@ -385,12 +394,11 @@ class ResumeTests(unittest.TestCase):
         self.assertFalse((self.root / "summary.json").exists())
 
     def test_legacy_checkpoint_without_samples_cannot_resume(self):
-        checkpoint = save_initial(self.root / "checkpoint.pt", optimizer_steps=1, completed_steps=1, total_steps=3)
-        before = checkpoint.read_bytes()
-        result = invoke_main(main, resume_arguments(self.root))
-        assert_cli_error(self, result, "resume requires samples in checkpoint config")
-        self.assertEqual(checkpoint.read_bytes(), before)
-        self.assertFalse((self.root / "summary.json").exists())
+        data = tiny_data(self.root / "tiny.mnsd")
+        out = self.root / "legacy"
+        state = saved_cycle(out, (data,), completed_steps=1)
+        del state["config"]["samples"]
+        self.assert_resume_rejected(out, state, "resume requires samples in checkpoint config")
 
     def resume_finished(self, out):
         with isolated_cpu_fabric():
@@ -427,13 +435,14 @@ class ResumeTests(unittest.TestCase):
         path = paths[0]
         contents = path.read_bytes()
         path.write_bytes(contents[:40] + b"f" * 40 + contents[80:])
-        sha256 = train._sha256
+        file_digest = hashlib.file_digest
+        teachers = {path.resolve() for path in paths}
 
-        def hash_output_only(target):
-            self.assertNotIn(target, paths, "resume must not hash a teacher file again")
-            return sha256(target)
+        def without_teacher_digest(source, *args, **kwargs):
+            self.assertNotIn(Path(source.name).resolve(), teachers, "resume must not hash a teacher file again")
+            return file_digest(source, *args, **kwargs)
 
-        with patch.object(train, "_sha256", side_effect=hash_output_only):
+        with patch.object(hashlib, "file_digest", side_effect=without_teacher_digest):
             summary = self.resume_finished(out)
         self.assertEqual(summary["provenance"]["files"][0]["sha256"],
                          state["provenance"]["files"][0]["sha256"])
@@ -490,25 +499,40 @@ class TrainingCycleTests(unittest.TestCase):
         self.run_training(short_arguments(save_initial(self.root / "initial.pt"), out, paths))
         summary = json.loads((out / "summary.json").read_text())
         self.assertGreater(summary["loading_peak_rss_bytes"], 0)
+        state = torch.load(out / "checkpoint.pt", weights_only=True)
+        with torch.random.fork_rng(devices=[]):
+            network = ZeroNet(1, 2)
+        network.load_state_dict(state["model"])
+        data, _, _, _ = read_replay_buffer(
+            paths, paths[-1:], 42, samples="latest", sample_multiplier=1, rank=0,
+            world_size=1, batch_size=4, micro_batch_size=2, replay_threads=1,
+        )
+        files_by_seed = {11: 0, 22: 1}
         expected = {
             "training_sample": (1, [(11, 13), (22, 32)], 2),
             "latest_training_sample": (1, [(22, 32)], 1),
             "validation": (0, [(22, 6), (22, 8)], 3),
         }
         self.assertEqual(summary["diagnostics"].keys(), expected.keys())
+        mask = torch.from_numpy(policy_mask())
         for name, (remainder, games, positions) in expected.items():
-            diagnostic = summary["diagnostics"][name]
-            self.assertEqual(diagnostic["games"], [{"seed": seed, "game": game} for seed, game in games])
-            self.assertEqual((diagnostic["position_count"], diagnostic["game_count"]), (positions, len(games)))
-            self.assertEqual((diagnostic["hash_modulus"], diagnostic["hash_remainder"]), (20, remainder))
-            for metric in ("policy", "value", "value_result", "legal_probability_mass",
-                           "log_legal_probability_mass", "policy_agreement"):
-                self.assertTrue(math.isfinite(diagnostic[metric]), metric)
-            self.assertGreater(diagnostic["legal_probability_mass"], 0)
-            self.assertLessEqual(diagnostic["legal_probability_mass"], 1)
-            self.assertLessEqual(diagnostic["log_legal_probability_mass"], 0)
-            self.assertGreaterEqual(diagnostic["policy_agreement"], 0)
-            self.assertLessEqual(diagnostic["policy_agreement"], 1)
+            with self.subTest(diagnostic=name):
+                diagnostic = summary["diagnostics"][name]
+                self.assertEqual(diagnostic["games"], [{"seed": seed, "game": game} for seed, game in games])
+                self.assertEqual((diagnostic["position_count"], diagnostic["game_count"]), (positions, len(games)))
+                self.assertEqual((diagnostic["hash_modulus"], diagnostic["hash_remainder"]), (20, remainder))
+                members = {(files_by_seed[seed], game) for seed, game in games}
+                rows = np.array([i for i, key in enumerate(zip(data.file_indices, data.games, strict=True))
+                                 if key in members], dtype=np.int64)
+                self.assertEqual(len(rows), positions)
+                metrics = train.diagnose(network, data, rows, torch.device("cpu"),
+                                         {"batch_size": 2, "value_lambda": 0.333, "precision": "fp32"}, mask)
+                torch.testing.assert_close({key: diagnostic[key] for key in metrics}, metrics, rtol=1e-6, atol=1e-8)
+                self.assertGreater(diagnostic["legal_probability_mass"], 0)
+                self.assertLessEqual(diagnostic["legal_probability_mass"], 1)
+                self.assertLessEqual(diagnostic["log_legal_probability_mass"], 0)
+                self.assertGreaterEqual(diagnostic["policy_agreement"], 0)
+                self.assertLessEqual(diagnostic["policy_agreement"], 1)
 
     def test_init_carries_momentum_and_optimizer_steps_with_new_settings(self):
         initial = initial_state(optimizer_steps=37, completed_steps=3, total_steps=3)
@@ -584,11 +608,11 @@ class DataListTests(unittest.TestCase):
                     path.write_bytes(content)
                     with isolated_cpu_fabric():
                         result = invoke_main(main, arguments)
-                    assert_cli_error(self, result, f"{path}: {reason}")
+                    assert_single_cli_error(self, result, f"{path}: {reason}")
                     self.assertFalse((root / "out").exists())
             path.unlink()
             with isolated_cpu_fabric():
-                assert_cli_error(self, invoke_main(main, arguments), f"{path}: cannot read data list")
+                assert_single_cli_error(self, invoke_main(main, arguments), f"{path}: cannot read data list")
             self.assertFalse((root / "out").exists())
 
 

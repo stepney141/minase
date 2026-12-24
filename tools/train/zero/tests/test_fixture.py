@@ -10,6 +10,7 @@ import unittest
 import torch
 
 from minase_zero.fixture import evaluate_fixture
+from minase_zero.net import ZeroNet
 from tests.cli import COMMIT, ZERO, assert_cli_error, init_arguments, require_success, run_cli
 
 
@@ -30,9 +31,14 @@ class FixtureTests(unittest.TestCase):
         summary = json.loads((self.initial / "summary.json").read_text())
         self.assertIsNone(state["optimizer"])
         self.assertEqual(state["optimizer_steps"], 0)
-        self.assertEqual(state["completed_steps"], state["total_steps"])
+        self.assertEqual((state["completed_steps"], state["total_steps"]), (0, 0))
         self.assertEqual(set(summary), {"blocks", "channels", "seed", "parameters", "network_sha256", "provenance"})
         self.assertEqual((summary["blocks"], summary["channels"], summary["seed"]), (1, 16, 23))
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(23)
+            network = ZeroNet(1, 16)
+        torch.testing.assert_close(state["model"], network.state_dict(), rtol=0, atol=0)
+        self.assertEqual(summary["parameters"], sum(parameter.numel() for parameter in network.parameters()))
         self.assertEqual(summary["provenance"]["trainer_commit"], COMMIT)
         self.assertEqual(summary["network_sha256"], hashlib.sha256((self.initial / "model.onnx").read_bytes()).hexdigest())
         repeated = self.root / "repeated"

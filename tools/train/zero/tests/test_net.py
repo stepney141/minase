@@ -42,7 +42,6 @@ class NetTests(unittest.TestCase):
         self.assertIsNone(stem.bias)
         inputs = torch.linspace(-1, 1, 2 * 4 * 12 * 12).reshape(2, 4, 12, 12)
         for block in model.trunk[3:]:
-            self.assertFalse(hasattr(block, "pool_bias"))
             self.assertEqual([type(layer) for layer in block.children()],
                              [nn.Conv2d, nn.BatchNorm2d, nn.Conv2d, nn.BatchNorm2d])
             for conv in (block.conv1, block.conv2):
@@ -53,6 +52,20 @@ class NetTests(unittest.TestCase):
             with torch.no_grad():
                 block.conv2.weight.zero_()
                 torch.testing.assert_close(block(inputs), inputs.relu())
+        # 1層目は各点を-2倍し、2層目と推論時のBNは各点をそのまま通す。
+        # 正の入力は残差接続だけ、負の入力はReLUを通る枝と残差の和になる。
+        block = model.trunk[3].eval()
+        channels = torch.arange(4)
+        with torch.no_grad():
+            block.conv1.weight.zero_()
+            block.conv1.weight[channels, channels, 1, 1] = -2
+            block.conv2.weight[channels, channels, 1, 1] = 1
+            for norm in (block.bn1, block.bn2):
+                norm.reset_running_stats()
+                norm.weight.fill_((1 + norm.eps) ** 0.5)
+            inputs = torch.tensor([[[[2.0, 1.0, -1.0, -2.0]]]]).expand(1, 4, 1, 4)
+            expected = torch.tensor([[[[2.0, 1.0, 1.0, 2.0]]]]).expand_as(inputs)
+            torch.testing.assert_close(block(inputs), expected)
         self.assertEqual([type(layer) for layer in model.policy_head],
                          [nn.Conv2d, nn.BatchNorm2d, nn.ReLU, nn.Conv2d])
         first, bn, _, final = model.policy_head

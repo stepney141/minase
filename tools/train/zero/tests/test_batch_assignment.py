@@ -74,8 +74,12 @@ class TrainingAssignmentTests(unittest.TestCase):
         config["lr"] = 25.0
         gradients = (2.0, 3.0, 5.0)
         loss_rows = ((8, 4, 2), (16, 12, 4), (28, 8, 6))
+        checkpoint = out / "checkpoint.pt"
+        saves = {}
 
         def supply_update(fabric, model, optimizer, data, batches, config, mask, step):
+            if step > 0 and checkpoint.exists():
+                saves[step] = torch.load(checkpoint, weights_only=True)
             optimizer.zero_grad(set_to_none=True)
             parameter = next(model.parameters())
             parameter.grad = torch.zeros_like(parameter)
@@ -92,26 +96,21 @@ class TrainingAssignmentTests(unittest.TestCase):
             weight -= (step / 10) * (decayed + 0.9 * momentum)
             expected[step] = (weight, momentum)
 
-        saves = {}
-        save = train._save_checkpoint
-
-        def observe_saved(path, state):
-            optimizer = state["optimizer"]
-            identifier = optimizer["param_groups"][0]["params"][0]
-            saves[state["completed_steps"]] = (state["model"][first_parameter].flatten()[0].item(),
-                                                optimizer["state"][identifier]["momentum_buffer"].flatten()[0].item())
-            save(path, state)
-
-        # Supply known backward results but use the real clipping, scheduling,
-        # SGD, interval aggregation, and persistence.
-        with (isolated_cpu_fabric(), patch.object(train, "accumulate_gradients", side_effect=supply_update),
-              patch.object(train, "_save_checkpoint", side_effect=observe_saved)):
+        # Supply known gradients; inspect committed checkpoints, not arguments to the writer.
+        with isolated_cpu_fabric(), patch.object(train, "accumulate_gradients", side_effect=supply_update):
             train.train_new(config, out)
-        self.assertEqual(set(saves), {2, 3})
-        for step, (actual_weight, actual_momentum) in saves.items():
-            self.assertAlmostEqual(actual_weight, expected[step][0], places=6)
-            self.assertAlmostEqual(actual_momentum, expected[step][1], places=6)
-        state = torch.load(out / "checkpoint.pt", weights_only=True)
+        self.assertEqual(set(saves), {2})
+        state = torch.load(checkpoint, weights_only=True)
+        for step, record in ((2, saves[2]), (3, state)):
+            with self.subTest(completed_steps=step):
+                self.assertEqual(record["completed_steps"], step)
+                optimizer = record["optimizer"]
+                identifier = optimizer["param_groups"][0]["params"][0]
+                self.assertIn(identifier, optimizer["state"])
+                actual_weight = record["model"][first_parameter].flatten()[0].item()
+                actual_momentum = optimizer["state"][identifier]["momentum_buffer"].flatten()[0].item()
+                self.assertAlmostEqual(actual_weight, expected[step][0], places=6)
+                self.assertAlmostEqual(actual_momentum, expected[step][1], places=6)
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual(state["loss_sums"], {"policy": 52.0, "value": 24.0, "value_result": 12.0})
         self.assertEqual([(point["completed_steps"], point["training_losses"]) for point in summary["learning_curve"]], [

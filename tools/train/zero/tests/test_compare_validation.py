@@ -8,7 +8,6 @@ import json
 import math
 from pathlib import Path
 import shutil
-import struct
 import sys
 import tempfile
 import unittest
@@ -18,7 +17,8 @@ import torch
 
 from minase_zero.data import read_file
 from minase_zero.encoding import policy_mask
-from minase_zero.train import _load_checkpoint, _model, compute_losses, diagnose
+from minase_zero.net import ZeroNet
+from minase_zero.train import _load_checkpoint, compute_losses, diagnose
 from tests.cli import ZERO, require_success, run_command
 from tests.test_data import FIXTURE, single_game, write_small
 from tests.training import save_initial
@@ -201,30 +201,57 @@ class ComparisonFileTests(unittest.TestCase):
             "--resamples", "1000", "--seed", "42", "--device", "cpu", "--out", str(self.out),
         ]
 
+    @staticmethod
+    def model_from_seed(seed):
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(seed)
+            return ZeroNet(1, 2)
+
+    @staticmethod
+    def game_losses(model, data, rows, mask):
+        return diagnose(model, data, np.array(rows, dtype=np.int64), torch.device("cpu"),
+                        {"precision": "fp32", "value_lambda": 0.333, "batch_size": 17}, mask)
+
     def test_cpu_cli_with_two_checkpoints_writes_means_matching_diagnostics(self) -> None:
-        hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.reference, self.candidate)]
-        require_success(run_command([sys.executable, str(SCRIPT), *self.arguments([FIXTURE], self.candidate)]))
+        path = self.directory / "two-validation-games.mnsd"
+        # Game 4 contributes three positions to the first batch and one to
+        # the partial batch, alongside the only position from game 22.
+        write_small(path, [single_game(4, 0, 0, 123, (12_345, 53_190), moves=(0, 0, 0)),
+                           single_game(22, 1, 0, 65535, (65535,))], "lishogi", seed=11)
+        hashes = [hashlib.sha256(checkpoint.read_bytes()).hexdigest() for checkpoint in (self.reference, self.candidate)]
+        args = self.arguments([path], self.candidate)
+        args[args.index("--batch") + 1] = "3"
+        require_success(run_command([sys.executable, str(SCRIPT), *args]))
         report = json.loads(self.out.read_text(encoding="utf-8"))
-        # records::Readerの各局の採用数をis_validationの対局番号1,6,16,25,29で合算した。
-        self.assertEqual((report["game_count"], report["position_count"]), (5, 593))
+        self.assertEqual((report["game_count"], report["position_count"]), (2, 5))
         self.assertEqual((report["resamples"], report["seed"]), (1000, 42))
-        self.assertEqual((report["value_lambda"], report["batch"], report["device"]), (0.333, 17, "cpu"))
-        data, _ = read_file(FIXTURE)
+        self.assertEqual((report["value_lambda"], report["batch"], report["device"]), (0.333, 3, "cpu"))
+        data, _ = read_file(path)
         mask = torch.from_numpy(policy_mask())
-        for name, path, checksum in zip(("reference", "candidate"), (self.reference, self.candidate), hashes, strict=True):
-            self.assertEqual(report[name]["path"], str(path))
+        by_network = {}
+        for name, checkpoint, seed, checksum in (
+            ("reference", self.reference, 7, hashes[0]), ("candidate", self.candidate, 11, hashes[1]),
+        ):
+            self.assertEqual(report[name]["path"], str(checkpoint))
             self.assertEqual(report[name]["sha256"], checksum)
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), checksum)
-            expected = diagnose(
-                _model(_load_checkpoint(path)), data, np.flatnonzero(data.validation), torch.device("cpu"),
-                {"precision": "fp32", "value_lambda": 0.333, "batch_size": 17}, mask,
-            )
+            self.assertEqual(hashlib.sha256(checkpoint.read_bytes()).hexdigest(), checksum)
+            model = self.model_from_seed(seed)
+            long, short = (self.game_losses(model, data, rows, mask) for rows in ((0, 1, 2, 3), (4,)))
+            by_network[name] = (long, short)
             for loss in ("policy", "value"):
-                torch.testing.assert_close(torch.tensor(report[name]["mean_losses"][loss]), torch.tensor(expected[loss]))
+                expected = (4 * long[loss] + short[loss]) / 5
+                np.testing.assert_allclose(report[name]["mean_losses"][loss], expected, rtol=1e-6,
+                                           err_msg=f"{name} {loss}")
         for loss in ("policy", "value"):
-            expected = report["candidate"]["mean_losses"][loss] - report["reference"]["mean_losses"][loss]
-            self.assertAlmostEqual(report["difference"][loss]["estimate"], expected, places=14)
-            self.assertTrue(all(math.isfinite(value) for value in report["difference"][loss]["ci95"]))
+            difference = report["difference"][loss]
+            deltas = [candidate[loss] - reference[loss]
+                      for reference, candidate in zip(by_network["reference"], by_network["candidate"], strict=True)]
+            np.testing.assert_allclose(difference["estimate"], (4 * deltas[0] + deltas[1]) / 5,
+                                       rtol=1e-6, atol=2e-6)
+            # Drawing one of each game yields a weighted mean between the two endpoints.
+            # Each endpoint occurs when both draws pick the same game (25% probability each).
+            self.assertEqual(len(difference["ci95"]), 2)
+            np.testing.assert_allclose(difference["ci95"], sorted(deltas), rtol=1e-6, atol=2e-6)
 
     def test_identical_checkpoint_has_exactly_zero_difference_and_is_noninferior(self) -> None:
         self.assertEqual(compare.main(self.arguments([FIXTURE], self.reference)), 0)
@@ -240,19 +267,23 @@ class ComparisonFileTests(unittest.TestCase):
         # 基本シードが同じでも番号が違う対局は別の対局で、別のシードなら番号を再利用できる。
         for path, seed, games in (
             (paths[0], 11, [single_game(4, 0, 0, 123, (65535,)),
-                            single_game(6, 0, 0, 123, (65535,)), single_game(15, 0, 0, None, ())]),
-            (paths[1], 22, [single_game(4, 1, 1, 456, (65535,)), single_game(6, 1, 1, 456, (65535,))]),
+                            single_game(6, 0, 1, 65535, (65535,)), single_game(15, 0, 0, None, ())]),
+            (paths[1], 22, [single_game(4, 1, 0, 65535, (65535,)), single_game(6, 1, 1, 456, (65535,))]),
             (paths[2], 11, [single_game(22, 0, 2, 32768, (65535,))]),
         ):
-            write_small(path, games, "lishogi")
-            content = bytearray(path.read_bytes())
-            struct.pack_into("<Q", content, 128, seed)
-            path.write_bytes(content)
+            write_small(path, games, "lishogi", seed=seed)
         self.assertEqual(compare.main(self.arguments(paths, self.candidate)), 0)
         report = json.loads(self.out.read_text(encoding="utf-8"))
         self.assertEqual((report["game_count"], report["position_count"]), (3, 3))
         self.assertEqual([item["seed"] for item in report["data"]], [11, 22, 11])
         self.assertEqual([item["position_count"] for item in report["data"]], [1, 1, 1])
+        datasets = [read_file(path)[0] for path in paths]
+        model = self.model_from_seed(7)
+        mask = torch.from_numpy(policy_mask())
+        accepted = [self.game_losses(model, data, [row], mask) for data, row in zip(datasets, (0, 1, 0), strict=True)]
+        for loss in ("policy", "value"):
+            np.testing.assert_allclose(report["reference"]["mean_losses"][loss],
+                                       sum(game[loss] for game in accepted) / 3, rtol=1e-6)
 
     def test_duplicate_paths_or_games_and_empty_validation_fail_without_output(self) -> None:
         copied = self.directory / "copy.mnsd"

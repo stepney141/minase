@@ -32,7 +32,7 @@ class StrictRunTests(unittest.TestCase):
     def test_assertion_failure_returns_nonzero(self):
         class Cases(unittest.TestCase):
             def test_failure(self):
-                assert False, "test assertion failed"
+                self.fail("test assertion failed")
 
         with redirect_stderr(io.StringIO()):
             self.assertNotEqual(run(unittest.defaultTestLoader.loadTestsFromTestCase(Cases)), 0)
