@@ -965,6 +965,36 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         self.assertEqual(len(attempts), 3)
         self.assertIn(expected_ctrl, attempts[0])
 
+        # Verify _run_cycle invokes uv with --no-sync and cwd=repo/tools/train/zero so minase_zero imports.
+        training_kind = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
+        branch = ledger.TrainingBranch(
+            branch_id="control-1",
+            settings=training_kind.settings["control_settings"],
+            generation_seed_offset=1_000_000,
+            train_seed_base=1_000_000,
+        )
+        captured = {}
+
+        def fake_cycle_run(argv, **kwargs):
+            captured["argv"] = argv
+            captured["cwd"] = kwargs["cwd"]
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        cycle_dir = self.root / "cycle-cmd"
+        cycle_dir.mkdir()
+        with mock.patch("scripts.loop.colab_rental.subprocess.run", side_effect=fake_cycle_run):
+            ok, reason = colab_rental._run_cycle(
+                repo=REPO_ROOT, root=self.root, directory=cycle_dir, config_path=cfg,
+                session_name=session_name, label="minase-loop-demo-control-1", cycle=101,
+                kind=training_kind.settings, branch=branch, harness=Path("/bin/true"),
+                commit=COMMIT, deadline=2_000_000_000.0,
+                profile=training_kind.settings["colab_profiles"]["G4"],
+            )
+        self.assertFalse(ok)
+        self.assertEqual(captured["cwd"], REPO_ROOT / "tools/train/zero")
+        self.assertIn("--no-sync", captured["argv"])
+        self.assertIn("--colab-config", captured["argv"])
+
     def test_single_cycle_deadline_bounded_by_reserved_hours_and_skips_first_cycle_overrun(self):
         az, _ = build_mini_alphazero_root(self.root / "az-1c")
         training_kind = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")

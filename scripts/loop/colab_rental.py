@@ -316,7 +316,7 @@ def _run_cycle(*, repo, root, directory, config_path, session_name, label, cycle
                    branch_from=kind["branch_from"], generation_seed_offset=branch.generation_seed_offset,
                    train_seed_base=branch.train_seed_base, poll_seconds=60, cycle_minutes=profile["cycle_minutes"],
                    cycle_cu=profile["cycle_minutes"] / 60 * profile["max_cu_per_hour"]) | branch.settings
-    command = ["compute", "uv", "run", "--project", str(repo / "tools/train/zero"), "--frozen",
+    command = ["compute", "uv", "run", "--project", str(repo / "tools/train/zero"), "--frozen", "--no-sync",
                "python", "-m", "minase_zero", "run-cycles"]
     for key, value in options.items():
         command.extend(("--" + key.replace("_", "-"), str(value)))
@@ -324,7 +324,7 @@ def _run_cycle(*, repo, root, directory, config_path, session_name, label, cycle
         return False, "deadline"
     log_path = directory / f"cycle-{cycle:04d}.log"
     with log_path.open("ab") as log:
-        subprocess.run(command, cwd=repo, stdin=subprocess.DEVNULL, stdout=log,
+        subprocess.run(command, cwd=repo / "tools/train/zero", stdin=subprocess.DEVNULL, stdout=log,
                        stderr=subprocess.STDOUT, check=True, timeout=max(1, deadline - time.time()))
     if _cycle_output(root, label, cycle) is not None:
         return True, None

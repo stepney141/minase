@@ -9,6 +9,9 @@ from .rental import TransferJournal
 
 
 def main():
+    zero_dir = str(Path(__file__).resolve().parents[3] / "tools/train/zero")
+    if zero_dir not in sys.path:
+        sys.path.insert(0, zero_dir)
     from minase_zero.runner import Options, Remote, Runner, add_arguments
 
     parser = argparse.ArgumentParser()

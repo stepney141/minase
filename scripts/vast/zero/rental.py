@@ -166,7 +166,7 @@ def _worker_command(*, repo, journal, root, label, instance, deadline, commit, s
         train_seed_base=branch.train_seed_base, cycle_minutes=kind["estimated_branch_hours"] * 60 / kind["cycles_per_branch"],
         poll_seconds=60, transfer_journal=journal,
     ) | settings
-    command = ["compute", "uv", "run", "--project", str(repo / "tools/train/zero"), "--frozen",
+    command = ["compute", "uv", "run", "--project", str(repo / "tools/train/zero"), "--frozen", "--no-sync",
                "python", "-m", "scripts.vast.zero.cycle_worker"]
     for key, value in options.items():
         command.extend(("--" + key.replace("_", "-"), str(value)))
