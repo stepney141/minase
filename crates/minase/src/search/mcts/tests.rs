@@ -202,6 +202,7 @@ fn gumbel_action_temperature_only_changes_the_final_choice() {
             assert_eq!(selection.path, [1]);
             assert_eq!(gumbel.action(tree.root(), gumbel_scale).unwrap(), expected);
             let policy = gumbel.policy_target(tree.root()).unwrap();
+            assert_eq!(policy.len(), weights.len());
             for (actual, weight) in policy.into_iter().zip(weights) {
                 close(actual, weight / total);
             }
@@ -476,24 +477,19 @@ fn completed_q_uses_policy_weighted_mix_and_single_precision_scale() {
     let node = statistics_node(&[(0.5, 2, 1.5), (0.25, 1, 0.25), (0.25, 0, 0.0)], 0.5, 0.0);
     for (value_scale, expected) in [(0.1, [5.2, 0.0, 3.25]), (1.0, [52.0, 0.0, 32.5])] {
         let gumbel = Gumbel::new(vec![0.0; 3], 8, value_scale).unwrap();
-        for (actual, expected) in gumbel
-            .completed_qvalues(&node)
-            .unwrap()
-            .into_iter()
-            .zip(expected)
-        {
+        let completed = gumbel.completed_qvalues(&node).unwrap();
+        assert_eq!(completed.len(), expected.len());
+        for (actual, expected) in completed.into_iter().zip(expected) {
             close(actual, expected);
         }
         // 未訪問だけなら全Qがvになり、σは0で、方策は元のsoftmaxに戻る。
         let unvisited =
             statistics_node(&[(0.5, 0, 0.0), (0.25, 0, 0.0), (0.25, 0, 0.0)], 0.125, 0.0);
         assert_eq!(gumbel.completed_qvalues(&unvisited).unwrap(), vec![0.0; 3]);
-        for (actual, expected) in gumbel
-            .policy_target(&unvisited)
-            .unwrap()
-            .into_iter()
-            .zip([0.5, 0.25, 0.25])
-        {
+        let policy = gumbel.policy_target(&unvisited).unwrap();
+        let expected = [0.5, 0.25, 0.25];
+        assert_eq!(policy.len(), expected.len());
+        for (actual, expected) in policy.into_iter().zip(expected) {
             close(actual, expected);
         }
     }
@@ -568,8 +564,10 @@ fn puct_uses_root_init_and_base() {
     let mut interior = below_root(statistics_node(&stats, 0.1, 1.0));
     assert_eq!(puct_path(&mut root, &config), [0]);
     assert_eq!(puct_path(&mut interior, &config), [0, 1]);
-    // c_initを同じ2としても、根のbase=100ならc=2+ln(1.05)<2.5。
     config.c_init_root = 2.0;
+    let mut root = Tree::with_test_root(statistics_node(&stats, 0.1, 1.0));
+    assert_eq!(puct_path(&mut root, &config), [1]);
+    // c_initを同じ2としても、根のbase=100ならc=2+ln(1.05)<2.5。
     config.c_base_root = 100.0;
     let mut root = Tree::with_test_root(statistics_node(&stats, 0.1, 1.0));
     assert_eq!(puct_path(&mut root, &config), [0]);
@@ -1121,64 +1119,135 @@ fn invalid_evaluations_preserve_pending_state_and_can_be_retried() {
 }
 
 #[test]
-fn invalid_configuration_and_child_requests_do_not_mutate_the_tree() {
-    assert!(matches!(Tree::new(&[], 4096), Err(TreeError::EmptyMoves)));
-    for (noise, budget) in [(vec![], 1), (vec![0.0], 0), (vec![f32::INFINITY], 1)] {
-        assert!(matches!(
-            Gumbel::new(noise, budget, 1.0),
-            Err(TreeError::InvalidGumbelConfig)
-        ));
+fn tree_creation_rejects_empty_root_moves() {
+    assert_eq!(Tree::new(&[], 4096).err(), Some(TreeError::EmptyMoves));
+}
+
+#[test]
+fn gumbel_creation_rejects_invalid_noise_and_budget() {
+    for (case, noise, budget) in [
+        ("empty noise", vec![], 1),
+        ("zero budget", vec![0.0], 0),
+        ("infinite noise", vec![f32::INFINITY], 1),
+    ] {
+        assert_eq!(
+            Gumbel::new(noise, budget, 1.0).err(),
+            Some(TreeError::InvalidGumbelConfig),
+            "{case}"
+        );
     }
+}
+
+#[test]
+fn visit_schedule_rejects_zero_candidates_and_accepts_zero_budget() {
     assert_eq!(considered_visits(0, 1), Err(TreeError::InvalidGumbelConfig));
-    assert!(considered_visits(2, 0).unwrap().is_empty());
-    let mut tree = tree(&[0.0], 0.5);
-    let config = PuctConfig {
-        c_base_root: 0.0,
-        ..PuctConfig::default()
+    assert_eq!(considered_visits(2, 0), Ok(vec![]));
+}
+
+#[derive(Debug, PartialEq)]
+struct SingleEdgeSnapshot {
+    state: NodeState,
+    value: Option<f32>,
+    visited_policy: f32,
+    used_bytes: usize,
+    visits: u32,
+    value_sum: f64,
+    virtual_loss: u32,
+    child_state: Option<NodeState>,
+}
+
+fn single_edge_snapshot(tree: &Tree) -> SingleEdgeSnapshot {
+    let root = tree.root();
+    let [edge] = root.edges.as_ref() else {
+        panic!("expected a single root edge");
     };
-    assert_eq!(
-        tree.select_leaf(SelectionRule::Puct(&config)),
-        Err(TreeError::InvalidPuctConfig)
-    );
-    let gumbel = Gumbel::new(vec![0.0, 0.0], 1, 1.0).unwrap();
-    assert_eq!(
-        tree.select_leaf(SelectionRule::Gumbel(&gumbel)),
-        Err(TreeError::InvalidGumbelConfig)
-    );
-    let leaf = tree
-        .select_leaf(SelectionRule::Puct(&PuctConfig::default()))
-        .unwrap();
-    let bytes = tree.used_bytes();
+    SingleEdgeSnapshot {
+        state: root.state,
+        value: root.value,
+        visited_policy: root.visited_policy,
+        used_bytes: tree.used_bytes(),
+        visits: edge.visits,
+        value_sum: edge.value_sum,
+        virtual_loss: edge.virtual_loss,
+        child_state: edge.child.as_deref().map(|child| child.state),
+    }
+}
+
+#[test]
+fn invalid_selection_rules_do_not_change_the_tree() {
+    let mut tree = tree(&[0.0], 0.5);
+    let before = single_edge_snapshot(&tree);
+    let valid = PuctConfig::default();
+    let invalid = PuctConfig {
+        c_base_root: 0.0,
+        ..valid
+    };
+    let wrong_noise_count = Gumbel::new(vec![0.0, 0.0], 1, 1.0).unwrap();
+    for (rule, error) in [
+        (SelectionRule::Puct(&invalid), TreeError::InvalidPuctConfig),
+        (
+            SelectionRule::Gumbel(&wrong_noise_count),
+            TreeError::InvalidGumbelConfig,
+        ),
+    ] {
+        assert_eq!(tree.select_leaf(rule), Err(error));
+        assert_eq!(single_edge_snapshot(&tree), before, "{error:?}");
+        assert_eq!(tree.validate(), Ok(()), "{error:?}");
+    }
+    let leaf = tree.select_leaf(SelectionRule::Puct(&valid)).unwrap();
+    assert_eq!(leaf.path, [0]);
+    assert_eq!(leaf.kind, LeafKind::New);
+    tree.cancel_leaf(&leaf.path).unwrap();
+}
+
+#[test]
+fn invalid_child_requests_keep_the_pending_selection_retryable() {
+    let mut tree = tree(&[0.0], 0.5);
+    let config = PuctConfig::default();
+    let leaf = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
+    assert_eq!(leaf.path, [0]);
+    let before = single_edge_snapshot(&tree);
+    let valid_child = || Child::Draw {
+        value: 0.25,
+        approximate: false,
+    };
+    for (path, child, error) in [
+        (
+            leaf.path.as_slice(),
+            Child::Pending(&[]),
+            TreeError::EmptyMoves,
+        ),
+        (
+            &leaf.path,
+            Child::Draw {
+                value: f32::NAN,
+                approximate: true,
+            },
+            TreeError::InvalidEvaluation,
+        ),
+        (&leaf.path, Child::Unexpanded, TreeError::DepthLimit),
+        (&[7], valid_child(), TreeError::InvalidSelection),
+    ] {
+        assert_eq!(tree.create_child(path, child), Err(error));
+        assert_eq!(single_edge_snapshot(&tree), before, "{error:?}");
+        assert_eq!(tree.validate(), Ok(()), "{error:?}");
+    }
+    assert_eq!(tree.cancel_leaf(&leaf.path), Ok(()));
+
+    let leaf = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
     assert_eq!(
         tree.create_child(&leaf.path, Child::Pending(&[])),
         Err(TreeError::EmptyMoves)
     );
+    assert_eq!(tree.create_child(&leaf.path, valid_child()), Ok(()));
     assert_eq!(
-        tree.create_child(
-            &leaf.path,
-            Child::Draw {
-                value: f32::NAN,
-                approximate: true
-            }
-        ),
-        Err(TreeError::InvalidEvaluation)
+        tree.node(&leaf.path).map(|node| node.state),
+        Ok(NodeState::Draw {
+            value: 0.25,
+            approximate: false,
+        })
     );
-    assert_eq!(
-        tree.create_child(&leaf.path, Child::Unexpanded),
-        Err(TreeError::DepthLimit)
-    );
-    assert_eq!(
-        tree.create_child(
-            &[7],
-            Child::Draw {
-                value: 0.5,
-                approximate: true
-            }
-        ),
-        Err(TreeError::InvalidSelection)
-    );
-    assert_eq!(tree.used_bytes(), bytes);
-    tree.cancel_leaf(&leaf.path).unwrap();
+    assert_eq!(tree.validate(), Ok(()));
 }
 
 // 確定した勝敗も、根から終端までの選択済みの手順を主変化として返す。
@@ -1205,55 +1274,74 @@ fn principal_variation_follows_proven_interior_nodes_to_the_terminal() {
 
 #[test]
 fn puct_and_best_move_keep_approximate_repetition_children_in_unproven_competition() {
-    let config = PuctConfig::default();
-    // 0: 厳密な負け（除外）、1: 近似の負け（Q=0だが探索項で参加）、2: 訪問済みの低方策辺（Q=0.1）
-    let mut node = statistics_node(&[(0.7, 1, 0.0), (0.29, 1, 0.0), (0.01, 4, 0.4)], 0.5, 0.0);
-    node.edges[0].child = Some(terminal(proof(Outcome::Win, 0, false)));
-    node.edges[1].child = Some(Box::new(Node {
-        value: None,
-        state: NodeState::ApproximateRepetition(Outcome::Win),
-        edges: Box::new([]),
-        visited_policy: 0.0,
-    }));
-    // 近似の負け辺1は除外されず、探索項c*u*0.29により辺2を上回って再選択され得る。
-    assert_eq!(select_child(&mut node, true, &config).unwrap(), 1);
-    assert_eq!(node.best_edge(), Some(2));
+    let config = PuctConfig {
+        c_init: 1.5,
+        c_base: 10.0,
+        c_fpu: 0.0,
+        c_init_root: 1.5,
+        c_base_root: 10.0,
+        c_fpu_root: 0.0,
+    };
+    let approximate = |outcome| {
+        Box::new(Node {
+            value: None,
+            state: NodeState::ApproximateRepetition(outcome),
+            edges: Box::new([]),
+            visited_policy: 0.0,
+        })
+    };
+    let moves = moves(3);
 
-    // 0: 近似の勝ち（訪問1, Q=1.0）、1: 未訪問の高事前確率辺（探索項で上回る）、2: 厳密な勝ち
-    let mut win_node = statistics_node(&[(0.05, 1, 1.0), (0.94, 0, 0.0), (0.01, 1, 1.0)], 0.5, 0.0);
-    win_node.edges[0].child = Some(Box::new(Node {
-        value: None,
-        state: NodeState::ApproximateRepetition(Outcome::Loss),
-        edges: Box::new([]),
-        visited_policy: 0.0,
-    }));
-    // 厳密な勝ちがない間は、近似の勝ち辺0を即座に確定選択せずPUCT式で未訪問の辺1を選ぶ。
-    assert_eq!(select_child(&mut win_node, true, &config).unwrap(), 1);
-    assert_eq!(win_node.best_edge(), Some(0));
-    // 辺2に厳密な勝ちが付くと、PUCTもbest_edgeも厳密な勝ち辺2を優先する。
-    win_node.edges[2].child = Some(terminal(proof(Outcome::Loss, 0, true)));
-    assert_eq!(select_child(&mut win_node, true, &config).unwrap(), 2);
-    assert_eq!(win_node.best_edge(), Some(2));
-}
+    // 辺0の厳密な負けは除外し、辺1の近似の負けは探索項が辺2を上回るので再選択する。
+    // 最善手は近似の勝敗ではなく、辺1と辺2の訪問数で決める。
+    for (approx_visits, best) in [(1, 2), (5, 1)] {
+        let mut node = statistics_node(
+            &[(0.7, 1, 0.0), (0.29, approx_visits, 0.0), (0.01, 4, 0.4)],
+            0.5,
+            0.0,
+        );
+        node.edges[0].child = Some(terminal(proof(Outcome::Win, 0, false)));
+        node.edges[1].child = Some(approximate(Outcome::Win));
+        let mut tree = Tree::with_test_root(node);
+        assert_eq!(
+            tree.best_move(),
+            Some(moves[best]),
+            "approx_visits={approx_visits}"
+        );
+        let leaf = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
+        assert_eq!(leaf.path, [1], "approx_visits={approx_visits}");
+        assert_eq!(leaf.kind, LeafKind::Value(1.0));
+    }
 
-#[test]
-fn an_approximate_reply_keeps_parent_unproven_even_when_all_other_replies_lose() {
-    let mut tree = tree(&[0.0, 0.0], 0.5);
-    let rule = PuctConfig::default();
-    let first = tree.select_leaf(SelectionRule::Puct(&rule)).unwrap();
-    tree.create_child(
-        &first.path,
-        Child::Proven(Proof {
-            outcome: Outcome::Win,
-            distance: 0,
-            repetition: true,
-        }),
-    )
-    .unwrap();
-    let second = tree.select_leaf(SelectionRule::Puct(&rule)).unwrap();
-    tree.create_child(&second.path, Child::ApproximateRepetition(Outcome::Win))
-        .unwrap();
-    assert_eq!(tree.root().state, NodeState::Expanded);
-    assert!(tree.root().has_approximate_result());
-    assert_eq!(tree.best_move(), Some(moves(2)[second.path[0]]));
+    let win_node = |other_visits| {
+        let mut node = statistics_node(
+            &[
+                (0.05, 1, 1.0),
+                (0.94, 0, 0.0),
+                (0.01, other_visits, f64::from(other_visits)),
+            ],
+            0.5,
+            0.0,
+        );
+        node.edges[0].child = Some(approximate(Outcome::Loss));
+        node
+    };
+    // 近似の勝ちの辺0を即座に選ばず、探索項の大きい未訪問の辺1を選ぶ。
+    for (other_visits, best) in [(1, 0), (2, 2)] {
+        let mut tree = Tree::with_test_root(win_node(other_visits));
+        assert_eq!(
+            tree.best_move(),
+            Some(moves[best]),
+            "other_visits={other_visits}"
+        );
+        let leaf = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
+        assert_eq!(leaf.path, [1], "other_visits={other_visits}");
+        assert_eq!(leaf.kind, LeafKind::New);
+    }
+
+    // 証明が親へ伝播する前の過渡状態では、PUCTも厳密な勝ちの辺2を即座に選ぶ。
+    let mut transition = win_node(1);
+    transition.edges[2].child = Some(terminal(proof(Outcome::Loss, 0, true)));
+    assert_eq!(select_child(&mut transition, true, &config).unwrap(), 2);
+    assert_eq!(Tree::with_test_root(transition).best_move(), Some(moves[2]));
 }

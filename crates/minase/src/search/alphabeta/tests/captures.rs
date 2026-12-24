@@ -80,7 +80,7 @@ fn staged_captures_match_reference_for_rules_and_tt_moves() {
 
 // 特殊な2枚取りの捕獲価値は、2枚の価値の合計とする。
 #[test]
-fn double_capture_uses_the_combined_victim_value() {
+fn article_12_double_capture_uses_the_combined_victim_value() {
     let ranks = CaptureRanks::new();
     let capture_history = empty_capture_history();
     let generator = MoveGenerator::standard();
@@ -121,6 +121,47 @@ fn double_capture_uses_the_combined_victim_value() {
         assert_eq!(actual.len(), expected.len());
         for candidate in &expected {
             assert!(actual.contains(candidate), "tt={tt_move:?}, {candidate:?}");
+        }
+    }
+
+    let from = sq(5, 5);
+    let mid = sq(5, 6);
+    let to = sq(6, 6);
+    let mv = Move {
+        mid: Some(mid),
+        ..step(from, to)
+    };
+    let value =
+        |kind| crate::eval::piece_values::piece_value(PieceCode::new(Color::White, kind).unwrap());
+    let combined = value(PieceKind::Rook) + value(PieceKind::Pawn);
+    for (mid_kind, to_kind) in [
+        (PieceKind::Rook, PieceKind::Pawn),
+        (PieceKind::Pawn, PieceKind::Rook),
+    ] {
+        let board = minase_core::test_util::position(
+            Color::Black,
+            &[
+                (sq(0, 0), Color::Black, PieceKind::King),
+                (sq(11, 11), Color::White, PieceKind::King),
+                (from, Color::Black, PieceKind::Lion),
+                (mid, Color::White, mid_kind),
+                (to, Color::White, to_kind),
+            ],
+        );
+        assert!(legal_moves(&board).contains(&mv));
+        for tt_move in [None, Some(mv)] {
+            buffers.reset(&board);
+            buffers.initialize(&board, &generator, &ranks);
+            buffers.set_tt_move(&board, &generator, tt_move);
+            let observed =
+                std::iter::from_fn(|| buffers.next(&board, &generator, &ranks, &capture_history))
+                    .find(|candidate| candidate.capture.mv == mv)
+                    .map(|candidate| (candidate.capture.captured, candidate.captured_value));
+            assert_eq!(
+                observed,
+                Some(([Some(mid), Some(to)], combined)),
+                "mid={mid_kind:?}, to={to_kind:?}, tt={tt_move:?}"
+            );
         }
     }
 }

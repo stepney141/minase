@@ -288,9 +288,11 @@ fn a_bound_uses_empty_then_stale_then_first_work_slot() {
     assert!(!table.store(second, ESTIMATE));
     assert!(!table.store(bound, proof));
     assert!(!table.store(replacement, ESTIMATE));
+    assert_eq!(table.lookup(replacement), Some(ESTIMATE));
     assert_eq!(table.lookup(first), Some(ESTIMATE));
     assert_eq!(table.lookup(second), Some(ESTIMATE));
     assert!(!table.store(overflow, proof));
+    assert_eq!(table.lookup(overflow), Some(proof));
     assert_eq!(table.lookup(first), Some(ESTIMATE));
     assert_eq!(table.lookup(second), Some(ESTIMATE));
     assert_eq!(table.lookup(bound), Some(proof));

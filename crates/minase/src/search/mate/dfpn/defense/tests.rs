@@ -96,7 +96,14 @@ fn articles_12_and_14_a_lion_cannot_take_separated_royals_or_a_protected_distant
     assert!(game.position().is_in_check(&generator));
     assert!(game.position().piece_control(from).contains(checker));
     // Both royals are within the lion's reach but are three squares apart.
-    assert!(may_capture_all_royals(game.position()));
+    for royal in [king, prince] {
+        assert!(
+            game.position()
+                .attackers_to_by(White, royal, game.position().occupied())
+                .contains(from),
+            "the lion must attack {royal:?}"
+        );
+    }
     let (legal, capture) = compare_replies(&mut game, &mut Vec::new());
     assert_eq!(capture, None);
     assert!(legal.contains(&step(from, king)));
@@ -105,7 +112,7 @@ fn articles_12_and_14_a_lion_cannot_take_separated_royals_or_a_protected_distant
 }
 
 #[test]
-fn no_opposing_royal_skips_the_capture_probe_even_with_a_capture_available() {
+fn no_opposing_royal_returns_all_legal_replies_even_with_a_capture_available() {
     let (rook, gold) = (sq(5, 7), sq(5, 5));
     let mut game = Game::from_position(
         CAPTURE_RULES,
@@ -119,7 +126,7 @@ fn no_opposing_royal_skips_the_capture_probe_even_with_a_capture_available() {
         ),
     );
 
-    assert!(!may_capture_all_royals(game.position()));
+    assert!(game.position().royal_pieces(Black).is_empty());
     let (legal, capture) = compare_replies(&mut game, &mut Vec::new());
     assert_eq!(capture, None);
     assert!(legal.contains(&step(rook, gold)));

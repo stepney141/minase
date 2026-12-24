@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use minase_core::{Color, Game, GameResult, Move, MoveGenerator, WinReason};
+use minase_core::{Color, Game, GameError, GameResult, Move, MoveGenerator, WinReason};
 
 use super::{MateSolveError, validate_root};
 use crate::search::alphabeta::royal::captures_last_royal;
@@ -141,13 +141,25 @@ pub(super) fn shortest_mate_plies(game: &Game, attacker: Color, max_ply: u32) ->
     (0..=max_ply).find(|&limit| mates_within(game, attacker, limit))
 }
 
-fn play_line_move(game: &mut Game, attacker: Color, mv: Move, generator: &MoveGenerator) {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum LineError {
+    RejectedMove(GameError),
+    NonCheckingAttack(Move),
+    NotAnAttackerWin(Option<GameResult>),
+}
+
+pub(super) fn play_line_move(
+    game: &mut Game,
+    attacker: Color,
+    mv: Move,
+    generator: &MoveGenerator,
+) -> Result<(), LineError> {
     let attacking = game.position().side_to_move() == attacker;
-    game.play(mv).expect("expected a legal line move");
-    assert!(
-        !attacking || is_attack_candidate(game, attacker, generator),
-        "non-candidate attacking move in line: {mv:?}"
-    );
+    game.play(mv).map_err(LineError::RejectedMove)?;
+    if attacking && !is_attack_candidate(game, attacker, generator) {
+        return Err(LineError::NonCheckingAttack(mv));
+    }
+    Ok(())
 }
 
 pub(super) fn line_remaining_plies(
@@ -155,18 +167,18 @@ pub(super) fn line_remaining_plies(
     attacker: Color,
     line: &[Move],
     max_ply: u32,
-) -> Vec<Option<u32>> {
+) -> Result<Vec<Option<u32>>, LineError> {
     let generator = MoveGenerator::new(game.rules().moves);
     let mut current = game.clone();
     let mut remaining = max_ply;
     let mut plies = Vec::with_capacity(line.len() + 1);
     for &mv in line {
         plies.push(shortest_mate_plies(&current, attacker, remaining));
-        play_line_move(&mut current, attacker, mv, &generator);
+        play_line_move(&mut current, attacker, mv, &generator)?;
         remaining = remaining.saturating_sub(1);
     }
     plies.push(shortest_mate_plies(&current, attacker, remaining));
-    plies
+    Ok(plies)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,7 +193,7 @@ pub(super) fn cooks(
     main_line: &[Move],
     extra_plies: u32,
     count_final_move: bool,
-) -> Vec<CookBranch> {
+) -> Result<Vec<CookBranch>, LineError> {
     let attacker = game.position().side_to_move();
     let generator = MoveGenerator::new(game.rules().moves);
     let n_shortest = u32::try_from(main_line.len()).expect("main line length must fit in u32");
@@ -221,23 +233,27 @@ pub(super) fn cooks(
                 }
             }
         }
-        play_line_move(&mut current, attacker, main_move, &generator);
+        play_line_move(&mut current, attacker, main_move, &generator)?;
     }
 
-    assert!(
-        matches!(current.result(), Some(GameResult::Win { winner, .. }) if winner == attacker),
-        "main line must end in an attacker win"
-    );
-    branches
+    let result = current.result();
+    if !matches!(result, Some(GameResult::Win { winner, .. }) if winner == attacker) {
+        return Err(LineError::NotAnAttackerWin(result));
+    }
+    Ok(branches)
 }
 
 mod tests {
     use minase_core::Color::{Black, White};
     use minase_core::notation::{sfen::parse_extended_sfen, usi};
     use minase_core::rules::parse_rule_set;
-    use minase_core::{Game, GameResult, GameStatus, Move, Rules, WinReason};
+    use minase_core::{
+        Game, GameError, GameResult, GameStatus, IllegalMoveCause, Move, Rules, WinReason,
+    };
 
-    use super::{CookBranch, cooks, line_remaining_plies, mates_within, shortest_mate_plies};
+    use super::{
+        CookBranch, LineError, cooks, line_remaining_plies, mates_within, shortest_mate_plies,
+    };
 
     const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
     const NONCHECKING_MATE: &str = "11k/9R2/9K2/12/12/12/12/12/12/12/12/12 b - 1";
@@ -315,7 +331,7 @@ mod tests {
         assert!(mates_within(&mate_end, Black, 1));
         assert_eq!(shortest_mate_plies(&mate_end, Black, 1), Some(1));
         assert_eq!(
-            line_remaining_plies(&mate_end, Black, &[mv(&mate_end, "4i2k")], 1),
+            line_remaining_plies(&mate_end, Black, &[mv(&mate_end, "4i2k")], 1).unwrap(),
             [Some(1), Some(0)]
         );
 
@@ -342,6 +358,13 @@ mod tests {
         let root = game(
             "11k/+e11/12/1R9R/12/12/12/12/12/12/12/6K5 b - 1",
             CAPTURE_END,
+        );
+        let separate_attack = mv(&root, "11d12d");
+        let mut after = root.clone();
+        assert_eq!(after.play(separate_attack), Ok(GameStatus::Ongoing));
+        assert_eq!(
+            line_remaining_plies(&root, Black, &[separate_attack], 2),
+            Err(LineError::NonCheckingAttack(separate_attack))
         );
         assert!(!mates_within(&root, Black, 1));
         assert!(!mates_within(&root, Black, 2));
@@ -391,11 +414,11 @@ mod tests {
         assert!(mates_within(&root, Black, 2));
         assert_eq!(shortest_mate_plies(&root, Black, 3), Some(2));
         assert_eq!(
-            line_remaining_plies(&root, Black, &line, 3),
+            line_remaining_plies(&root, Black, &line, 3).unwrap(),
             [Some(2), Some(1), Some(0)]
         );
         assert_eq!(
-            line_remaining_plies(&root, Black, &line, 1),
+            line_remaining_plies(&root, Black, &line, 1).unwrap(),
             [None, None, Some(0)]
         );
     }
@@ -411,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn ongoing_defender_without_legal_moves_vacuously_satisfies_positive_bound() {
+    fn article_23_1_ongoing_defender_without_legal_moves_vacuously_satisfies_positive_bound() {
         // The king on 1a is surrounded by friendly pieces. The pawns on 1b and
         // 2b cannot advance, and the pawn on 2a is on its last rank.
         let root = game("10PK/10PP/12/12/12/12/12/12/12/12/12/k11 b - 1", E2);
@@ -421,24 +444,35 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "expected a legal line move")]
     fn line_remaining_plies_rejects_illegal_move() {
         let root = game(BOUNDARY, E2);
-        line_remaining_plies(&root, Black, &[mv(&root, "2c1b")], 1);
+        let illegal = mv(&root, "2c1b");
+        assert_eq!(
+            line_remaining_plies(&root, Black, &[illegal], 1),
+            Err(LineError::RejectedMove(GameError::IllegalMove {
+                mv: illegal,
+                cause: IllegalMoveCause::Movement,
+            }))
+        );
     }
 
     #[test]
-    #[should_panic(expected = "non-candidate attacking move")]
-    fn line_remaining_plies_rejects_nonchecking_mate() {
+    fn articles_8_1_and_21_3_line_remaining_plies_rejects_nonchecking_mate() {
         let root = game(NONCHECKING_MATE, E2);
-        line_remaining_plies(&root, Black, &[mv(&root, "3b2b")], 1);
+        let nonchecking = mv(&root, "3b2b");
+        assert_eq!(
+            line_remaining_plies(&root, Black, &[nonchecking], 1),
+            Err(LineError::NonCheckingAttack(nonchecking))
+        );
     }
 
     #[test]
-    #[should_panic(expected = "main line must end in an attacker win")]
     fn cooks_rejects_line_ending_before_adjudication() {
         let root = game(BOUNDARY, CAPTURE_END);
-        cooks(&root, &[mv(&root, "2c1c")], 0, false);
+        assert_eq!(
+            cooks(&root, &[mv(&root, "2c1c")], 0, false),
+            Err(LineError::NotAnAttackerWin(None))
+        );
     }
 
     #[test]
@@ -451,7 +485,11 @@ mod tests {
             plies: 1,
         };
         for count_final_move in [false, true] {
-            assert!(cooks(&root, &main_line, 0, count_final_move).contains(&branch));
+            assert!(
+                cooks(&root, &main_line, 0, count_final_move)
+                    .unwrap()
+                    .contains(&branch)
+            );
         }
     }
 
@@ -461,11 +499,15 @@ mod tests {
         // and queen can finish in one more attacking move against any reply.
         let root = game("11k/10R1/12/8Q3/12/12/12/12/12/12/12/12 b - 1", E2);
         let main_line = ["2b2c", "1a1b", "4d1d"].map(|text| mv(&root, text));
-        assert!(cooks(&root, &main_line, 0, false).contains(&CookBranch {
-            ply: 0,
-            mv: mv(&root, "2b3b"),
-            plies: 3,
-        }));
+        assert!(
+            cooks(&root, &main_line, 0, false)
+                .unwrap()
+                .contains(&CookBranch {
+                    ply: 0,
+                    mv: mv(&root, "2b3b"),
+                    plies: 3,
+                })
+        );
     }
 
     #[test]
@@ -474,9 +516,9 @@ mod tests {
         // Against 1a2b, either promoted attacker can capture the king.
         let root = game("9+P1k/12/10+G1/12/12/12/12/12/12/12/12/12 b - 1", E2);
         let main_line = ["3a2a", "1a2b", "2a2b"].map(|text| mv(&root, text));
-        assert!(cooks(&root, &main_line, 0, false).is_empty());
+        assert!(cooks(&root, &main_line, 0, false).unwrap().is_empty());
         assert_eq!(
-            cooks(&root, &main_line, 0, true),
+            cooks(&root, &main_line, 0, true).unwrap(),
             [CookBranch {
                 ply: 2,
                 mv: mv(&root, "2c2b"),
@@ -493,16 +535,16 @@ mod tests {
         let root = game("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
         let main_line = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
         assert_eq!(
-            line_remaining_plies(&root, Black, &main_line, 3),
+            line_remaining_plies(&root, Black, &main_line, 3).unwrap(),
             [Some(3), Some(2), Some(1), Some(0)]
         );
-        assert!(cooks(&root, &main_line, 0, false).is_empty());
-        assert!(cooks(&root, &main_line, 1, false).is_empty());
+        assert!(cooks(&root, &main_line, 0, false).unwrap().is_empty());
+        assert!(cooks(&root, &main_line, 1, false).unwrap().is_empty());
 
         // On the last attacking turn, 1c2c lets the king escape back to 1a,
         // where 3d1d mates. This is not an alternative immediate finish.
         for count_final_move in [false, true] {
-            let branches = cooks(&root, &main_line, 2, count_final_move);
+            let branches = cooks(&root, &main_line, 2, count_final_move).unwrap();
             assert!(branches.contains(&CookBranch {
                 ply: 0,
                 mv: mv(&root, "2d1d"),

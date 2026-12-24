@@ -73,7 +73,8 @@ use crate::search::alphabeta::deepening::{
 };
 use crate::search::alphabeta::engine::{Settings, start_search_with_clock};
 use crate::search::alphabeta::history::{
-    HistoryTable, LOW_PLY_HISTORY_INITIAL, LOW_PLY_HISTORY_PLY_COUNT, LowPlyHistory, pawn_key,
+    ContinuationHistory, HistoryTable, LOW_PLY_HISTORY_INITIAL, LOW_PLY_HISTORY_PLY_COUNT,
+    LowPlyHistory, PawnHistory, pawn_key,
 };
 use crate::search::alphabeta::ordering::{
     MoveOrderKey, MovePicker, MovePickerContext, MovePickerStage, QuietOrderingCoefficients,
@@ -355,10 +356,15 @@ fn isolated_move_picker_context<'a>(
     capture_history: &'a crate::search::alphabeta::capture_history::CaptureHistory,
 ) -> MovePickerContext<'a> {
     static RANKS: OnceLock<CaptureRanks> = OnceLock::new();
-    static SHARED_HISTORIES: OnceLock<crate::search::HistoryTables> = OnceLock::new();
+    static SHARED_HISTORIES: std::sync::LazyLock<(ContinuationHistory, PawnHistory)> =
+        std::sync::LazyLock::new(|| {
+            (
+                ContinuationHistory::new_for_test(),
+                PawnHistory::new_for_test(DEFAULT_THREADS),
+            )
+        });
     static LOW_PLY_HISTORY: OnceLock<Box<LowPlyHistory>> = OnceLock::new();
-    let shared =
-        SHARED_HISTORIES.get_or_init(|| crate::search::HistoryTables::new(DEFAULT_THREADS));
+    let (continuation_history, pawn_history) = &*SHARED_HISTORIES;
     let low_ply_history = LOW_PLY_HISTORY.get_or_init(|| {
         Box::new(
             [[[LOW_PLY_HISTORY_INITIAL; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT];
@@ -370,8 +376,8 @@ fn isolated_move_picker_context<'a>(
         ranks: RANKS.get_or_init(CaptureRanks::new),
         history,
         capture_history,
-        continuation_history: &shared.continuation,
-        pawn_history: &shared.pawn,
+        continuation_history,
+        pawn_history,
         low_ply_history,
         path_moves: &[],
         pawn_key: 0,

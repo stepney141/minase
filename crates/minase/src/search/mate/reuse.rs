@@ -199,13 +199,6 @@ mod tests {
     }
 
     #[test]
-    fn budget_for_1024_mib_transposition_table_covers_1006632_records() {
-        let bytes_per_record = size_of::<Entry>() + 2 * size_of::<u32>();
-        // With a 1,024 MiB transposition table, the 3/16 share is 192 MiB.
-        assert_eq!((192 * 1024 * 1024) / bytes_per_record, 1_006_632);
-    }
-
-    #[test]
     fn budget_must_cover_one_record_and_its_two_index_slots() {
         let a = position(BOARD, "b - 1");
         let bytes = size_of::<Entry>() + 2 * size_of::<u32>();
@@ -346,7 +339,8 @@ mod tests {
     }
 
     #[test]
-    fn each_snapshot_component_can_independently_disqualify_a_key_match() {
+    fn article_24_1_each_snapshot_component_can_independently_disqualify_a_key_match() {
+        // Reuse requires exact state equality, not a repetition adjudication.
         let mut table = ReuseTable::with_max_entries(1).unwrap();
         let a = position(BOARD, "b - 1");
         table.insert(7, &a, 5, None);

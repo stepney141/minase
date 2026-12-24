@@ -598,7 +598,7 @@ mod tests {
 
     // P6の強制成りを初手の利得へ反映し、取り返しの有無を検査する。
     #[test]
-    fn see_prunes_accounts_for_forced_initial_promotion() {
+    fn article_30_see_prunes_accounts_for_forced_initial_promotion() {
         let promoted_lance = promoted(Color::Black, PieceKind::WhiteHorse);
         let mover = unpromoted(Color::Black, PieceKind::Lance);
         let victim = unpromoted(Color::White, PieceKind::Pawn);

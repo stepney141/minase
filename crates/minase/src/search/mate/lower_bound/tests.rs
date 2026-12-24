@@ -132,12 +132,16 @@ fn registration_only_raises_the_guarantee_in_either_generation() {
     table.insert(KEY, &first, Guarantee::Finite(4));
     assert_eq!(table.lookup(KEY, &first), Some(Guarantee::Finite(5)));
     // Move the record to the older face before updating it again.
-    table.insert(KEY, &board(PieceKind::GoldGeneral), Guarantee::Finite(1));
+    let second = board(PieceKind::GoldGeneral);
+    table.insert(KEY, &second, Guarantee::Finite(1));
+    table.insert(KEY, &first, Guarantee::Finite(4));
+    assert_eq!(table.lookup(KEY, &first), Some(Guarantee::Finite(5)));
     table.insert(KEY, &first, Guarantee::Finite(6));
     assert_eq!(table.lookup(KEY, &first), Some(Guarantee::Finite(6)));
     table.insert(KEY, &first, Guarantee::Unbounded);
     table.insert(KEY, &first, Guarantee::Finite(7));
     assert_eq!(table.lookup(KEY, &first), Some(Guarantee::Unbounded));
+    assert_eq!(table.lookup(KEY, &second), Some(Guarantee::Finite(1)));
 }
 
 fn board(kind: PieceKind) -> Position {

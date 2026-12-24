@@ -295,7 +295,7 @@ fn qsearch_path_board(mut pieces: Vec<(Square, Color, PieceKind)>) -> Position {
     position(Color::Black, &pieces)
 }
 
-fn qsearch_path_cases() -> Vec<(&'static str, Position, Move, SearchRepetition)> {
+fn qsearch_path_cases() -> [(&'static str, Position, Move, SearchRepetition); 3] {
     let igui = Move {
         from: sq(5, 5),
         mid: Some(sq(5, 6)),
@@ -314,7 +314,7 @@ fn qsearch_path_cases() -> Vec<(&'static str, Position, Move, SearchRepetition)>
         to: sq(4, 8),
         promote: true,
     };
-    vec![
+    [
         (
             "居喰い",
             qsearch_path_board(vec![
@@ -365,46 +365,69 @@ fn quiescence_restores_path_stacks_after_interrupted_capture() {
         assert!(legal_moves(&child).contains(&reply), "{name}");
         assert!(!see_prunes(&child, engine_rules(), reply, 0), "{name}");
 
-        let shared = SharedSearch {
-            node_limit: nodes_limits(1).nodes(),
-            ..idle_shared_search(&stop, &clock)
-        };
-        with_shared_root_searcher(
-            test_network(),
-            &board,
-            engine_rules(),
-            repetition,
-            DRAW_SCORE,
-            &[],
-            &shared,
-            |searcher| {
-                // 上界で打ち切らず、検査対象の捕獲を最初に読む。
-                searcher.tt.store(
-                    search_key(&board),
-                    0,
-                    MATE - 1,
-                    None,
-                    Bound::Upper,
-                    Some(mv),
-                    0,
-                    false,
-                );
-                let mut current = board.clone();
-                assert_eq!(
-                    searcher.quiesce(&mut current, -INFINITY, INFINITY, 0),
-                    None,
-                    "{name}"
-                );
-                assert_eq!(searcher.nodes, 1, "{name}");
-                assert_eq!(current, board, "{name}");
-                assert_eq!(
-                    searcher.path_keys,
-                    [repetition_key(repetition.rule(), &board)],
-                    "{name}"
-                );
-                assert!(searcher.path_moves.is_empty(), "{name}");
-            },
-        );
+        for limit in [Some(1), None] {
+            let interrupted = limit.is_some();
+            let shared = SharedSearch {
+                node_limit: limit.and_then(|nodes| nodes_limits(nodes).nodes()),
+                ..idle_shared_search(&stop, &clock)
+            };
+            with_shared_root_searcher(
+                test_network(),
+                &board,
+                engine_rules(),
+                repetition,
+                DRAW_SCORE,
+                &[],
+                &shared,
+                |searcher| {
+                    // 最初の捕獲を指定し、子のstand-patでは打ち切らない窓を与える。
+                    searcher.tt.store(
+                        search_key(&board),
+                        0,
+                        MATE - 1,
+                        Some(-20_000),
+                        Bound::Upper,
+                        Some(mv),
+                        0,
+                        false,
+                    );
+                    assert!(
+                        searcher
+                            .tt
+                            .store_static_eval(search_key(&child), DRAW_SCORE, false)
+                    );
+                    let mut current = board.clone();
+                    let score = searcher.quiesce(&mut current, -INFINITY, INFINITY, 0);
+                    assert_eq!(
+                        score.is_none(),
+                        interrupted,
+                        "{name}, limit={limit:?}: {score:?}"
+                    );
+                    assert_eq!(
+                        searcher.stop_reason,
+                        interrupted.then_some(StopReason::NodeLimit),
+                        "{name}"
+                    );
+                    assert_eq!(limit.map(|_| searcher.nodes), limit, "{name}");
+                    let child_hit = searcher
+                        .tt
+                        .inspect(&child, 1)
+                        .expect("the seeded child entry must remain");
+                    assert_eq!(
+                        child_hit.value.map(|value| value.depth),
+                        (!interrupted).then_some(0),
+                        "{name}, limit={limit:?}: {child_hit:?}"
+                    );
+                    assert_eq!(current, board, "{name}");
+                    assert_eq!(
+                        searcher.path_keys,
+                        [repetition_key(repetition.rule(), &board)],
+                        "{name}"
+                    );
+                    assert!(searcher.path_moves.is_empty(), "{name}");
+                },
+            );
+        }
     }
 }
 
@@ -423,6 +446,7 @@ fn quiescence_restores_path_stacks_after_completion() {
                 .quiesce(&mut current, -INFINITY, INFINITY, 0)
                 .is_some()
         );
+        assert!(searcher.nodes > 0, "the search must apply a capture");
         assert_eq!(current, completed);
         assert_eq!(searcher.path_keys, path_keys);
         assert_eq!(searcher.path_moves.len(), path_moves_len);

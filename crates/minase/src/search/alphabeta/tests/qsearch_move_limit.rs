@@ -209,7 +209,6 @@ fixed_capture_limit_test!(
             );
         });
 
-        #[cfg(feature = "search-stats")]
         {
             // 同じ飛車は王を取れるが、横に歩兵を取ると王取りの筋を外れる。
             let board = position(
@@ -223,6 +222,7 @@ fixed_capture_limit_test!(
             );
             let mate = ordinary(sq(5, 4), sq(5, 8));
             let ordinary_capture = ordinary(sq(5, 4), sq(6, 4));
+            assert!(legal_moves(&board).contains(&ordinary_capture));
             with_root_searcher(&board, &[], |searcher| {
                 let ply = MAX_PLY - 1;
                 set_test_path_ply(searcher, ply);
@@ -236,6 +236,7 @@ fixed_capture_limit_test!(
                     Some(MATE - MAX_PLY as i32)
                 );
                 assert_eq!(searcher.nodes, 0);
+                #[cfg(feature = "search-stats")]
                 assert_eq!(searcher.stats.quiesce_move_count_prunes, 1);
             });
         }

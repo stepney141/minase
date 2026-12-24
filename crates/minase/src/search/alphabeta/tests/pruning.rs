@@ -59,8 +59,19 @@ fn root_reverse_margin(depth: u32, tt_hit: bool) -> i32 {
 }
 
 #[test]
-fn seek_mate_requires_a_previous_score() {
-    assert!(!is_seek_mate(None, 2, 100));
+fn seek_mate_requires_a_previous_score_near_a_win_or_loss() {
+    for (previous, expected) in [
+        (None, false),
+        (Some(DRAW_SCORE), false),
+        (Some(MATE - 1), true),
+        (Some(1 - MATE), true),
+    ] {
+        assert_eq!(
+            is_seek_mate(previous, 5, 100),
+            expected,
+            "previous={previous:?}"
+        );
+    }
 }
 
 #[test]
@@ -74,12 +85,45 @@ fn seek_mate_null_move_reduction_only_changes_seek_mate_mode() {
 
 #[test]
 fn seek_mate_reverse_futility_stores_only_uncorrected_static_eval() {
+    assert_seek_mate_reverse_futility(zero_position_correction);
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn seek_mate_reverse_futility_omits_nonzero_correction_from_tt() {
+    // 補正を掛ける係数は0にも調整できるため、非ゼロに固定する。
+    if !isolated_tuning_test(
+        module_path!(),
+        stringify!(seek_mate_reverse_futility_omits_nonzero_correction_from_tt),
+        &[
+            ("CorrectionMaterialWeight", 256),
+            ("ReverseFutilityCorrection", 0),
+        ],
+    ) {
+        return;
+    }
+    assert_seek_mate_reverse_futility(|searcher, board| {
+        zero_position_correction(searcher, board);
+        searcher.correction.store(
+            board.side_to_move(),
+            material_key(board),
+            CorrectionTableKind::Material,
+            -256,
+        );
+        let correction = position_correction(searcher, board.side_to_move(), 0);
+        assert!(correction < 0, "correction={correction}");
+    });
+}
+
+fn assert_seek_mate_reverse_futility(
+    prepare_correction: impl FnOnce(&mut Searcher<'_>, &Position),
+) {
     let board = bare_kings();
     let value = evaluate(test_network(), &board);
     let depth = 1;
     let beta = value - root_reverse_margin(depth, false) - 100;
     with_root_searcher(&board, &[], |searcher| {
-        zero_position_correction(searcher, &board);
+        prepare_correction(searcher, &board);
         searcher.seek_mate = true;
         let score = searcher
             .negamax(&mut board.clone(), depth, beta - 1, beta, 0, false)
@@ -89,6 +133,7 @@ fn seek_mate_reverse_futility_stores_only_uncorrected_static_eval() {
         let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
         assert_eq!(hit.value, None);
         assert_eq!(hit.static_eval, Some(value));
+        assert_eq!(hit.best_move, None);
     });
 }
 
@@ -1049,55 +1094,57 @@ fn capture_futility_searches_promoting_checking_and_tt_captures() {
 
 #[test]
 fn capture_futility_applies_to_two_stage_captures_and_sums_both_victims() {
-    let board = position(
-        Color::Black,
-        &[
-            (sq(11, 0), Color::Black, PieceKind::King),
-            (sq(0, 11), Color::White, PieceKind::King),
-            (sq(5, 3), Color::Black, PieceKind::Lion),
-            (sq(5, 4), Color::White, PieceKind::Pawn),
-            (sq(5, 5), Color::White, PieceKind::Pawn),
-        ],
-    );
+    let mid = sq(5, 4);
+    let to = sq(5, 5);
     let target = Move {
         from: sq(5, 3),
-        mid: Some(sq(5, 4)),
-        to: sq(5, 5),
+        mid: Some(mid),
+        to,
         promote: false,
     };
-    let tt_move = Move {
-        from: sq(11, 0),
-        mid: None,
-        to: sq(10, 0),
-        promote: false,
-    };
-    assert_eq!(
-        board.captured_squares(target),
-        [Some(sq(5, 4)), Some(sq(5, 5))]
-    );
+    let tt_move = step(sq(11, 0), sq(10, 0));
+    for (mid_victim, to_victim) in [
+        (PieceKind::Pawn, PieceKind::Pawn),
+        (PieceKind::Pawn, PieceKind::GoBetween),
+        (PieceKind::GoBetween, PieceKind::Pawn),
+    ] {
+        let board = position(
+            Color::Black,
+            &[
+                (sq(11, 0), Color::Black, PieceKind::King),
+                (sq(0, 11), Color::White, PieceKind::King),
+                (target.from, Color::Black, PieceKind::Lion),
+                (mid, Color::White, mid_victim),
+                (to, Color::White, to_victim),
+            ],
+        );
+        assert_eq!(board.captured_squares(target), [Some(mid), Some(to)]);
+        let [mid_value, to_value] = [mid, to]
+            .map(|square| crate::eval::piece_values::piece_value(board.piece_at(square).unwrap()));
+        assert_eq!(mid_value == to_value, mid_victim == to_victim);
+        let static_eval = evaluate(test_network(), &board);
+        let (lmr_depth, both) = capture_futility_context(&board, target, tt_move, 1);
+        let first_only = super::super::pruning::capture_futility_value(
+            crate::eval::piece_values::pawn_value(),
+            static_eval,
+            lmr_depth,
+            mid_value,
+            0,
+        );
+        assert_eq!(both - first_only, to_value, "{mid_victim:?}, {to_victim:?}");
 
-    let victim_values: Vec<_> = board
-        .captured_squares(target)
-        .into_iter()
-        .flatten()
-        .map(|square| crate::eval::piece_values::piece_value(board.piece_at(square).unwrap()))
-        .collect();
-    assert_eq!(victim_values.len(), 2);
-    let (lmr_depth, both) = capture_futility_context(&board, target, tt_move, 1);
-    let first_only = super::super::pruning::capture_futility_value(
-        crate::eval::piece_values::pawn_value(),
-        evaluate(test_network(), &board),
-        lmr_depth,
-        victim_values[0],
-        0,
-    );
-    assert_eq!(both - first_only, victim_values[1]);
+        let one_victim = (both - mid_value.min(to_value)).max(static_eval + 1);
+        assert!(
+            one_victim < both,
+            "{mid_victim:?}, {to_victim:?}: {one_victim} < {both}"
+        );
 
-    let between = first_only.max(evaluate(test_network(), &board) + 1);
-    assert!(between < both);
-    // 片方の被害駒を落とすとこの窓では対象手を刈ってしまう。
-    assert_capture_futility_search(&board, target, tt_move, 1, between, false, true);
-    assert_capture_futility_search(&board, target, tt_move, 1, both, false, false);
+        // 片方を落とすと最初の窓で、価値の高い方を二度足すと等号の窓で誤る。
+        // 合計の直前では、価値の低い方を二度足す誤りでも対象手を刈ってしまう。
+        assert_capture_futility_search(&board, target, tt_move, 1, one_victim, false, true);
+        assert_capture_futility_search(&board, target, tt_move, 1, both - 1, false, true);
+        assert_capture_futility_search(&board, target, tt_move, 1, both, false, false);
+    }
 }
 
 // SEEが負の捕獲しかなくても先頭手は読み、全手の枝刈りによる偽の詰みを防ぐ。
@@ -2424,7 +2471,14 @@ fn null_move_reduction_ignores_negative_diff_and_zero_scale() {
         no_eval_scale.null_move_reduction(16, 1000, 0, 100),
         no_eval_scale.null_move_reduction(16, 0, 0, 100)
     );
-    // 現行係数でも、負の評価差を絶対値に変えてはならない。
+    // 尺度を非ゼロに固定し、差の符号で追加減深の有無が変わることを確かめる。
+    let base = coefficients.null_move_reduction(16, 0, 0, 100);
+    let negative = coefficients.null_move_reduction(16, -1000, 0, 100);
+    let positive = coefficients.null_move_reduction(16, 1000, 0, 100);
+    assert_eq!(negative, base);
+    assert!(positive > base, "positive={positive}, base={base}");
+
+    // 現行係数でも、大きな負の評価差を絶対値に変えてはならない。
     assert_eq!(
         null_move_reduction(16, -10_000, 0, 100),
         null_move_reduction(16, 0, 0, 100)
@@ -2670,8 +2724,10 @@ fn zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores() {
     let cases = [
         (150, Bound::Lower, 3, 3, true, false),
         (150, Bound::Lower, 4, 3, true, true),
+        (150, Bound::Lower, 4, 3, false, false),
         (100, Bound::Lower, 3, 3, true, true),
         (50, Bound::Upper, 3, 3, false, true),
+        (50, Bound::Upper, 3, 3, true, false),
         (50, Bound::Lower, 4, 3, false, false),
         (150, Bound::Upper, 4, 3, true, false),
         (150, Bound::Exact, 4, 3, true, true),

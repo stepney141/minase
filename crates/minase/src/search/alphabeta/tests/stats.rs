@@ -1,5 +1,6 @@
 //! 探索の呼び出し、置換表の照会、βカット、および最善手の順位の加算条件を検査する。
 
+use super::negamax::with_budgeted_root_searcher;
 use super::*;
 use crate::search::SearchStats;
 
@@ -300,14 +301,35 @@ fn fail_low_and_interrupted_nodes_do_not_enter_rank_histogram() {
             .unwrap();
         assert_eq!(ranks(searcher.stats), [0; 4]);
     });
-    with_root_searcher(&position, &[], |searcher| {
-        searcher
-            .shared
-            .external_stop
-            .store(true, AtomicOrdering::Relaxed);
+    let first = legal_moves(&position)[0];
+    let mut child = position.clone();
+    child.make_move_unchecked(first, engine_rules());
+    with_budgeted_root_searcher(&position, &[], Some(1), |searcher| {
+        zero_depth_one_corrections(searcher, &position, &[first]);
+        searcher.tt.store(
+            search_key(&position),
+            0,
+            0,
+            None,
+            Bound::Upper,
+            Some(first),
+            0,
+            true,
+        );
+        assert!(
+            searcher
+                .tt
+                .store_static_eval(search_key(&child), -100, false)
+        );
         assert_eq!(
             searcher.negamax(&mut position.clone(), 1, -INFINITY, INFINITY, 0, false),
             None
+        );
+        assert_eq!(searcher.stop_reason, Some(StopReason::NodeLimit));
+        assert_eq!(
+            searcher.pv[0].first(),
+            Some(&first),
+            "the first move must finish before interruption"
         );
         assert_eq!(ranks(searcher.stats), [0; 4]);
     });

@@ -57,9 +57,10 @@ fn fixed_ponder_budget() -> TimeBudget {
     }
 }
 
-/// 固定係数で先読みの主ワーカーを実行し、完了反復の伸縮後予算を後続反復へ渡す。
-fn run_fixed_scaled_ponder(
+/// 基礎予算と伸縮係数を固定し、先読みの主ワーカーを実行する。
+fn run_fixed_ponder(
     depth_limit: u32,
+    scale_budget: bool,
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
@@ -105,7 +106,7 @@ fn run_fixed_scaled_ponder(
         &RepetitionHistory::new(&[search_key(&position)]),
         depth_limit,
         Some(budget),
-        Some(InstabilityScaling::new(previous, threads)),
+        scale_budget.then(|| InstabilityScaling::new(previous, threads)),
         &shared,
         &small_tt(),
         &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
@@ -124,79 +125,54 @@ fn run_fixed_scaled_ponder(
     (outcome, shared.reason())
 }
 
-/// 指定した先読み反復を持つ主ワーカーの探索器を、的中後の時計検査に通す。
-fn with_timed_ponder_searcher(
-    iteration: PonderIteration,
-    hit: Duration,
-    elapsed: Duration,
-    test: impl FnOnce(&mut Searcher<'_>),
-) {
-    let position = Position::initial();
-    let stop = AtomicBool::new(false);
-    let hit_ns = AtomicU64::new(hit.as_nanos().try_into().unwrap());
-    let clock = ManualClock::new(elapsed);
-    let shared = SharedSearch {
-        external_stop: &stop,
-        team_stop: AtomicBool::new(false),
-        stop_reason: AtomicU8::new(0),
-        total_nodes: AtomicU64::new(0),
-        best_move_changes: AtomicU64::new(0),
-        increase_depth: AtomicBool::new(true),
-        node_limit: None,
-        clock: &clock,
-        hard_limit: Some(HardLimit {
-            duration: Duration::from_secs(10),
-            hit_ns: &hit_ns,
-        }),
-    };
-    let table = small_tt();
-    let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-    let mut butterfly_history =
-        Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]);
-    let mut capture_history = empty_capture_history();
-    let correction_values = new_correction_values();
-    let repetition_history = RepetitionHistory::new(&[]);
-    let mut searcher = new_searcher(
-        test_network().into(),
-        &position,
-        engine_rules(),
-        SearchRepetition::R1 {
-            consecutive_attacking_moves: [0; 2],
-        },
-        DRAW_SCORE,
-        0,
-        &repetition_history,
-        &shared,
-        &table,
-        &mut butterfly_history,
-        &mut capture_history,
-        &correction_values,
-        &mut histories.continuation_correction[0],
-        &histories.continuation,
-        &histories.pawn,
-    );
-    searcher.ponder_iteration = Some(iteration);
-    test(&mut searcher);
-}
-
 /// 完了反復で伸ばしたsoftは、的中後に次の反復を始める判定へ渡す。
 #[test]
 fn scaled_ponder_budget_reaches_the_post_hit_iteration_boundary() {
-    let base = fixed_ponder_budget();
     let hit = Duration::from_secs(10);
-    let elapsed = hit + base.soft;
-    assert!(!should_start_next_iteration(elapsed, hit, base, false));
-    let hit_ns = AtomicU64::new(u64::MAX);
-    let clock = ManualClock::new(Duration::ZERO);
-    let mut completed = |progress: SearchProgress| {
-        if progress.lines[0].depth == 1 {
-            clock.set(elapsed);
-            hit_ns.store(hit.as_nanos().try_into().unwrap(), AtomicOrdering::Relaxed);
-        }
-    };
-    let (outcome, _) =
-        run_fixed_scaled_ponder(2, &clock, &hit_ns, Some(&mut completed), None, |_, _| false);
-    assert_eq!(outcome.result.depth, 2);
+    let elapsed = hit + fixed_ponder_budget().soft;
+    let hit_at = u64::try_from(hit.as_nanos()).unwrap();
+
+    for (scale_budget, expected_depths, expected_early_stop) in [
+        (false, &[1][..], Some(StopReason::SoftLimit)),
+        (true, &[1, 2][..], None),
+    ] {
+        let hit_ns = AtomicU64::new(u64::MAX);
+        let clock = ManualClock::new(Duration::ZERO);
+        let mut depths = Vec::new();
+        let mut completed = |progress: SearchProgress| {
+            let depth = progress.lines[0].depth;
+            depths.push(depth);
+            if depth == 1 {
+                clock.set(elapsed);
+                hit_ns.store(hit_at, AtomicOrdering::Relaxed);
+            }
+        };
+        let (outcome, reason) = run_fixed_ponder(
+            2,
+            scale_budget,
+            &clock,
+            &hit_ns,
+            Some(&mut completed),
+            None,
+            |_, _| false,
+        );
+        assert_eq!(
+            hit_ns.load(AtomicOrdering::Relaxed),
+            hit_at,
+            "scale_budget={scale_budget}"
+        );
+        assert_eq!(depths, expected_depths, "scale_budget={scale_budget}");
+        assert_eq!(
+            outcome.result.depth,
+            *expected_depths.last().unwrap(),
+            "scale_budget={scale_budget}"
+        );
+        assert_eq!(
+            (outcome.result.depth < 2).then_some(reason),
+            expected_early_stop,
+            "scale_budget={scale_budget}"
+        );
+    }
 }
 
 /// 完了反復で伸ばしたsoftは先読み反復へ保存し、的中後の時計検査で予測を当て直す。
@@ -212,7 +188,7 @@ fn scaled_ponder_budget_reaches_the_in_iteration_hit_recheck() {
     let clock = ManualClock::new(started);
     let hit_ns = AtomicU64::new(u64::MAX);
     let checked = std::cell::Cell::new(false);
-    let (outcome, _) = run_fixed_scaled_ponder(3, &clock, &hit_ns, None, None, |depth, stable| {
+    let (outcome, _) = run_fixed_ponder(3, true, &clock, &hit_ns, None, None, |depth, stable| {
         if depth != 3 {
             return false;
         }
@@ -226,39 +202,23 @@ fn scaled_ponder_budget_reaches_the_in_iteration_hit_recheck() {
     assert_eq!(outcome.result.depth, 3);
 }
 
-/// 最新の完了反復が詰み条件を外れた場合は記録を解除し、その後の的中では停止しない。
+/// 最新の完了反復で、詰みの早期停止を的中時に行うかどうかを上書きする。
 #[test]
 fn completed_ponder_iteration_clears_mate_stop_before_hit() {
-    let mut mate_early_stop_on_hit = false;
-    assert!(update_ponder_mate_early_stop(
-        &mut mate_early_stop_on_hit,
-        true,
-        MATE - 1,
-        MATE - 1
-    ));
-    assert!(!update_ponder_mate_early_stop(
-        &mut mate_early_stop_on_hit,
-        true,
-        DRAW_SCORE,
-        DRAW_SCORE
-    ));
-
-    let hit = Duration::from_secs(1);
-    let iteration = PonderIteration {
-        started: hit,
-        stable: false,
-        mate_early_stop: mate_early_stop_on_hit,
-        checked: false,
-        budget: TimeBudget {
-            deadline: false,
-            soft: Duration::from_secs(1),
-            hard: Duration::from_secs(10),
-        },
-    };
-    with_timed_ponder_searcher(iteration, hit, hit + Duration::from_millis(1), |searcher| {
-        assert!(searcher.check_time());
-        assert_eq!(searcher.stop_reason, None);
-    });
+    let mut recorded = false;
+    for (enabled, score, expected) in [
+        (true, MATE - 1, true),
+        (true, DRAW_SCORE, false),
+        (true, MATE - 1, true),
+        (false, MATE - 1, false),
+    ] {
+        let current = update_ponder_mate_early_stop(&mut recorded, enabled, score, score);
+        assert_eq!(current, expected, "enabled={enabled}, score={score}");
+        assert_eq!(
+            recorded, expected,
+            "record after enabled={enabled}, score={score}"
+        );
+    }
 }
 
 // 予測完了時刻は探索開始からの累積時間に比例し、的中までの時間を引いて予算と比べる。
@@ -720,7 +680,7 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
     assert!(!iteration_prediction_fits(started, hit, base, false));
     let clock = ManualClock::new(started);
     let hit_ns = AtomicU64::new(u64::MAX);
-    let (completed, _) = run_fixed_scaled_ponder(1, &clock, &hit_ns, None, None, |_, _| false);
+    let (completed, _) = run_fixed_ponder(1, true, &clock, &hit_ns, None, None, |_, _| false);
     assert_eq!(completed.result.depth, 1);
 
     let later_iteration = std::cell::Cell::new(false);
@@ -731,11 +691,18 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
             clock.set(elapsed);
         }
     };
-    let (stopped, reason) =
-        run_fixed_scaled_ponder(2, &clock, &hit_ns, None, Some(&mut poll), |depth, _| {
+    let (stopped, reason) = run_fixed_ponder(
+        2,
+        true,
+        &clock,
+        &hit_ns,
+        None,
+        Some(&mut poll),
+        |depth, _| {
             later_iteration.set(depth == 2);
             depth == 2
-        });
+        },
+    );
     assert!(notified.get());
     assert_eq!(stopped.result.depth, completed.result.depth);
     assert_eq!(stopped.result.score, completed.result.score);
@@ -749,6 +716,8 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
 // チーム回収と採用処理が、当て直しで中断した反復を選ばないことを固定する。
 #[test]
 fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
+    use crate::search::alphabeta::deepening::main_worker_outcome;
+
     for targeted_with_remaining_time in [false, true] {
         let position = Position::initial();
         let roots = legal_moves(&position);
@@ -870,29 +839,31 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                     .is_none()
             );
             assert_eq!(searcher.stop_reason, Some(StopReason::SoftLimit));
-            WorkerOutcome {
-                partial_score: None,
-                returned_move_average: None,
-                time_reduction: Some(777),
-                worker_index: 0,
-                result: SearchResult {
-                    #[cfg(feature = "search-stats")]
-                    stats: crate::search::SearchStats::default(),
-                    best_move: roots[0],
-                    score: 0,
-                    depth: 0,
-                    nodes: 0,
-                },
-                lines: vec![RootLine {
-                    mv: roots[0],
-                    score: 0,
-                    pv: vec![roots[0]],
+            let fallback = SearchResult {
+                #[cfg(feature = "search-stats")]
+                stats: crate::search::SearchStats::default(),
+                best_move: roots[0],
+                score: -MATE,
+                depth: 0,
+                nodes: 0,
+            };
+            main_worker_outcome(
+                &searcher,
+                fallback,
+                vec![RootLine {
+                    mv: fallback.best_move,
+                    score: fallback.score,
+                    pv: vec![fallback.best_move],
                 }],
-                nodes: searcher.nodes,
-            }
+                777,
+            )
         });
-        let auxiliary = &outcomes[1];
+        let auxiliary = outcomes
+            .iter()
+            .find(|outcome| outcome.worker_index == 1)
+            .expect("the team must return the auxiliary worker's completed result");
         let best_move = auxiliary.result.best_move;
+        let lines = auxiliary.lines.clone();
         let expected = (
             auxiliary.result.score,
             auxiliary
@@ -908,6 +879,9 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
         );
         assert_eq!(outcome.result.depth, 2);
         assert_eq!(outcome.result.best_move, best_move);
+        assert_eq!(outcome.result.score, expected.0);
+        assert_eq!(outcome.lines, lines);
+        assert_eq!(outcome.partial_score, None);
         assert!(roots.contains(&outcome.result.best_move));
         assert_eq!(histories.previous_search.score_and_average, Some(expected));
         assert_eq!(histories.previous_search.time_reduction, 777);
@@ -1034,7 +1008,53 @@ fn byoyomi_period_skips_ponder_recheck_but_keeps_hard_limit() {
     }
 }
 
-// 4ワーカーの秒読み探索でも最善手と予想手は合法であり、時間は先読み的中から測る。
+#[test]
+fn byoyomi_ponderhit_starts_another_iteration_only_before_its_deadline() {
+    use crate::search::{CurrentThreadSearchControl, HistoryTables, search_on_current_thread};
+
+    let ms = Duration::from_millis;
+    let limits = SearchLimits::new(
+        None,
+        None,
+        None,
+        Some(ClockLimits::new(0, 0, 300, None, 0).unwrap()),
+    )
+    .unwrap();
+    let clock = ManualClock::new(Duration::ZERO);
+    let control = CurrentThreadSearchControl::new(true);
+    let mut depths = Vec::new();
+    let mut completed = |progress: SearchProgress| {
+        let depth = progress.lines[0].depth;
+        depths.push(depth);
+        match depth {
+            1 => {
+                control.ponderhit(ms(1000));
+                clock.set(ms(1269));
+            }
+            2 => clock.set(ms(1270)),
+            _ => clock.set(ms(1271)),
+        }
+    };
+    let result = search_on_current_thread(
+        test_network(),
+        &snapshot_for(&bare_kings()),
+        &limits,
+        &mut small_tt(),
+        &mut HistoryTables::new(DEFAULT_THREADS),
+        &clock,
+        &control,
+        Some(&mut completed),
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(depths, [1, 2]);
+    assert_eq!(result.result.depth, 2);
+    assert_eq!(result.stop_reason, StopReason::SoftLimit);
+    assert_eq!(result.elapsed, ms(1270));
+}
+
+// 4ワーカーの秒読み探索でも完了通知を受け取り、合法な読み筋と共有表を回収できる。
 #[test]
 fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
     for ponder in [false, true] {

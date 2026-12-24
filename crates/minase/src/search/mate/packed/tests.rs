@@ -26,7 +26,7 @@ fn position(side: Color, code: PieceCode, extra: bool, deferred: bool) -> Positi
 }
 
 #[test]
-fn full_identity_distinguishes_board_and_state_without_relying_on_the_key() {
+fn article_24_1_full_identity_distinguishes_board_and_state_without_relying_on_the_key() {
     let gold = PieceCode::new(Color::Black, PieceKind::GoldGeneral).unwrap();
     let original = position(Color::Black, gold, false, false);
     let packed = PackedPosition::new(&original);

@@ -259,8 +259,25 @@ fn time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient() {
     assert_eq!(time_advantage_factor(6, 5, 900), 1000);
     assert_eq!(time_advantage_factor(5, 0, 900), 1000);
 
-    assert!(time_advantage_factor(2, 5, 900) < 1000);
     assert_eq!(time_advantage_factor(1, 4, 0), 1000);
+
+    for (remaining, opponent, coefficient) in
+        [(2, 5, 900), (0, u64::MAX, 1000), (1, u64::MAX, 1000)]
+    {
+        let factor = time_advantage_factor(remaining, opponent, coefficient);
+        let expected = (1000 - coefficient + 1)..1000;
+        assert!(
+            expected.contains(&factor),
+            "remaining={remaining}, opponent={opponent}, coefficient={coefficient}: {factor} not in {expected:?}"
+        );
+    }
+
+    let larger_deficit = time_advantage_factor(1, 5, 900);
+    let smaller_deficit = time_advantage_factor(4, 5, 900);
+    assert!(
+        larger_deficit <= smaller_deficit,
+        "{larger_deficit} exceeds {smaller_deficit} despite the larger deficit"
+    );
 }
 
 /// 時計のdocコメントの式から手計算した例。各項の丸めと上限を個別に検査する。

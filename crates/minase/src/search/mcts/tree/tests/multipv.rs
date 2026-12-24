@@ -213,6 +213,7 @@ fn multipv_ranks_approximate_repetition_edges_as_unproven_and_clamps_scores() {
         None,
         Some(-MATE + 1),
     ];
+    assert_eq!(lines.len(), expected.len());
     for ((line, index), score) in lines.iter().zip(expected).zip(scores) {
         assert_eq!(line.moves, [moves[index]]);
         assert_eq!(line.score, score);

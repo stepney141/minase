@@ -16,11 +16,13 @@ fn panicking_worker_stops_and_joins_the_remaining_team_before_propagation() {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             run_worker_team(&mut [(); 3], &shared, |worker_index, _history| {
                 if worker_index == panicking_worker {
-                    panic!("injected worker {worker_index} panic");
+                    std::panic::panic_any(worker_index);
                 }
-                while !shared.team_stop.load(AtomicOrdering::Acquire) {
-                    thread::yield_now();
-                }
+                crate::test_util::wait_until(
+                    Duration::from_secs(5),
+                    "the team did not stop after a worker panic",
+                    || shared.team_stop.load(AtomicOrdering::Acquire),
+                );
                 completed.fetch_add(1, AtomicOrdering::Release);
                 WorkerOutcome {
                     partial_score: None,
@@ -45,7 +47,10 @@ fn panicking_worker_stops_and_joins_the_remaining_team_before_propagation() {
             })
         }));
 
-        assert!(outcome.is_err());
+        let Err(payload) = outcome else {
+            panic!("the worker panic must reach the caller");
+        };
+        assert_eq!(payload.downcast_ref::<usize>(), Some(&panicking_worker));
         assert!(shared.team_stop.load(AtomicOrdering::Acquire));
         assert_eq!(completed.load(AtomicOrdering::Acquire), 2);
     }
@@ -75,11 +80,8 @@ fn four_worker_node_limit_never_exceeds_the_team_budget() {
     assert_eq!(table.generation(), 1);
 
     assert_eq!(finished.stop_reason, StopReason::NodeLimit);
+    assert_eq!(finished.nodes, limit);
     assert!(progress.iter().all(|entry| entry.2 <= limit));
-    assert!(finished.nodes <= limit);
-    if let Some(last) = progress.last() {
-        assert!(last.2 <= finished.nodes);
-    }
     assert!(root_moves.contains(&finished.best_move));
 }
 
@@ -310,23 +312,19 @@ fn four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move() {
     assert_eq!(table.generation(), 1);
 
     let depths: Vec<_> = progress.iter().map(|entry| entry.0).collect();
-    assert_eq!(depths, (1..=depths.len() as u32).collect::<Vec<_>>());
+    assert_eq!(depths, [1, 2, 3, depth_limit]);
     assert!(progress.windows(2).all(|pair| pair[0].2 <= pair[1].2));
     for (_, _, _, event_elapsed, pv) in &progress {
         assert_eq!(*event_elapsed, elapsed);
         assert!(!pv.is_empty());
         assert_pv_is_legal(&initial, pv);
     }
-    if let Some(last) = progress.last() {
-        assert!(last.2 <= finished.nodes);
-    }
+    assert!(progress.last().unwrap().2 <= finished.nodes);
     assert_eq!(finished.elapsed, elapsed);
     assert!(finished.nodes > 0);
     assert_eq!(finished.pv.first(), Some(&finished.best_move));
     assert_pv_is_legal(&initial, &finished.pv);
     assert_eq!(finished.depth, depth_limit);
-    let last_progress_depth = progress.last().map_or(0, |entry| entry.0);
-    assert!(finished.depth >= last_progress_depth);
     assert_eq!(finished.stop_reason, StopReason::DepthCompleted);
     assert!(root_moves.contains(&finished.best_move));
 }

@@ -11,7 +11,8 @@ use crate::search::alphabeta::quiesce::{qsearch_entry_cutoff_score, qsearch_post
 #[test]
 fn qsearch_post_search_score_blends_only_strict_fail_highs() {
     for (best, beta) in [(1024, 0), (0, -1024)] {
-        assert!((beta..best).contains(&qsearch_post_search_score(best, beta)));
+        let score = qsearch_post_search_score(best, beta);
+        assert!(beta < score && score < best, "{beta} < {score} < {best}");
     }
     assert_eq!(qsearch_post_search_score(100, 100), 100);
     assert_eq!(qsearch_post_search_score(-100, 300), -100);
@@ -19,13 +20,36 @@ fn qsearch_post_search_score_blends_only_strict_fail_highs() {
 
 #[test]
 fn qsearch_score_blending_skips_values_outside_the_normal_range() {
-    let beta = -29_999;
-    assert_eq!(qsearch_entry_cutoff_score(-50, beta), -50);
-    assert_eq!(qsearch_post_search_score(-50, beta), -50);
-    assert_eq!(
-        qsearch_post_search_score(REPETITION_BAND_START, 100),
-        REPETITION_BAND_START
-    );
+    let band = REPETITION_BAND_START;
+    let best = -50;
+    for beta in [1 - MATE, -band] {
+        assert_eq!(
+            qsearch_entry_cutoff_score(best, beta),
+            best,
+            "entry beta={beta}"
+        );
+        assert_eq!(
+            qsearch_post_search_score(best, beta),
+            best,
+            "exit beta={beta}"
+        );
+    }
+    let beta = 1 - band;
+    for (phase, score) in [
+        ("entry", qsearch_entry_cutoff_score(best, beta)),
+        ("exit", qsearch_post_search_score(best, beta)),
+    ] {
+        assert!(
+            beta < score && score < best,
+            "{phase}: {beta} < {score} < {best}"
+        );
+    }
+
+    let beta = 100;
+    assert_eq!(qsearch_post_search_score(band, beta), band);
+    let best = band - 1;
+    let score = qsearch_post_search_score(best, beta);
+    assert!(beta < score && score < best, "{beta} < {score} < {best}");
 }
 
 // 深さ0ではstand-patと捕獲手を探索する。
@@ -177,31 +201,37 @@ fn quiescence_counts_delta_best_score_raise_and_low_value_group() {
     });
 }
 
-fn assert_quiescence_delta_best(assert_stats: impl FnOnce(&Searcher<'_>)) {
+fn assert_quiescence_delta_best(assert_stats: impl Fn(&Searcher<'_>)) {
     let (board, capture) = single_low_value_capture();
-    with_root_searcher(&board, &[], |searcher| {
-        zero_position_correction(searcher, &board);
-        searcher.delta_margin = 37;
-        searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.evaluation, &board);
-        let captured_value =
-            crate::eval::piece_values::piece_value(board.piece_at(capture.to).unwrap());
-        let expected = stand_pat + searcher.delta_margin + captured_value;
-        assert!(expected < REPETITION_BAND_START);
+    let margin = 37;
+    let stand_pat = evaluate(test_network(), &board);
+    let captured_value =
+        crate::eval::piece_values::piece_value(board.piece_at(capture.to).unwrap());
+    let expected = stand_pat + margin + captured_value;
+    assert!(expected < REPETITION_BAND_START);
 
-        assert_eq!(
-            searcher.quiesce(&mut board.clone(), expected, INFINITY, 0),
-            Some(expected)
-        );
-        assert_eq!(searcher.nodes, 0, "delta pruningした捕獲は読まない");
-        let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
-        assert_eq!(hit.value.unwrap().score, expected);
-        assert_eq!(hit.value.unwrap().depth, 0);
-        assert_eq!(hit.value.unwrap().bound, Bound::Upper);
-        assert_eq!(hit.static_eval, Some(stand_pat));
-        assert_eq!(hit.best_move, None);
-        assert_stats(searcher);
-    });
+    for alpha in [expected, expected + 8] {
+        with_root_searcher(&board, &[], |searcher| {
+            zero_position_correction(searcher, &board);
+            searcher.delta_margin = margin;
+            searcher.qsearch_see_floor = -INFINITY;
+
+            assert_eq!(
+                searcher.quiesce(&mut board.clone(), alpha, INFINITY, 0),
+                Some(expected),
+                "alpha={alpha}"
+            );
+            assert_eq!(searcher.nodes, 0, "delta pruningした捕獲は読まない");
+            let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
+            let value = hit.value.unwrap();
+            assert_eq!(value.score, expected, "alpha={alpha}");
+            assert_eq!(value.depth, 0);
+            assert_eq!(value.bound, Bound::Upper);
+            assert_eq!(hit.static_eval, Some(stand_pat));
+            assert_eq!(hit.best_move, None);
+            assert_stats(searcher);
+        });
+    }
 }
 
 // 低価値の置換表手は候補として処理するが、低価値群へ達したノードの計数には含めない。
@@ -254,7 +284,7 @@ fn quiescence_counts_see_threshold_prune_and_best_score_raise() {
     });
 }
 
-fn assert_quiescence_see_threshold_best(assert_stats: impl FnOnce(&Searcher<'_>)) {
+fn assert_quiescence_see_threshold_best(assert_stats: impl Fn(&Searcher<'_>)) {
     let board = position(
         Color::Black,
         &[
@@ -267,25 +297,30 @@ fn assert_quiescence_see_threshold_best(assert_stats: impl FnOnce(&Searcher<'_>)
     );
     let capture = step(sq(5, 4), sq(5, 5));
     assert!(legal_moves(&board).contains(&capture));
-    with_root_searcher(&board, &[], |searcher| {
-        zero_position_correction(searcher, &board);
-        searcher.delta_margin = 2;
-        searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.evaluation, &board);
-        let alpha = stand_pat + 1;
-        assert!(see_prunes(&board, searcher.rules, capture, -1,));
+    let stand_pat = evaluate(test_network(), &board);
+    // αとstand-pat＋余裕値のどちらが小さい場合も、見積りはstand-patより1だけ高い。
+    let expected = stand_pat + 1;
+    for (margin, alpha, see_threshold) in [(2, stand_pat + 1, -1), (1, stand_pat + 2, 1)] {
+        with_root_searcher(&board, &[], |searcher| {
+            zero_position_correction(searcher, &board);
+            searcher.delta_margin = margin;
+            searcher.qsearch_see_floor = -INFINITY;
+            assert!(see_prunes(&board, searcher.rules, capture, see_threshold));
 
-        assert_eq!(
-            searcher.quiesce(&mut board.clone(), alpha, INFINITY, 0),
-            Some(alpha)
-        );
-        assert_eq!(searcher.nodes, 0, "SEEの閾値で枝刈りした捕獲は読まない");
-        let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
-        assert_eq!(hit.value.unwrap().score, alpha);
-        assert_eq!(hit.value.unwrap().bound, Bound::Upper);
-        assert_eq!(hit.best_move, None);
-        assert_stats(searcher);
-    });
+            assert_eq!(
+                searcher.quiesce(&mut board.clone(), alpha, INFINITY, 0),
+                Some(expected),
+                "margin={margin}, alpha={alpha}"
+            );
+            assert_eq!(searcher.nodes, 0, "SEEの閾値で枝刈りした捕獲は読まない");
+            let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
+            let value = hit.value.unwrap();
+            assert_eq!(value.score, expected, "margin={margin}, alpha={alpha}");
+            assert_eq!(value.bound, Bound::Upper);
+            assert_eq!(hit.best_move, None);
+            assert_stats(searcher);
+        });
+    }
 }
 
 // 枝刈りの見積りから反復専用帯の値を作らない。
@@ -540,18 +575,19 @@ fn quiescence_tt_cutoff_requires_a_zero_window() {
         stand_pat - 2
     );
 
-    // 零窓ではTTの値を即座に返し、全窓ではstand-patの打ち切りを通る。
-    for alpha in [-1, -2] {
+    // 零窓ではTTの値を即座に返し、広い窓ではstand-patの打ち切りでβへ寄せる。
+    let beta = 0;
+    let best = 1024;
+    for (alpha, expected) in [(beta - 1, best..=best), (beta - 2, (beta + 1)..=(best - 1))] {
         let table = small_tt();
-        table.store(key, 0, 1024, Some(0), Bound::Lower, None, 0, false);
+        table.store(key, 0, best, Some(0), Bound::Lower, None, 0, false);
         let before = table.probe(key, 0).unwrap();
-        let (score, nodes) = run_quiesce(&board, alpha, 0, 0, &table);
+        let (score, nodes) = run_quiesce(&board, alpha, beta, 0, &table);
         assert_eq!(nodes, 0);
-        if alpha == -1 {
-            assert_eq!(score, 1024);
-        } else {
-            assert!((0..1024).contains(&score));
-        }
+        assert!(
+            expected.contains(&score),
+            "alpha={alpha}, score={score}, expected={expected:?}"
+        );
         assert_tt_hit_unchanged(&table, key, before);
     }
 
@@ -955,7 +991,7 @@ fn quiescence_post_search_fail_high_stores_returned_lower_bound() {
         );
 
         let score = searcher.quiesce(&mut board.clone(), 99, 100, 0).unwrap();
-        assert!((100..400).contains(&score));
+        assert!((101..400).contains(&score), "100 < {score} < 400");
         let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
         assert_eq!(hit.value.unwrap().score, score);
         assert_eq!(hit.value.unwrap().bound, Bound::Lower);

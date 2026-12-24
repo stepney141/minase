@@ -228,7 +228,7 @@ fn best_move_stability_uses_previous_search_reduction() {
         slope: 100,
         scale: 2000,
     };
-    let run = |time_reduction| {
+    let run = |bests: &[Move], time_reduction| {
         let mut scaling = InstabilityScaling::new(
             PreviousSearch {
                 time_reduction,
@@ -237,13 +237,22 @@ fn best_move_stability_uses_previous_search_reduction() {
             worker_count(1),
         );
         assert_eq!(scaling.time_reduction, 1000);
-        let factor = scaling.update_best_move_stability(&[mv], coefficients);
+        let factor = scaling.update_best_move_stability(bests, coefficients);
         (factor, scaling.time_reduction)
     };
-    let (shorter, current_with_shorter) = run(700);
-    let (longer, current_with_longer) = run(1300);
-    assert_eq!(current_with_shorter, current_with_longer);
-    assert!(shorter < longer);
+    let check = |bests: &[Move]| {
+        let (shorter, current_with_shorter) = run(bests, 700);
+        let (longer, current_with_longer) = run(bests, 1300);
+        assert_eq!(current_with_shorter, current_with_longer, "bests={bests:?}");
+        assert!(shorter < longer, "bests={bests:?}: {shorter} < {longer}");
+        current_with_shorter
+    };
+    check(&[mv]);
+    assert_ne!(
+        check(&[mv, mv]),
+        1000,
+        "the completed iterations must update the current reduction"
+    );
 }
 
 /// 最善手が同じ末尾の長さから1を引き、直前の反復で変わった場合は0へ戻す。
@@ -939,43 +948,47 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
         clock: &ManualClock::new(Duration::ZERO),
         hard_limit: None,
     };
-    let mut histories = crate::search::HistoryTables::new(worker_count(2));
-
-    let table = small_tt();
     let history = repeated_root_children(&position, &root_moves);
 
-    let outcome = run_auxiliary_worker(
-        test_network().into(),
-        &position,
-        engine_rules(),
-        SearchRepetition::R1 {
-            consecutive_attacking_moves: [0; 2],
-        },
-        DRAW_SCORE,
-        &root_moves,
-        1,
-        &RepetitionHistory::new(&history),
-        6,
-        1,
-        &shared,
-        &table,
-        &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
-        &mut empty_capture_history(),
-        &new_correction_values(),
-        &mut histories.continuation_correction[1],
-        &histories.continuation,
-        &histories.pawn,
-    );
+    // ADRの深さ列は1, 3, 5と1, 3, 5, 6。最初の1回を落とす場合も、
+    // 飛ばした2と4で余分に数える場合も、どちらかの窓の深さが変わる。
+    for (depth_limit, iterations) in [(5, 3), (6, 4)] {
+        let table = small_tt();
+        // 深さを飛ばす補助ワーカー番号は1だが、検査で実行するワーカーは1人だけ。
+        let mut histories = crate::search::HistoryTables::new(worker_count(1));
+        let outcome = run_auxiliary_worker(
+            test_network().into(),
+            &position,
+            engine_rules(),
+            SearchRepetition::R1 {
+                consecutive_attacking_moves: [0; 2],
+            },
+            DRAW_SCORE,
+            &root_moves,
+            1,
+            &RepetitionHistory::new(&history),
+            depth_limit,
+            1,
+            &shared,
+            &table,
+            &mut histories.workers[0],
+            &mut histories.capture[0],
+            &histories.correction,
+            &mut histories.continuation_correction[0],
+            &histories.continuation,
+            &histories.pawn,
+        );
 
-    assert_eq!(outcome.result.depth, 6);
-    // ADRの深さ列は1, 3, 5, 6。飛ばした2と4では減深回数を進めない。
-    let depth = crate::search::alphabeta::root::FailHighReduction::begin(0).window_depth(6, 4);
-    let stored = table
-        .probe(search_key(&position), 0)
-        .unwrap()
-        .value
-        .unwrap();
-    assert_eq!(u32::from(stored.depth), depth);
+        assert_eq!(outcome.result.depth, depth_limit);
+        let depth = crate::search::alphabeta::root::FailHighReduction::begin(0)
+            .window_depth(depth_limit, iterations);
+        let stored = table
+            .probe(search_key(&position), 0)
+            .unwrap()
+            .value
+            .unwrap();
+        assert_eq!(u32::from(stored.depth), depth, "depth limit={depth_limit}");
+    }
 }
 
 // 指定した直近の反復数だけ最善手が同じときに安定とする。

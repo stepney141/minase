@@ -3,7 +3,6 @@
 #[cfg(feature = "search-stats")]
 use super::negamax::with_budgeted_root_searcher;
 use super::*;
-use crate::search::REPETITION_BAND_START;
 #[cfg(feature = "search-stats")]
 use crate::search::alphabeta::pruning::NULL_MOVE_VERIFICATION_MIN_DEPTH;
 use crate::search::alphabeta::pruning::{null_move_beta_minimum, razoring_margin};
@@ -32,17 +31,8 @@ fn attacked_position_with_material() -> Position {
     )
 }
 
-/// 深さ1と2でもnull moveが打ち切れる、静的評価とnull moveの値より十分低い零窓を作る。
-fn shallow_null_window(board: &Position) -> (i32, i32) {
-    let static_eval = evaluate(test_network(), board);
-    let mut after_null = board.clone();
-    after_null.make_null_move();
-    let null_score = -evaluate(test_network(), &after_null);
-    let beta = static_eval.min(null_score) - 300;
-    assert!(beta >= null_move_beta_minimum(crate::eval::piece_values::pawn_value()));
-    assert!(beta.abs() < REPETITION_BAND_START);
-    (beta - 1, beta)
-}
+// ゼロ付近の窓と十分高い静的評価を組み合わせ、余裕値の調整と適用除外を分離する。
+const SHALLOW_NULL_WINDOW: (i32, i32) = (-1, 0);
 
 #[expect(
     clippy::too_many_arguments,
@@ -60,17 +50,12 @@ fn run_candidate(
 ) -> (Option<i32>, u32, u64) {
     let mut result = None;
     with_root_searcher(board, &[], |searcher| {
-        // ttPvを立てて、null moveより前のreverse futilityだけを除外する。
-        searcher.tt.store(
+        // ttPvを立ててreverse futilityを除外し、静的評価の余裕を十分に取る。
+        assert!(searcher.tt.store_static_eval(
             search_key(board),
-            0,
-            beta - 1,
-            None,
-            Bound::Upper,
-            None,
-            ply,
+            crate::eval::nnue::EVALUATION_LIMIT,
             true,
-        );
+        ));
         zero_position_correction(searcher, board);
         let mut after_null = board.clone();
         after_null.make_null_move();
@@ -101,39 +86,67 @@ fn run_candidate(
 }
 
 #[test]
-fn null_move_requires_cut_node_safe_window_and_unattacked_royal() {
+fn null_move_requires_cut_node_and_unattacked_royal() {
     let board = quiet_position_with_material();
     assert!(!royal_under_attack(&board));
-    let (alpha, beta) = shallow_null_window(&board);
+    let (alpha, beta) = SHALLOW_NULL_WINDOW;
     assert_eq!(
         run_candidate(&board, 1, alpha, beta, 0, false, None, false).1,
         0,
         "cutNodeでないノード"
     );
-    assert_eq!(
-        run_candidate(
-            &board,
-            1,
-            REPETITION_BAND_START,
-            REPETITION_BAND_START + 1,
-            0,
-            true,
-            None,
-            false,
-        )
-        .1,
-        0,
-        "αが正の帯の内側（評価値もβに不足）"
-    );
-
     let attacked = attacked_position_with_material();
     assert!(royal_under_attack(&attacked));
-    let (alpha, beta) = shallow_null_window(&attacked);
     assert_eq!(
         run_candidate(&attacked, 1, alpha, beta, 0, true, None, false).1,
         0,
         "王駒に疑似利きが届くノード"
     );
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn null_move_skips_a_window_that_touches_the_repetition_band() {
+    if !super::pruning::isolated_tuning_test(
+        module_path!(),
+        stringify!(null_move_skips_a_window_that_touches_the_repetition_band),
+        &[("NullMoveEvalMargin", -1000), ("NullMoveEvalDepth", 0)],
+    ) {
+        return;
+    }
+
+    let board = quiet_position_with_material();
+    assert!(!royal_under_attack(&board));
+    let mut after_null = board.clone();
+    after_null.make_null_move();
+    for (beta, expected_cutoffs) in [(REPETITION_BAND_START - 1, 1), (REPETITION_BAND_START, 0)] {
+        with_root_searcher(&board, &[], |searcher| {
+            zero_position_correction(searcher, &board);
+            assert!(searcher.tt.store_static_eval(
+                search_key(&board),
+                crate::eval::nnue::EVALUATION_LIMIT,
+                true,
+            ));
+            // 反復専用帯の値と違い、詰み値は静止探索の置換表打ち切りに使える。
+            searcher.tt.store(
+                search_key(&after_null),
+                0,
+                -MATE + 1,
+                None,
+                Bound::Exact,
+                None,
+                1,
+                false,
+            );
+            searcher
+                .negamax(&mut board.clone(), 1, beta - 1, beta, 0, true)
+                .unwrap();
+            assert_eq!(
+                searcher.prior_nmp_fail_high[0], expected_cutoffs,
+                "β={beta}"
+            );
+        });
+    }
 }
 
 #[test]
@@ -151,7 +164,7 @@ fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
         "βが下限より小さいノード"
     );
 
-    let (alpha, beta) = shallow_null_window(&board);
+    let (alpha, beta) = SHALLOW_NULL_WINDOW;
     for (previous_null, fail_highs) in [(false, 1), (true, 0)] {
         assert_eq!(
             run_candidate(&board, 1, alpha, beta, 1, true, None, previous_null).1,
@@ -161,7 +174,6 @@ fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
     }
 
     let kings = bare_kings();
-    let (alpha, beta) = shallow_null_window(&kings);
     assert_eq!(
         run_candidate(&kings, 1, alpha, beta, 0, true, None, false).1,
         0,
@@ -172,7 +184,7 @@ fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
 #[test]
 fn null_move_respects_verification_minimum_ply() {
     let board = quiet_position_with_material();
-    let (alpha, beta) = shallow_null_window(&board);
+    let (alpha, beta) = SHALLOW_NULL_WINDOW;
     assert_eq!(
         run_candidate(&board, 1, alpha, beta, 2, true, Some(3), false).1,
         0,
@@ -188,20 +200,17 @@ fn null_move_respects_verification_minimum_ply() {
 #[test]
 fn prior_nmp_fail_high_accumulates_and_child_slot_resets_on_node_entry() {
     let board = quiet_position_with_material();
-    let (alpha, beta) = shallow_null_window(&board);
+    let (alpha, beta) = SHALLOW_NULL_WINDOW;
     with_root_searcher(&board, &[], |searcher| {
         assert!(searcher.nmp_min_ply.is_none());
         assert!(searcher.prior_nmp_fail_high.iter().all(|&count| count == 0));
-        searcher.tt.store(
+        zero_position_correction(searcher, &board);
+        assert!(searcher.tt.store_static_eval(
             search_key(&board),
-            0,
-            beta - 1,
-            None,
-            Bound::Upper,
-            None,
-            0,
+            crate::eval::nnue::EVALUATION_LIMIT,
             true,
-        );
+        ));
+        store_null_fail_high(searcher, &board, 1, beta);
         searcher.prior_nmp_fail_high[1] = 9;
         for expected in [1, 2] {
             assert!(
@@ -340,7 +349,6 @@ fn assert_interrupted_verification(assert_stats: impl FnOnce(&Searcher<'_>)) {
 }
 
 /// null moveの子と同じ局面の置換表値を用意し、実着手を読まずにfail-highを固定する。
-#[cfg(feature = "search-stats")]
 fn store_null_fail_high(searcher: &Searcher<'_>, board: &Position, depth: u32, beta: i32) {
     let mut after_null = board.clone();
     after_null.make_null_move();
@@ -403,15 +411,15 @@ fn failed_verification_continues_outer_search_after_restoring_state() {
     let board = quiet_position_with_material();
     with_budgeted_root_searcher(&board, &[], Some(1), |searcher| {
         zero_position_correction(searcher, &board);
-        let static_eval = evaluate(searcher.evaluation, &board);
-        let beta = static_eval - 200;
+        let static_eval = crate::eval::nnue::EVALUATION_LIMIT;
+        let (alpha, beta) = SHALLOW_NULL_WINDOW;
         let depth = 20;
         searcher.follow_pv[0] = true;
         searcher.tt.store(
             search_key(&board),
             depth - 1,
-            beta - 1,
-            None,
+            alpha,
+            Some(static_eval),
             Bound::Upper,
             None,
             0,
@@ -424,7 +432,7 @@ fn failed_verification_continues_outer_search_after_restoring_state() {
             .total_nodes
             .store(1, AtomicOrdering::Relaxed);
         assert_eq!(
-            searcher.negamax(&mut board.clone(), depth, beta - 1, beta, 0, true),
+            searcher.negamax(&mut board.clone(), depth, alpha, beta, 0, true),
             None,
             "検証がβ未満なら外側の最初の実着手で中断する"
         );

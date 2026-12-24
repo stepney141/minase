@@ -421,26 +421,54 @@ fn early_killers_leave_ineligible_nodes_and_tt_duplicates_in_reference_order() {
 /// 最後の王駒の捕獲は後回しにしない。
 #[test]
 fn early_killers_do_not_precede_last_royal_capture() {
-    let board = position(
+    let from = sq(5, 2);
+    let to = sq(5, 3);
+    let capture = step(from, to);
+    let killer = step(sq(11, 0), sq(10, 0));
+    let killers = [Some(killer), None];
+    let pieces = [
+        (sq(11, 0), Color::Black, PieceKind::King, false),
+        (from, Color::Black, PieceKind::CrownPrince, true),
+        (to, Color::White, PieceKind::King, false),
+        (sq(5, 4), Color::White, PieceKind::Pawn, false),
+    ];
+    let last_royal = position_with_promoted_pieces(Color::Black, &pieces);
+    let [king, prince, victim, pawn] = pieces;
+    let another_royal = position_with_promoted_pieces(
         Color::Black,
         &[
-            (sq(11, 0), Color::Black, PieceKind::King),
-            (sq(5, 3), Color::Black, PieceKind::Rook),
-            (sq(5, 4), Color::White, PieceKind::King),
+            king,
+            prince,
+            victim,
+            pawn,
+            (sq(0, 11), Color::White, PieceKind::CrownPrince, true),
         ],
     );
-    let killer = Move {
-        from: sq(11, 0),
-        mid: None,
-        to: sq(10, 0),
-        promote: false,
-    };
-    let killers = [Some(killer), None];
-    let expected = reference_sequence(&board, None, killers);
-    assert!(captures_last_royal(&board, expected[0].0));
-    let mut picker = MovePicker::new(None, killers);
-    picker.reset(None, killers, true);
-    assert_eq!(picker_sequence(&mut picker, &board), expected);
+    // SEEには最後の王駒を取る手を渡さない。王駒を1枚追加した局面で、
+    // 歩兵が成りながら太子を取り返せる同じ交換が損であることを確かめる。
+    assert!(legal_moves(&another_royal).contains(&capture));
+    assert!(legal_moves(&last_royal).contains(&capture));
+    assert!(!captures_last_royal(&another_royal, capture));
+    assert!(see_prunes(&another_royal, engine_rules(), capture, 0));
+
+    for (board, last, first) in [
+        (&last_royal, true, (capture, true)),
+        (&another_royal, false, (killer, false)),
+    ] {
+        assert!(legal_moves(board).contains(&killer));
+        assert_eq!(captures_last_royal(board, capture), last);
+        let mut expected = reference_sequence(board, None, killers);
+        assert_eq!(expected[0], (capture, true));
+        // この局面で有効なkillerは1枚だけ。
+        let first_index = expected
+            .iter()
+            .position(|&candidate| candidate == first)
+            .unwrap();
+        expected[..=first_index].rotate_right(1);
+        let mut picker = MovePicker::new(None, killers);
+        picker.reset(None, killers, true);
+        assert_eq!(picker_sequence(&mut picker, board), expected, "last={last}");
+    }
 }
 
 /// Killer候補が全件生成の非捕獲列に含まれることと、単独検査の同値を確かめる。

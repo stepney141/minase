@@ -723,24 +723,32 @@ fn capture_history_updates_from_moves_and_records_share_only_the_logical_key() {
 
     let mut history = super::super::capture_history::CaptureHistory::new();
     let initial = history.read(&board, mv);
-    history.values_mut().fill(0);
-    let before = history.read(&board, mv);
     history.update_record(record, 17);
     let rewarded = history.read(&board, mv);
-    assert!(rewarded > before);
+    assert!(
+        rewarded > initial,
+        "recorded capture: {rewarded} <= {initial}"
+    );
+    assert_eq!(history.read_parts(piece, mv.to, victim), rewarded);
     history.update(&board, mv, -9);
     let penalized = history.read_parts(piece, mv.to, victim);
-    assert!(penalized < rewarded);
+    assert!(
+        penalized < rewarded,
+        "played capture: {penalized} >= {rewarded}"
+    );
+    assert_eq!(history.read(&board, mv), penalized);
     assert_eq!(history.read_record(record), penalized);
     for (color, kind, to, victim) in [
         (Color::White, PieceKind::Lion, mv.to, victim),
         (Color::Black, PieceKind::Rook, mv.to, victim),
+        (Color::Black, PieceKind::Lion, mv.from, victim),
         (Color::Black, PieceKind::Lion, sq(5, 6), victim),
         (Color::Black, PieceKind::Lion, mv.to, PieceKind::Pawn),
     ] {
         assert_eq!(
             history.read_parts(PieceCode::new(color, kind).unwrap(), to, victim),
-            0
+            initial,
+            "color={color:?}, kind={kind:?}, to={to:?}, victim={victim:?}"
         );
     }
 

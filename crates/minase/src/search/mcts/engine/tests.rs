@@ -215,6 +215,19 @@ fn configured_policy_temperature_controls_fixed_logit_ratios() {
         let ratio = priors[0] / priors[1];
         assert!((ratio / expected - 1.0).abs() < 1e-6, "{value}: {ratio}");
     }
+    let at_maximum = engine.policy_priors(&logits);
+    for value in [9, 1001] {
+        assert_eq!(
+            engine.set_option("PolicyTemperature", SearchOptionValue::Spin(value)),
+            Err(SetOptionError::OutOfRange {
+                name: "PolicyTemperature",
+                value,
+                min: 10,
+                max: 1000,
+            })
+        );
+        assert_eq!(engine.policy_priors(&logits), at_maximum, "{value}");
+    }
 }
 
 #[test]
@@ -237,29 +250,6 @@ fn policy_temperature_scales_priors_in_root_and_batched_leaves() {
         for child in children {
             assert_policy_weights(child, first_weight);
         }
-    }
-}
-
-#[test]
-fn policy_temperature_bounds_and_rejection_preserve_configuration() {
-    let mut engine = Engine::new();
-    for (value, expected) in [(10, 0.1), (1000, 10.0)] {
-        engine
-            .set_option("PolicyTemperature", SearchOptionValue::Spin(value))
-            .unwrap();
-        assert_eq!(engine.config.policy_temperature, expected);
-    }
-    for value in [9, 1001] {
-        assert_eq!(
-            engine.set_option("PolicyTemperature", SearchOptionValue::Spin(value)),
-            Err(SetOptionError::OutOfRange {
-                name: "PolicyTemperature",
-                value,
-                min: 10,
-                max: 1000,
-            })
-        );
-        assert_eq!(engine.config.policy_temperature, 10.0);
     }
 }
 
@@ -758,7 +748,19 @@ fn ambiguous_lion_reuse_matches_a_fresh_repetition_win() {
         .child
         .as_deref()
         .unwrap();
-    assert!(quiet_child.edges.iter().any(|edge| edge.visits > 0));
+    let quiet_reply = quiet_child
+        .edges
+        .iter()
+        .find(|edge| edge.mv == reply)
+        .unwrap();
+    assert!(quiet_reply.visits > 0);
+    assert_eq!(
+        quiet_reply.child.as_deref().unwrap().state,
+        NodeState::Draw {
+            value: 0.5,
+            approximate: true,
+        }
+    );
     let mv = minase_core::notation::usi::parse(game.position(), "4h5i4h").unwrap();
     game.play(mv).unwrap();
     let next = SearchSnapshot::from_game(&game).unwrap();
@@ -785,7 +787,7 @@ fn ambiguous_lion_reuse_matches_a_fresh_repetition_win() {
     };
     // 相手の獅子のじっとで周回が閉じ、攻撃を続けた先手は反復近似の負けになるが、
     // 証明扱いしないため反復帯には入らず通常評価値の上限内（Q=1.0の換算値）を返す。
-    assert_eq!(fresh_score, probability_to_score(1.0, SCALE));
+    assert_eq!(fresh_score, 7409);
     assert!(!crate::search::in_repetition_band(fresh_score));
     assert_eq!(continued_score, fresh_score);
     assert_eq!(
@@ -931,19 +933,31 @@ fn node_limit_completes_full_budget_when_all_branches_hit_approximate_repetition
     let parent_input = SearchSnapshot::from_game(&parent_game).unwrap();
     let engine = single_lane(ScriptedEvaluator::line(parent_game.position(), &cycle[2..]));
     let (engine, _) = finish(engine.start(parent_input, nodes(8), 1, false).unwrap());
-    let carried = root_node(&engine)
+    let carried_root = root_node(&engine)
         .edges
         .iter()
         .find(|edge| edge.mv == cycle[2])
         .unwrap()
         .child
         .as_ref()
-        .unwrap()
+        .unwrap();
+    let carried = carried_root
         .edges
         .iter()
         .map(|edge| u64::from(edge.visits))
         .sum::<u64>();
     assert!(carried > 0);
+    let repetition_edge = |node: &Node| {
+        let edge = node.edges.iter().find(|edge| edge.mv == cycle[3]).unwrap();
+        assert_eq!(
+            edge.child.as_deref().unwrap().state,
+            NodeState::ApproximateRepetition(Outcome::Loss)
+        );
+        assert_eq!(edge.q(), Some(1.0));
+        edge.visits
+    };
+    let carried_repetition_visits = repetition_edge(carried_root);
+    assert!(carried_repetition_visits > 0);
 
     assert_eq!(parent_game.play(cycle[2]), Ok(GameStatus::Ongoing));
     let reused_input = SearchSnapshot::from_game(&parent_game).unwrap();
@@ -961,6 +975,7 @@ fn node_limit_completes_full_budget_when_all_branches_hit_approximate_repetition
         }
     ));
     assert_reused(&engine, &reused_input, carried);
+    assert!(repetition_edge(root_node(&engine)) > carried_repetition_visits);
     assert_eq!(
         root_node(&engine)
             .edges
@@ -1287,34 +1302,53 @@ fn empty_collection_counts_a_time_cap_on_collection_width() {
     assert_eq!(profile.collection_ends, [2, 0, 0, 0]);
 }
 
+fn sent_collections(
+    input: SearchSnapshot,
+    movetime: Option<u64>,
+) -> (Vec<usize>, Box<SearchProfile>) {
+    let clock = Arc::new(ManualClock::default());
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let mut engine = engine(TimedEvaluator {
+        clock: clock.clone(),
+        batches: batches.clone(),
+        milliseconds_per_leaf: 21,
+    });
+    engine.config.batch_size = NonZeroUsize::new(16).unwrap();
+    let limits = SearchLimits::new(None, Some(3), movetime, None).unwrap();
+    let (engine, _) = finish(
+        engine
+            .start_with_clock(input, limits, 1, false, clock)
+            .unwrap(),
+    );
+    let batches = std::mem::take(&mut *batches.lock().unwrap());
+    (batches, engine.profile.unwrap())
+}
+
 #[test]
 fn sent_collection_counts_only_time_caps_beyond_the_node_limit() {
-    for (movetime, expected_batches, expected_cap) in
-        [(None, &[1, 2][..], 0), (Some(45), &[1, 1], 1)]
-    {
-        let clock = Arc::new(ManualClock::default());
-        let batches = Arc::new(Mutex::new(Vec::new()));
-        let mut engine = engine(TimedEvaluator {
-            clock: clock.clone(),
-            batches: batches.clone(),
-            milliseconds_per_leaf: 21,
-        });
-        engine.config.batch_size = NonZeroUsize::new(16).unwrap();
-        let limits = SearchLimits::new(None, Some(3), movetime, None).unwrap();
-        let (engine, _) = finish(
-            engine
-                .start_with_clock(initial(), limits, 1, false, clock)
-                .unwrap(),
-        );
-        // 根の後の幅は2葉。45 msの予算があると残り24 msに1葉だけ収まる。
-        assert_eq!(*batches.lock().unwrap(), expected_batches);
-        let profile = engine.profile.as_ref().unwrap();
-        assert_eq!(profile.time_capped, expected_cap);
-        if movetime.is_none() {
-            assert_eq!(profile.empty_batches, 0);
-            assert_eq!(profile.collection_ends, [1, 0, 0, 0]);
-        }
-    }
+    let (batches, profile) = sent_collections(initial(), Some(45));
+    // 根の後の幅は2葉。45 msの予算があると残り24 msに1葉だけ収まる。
+    assert_eq!(batches, [1, 1]);
+    assert_eq!(profile.time_capped, 1);
+}
+
+#[test]
+fn sent_collection_without_time_budget_fills_the_remaining_node_slots() {
+    let (batches, profile) = sent_collections(initial(), None);
+    assert_eq!(batches, [1, 2]);
+    assert_eq!(profile.time_capped, 0);
+    assert_eq!(profile.empty_batches, 0);
+    assert_eq!(profile.collection_ends, [1, 0, 0, 0]);
+}
+
+#[test]
+fn sent_collection_shortened_by_collision_is_not_counted_as_time_capped() {
+    let mut input = initial();
+    input.root_moves.truncate(1);
+    let (batches, profile) = sent_collections(input, None);
+    assert_eq!(batches, [1, 1, 1]);
+    assert!(profile.collection_ends[CollectionEnd::Collision as usize] > 0);
+    assert_eq!(profile.time_capped, 0);
 }
 
 struct GatedEvaluator {
@@ -1779,6 +1813,10 @@ fn mcts_options_are_bounded_and_prepare_does_not_allocate_a_transposition_table(
         ),
         "unexpected spin options: {options:?}"
     );
+    searcher
+        .set_option("USI_Hash", SearchOptionValue::Spin(1))
+        .unwrap();
+    assert_eq!(searcher.hash_size_mib(), 1);
     for (name, value) in [
         ("USI_Hash", 0),
         ("USI_Hash", 65_537),
@@ -1794,14 +1832,27 @@ fn mcts_options_are_bounded_and_prepare_does_not_allocate_a_transposition_table(
         searcher.set_option("Unknown", SearchOptionValue::Spin(4)),
         Err(SetOptionError::UnknownOption { .. })
     ));
-    if 65_536_usize.checked_mul(1024 * 1024).is_some() {
-        searcher
-            .set_option("USI_Hash", SearchOptionValue::Spin(65_536))
-            .unwrap();
-    }
+    assert_eq!(searcher.hash_size_mib(), 1);
+    let upper = searcher.set_option("USI_Hash", SearchOptionValue::Spin(65_536));
+    let (expected_result, expected_size) = if usize::BITS >= 64 {
+        (Ok(()), 65_536)
+    } else {
+        (
+            Err(SetOptionError::OutOfRange {
+                name: "USI_Hash",
+                value: 65_536,
+                min: 1,
+                max: 65_536,
+            }),
+            1,
+        )
+    };
+    assert_eq!(upper, expected_result);
+    assert_eq!(searcher.hash_size_mib(), expected_size);
     searcher
         .set_option("USI_Hash", SearchOptionValue::Spin(1))
         .unwrap();
+    assert_eq!(searcher.hash_size_mib(), 1);
     searcher
         .set_option("Threads", SearchOptionValue::Spin(1))
         .unwrap();
@@ -2129,6 +2180,19 @@ fn backend_option_maps_to_the_selected_execution_provider() {
         Err(SetOptionError::InvalidValue { .. })
     ));
     assert_eq!(engine.backend, "tensorrt");
+    let provider = engine.execution_provider().unwrap();
+    let ExecutionProvider::TensorRt {
+        cache_root,
+        device_id,
+    } = provider
+    else {
+        panic!(
+            "expected TensorRT after rejecting invalid backend, got {}",
+            provider.name()
+        );
+    };
+    assert_eq!(cache_root, PathBuf::from("/cache with spaces"));
+    assert_eq!(device_id, 0);
 }
 
 #[test]
@@ -2176,8 +2240,13 @@ fn changed_inference_options_require_preparation_again_but_identical_values_do_n
         engine.prepare().unwrap(); // 注入済みの推論器を保持しており、Runtimeは読まない。
         let (mut engine, _) = finish(engine.start(input.clone(), nodes(2), 2, false).unwrap());
         assert_reused(&engine, &input, 3);
+        let checksum = *engine.network_sha256().unwrap();
         engine.set_option(name, changed).unwrap();
-        assert_not_prepared(engine);
+        let mut engine = assert_not_prepared(engine);
+        assert_eq!(engine.network_sha256(), Some(&checksum), "{name}");
+        engine.evaluator = Engine::ready_for_test().evaluator;
+        let (engine, _) = finish(engine.start(input.clone(), nodes(2), 3, false).unwrap());
+        assert_reused(&engine, &input, 4);
     }
 }
 

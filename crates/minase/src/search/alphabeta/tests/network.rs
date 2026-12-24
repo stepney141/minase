@@ -127,16 +127,23 @@ fn background_search_propagates_an_unsupported_root() {
     use crate::eval::nnue::decode_network_file;
     use crate::eval::search::PreparedEvaluation;
 
-    let mut searcher = crate::search::alphabeta::Engine::new();
+    let mut engine = crate::search::alphabeta::Engine::new();
     let file = decode_network_file(&simple_search_network().encode()).unwrap();
-    searcher.evaluation = Some(PreparedEvaluation::Nnue(file));
+    engine.evaluation = Some(PreparedEvaluation::Nnue(file));
+    let searcher = crate::search::Searcher::AlphaBeta(engine);
+    let network_id = *searcher
+        .network_sha256()
+        .expect("the input network is loaded");
+
     let failure = searcher
         .start(ambiguous_prince_root(), depth_limits(1), 1, false)
         .err()
         .expect("ambiguous candidates must be rejected before launching");
-    assert!(
-        matches!(failure.error, StartError::UnsupportedRoot(cause) if cause == AMBIGUOUS_PRINCES)
-    );
+    let StartError::UnsupportedRoot(cause) = failure.error else {
+        panic!("expected UnsupportedRoot, got {:?}", failure.error);
+    };
+    assert_eq!(cause, AMBIGUOUS_PRINCES);
+    assert_eq!(failure.searcher.network_sha256(), Some(&network_id));
     assert!(failure.searcher.transposition_table().is_none());
     assert!(!failure.searcher.has_histories_for_test());
 }
@@ -159,8 +166,9 @@ fn layer_stack_accepts_a_root_without_unique_half_kp_anchors() {
 
 #[test]
 fn eval_file_switch_empties_history_and_tt_but_keeps_their_allocations() {
+    use crate::search::alphabeta::tt::{Hit, TtValue};
     use crate::search::history_test_support::{
-        assert_initial_history_samples, seed_histories, seed_tt, tt_sample,
+        TT_SENTINEL, assert_initial_history_samples, seed_histories,
     };
     let mut engine = prepared(std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -168,7 +176,28 @@ fn eval_file_switch_empties_history_and_tt_but_keeps_their_allocations() {
     )));
     let table = engine.transposition_table().unwrap();
     let capacity = table.capacity_mib();
-    seed_tt(&engine);
+    let position = Position::initial();
+    let mv = legal_moves(&position)[0];
+    let value = TtValue {
+        score: 42,
+        depth: 1,
+        bound: Bound::Exact,
+    };
+    table.seed_test_entry(
+        &position,
+        Hit {
+            best_move: Some(mv),
+            static_eval: Some(TT_SENTINEL),
+            value: Some(value),
+            is_pv: false,
+        },
+    );
+    let entry = table
+        .inspect(&position, 0)
+        .expect("the seeded entry must exist");
+    assert_eq!(entry.best_move, Some(mv));
+    assert_eq!(entry.static_eval, Some(TT_SENTINEL));
+    assert_eq!(entry.value, Some(value));
     seed_histories(engine.histories_mut_for_test());
     engine
         .set_option(
@@ -177,11 +206,15 @@ fn eval_file_switch_empties_history_and_tt_but_keeps_their_allocations() {
         )
         .unwrap();
     assert!(engine.network().is_none());
-    assert_eq!(
-        engine.transposition_table().unwrap().capacity_mib(),
-        capacity
+    let table = engine
+        .transposition_table()
+        .expect("the table must stay allocated");
+    assert_eq!(table.capacity_mib(), capacity);
+    let entry = table.inspect(&position, 0);
+    assert!(
+        entry.is_none(),
+        "the old network left a TT entry: {entry:?}"
     );
-    assert_eq!(tt_sample(&engine), None);
     assert_initial_history_samples(engine.histories_for_test(), 1);
 }
 

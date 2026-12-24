@@ -151,18 +151,38 @@ fn proven_parent() -> Tree {
 
 #[test]
 fn approximate_child_prevents_proving_parent_loss_and_allows_sibling_exact_win() {
-    let mut unresolved = tree();
-    let first = select(&mut unresolved).path;
-    unresolved
-        .create_child(&first, Child::Proven(proof(Outcome::Win)))
-        .unwrap();
-    let second = select(&mut unresolved).path;
-    unresolved
-        .create_child(&second, Child::ApproximateRepetition(Outcome::Win))
-        .unwrap();
-    assert_eq!(unresolved.root.state, NodeState::Expanded);
-    assert!(unresolved.root.has_approximate_result());
-    assert_eq!(unresolved.validate(), Ok(()));
+    for repetition in [false, true] {
+        let mut unresolved = tree();
+        let first = select(&mut unresolved).path;
+        unresolved
+            .create_child(
+                &first,
+                Child::Proven(Proof {
+                    repetition,
+                    ..proof(Outcome::Win)
+                }),
+            )
+            .unwrap();
+        let second = select(&mut unresolved).path;
+        unresolved
+            .create_child(&second, Child::ApproximateRepetition(Outcome::Win))
+            .unwrap();
+        assert_eq!(
+            unresolved.root().state,
+            NodeState::Expanded,
+            "repetition={repetition}"
+        );
+        assert!(
+            unresolved.root().has_approximate_result(),
+            "repetition={repetition}"
+        );
+        assert_eq!(
+            unresolved.best_move(),
+            Some(moves()[second[0]]),
+            "repetition={repetition}"
+        );
+        assert_eq!(unresolved.validate(), Ok(()), "repetition={repetition}");
+    }
 
     let mut proven_win = tree();
     let approx_path = select(&mut proven_win).path;
@@ -523,18 +543,45 @@ fn rejects_condition10_depth() {
 
 #[test]
 fn rejects_condition10_proof_distance() {
-    let mut tree = proven_parent();
-    tree.root.state = NodeState::Proven(Proof {
+    let mut root_proof = proven_parent();
+    root_proof.root.state = NodeState::Proven(Proof {
         distance: MAX_PLY + 1,
         ..proof(Outcome::Loss)
     });
     assert_eq!(
-        tree.validate(),
+        root_proof.validate(),
         Err(TreeViolation::Depth {
             path: vec![],
             depth: 0,
             depth_limit: MAX_PLY,
             proof_distance: Some(MAX_PLY + 1),
+            max_ply: MAX_PLY,
+        })
+    );
+
+    let mut tree = tree();
+    let path = select(&mut tree).path;
+    tree.create_child(
+        &path,
+        Child::Proven(Proof {
+            distance: MAX_PLY - 1,
+            ..proof(Outcome::Win)
+        }),
+    )
+    .unwrap();
+    assert_eq!(tree.validate(), Ok(()));
+
+    tree.root.edges[path[0]].child.as_mut().unwrap().state = NodeState::Proven(Proof {
+        distance: MAX_PLY,
+        ..proof(Outcome::Win)
+    });
+    assert_eq!(
+        tree.validate(),
+        Err(TreeViolation::Depth {
+            path,
+            depth: 1,
+            depth_limit: MAX_PLY,
+            proof_distance: Some(MAX_PLY),
             max_ply: MAX_PLY,
         })
     );

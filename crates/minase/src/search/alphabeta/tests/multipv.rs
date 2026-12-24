@@ -115,11 +115,15 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
     let board = bare_kings();
     let candidates = legal_moves(&board);
     let roots = [candidates[0], candidates[1], candidates[2]];
-    let mut main_correction = None;
-    for count in [1, 2] {
+    let read_correction = |searcher: &Searcher<'_>| {
+        position_correction_entries(&board)
+            .map(|(key, table)| searcher.correction.read(board.side_to_move(), key, table))
+    };
+    let [main, multi] = [1, 2].map(|count| {
+        let mut learned = None;
         with_root_searcher(&board, &[], |searcher| {
             zero_depth_one_corrections(searcher, &board, &roots);
-            let before_correction = searcher.correction_weighted_sum_at(board.side_to_move(), 0);
+            let before = read_correction(searcher);
             let mut ordered = roots;
             searcher.order_root_moves(&board, &mut ordered, Some(roots[0]));
             let [first, best, second] = ordered;
@@ -146,9 +150,9 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
             let lines = searcher
                 .search_iteration(&board, &roots, 1, &previous, count)
                 .unwrap();
-            assert_eq!((lines[0].mv, lines[0].score), (best, 500));
-            if count == 2 {
-                assert_eq!((lines[1].mv, lines[1].score), (second, 200));
+            assert_eq!(lines.len(), count);
+            for (line, &expected) in lines.iter().zip(&[(best, 500), (second, 200)][..count]) {
+                assert_eq!((line.mv, line.score), expected);
             }
             let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
             assert_eq!(hit.best_move, Some(best));
@@ -161,18 +165,21 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
             );
             assert_eq!(searcher.shared.take_best_move_changes(), 1);
 
-            let correction = searcher.correction_weighted_sum_at(board.side_to_move(), 0);
-            if let Some(main) = main_correction {
-                assert_eq!(correction, main);
-            } else {
+            let after = read_correction(searcher);
+            for (table, (before, after)) in before.into_iter().zip(after).enumerate() {
                 assert!(
-                    correction > before_correction,
-                    "main line must learn the positive residual"
+                    after > before,
+                    "table {table}: main line must learn the positive residual ({before} → {after})"
                 );
-                main_correction = Some(correction);
             }
+            learned = Some(after);
         });
-    }
+        learned.unwrap()
+    });
+    assert_eq!(
+        multi, main,
+        "a secondary line must not update the root correction"
+    );
 }
 
 #[test]
@@ -235,14 +242,13 @@ fn multipv_summary_keeps_every_ranked_line_from_the_adopted_worker() {
     let main_lines = [line(0, 42), line(1, 31)];
     let auxiliary_lines = [line(2, 210), line(3, 180)];
     let other_lines = [line(4, -10), line(5, -20)];
+    let single_move = legal_moves(&bare_kings())[0];
+    let single_line = previous_lines(Some((single_move, 55)), &[single_move]);
     let elapsed = Duration::from_millis(37);
     let clock = ManualClock::new(Duration::ZERO);
     clock.set(elapsed);
 
-    for (main_depth, expected_lines, score, average, reason) in [
-        (3, &auxiliary_lines, 210, 180, StopReason::DepthCompleted),
-        (4, &main_lines, 42, 30, StopReason::NodeLimit),
-    ] {
+    let team = |main_depth| {
         let mut workers = [
             worker_outcome(2, 2, 7, other_lines.to_vec()),
             worker_outcome(0, main_depth, 11, main_lines.to_vec()),
@@ -251,40 +257,111 @@ fn multipv_summary_keeps_every_ranked_line_from_the_adopted_worker() {
         workers[1].time_reduction = Some(777);
         workers[1].returned_move_average = Some(30);
         workers[2].returned_move_average = Some(180);
-        #[cfg(feature = "search-stats")]
-        for (worker, count) in workers.iter_mut().zip([1, 2, 4]) {
-            worker.result.stats.normal_nodes = count;
-        }
-        let mut previous_search = PreviousSearch::default();
+        workers
+    };
+
+    for (case, workers, lines, (depth, nodes), (average, reduction, ponder), reason) in [
+        (
+            "auxiliary adopted",
+            &mut team(3)[..],
+            &auxiliary_lines[..],
+            (4, 31),
+            (180, 777, false),
+            StopReason::DepthCompleted,
+        ),
+        (
+            "main adopted",
+            &mut team(4)[..],
+            &main_lines[..],
+            (4, 31),
+            (30, 777, true),
+            StopReason::NodeLimit,
+        ),
+        (
+            "main only",
+            &mut [worker_outcome(0, 1, 7, single_line.clone())][..],
+            &single_line[..],
+            (1, 7),
+            (55, 1000, true),
+            StopReason::DepthCompleted,
+        ),
+    ] {
+        let mut previous_search = PreviousSearch {
+            score_and_average: Some((123, 456)),
+            time_reduction: 850,
+            ponder_search_started: ponder,
+        };
 
         let outcome =
-            summarize_worker_outcomes(&mut workers, &mut previous_search, 31, reason, &clock);
+            summarize_worker_outcomes(workers, &mut previous_search, nodes, reason, &clock);
 
-        assert_eq!(outcome.lines, *expected_lines);
+        assert_eq!(outcome.lines, lines, "{case}");
         assert_eq!(
             outcome.result,
             SearchResult {
                 #[cfg(feature = "search-stats")]
-                stats: crate::search::SearchStats {
-                    normal_nodes: 7,
-                    ..Default::default()
-                },
-                best_move: expected_lines[0].mv,
-                score,
-                depth: 4,
-                nodes: 31,
-            }
+                stats: crate::search::SearchStats::default(),
+                best_move: lines[0].mv,
+                score: lines[0].score,
+                depth,
+                nodes,
+            },
+            "{case}"
         );
-        assert_eq!(outcome.partial_score, None);
-        assert_eq!(outcome.elapsed, elapsed);
-        assert_eq!(outcome.stop_reason, reason);
+        assert_eq!(outcome.partial_score, None, "{case}");
+        assert_eq!(outcome.elapsed, elapsed, "{case}");
+        assert_eq!(outcome.stop_reason, reason, "{case}");
         assert_eq!(
             previous_search,
             PreviousSearch {
-                score_and_average: Some((score, average)),
-                time_reduction: 777,
-                ponder_search_started: false,
-            }
+                score_and_average: Some((lines[0].score, average)),
+                time_reduction: reduction,
+                ponder_search_started: ponder,
+            },
+            "{case}"
+        );
+    }
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn multipv_summary_sums_stats_from_adopted_and_unadopted_workers() {
+    let moves = legal_moves(&Position::initial());
+    let lines = |first: usize| {
+        [moves[first], moves[first + 1]]
+            .map(|mv| RootLine {
+                mv,
+                score: 0,
+                pv: vec![mv],
+            })
+            .into()
+    };
+    for main_depth in [3, 4] {
+        let mut workers = [
+            worker_outcome(2, 2, 7, lines(4)),
+            worker_outcome(0, main_depth, 11, lines(0)),
+            worker_outcome(1, 4, 13, lines(2)),
+        ];
+        workers[0].result.stats.normal_nodes = 1;
+        workers[1].result.stats.normal_nodes = 2;
+        workers[2].result.stats.normal_nodes = 4;
+
+        let outcome = summarize_worker_outcomes(
+            &mut workers,
+            &mut PreviousSearch::default(),
+            31,
+            StopReason::DepthCompleted,
+            &ManualClock::new(Duration::ZERO),
+        );
+
+        assert_eq!(outcome.result.nodes, 31, "main depth={main_depth}");
+        assert_eq!(
+            outcome.result.stats,
+            crate::search::SearchStats {
+                normal_nodes: 7,
+                ..Default::default()
+            },
+            "main depth={main_depth}"
         );
     }
 }

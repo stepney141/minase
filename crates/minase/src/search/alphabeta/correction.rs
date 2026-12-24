@@ -684,21 +684,28 @@ pub(super) mod tests {
 
     #[test]
     fn correction_gravity_saturates_and_keeps_sides_distinct() {
-        let limit = i16::try_from(CORRECTION_LIMIT).unwrap();
-        assert_eq!(updated_correction(limit, 10_000, 128), limit);
-        assert_eq!(updated_correction(-limit, -10_000, 128), -limit);
-
         let values = new_correction_values();
         let table = CorrectionTable::new(&values);
         let kind = CorrectionTableKind::Material;
         let black_before = table.read(Color::Black, 7, kind);
         let white_before = table.read(Color::White, 7, kind);
+        assert_eq!((black_before, white_before), (-5, -5));
         table.update(Color::Black, 7, kind, 31, 128);
-        let black_after = table.read(Color::Black, 7, kind);
-        assert!(black_after > black_before);
+        assert!(table.read(Color::Black, 7, kind) > black_before);
         assert_eq!(table.read(Color::White, 7, kind), white_before);
         table.update(Color::White, 7, kind, -31, 128);
         assert!(table.read(Color::White, 7, kind) < white_before);
+        for _ in 0..2 {
+            table.update(Color::Black, 7, kind, 10_000, 128);
+            table.update(Color::White, 7, kind, -10_000, 128);
+            assert_eq!(table.read(Color::Black, 7, kind), 1024);
+            assert_eq!(table.read(Color::White, 7, kind), -1024);
+        }
+        table.update(Color::Black, 7, kind, -10_000, 128);
+        table.update(Color::White, 7, kind, 10_000, 128);
+        let black_after = table.read(Color::Black, 7, kind);
+        assert_eq!(black_after, -1024);
+        assert_eq!(table.read(Color::White, 7, kind), 1024);
         assert_eq!(
             table.read(
                 Color::Black,
@@ -718,37 +725,48 @@ pub(super) mod tests {
         );
         let table = CorrectionTable::new(&values);
         let key = 17;
-        table.store(Color::Black, key, CorrectionTableKind::Material, 11);
-        table.store(Color::White, key, CorrectionTableKind::Material, 12);
-        table.store(Color::Black, key, CorrectionTableKind::Pawn, 13);
-        table.store(Color::Black, key, CorrectionTableKind::BlackNonPawn, 14);
-        table.store(Color::Black, key, CorrectionTableKind::WhiteNonPawn, 15);
-
-        assert_eq!(
-            table.read(Color::Black, key, CorrectionTableKind::Material),
-            11
-        );
-        assert_eq!(
-            table.read(Color::White, key, CorrectionTableKind::Material),
-            12
-        );
-        assert_eq!(table.read(Color::Black, key, CorrectionTableKind::Pawn), 13);
-        assert_eq!(
-            table.read(Color::Black, key, CorrectionTableKind::BlackNonPawn),
-            14
-        );
-        assert_eq!(
-            table.read(Color::Black, key, CorrectionTableKind::WhiteNonPawn),
-            15
-        );
-        assert_eq!(
-            table.read(
-                Color::Black,
-                key + CORRECTION_BASE_ENTRIES as u64,
-                CorrectionTableKind::Material,
-            ),
-            11
-        );
+        let buckets = 65_536;
+        let kinds = [
+            CorrectionTableKind::Material,
+            CorrectionTableKind::Pawn,
+            CorrectionTableKind::Minor,
+            CorrectionTableKind::BlackNonPawn,
+            CorrectionTableKind::WhiteNonPawn,
+        ];
+        let learned = Color::ALL.map(|side| {
+            kinds.map(|kind| {
+                assert_eq!(
+                    table.read(side, key, kind),
+                    -5,
+                    "side={side:?}, kind={kind:?}"
+                );
+                table.update(side, key, kind, 31, 128);
+                let cell = table.read(side, key, kind);
+                assert!(cell > -5, "side={side:?}, kind={kind:?}, cell={cell}");
+                cell
+            })
+        });
+        for (side, cells) in Color::ALL.into_iter().zip(learned) {
+            for (kind, cell) in kinds.into_iter().zip(cells) {
+                for other in [key ^ 1, key ^ (buckets - 1)] {
+                    assert_eq!(
+                        table.read(side, other, kind),
+                        -5,
+                        "side={side:?}, kind={kind:?}, key={other}"
+                    );
+                }
+                assert_eq!(
+                    table.read(side, key, kind),
+                    cell,
+                    "side={side:?}, kind={kind:?}"
+                );
+                assert_eq!(
+                    table.read(side, key + buckets, kind),
+                    cell,
+                    "side={side:?}, kind={kind:?}, wrapped key"
+                );
+            }
+        }
     }
 
     #[test]

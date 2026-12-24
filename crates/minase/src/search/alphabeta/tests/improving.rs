@@ -40,9 +40,9 @@ fn static_evaluation_is_saved_on_the_null_move_path() {
     });
 }
 
-// 静かな手のfutility pruningはimprovingを条件にも見積りにも使わない。
+// 良化はlmrDepthに影響し得るが、futility pruning自体の適用を妨げない。
 #[test]
-fn futility_pruning_is_independent_of_improving() {
+fn quiet_futility_prunes_even_when_the_position_is_improving() {
     let board = bare_kings();
     let moves = legal_moves(&board);
     let history = repeated_root_children(&board, &moves);
@@ -66,15 +66,19 @@ fn futility_pruning_is_independent_of_improving() {
                     2,
                     true,
                 );
+                zero_position_correction(searcher, &board);
                 searcher.static_evals[0] = static_eval - i32::from(improved);
-                assert_eq!(improving(&searcher.static_evals, static_eval, 2), improved);
                 assert!(!royal_under_attack(&board));
                 set_test_path_ply(searcher, 2);
                 let score = searcher
                     .negamax(&mut board.clone(), 1, alpha, alpha + 2, 2, false)
                     .unwrap();
+                assert_eq!(
+                    searcher.static_evals[2] > searcher.static_evals[0],
+                    improved
+                );
                 assert!(score < alpha && score.abs() < MATE_THRESHOLD);
-                assert_eq!(searcher.nodes, 1);
+                assert_eq!(searcher.nodes, 1, "improved={improved}");
             },
         );
     }

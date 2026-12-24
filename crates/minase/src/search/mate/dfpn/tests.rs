@@ -203,109 +203,74 @@ fn a_saturated_intermediate_value_remains_finite_and_keeps_its_table_entry() {
 
 #[test]
 fn the_summed_child_threshold_subtracts_siblings_but_not_the_chosen_child() {
-    for attacking in [true, false] {
-        let value =
-            |pn, dn| Value::independent(Record::unresolved(Numbers { pn, dn }.oriented(attacking)));
+    for (attacking, parent, chosen, sibling) in [
+        (
+            true,
+            Numbers { pn: 10, dn: 17 },
+            Numbers { pn: 2, dn: 4 },
+            Numbers { pn: 6, dn: 8 },
+        ),
+        (
+            false,
+            Numbers { pn: 17, dn: 10 },
+            Numbers { pn: 4, dn: 2 },
+            Numbers { pn: 8, dn: 6 },
+        ),
+    ] {
+        let value = |numbers| Value::independent(Record::unresolved(numbers));
         let frame = Frame {
             key: 1,
             attacking,
-            thresholds: Numbers { pn: 10, dn: 17 }.oriented(attacking),
-            children: vec![child(0, value(2, 4)), child(1, value(6, 8))],
+            thresholds: parent,
+            children: vec![child(0, value(chosen)), child(1, value(sibling))],
             excluded_path_repetition: None,
         };
         let Step::Descend(0, thresholds) = frame.step() else {
             panic!("the first child is below both bounds")
         };
-        assert_eq!(thresholds.oriented(attacking).dn, 9);
-        assert!((7..=10).contains(&thresholds.oriented(attacking).pn));
+        let (summed, minimized) = if attacking {
+            (thresholds.dn, thresholds.pn)
+        } else {
+            (thresholds.pn, thresholds.dn)
+        };
+        assert_eq!(summed, 9, "attacking: {attacking}");
+        assert!((7..=10).contains(&minimized), "{thresholds:?}");
     }
 }
 
 #[test]
 fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
     for code in ["L0,P0,R1,E1,E2", "L0,P0,R3,E1,E2"] {
-        // X -> 1a1b escapes the rook's check and recreates Y. Every other reply
-        // leaves the king capturable, so the disproof depends on the path to Y.
-        let rules = Rules::from_codes(&parse_rule_set(code).unwrap()).unwrap();
-        let start = parse_extended_sfen(
-            "10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1",
-            rules.moves,
-        )
-        .unwrap()
-        .restore_position()
-        .unwrap();
-        let mut path = Game::from_position(rules, start);
+        // Only 1a1b escapes and recreates the position after 2b1b.
+        let mut game = game_with_rules("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1", code);
         for text in ["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"] {
-            path.play(usi::parse(path.position(), text).unwrap())
+            let mv = usi::parse(game.position(), text).unwrap();
+            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+        }
+        let escape = usi::parse(game.position(), "1a1b").unwrap();
+        let key = search_key(game.position());
+        for (root_history_len, dependency, stored) in [
+            (1, Some(2), Record::UNEXPANDED),
+            (4, None, Record::solved(Claim::Disproof, 1)),
+        ] {
+            let mut table = Table::new(4).unwrap();
+            table.advance();
+            let report = Dfpn::new(&mut table, Color::Black, game.rules().moves)
+                .search(
+                    Research {
+                        root_history_len,
+                        bounded: false,
+                        ..bounded_request(&game, 5, 7)
+                    },
+                    &mut work(&AtomicBool::new(false)),
+                )
                 .unwrap();
+            assert_eq!(report.claim(), Some(Claim::Disproof), "{code}");
+            assert_eq!(report.first_move, Some(escape), "{code}");
+            assert_eq!(report.value.height, Some(1), "{code}");
+            assert_eq!(report.value.dependencies.repetition, dependency, "{code}");
+            assert_eq!(table.lookup(key), Some(stored), "{code}");
         }
-        // Y is on the live path, not the original root or immutable pre-root history.
-        let mut position = path.position().clone();
-        let key = search_key(&position);
-        let history = path.repetition_key_history();
-        let mut path_table = PathTable::default();
-        path_table.reset(&[], &history[..1]);
-        for &key in &history[1..] {
-            path_table.push(key);
-        }
-        let mut tree = Tree::<false> {
-            attacker: Color::Black,
-            max_ply: 7,
-            rules,
-            generator: MoveGenerator::new(rules.moves),
-            path: &mut path_table,
-            captures: &mut Vec::new(),
-            resolve_repetition: rules.repetition == RepetitionRule::R1,
-        };
-        let mut table = Table::new(2).unwrap();
-        table.advance();
-        let frame = tree
-            .expand(
-                &mut position,
-                &mut Vec::new(),
-                &table,
-                5,
-                Numbers::UNBOUNDED,
-                key,
-            )
-            .unwrap();
-        let Step::Finished(report) = frame.step() else {
-            panic!("the repeated reply refutes the claim")
-        };
-        assert_eq!(report.claim(), Some(Claim::Disproof));
-        assert_eq!(report.value.dependencies.repetition, Some(2));
-        report
-            .value
-            .store(key, &mut table, &mut work(&AtomicBool::new(false)));
-        assert_eq!(table.lookup(key), Some(Record::UNEXPANDED));
-
-        // With the same repeated position in fixed history, the escape is shareable.
-        tree.path.reset(&history[..history.len() - 1], &[]);
-        let frame = tree
-            .expand(
-                &mut position,
-                &mut Vec::new(),
-                &table,
-                0,
-                Numbers::UNBOUNDED,
-                key,
-            )
-            .unwrap();
-        let escape = usi::parse(&position, "1a1b").unwrap();
-        let reply = frame
-            .children
-            .iter()
-            .find(|child| child.mv == escape)
-            .unwrap();
-        assert_eq!(reply.value.numbers, Numbers::DISPROVED);
-        assert_eq!(reply.value.height, Some(0));
-        let Step::Finished(report) = frame.step() else {
-            panic!("the fixed-history reply refutes the claim")
-        };
-        report
-            .value
-            .store(key, &mut table, &mut work(&AtomicBool::new(false)));
-        assert_eq!(table.lookup(key), Some(Record::solved(Claim::Disproof, 1)));
     }
 }
 
@@ -319,81 +284,102 @@ fn minimized_threshold_leaves_room_without_exceeding_the_parent_or_infinity() {
         (FINITE_MAX, FINITE_MAX, INF, Some(INF)),
     ] {
         let limits = [true, false].map(|attacking| {
-            let value = |pn| {
-                Value::independent(Record::unresolved(
-                    Numbers { pn, dn: 1 }.oriented(attacking),
-                ))
+            let (thresholds, chosen, sibling) = if attacking {
+                (
+                    Numbers {
+                        pn: parent,
+                        dn: INF,
+                    },
+                    Numbers { pn: best, dn: 1 },
+                    Numbers { pn: second, dn: 1 },
+                )
+            } else {
+                (
+                    Numbers {
+                        pn: INF,
+                        dn: parent,
+                    },
+                    Numbers { pn: 1, dn: best },
+                    Numbers { pn: 1, dn: second },
+                )
             };
+            let value = |numbers| Value::independent(Record::unresolved(numbers));
             let frame = Frame {
                 key: 1,
                 attacking,
-                thresholds: Numbers {
-                    pn: parent,
-                    dn: INF,
-                }
-                .oriented(attacking),
-                children: vec![child(0, value(best)), child(1, value(second))],
+                thresholds,
+                children: vec![child(0, value(chosen)), child(1, value(sibling))],
                 excluded_path_repetition: None,
             };
             let Step::Descend(0, limits) = frame.step() else {
                 panic!("the best child is below the parent thresholds")
             };
-            limits.oriented(attacking)
+            let (minimized, summed) = if attacking {
+                (limits.pn, limits.dn)
+            } else {
+                (limits.dn, limits.pn)
+            };
+            assert_eq!(summed, INF, "attacking: {attacking}");
+            minimized
         });
         assert_eq!(limits[0], limits[1]);
-        let limit = limits[0].pn;
+        let limit = limits[0];
         assert!(limit > best && limit <= parent);
         assert!(limit >= parent.min(second.saturating_add(1).min(INF)));
-        if let Some(cap) = capped {
-            assert_eq!(limit, cap);
-        } else {
-            assert!(limit < INF);
-        }
+        assert!(
+            capped.map_or(limit < INF, |cap| limit == cap),
+            "limit {limit}, cap {capped:?}"
+        );
     }
 }
 
 #[test]
 fn solved_heights_use_the_shortest_witness_or_the_longest_required_child() {
+    let assert_solved = |attacking, claim, heights: &[u32], height, witness: Option<usize>| {
+        let children: Vec<_> = heights
+            .iter()
+            .enumerate()
+            .map(|(i, &height)| child(i as u8, Value::independent(Record::solved(claim, height))))
+            .collect();
+        let expected_move = witness.map(|i| children[i].mv);
+        let frame = Frame {
+            key: 1,
+            attacking,
+            thresholds: Numbers::UNBOUNDED,
+            children,
+            excluded_path_repetition: None,
+        };
+        let Step::Finished(report) = frame.step() else {
+            panic!("every child establishes {claim:?}: {heights:?}")
+        };
+        let case = (attacking, claim, heights);
+        assert_eq!(report.claim(), Some(claim), "{case:?}");
+        assert_eq!(report.value.height, Some(height), "{case:?}");
+        assert_eq!(report.first_move, expected_move, "{case:?}");
+    };
+
+    // The sole non-capture escape is still a witness, even without a choice between replies.
+    assert_solved(false, Claim::Disproof, &[2], 3, Some(0));
     for (attacking, existential, claim) in [
         (true, true, Claim::Proof),
         (false, true, Claim::Disproof),
         (true, false, Claim::Disproof),
         (false, false, Claim::Proof),
     ] {
-        let frame = Frame {
-            key: 1,
+        assert_solved(
             attacking,
-            thresholds: Numbers::UNBOUNDED,
-            children: [8, 2, 4, 5]
-                .into_iter()
-                .enumerate()
-                .map(|(i, height)| {
-                    child(i as u8, Value::independent(Record::solved(claim, height)))
-                })
-                .collect(),
-            excluded_path_repetition: None,
-        };
-        let Step::Finished(report) = frame.step() else {
-            panic!("every child establishes the claim")
-        };
-        assert_eq!(report.claim(), Some(claim));
-        assert_eq!(report.value.height, Some(if existential { 3 } else { 9 }));
-        assert_eq!(
-            report.first_move,
-            existential.then_some(frame.children[1].mv)
+            claim,
+            &[8, 2, 4, 5],
+            if existential { 3 } else { 9 },
+            existential.then_some(1),
         );
-
-        let saturated = Frame {
-            children: vec![child(
-                0,
-                Value::independent(Record::solved(claim, FINITE_MAX)),
-            )],
-            ..frame
-        };
-        let Step::Finished(report) = saturated.step() else {
-            panic!("the child establishes the claim")
-        };
-        assert_eq!(report.value.height, Some(FINITE_MAX));
+        assert_solved(
+            attacking,
+            claim,
+            &[FINITE_MAX],
+            FINITE_MAX,
+            existential.then_some(0),
+        );
     }
 }
 
@@ -472,36 +458,45 @@ fn assert_reply_capture(game: &mut Game, reply: Move, expected: bool) {
 
 #[test]
 fn articles_7_and_8_ignoring_a_sliding_check_differs_from_blocking_or_moving_the_royal() {
-    let white_king = sq(5, 8);
     let checker = sq(5, 5);
-    let white_rook = sq(8, 6);
-    let mut game = Game::from_position(
-        REPLAY_CAPTURE_RULES,
-        position(
-            White,
+    for (piece, king, rook, replies) in [
+        (
+            Rook,
+            sq(5, 8),
+            sq(8, 6),
             &[
-                (sq(0, 0), Black, King),
-                (checker, Black, Rook),
-                (white_king, White, King),
-                (white_rook, White, Rook),
+                (step(sq(8, 6), sq(7, 6)), true),
+                (step(sq(8, 6), sq(5, 6)), false),
+                (step(sq(5, 8), sq(4, 8)), false),
+            ][..],
+        ),
+        (
+            Bishop,
+            sq(8, 8),
+            sq(9, 6),
+            &[
+                (step(sq(9, 6), sq(8, 6)), true),
+                (step(sq(9, 6), sq(6, 6)), false),
             ],
         ),
-    );
-    for (reply, capturable) in [
-        (step(white_rook, sq(7, 6)), true),
-        (step(white_rook, sq(5, 6)), false),
-        (step(white_king, sq(4, 8)), false),
-    ] {
-        assert_reply_capture(&mut game, reply, capturable);
-    }
-}
-
-#[test]
-fn articles_7_and_8_interposition_blocks_diagonal_checks_in_both_directions() {
-    let checker = sq(5, 5);
-    for (king, rook, block, ignore) in [
-        (sq(8, 8), sq(9, 6), sq(6, 6), sq(8, 6)),
-        (sq(8, 2), sq(9, 4), sq(6, 4), sq(8, 4)),
+        (
+            Bishop,
+            sq(8, 2),
+            sq(9, 4),
+            &[
+                (step(sq(9, 4), sq(8, 4)), true),
+                (step(sq(9, 4), sq(6, 4)), false),
+            ],
+        ),
+        (
+            Rook,
+            sq(8, 5),
+            sq(6, 8),
+            &[
+                (step(sq(6, 8), sq(6, 7)), true),
+                (step(sq(6, 8), sq(6, 5)), false),
+            ],
+        ),
     ] {
         let mut game = Game::from_position(
             REPLAY_CAPTURE_RULES,
@@ -509,34 +504,16 @@ fn articles_7_and_8_interposition_blocks_diagonal_checks_in_both_directions() {
                 White,
                 &[
                     (sq(0, 0), Black, King),
-                    (checker, Black, Bishop),
+                    (checker, Black, piece),
                     (king, White, King),
                     (rook, White, Rook),
                 ],
             ),
         );
-        assert_reply_capture(&mut game, step(rook, ignore), true);
-        assert_reply_capture(&mut game, step(rook, block), false);
+        for &(reply, capturable) in replies {
+            assert_reply_capture(&mut game, reply, capturable);
+        }
     }
-}
-
-#[test]
-fn articles_7_and_8_interposition_blocks_horizontal_checks() {
-    let rook = sq(6, 8);
-    let mut game = Game::from_position(
-        REPLAY_CAPTURE_RULES,
-        position(
-            White,
-            &[
-                (sq(0, 0), Black, King),
-                (sq(5, 5), Black, Rook),
-                (sq(8, 5), White, King),
-                (rook, White, Rook),
-            ],
-        ),
-    );
-    assert_reply_capture(&mut game, step(rook, sq(6, 7)), true);
-    assert_reply_capture(&mut game, step(rook, sq(6, 5)), false);
 }
 
 #[test]
@@ -682,6 +659,24 @@ fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
     let mut path = PathTable::default();
     let mut counts = [0; 2];
     for rules in [REPLAY_CAPTURE_RULES, Rules::JCSA, Rules::LISHOGI] {
+        let mut witness = Game::from_position(
+            rules,
+            position(
+                White,
+                &[
+                    (sq(0, 0), Black, King),
+                    (sq(11, 8), Black, Rook),
+                    (sq(11, 11), White, King),
+                    (sq(5, 5), White, Pawn),
+                ],
+            ),
+        );
+        for (reply, capture) in [("1a1b", true), ("1a2a", false)] {
+            let reply = usi::parse(witness.position(), reply).unwrap();
+            assert_reply_capture(&mut witness, reply, capture);
+        }
+        let mut comparisons = 0;
+        let mut disagreement = None;
         let mut game = Game::from_position(
             rules,
             position(
@@ -710,13 +705,11 @@ fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
                 let (status, undo) = game.play_with_undo(reply).unwrap();
                 if status == GameStatus::Ongoing {
                     let expected = replayed_royal_capture(&mut game);
-                    assert_eq!(
-                        tree.can_capture_defending_royals(game.position(), reply, threat),
-                        expected,
-                        "ply {}, rules {:?}, reply {reply:?}",
-                        game.ply_count(),
-                        game.rules(),
-                    );
+                    let actual = tree.can_capture_defending_royals(game.position(), reply, threat);
+                    if actual != expected {
+                        disagreement.get_or_insert((game.ply_count(), reply, expected, actual));
+                    }
+                    comparisons += 1;
                     counts[usize::from(expected)] += 1;
                 }
                 game.unplay(undo);
@@ -725,8 +718,18 @@ fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
                 break;
             }
         }
+        assert!(
+            comparisons > 0,
+            "no ongoing replies to compare under {rules:?}"
+        );
+        assert_eq!(
+            disagreement, None,
+            "{rules:?}: (ply, reply, expected, actual)"
+        );
     }
-    assert!(counts.into_iter().all(|count| count > 0), "{counts:?}");
+    let [non_capturable, capturable] = counts;
+    assert!(non_capturable > 0, "no seeded reply that escapes capture");
+    assert!(capturable > 0, "no seeded reply that permits capture");
 }
 
 const DEFENDER_CAPTURE: &str = "K11/12/12/12/12/12/12/7B4/12/9B2/12/r10k w - 1";
@@ -993,22 +996,52 @@ fn article_21_4_the_defenders_royal_capture_is_independent_even_at_the_limit() {
     );
 }
 
+const DUAL_ROYAL_MATES: [(&str, &str); 2] = [
+    ("K11/12/12/12/12/12/12/12/8N3/9N2/9p2/9p+ek b - 1", "4i2k"),
+    // After 4l2j, the lion can take both royals even after 1h1i+.
+    ("K9R1/12/12/12/12/12/12/11e/12/11k/12/8N3 b - 1", "4l2j"),
+];
+
 #[test]
 fn articles_8_7_and_20_2_bounded_search_recognizes_one_ply_dual_royal_mates() {
-    for (sfen, checking) in [
-        ("K11/12/12/12/12/12/12/12/8N3/9N2/9p2/9p+ek b - 1", "4i2k"),
-        // After 4l2j, the lion can take both royals even after 1h1i+.
-        ("K9R1/12/12/12/12/12/12/11e/12/11k/12/8N3 b - 1", "4l2j"),
-    ] {
+    for (sfen, checking) in DUAL_ROYAL_MATES {
         let game = game_with_rules(sfen, MATE_ON_CHECK);
+        let mut checked = game.clone();
+        let check = usi::parse(game.position(), checking).unwrap();
+        assert_eq!(
+            checked.play(check),
+            Ok(GameStatus::Finished(GameResult::Win {
+                winner: Black,
+                reason: WinReason::Mate,
+            })),
+            "{checking} in {sfen}"
+        );
+        let (leaf, _) = bounded_core(&checked, 1, 1);
+        assert_eq!(leaf.claim(), Some(Claim::Proof), "{checking} in {sfen}");
+        assert_eq!(leaf.value.height, Some(0), "{checking} in {sfen}");
+        assert!(!leaf.used_max_ply_cutoff(), "{checking} in {sfen}");
+
         let (report, _) = bounded_core(&game, 0, 1);
         assert_eq!(report.claim(), Some(Claim::Proof), "{sfen}");
-        assert_eq!(report.value.height, Some(1));
+        assert_eq!(report.value.height, Some(1), "{sfen}");
+    }
 
+    let game = game_with_rules(
+        "11k/+e11/12/1R9R/12/12/12/12/12/12/12/6K5 b - 1",
+        MATE_ON_CHECK,
+    );
+    let (report, _) = bounded_core(&game, 0, 1);
+    assert_eq!(report.claim(), Some(Claim::Disproof));
+    assert!(!report.used_max_ply_cutoff()); // Separate rook attacks do not give check.
+}
+
+#[test]
+fn articles_8_7_and_20_2_unbounded_search_replays_replies_before_a_dual_capture() {
+    for (sfen, checking) in DUAL_ROYAL_MATES {
+        let game = game_with_rules(sfen, MATE_ON_CHECK);
         let mut checked = game.clone();
-        checked
-            .play(usi::parse(game.position(), checking).unwrap())
-            .unwrap();
+        let check = usi::parse(game.position(), checking).unwrap();
+        checked.play(check).unwrap();
         let mut table = Table::new(1).unwrap();
         table.advance();
         let stop = AtomicBool::new(false);
@@ -1023,16 +1056,12 @@ fn articles_8_7_and_20_2_bounded_search_recognizes_one_ply_dual_royal_mates() {
         );
         // The unbounded search still needs to visit the attacking nodes to
         // discover a capture of two royals; expanding the defender is not enough.
-        assert_eq!(report.unwrap_err(), MateReason::NodeBudget, "{sfen}");
+        assert_eq!(
+            report.as_ref().err(),
+            Some(&MateReason::NodeBudget),
+            "{sfen}: {report:?}"
+        );
     }
-
-    let game = game_with_rules(
-        "11k/+e11/12/1R9R/12/12/12/12/12/12/12/6K5 b - 1",
-        MATE_ON_CHECK,
-    );
-    let (report, _) = bounded_core(&game, 0, 1);
-    assert_eq!(report.claim(), Some(Claim::Disproof));
-    assert!(!report.used_max_ply_cutoff()); // Separate rook attacks do not give check.
 }
 
 #[test]
@@ -1468,80 +1497,90 @@ fn cutoff_disproof_read_from_a_child_stays_bounded_when_saved_at_its_parent() {
 
 #[test]
 fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
-    let sfen = "11k/12/10R1/12/12/12/12/12/12/12/12/K11 b - 1";
-    for (codes, on_path, kept) in [
-        ("L0,P0,R1,E1,E2", true, true),
-        ("L0,P0,R1,E1,E2", false, false),
-        ("L0,P0,R2,E1,E2", true, false),
-        ("L0,P0,R3,E1,E2", true, false),
+    for (codes, root_history_len, expands, dependency) in [
+        ("L0,P0,R1,E1,E2", 1, true, None),
+        ("L0,P0,R1,E1,E2", 2, false, None),
+        ("L0,P0,R2,E1,E2", 1, false, Some(0)),
+        ("L0,P0,R3,E1,E2", 1, false, Some(0)),
     ] {
-        let game = game_with_rules(sfen, codes);
-        let mv = usi::parse(game.position(), "2c1c").unwrap();
-        let mut post_check = moved(game.position(), mv, game.rules());
-        let target = [repetition_key(game.rules().repetition, &post_check)];
-        // Give expansion the key of the position the rook check would recreate.
-        let mut path = PathTable::default();
-        path.reset(if on_path { &[] } else { &target }, &target);
-        let mut tree = Tree::<true> {
-            attacker: Color::Black,
-            max_ply: 3,
-            rules: game.rules(),
-            generator: MoveGenerator::new(game.rules().moves),
-            path: &mut path,
-            captures: &mut Vec::new(),
-            resolve_repetition: on_path && game.rules().repetition == RepetitionRule::R1,
-        };
-        let mut table = Table::new(1).unwrap();
-        table.advance();
-        let mut position = game.position().clone();
-        let frame = tree
-            .expand(
-                &mut position,
-                &mut Vec::new(),
-                &table,
-                1,
-                Numbers::UNBOUNDED,
-                search_key(game.position()),
+        let mut game = game_with_rules(ESCAPABLE_CHECK, codes);
+        let start_key = search_key(game.position());
+        for text in ["1a2a", "1c2c", "2a1a"] {
+            let mv = usi::parse(game.position(), text).unwrap();
+            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+        }
+        let returning_check = usi::parse(game.position(), "2c1c").unwrap();
+        let return_key = search_key(&moved(game.position(), returning_check, game.rules()));
+        assert_eq!(return_key, start_key);
+        let mut table = Table::new(4).unwrap();
+        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+        search.enter_bounded();
+        let saved = Record::solved(Claim::Proof, 0);
+        assert!(!search.table.store(return_key, saved));
+        let report = search
+            .search(
+                Research {
+                    root_history_len,
+                    ..bounded_request(&game, 3, 4)
+                },
+                &mut work(&AtomicBool::new(false)),
             )
             .unwrap();
-        assert_eq!(frame.children.iter().any(|child| child.mv == mv), kept);
+        let claim = if expands {
+            Claim::Proof
+        } else {
+            Claim::Disproof
+        };
+        let case = format!("{codes}, fixed history length {}", root_history_len - 1);
+        assert_eq!(report.claim(), Some(claim), "{case}");
         assert_eq!(
-            frame.excluded_path_repetition,
-            (on_path && !kept).then_some(0)
+            report.first_move,
+            expands.then_some(returning_check),
+            "{case}"
         );
-
-        if kept {
-            let child_key = search_key(&post_check);
-            let child = tree
-                .expand(
-                    &mut post_check,
-                    &mut Vec::new(),
-                    &table,
-                    2,
-                    Numbers::UNBOUNDED,
-                    child_key,
-                )
-                .unwrap();
-            let Step::Finished(mut report) = child.step() else {
-                panic!("the defender's reply uses the remaining ply");
-            };
-            assert_eq!(report.claim(), Some(Claim::Disproof));
-            assert!(report.used_max_ply_cutoff());
-            assert_eq!(report.value.dependencies.repetition, None);
-            tree.store(
-                &mut table,
-                &mut work(&AtomicBool::new(false)),
-                child_key,
-                2,
-                &mut report.value,
-            );
-            assert!(matches!(
-                table.lookup_bounded(child_key, 1),
-                Some((record, true)) if record.numbers.claim() == Some(Claim::Disproof)
-            ));
-            assert_eq!(table.lookup_bounded(child_key, 2), None);
-        }
+        assert_eq!(report.value.dependencies.repetition, dependency, "{case}");
+        assert_eq!(
+            table.lookup_bounded(return_key, 0),
+            Some((saved, false)),
+            "{case}"
+        );
     }
+}
+
+#[test]
+fn article_31_uncached_r1_return_stores_only_a_cutoff_disproof() {
+    let mut game = capture_game(ESCAPABLE_CHECK);
+    let return_key = search_key(game.position());
+    for text in ["1a2a", "1c2c", "2a1a"] {
+        let mv = usi::parse(game.position(), text).unwrap();
+        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+    }
+    let returning_check = usi::parse(game.position(), "2c1c").unwrap();
+    assert_eq!(
+        search_key(&moved(game.position(), returning_check, game.rules())),
+        return_key
+    );
+
+    let mut table = Table::new(4).unwrap();
+    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    search.enter_bounded();
+    let report = search
+        .search(
+            Research {
+                root_history_len: 1,
+                ..bounded_request(&game, 3, 5)
+            },
+            &mut work(&AtomicBool::new(false)),
+        )
+        .unwrap();
+    assert_eq!(report.claim(), Some(Claim::Disproof));
+    assert!(report.used_max_ply_cutoff());
+    assert_eq!(report.value.dependencies.repetition, None);
+    let saved = table
+        .lookup_bounded(return_key, 1)
+        .map(|(record, cutoff)| (record.numbers.claim(), cutoff));
+    assert_eq!(saved, Some((Some(Claim::Disproof), true)));
+    assert_eq!(table.lookup_bounded(return_key, 2), None);
 }
 
 #[test]
@@ -1630,27 +1669,43 @@ fn article_31_r2_and_r3_attackers_excluded_path_return_resets_the_work_estimate(
 }
 
 #[test]
-fn terminal_positions_record_the_number_of_moves_needed() {
+fn articles_21_and_23_captures_and_no_move_positions_record_the_number_of_moves_needed() {
     let mut stalemate = capture_game("10PK/10PP/8n3/12/12/12/12/12/12/12/12/k11 w - 1");
-    stalemate
-        .play(usi::parse(stalemate.position(), "4c3c").unwrap())
-        .unwrap();
-    assert!(stalemate.legal_moves().is_empty());
-    for (game, attacker, claim, height) in [
+    let move_into_stalemate = usi::parse(stalemate.position(), "4c3c").unwrap();
+    assert_eq!(
+        stalemate.play(move_into_stalemate),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: White,
+            reason: WinReason::Stalemate,
+        }))
+    );
+    let mut moves = Vec::new();
+    MoveGenerator::new(stalemate.rules().moves).generate_moves(stalemate.position(), &mut moves);
+    assert_eq!(moves, []);
+    for (case, game, attacker, claim, height) in [
         (
+            "article 21: attacking royal capture",
             capture_game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1"),
             Color::Black,
             Claim::Proof,
             1,
         ),
         (
+            "article 21: defending royal capture",
             capture_game(DEFENDER_CAPTURE),
             Color::Black,
             Claim::Disproof,
             1,
         ),
-        (stalemate, Color::White, Claim::Proof, 0),
         (
+            "article 23: stalemate",
+            stalemate,
+            Color::White,
+            Claim::Proof,
+            0,
+        ),
+        (
+            "attacker has no checking or capture moves",
             capture_game("K11/12/12/12/12/12/12/12/12/12/12/11k b - 1"),
             Color::Black,
             Claim::Disproof,
@@ -1674,11 +1729,12 @@ fn terminal_positions_record_the_number_of_moves_needed() {
                 &mut work(&AtomicBool::new(false)),
             )
             .unwrap();
-        assert_eq!(report.claim(), Some(claim));
-        assert_eq!(report.value.height, Some(height));
+        assert_eq!(report.claim(), Some(claim), "{case}");
+        assert_eq!(report.value.height, Some(height), "{case}");
         assert_eq!(
             table.lookup(search_key(game.position())),
-            Some(Record::solved(claim, height))
+            Some(Record::solved(claim, height)),
+            "{case}"
         );
     }
 }
@@ -1800,24 +1856,6 @@ fn expanding_a_cached_root_recovers_the_witness_for_either_side() {
 }
 
 #[test]
-fn defender_frame_returns_the_non_capture_disproof_witness() {
-    let child = child(1, Value::independent(Record::solved(Claim::Disproof, 2)));
-    let witness = child.mv;
-    let frame = Frame {
-        key: 1,
-        attacking: false,
-        thresholds: Numbers::UNBOUNDED,
-        children: vec![child],
-        excluded_path_repetition: None,
-    };
-    let Step::Finished(report) = frame.step() else {
-        panic!("the defender has an escape");
-    };
-    assert_eq!(report.claim(), Some(Claim::Disproof));
-    assert_eq!(report.first_move, Some(witness));
-}
-
-#[test]
 fn expanding_the_root_excludes_a_cached_proof_that_repeats_the_inherited_path() {
     let mut game = capture_game("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1");
     for text in ["1a2a", "1c2c", "2a1a"] {
@@ -1831,19 +1869,21 @@ fn expanding_the_root_excludes_a_cached_proof_that_repeats_the_inherited_path() 
         child.make_move_unchecked(mv, game.rules().moves);
         search_key(&child)
     };
-    let distinct_index_bits = (child_key(repeated) ^ child_key(alternative)).trailing_zeros() + 1;
-    for has_alternative in [false, true] {
-        let entries = if has_alternative {
-            1 << distinct_index_bits
-        } else {
-            1
-        };
-        let mut table = Table::new(entries).unwrap();
+    let repeated_key = child_key(repeated);
+    let alternative_key = child_key(alternative);
+    let repeated_proof = Record::solved(Claim::Proof, 1);
+    let alternative_proof = Record::solved(Claim::Proof, 2);
+    for (cached, expected_claim) in [
+        (None, Claim::Disproof),
+        (Some(alternative_proof), Claim::Proof),
+    ] {
+        let mut table = Table::new(4).unwrap();
         table.advance();
-        assert!(!table.store(child_key(repeated), Record::solved(Claim::Proof, 1)));
-        if has_alternative {
-            assert!(!table.store(child_key(alternative), Record::solved(Claim::Proof, 2)));
-        }
+        assert!(!table.store(repeated_key, repeated_proof));
+        let store_failed = cached.map(|record| table.store(alternative_key, record));
+        assert_eq!(store_failed, cached.map(|_| false));
+        assert_eq!(table.lookup(repeated_key), Some(repeated_proof));
+        assert_eq!(table.lookup(alternative_key), cached);
         let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
         let stop = AtomicBool::new(false);
         let result = search.research(
@@ -1858,13 +1898,10 @@ fn expanding_the_root_excludes_a_cached_proof_that_repeats_the_inherited_path() 
             },
             &mut work(&stop),
         );
-        if has_alternative {
-            assert_eq!(result, Some((Claim::Proof, Some(alternative), false)));
-        } else {
-            assert!(
-                matches!(result, Some((Claim::Disproof, _, _))),
-                "{result:?}"
-            );
-        }
+        assert_eq!(result.map(|(claim, _, _)| claim), Some(expected_claim));
+        assert_eq!(
+            result.filter(|(claim, _, _)| *claim == Claim::Proof),
+            cached.map(|_| (Claim::Proof, Some(alternative), false))
+        );
     }
 }

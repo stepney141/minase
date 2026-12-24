@@ -109,6 +109,31 @@ fn continuation_history_distinguishes_contexts_and_uses_the_pre_move_kind() {
             Some(learned),
             "後手の両方の到達升を180度回転する"
         );
+        set_contexts(
+            searcher,
+            [Some(MoveRecord {
+                mv: Move {
+                    to: sq(3, 3),
+                    ..context.mv
+                },
+                ..context
+            })],
+        );
+        assert_eq!(
+            searcher.continuation_value(1, current_piece, current, 1),
+            before,
+            "文脈の到達升"
+        );
+        set_contexts(searcher, [Some(context)]);
+        let other_current = Move {
+            to: sq(4, 6),
+            ..current
+        };
+        assert_eq!(
+            searcher.continuation_value(1, current_piece, other_current, 1),
+            before,
+            "現在の手の到達升"
+        );
         set_contexts(searcher, [Some(context), None]);
         assert_eq!(
             searcher.continuation_value(2, current_piece, current, 2),
@@ -344,49 +369,105 @@ fn continuation_and_quiet_history_updates_reach_the_target_tables() {
 }
 
 #[test]
-fn negamax_and_root_record_stat_score_before_searching_each_move() {
-    let board = Position::initial();
-    let chosen = legal_moves(&board)
-        .into_iter()
-        .find(|&mv| board.captured_squares(mv).iter().all(Option::is_none))
-        .unwrap();
+fn negamax_and_root_use_each_parent_stat_score_in_child_history_updates() {
+    let board = bare_kings();
+    let parents = [sq(10, 0), sq(10, 1), sq(11, 1)].map(|to| step(sq(11, 0), to));
+    let replies = [sq(0, 10), sq(1, 10), sq(1, 11)].map(|to| step(sq(0, 11), to));
+    let rules = engine_rules();
+    let legal_parents = legal_moves(&board);
+    assert_eq!(legal_parents.len(), parents.len());
+    assert_eq!(parents.map(|mv| legal_parents.contains(&mv)), [true; 3]);
+    // 置換表で孫の値を与え、親の手ごとに履歴を変える前後で同じ応手と得点を比較する。
+    // 子が選ぶ応手は互いに異なり、butterflyの別々の要素で結果を読める。
+    let reply_score = 30;
     for root in [false, true] {
-        let observe = |history| {
-            let mut observed = None;
+        let observe = |parent_history: [i32; 3]| {
+            let mut observed = [0; 3];
             with_root_searcher(&board, &[], |searcher| {
-                searcher.stat_scores[0] = -1234;
-                searcher.history[board.side_to_move().index()][chosen.from.dense_index()]
-                    [chosen.to.dense_index()] = history;
-                if root {
-                    assert_eq!(
-                        searcher
-                            .search_root(&board, &[chosen], 1, 1, -INFINITY, INFINITY, None)
-                            .map(|(mv, _)| mv),
-                        Some(chosen)
+                searcher.root_depth = 2;
+                searcher.tt.store(
+                    search_key(&board),
+                    0,
+                    0,
+                    Some(0),
+                    Bound::Upper,
+                    Some(parents[0]),
+                    0,
+                    false,
+                );
+                let mut position = board.clone();
+                for ((mv, preferred), history) in
+                    parents.into_iter().zip(replies).zip(parent_history)
+                {
+                    searcher.history[Color::Black.index()][mv.from.dense_index()]
+                        [mv.to.dense_index()] = history;
+                    let parent_undo = position.make_move_unchecked(mv, rules);
+                    let responses = legal_moves(&position);
+                    assert!(
+                        responses.contains(&preferred),
+                        "parent={mv:?}, reply={preferred:?}"
                     );
-                } else {
                     searcher.tt.store(
-                        search_key(&board),
+                        search_key(&position),
                         0,
                         0,
-                        None,
+                        Some(0),
                         Bound::Upper,
-                        Some(chosen),
-                        0,
+                        Some(preferred),
+                        1,
                         false,
                     );
-                    let beta = -crate::search::REPETITION_BAND_START;
-                    assert!(
-                        searcher
-                            .negamax(&mut board.clone(), 1, beta - 1, beta, 0, false)
-                            .is_some_and(|score| score >= beta)
-                    );
+                    for reply in responses {
+                        let reply_undo = position.make_move_unchecked(reply, rules);
+                        let score = if reply == preferred {
+                            -reply_score
+                        } else {
+                            reply_score
+                        };
+                        searcher.tt.store(
+                            search_key(&position),
+                            8,
+                            score,
+                            Some(score),
+                            Bound::Exact,
+                            None,
+                            2,
+                            false,
+                        );
+                        position.unmake_move(reply_undo);
+                    }
+                    position.unmake_move(parent_undo);
                 }
-                observed = Some(searcher.stat_scores[0]);
+                let result = if root {
+                    searcher
+                        .search_root(&board, &parents, 2, 2, -INFINITY, INFINITY, None)
+                        .map(|(_, score)| score)
+                } else {
+                    searcher.negamax(&mut position, 2, -INFINITY, INFINITY, 0, false)
+                };
+                assert_eq!(result, Some(-reply_score), "root={root}");
+                observed = replies.map(|mv| {
+                    searcher.history[Color::White.index()][mv.from.dense_index()]
+                        [mv.to.dense_index()]
+                });
             });
-            observed.unwrap()
+            observed
         };
-        assert!(observe(4000) > observe(0), "root={root}");
+        let baseline = observe([0; 3]);
+        for (parent, others) in [(0, [1, 2]), (1, [0, 2]), (2, [0, 1])] {
+            let mut histories = [0; 3];
+            histories[parent] = 4000;
+            let learned = observe(histories);
+            assert!(
+                learned[parent] > baseline[parent],
+                "root={root}, parent={parent}: {learned:?} vs {baseline:?}"
+            );
+            assert_eq!(
+                others.map(|i| learned[i]),
+                others.map(|i| baseline[i]),
+                "root={root}, parent={parent}: unrelated replies",
+            );
+        }
     }
 }
 
@@ -399,33 +480,30 @@ fn continuation_pawn_and_low_ply_history_stay_within_limits() {
     with_root_searcher(&bare_kings(), &[], |searcher| {
         set_contexts(searcher, [Some(context)]);
         searcher.pawn_keys[1] = 0x9876;
-        for _ in 0..4 {
-            searcher.update_quiet_histories(1, piece, positive, 100_000);
-            searcher.update_quiet_histories(1, piece, negative, -100_000);
-        }
-        let positive_continuation = continuation_index(context, piece, positive, 1);
-        let negative_continuation = continuation_index(context, piece, negative, 1);
-        for value in [
-            searcher.continuation_history.read(positive_continuation),
-            searcher.continuation_history.read(negative_continuation),
-        ] {
-            assert!((-CONTINUATION_HISTORY_LIMIT..=CONTINUATION_HISTORY_LIMIT).contains(&value));
-        }
-        for value in [
-            searcher
-                .pawn_history
-                .read(searcher.pawn_keys[1], piece, positive.to),
-            searcher
-                .pawn_history
-                .read(searcher.pawn_keys[1], piece, negative.to),
-        ] {
-            assert!((-PAWN_HISTORY_LIMIT..=PAWN_HISTORY_LIMIT).contains(&value));
-        }
-        for value in [
-            searcher.low_ply_history[1][positive.from.dense_index()][positive.to.dense_index()],
-            searcher.low_ply_history[1][negative.from.dense_index()][negative.to.dense_index()],
-        ] {
-            assert!((-LOW_PLY_HISTORY_LIMIT..=LOW_PLY_HISTORY_LIMIT).contains(&i32::from(value)));
+        for (first_sign, second_sign) in [(1, -1), (1, -1), (-1, 1), (-1, 1)] {
+            for (mv, sign) in [(positive, first_sign), (negative, second_sign)] {
+                searcher.update_quiet_histories(1, piece, mv, sign * 100_000);
+                assert_eq!(
+                    [
+                        searcher
+                            .continuation_history
+                            .read(continuation_index(context, piece, mv, 1)),
+                        searcher
+                            .pawn_history
+                            .read(searcher.pawn_keys[1], piece, mv.to),
+                        i32::from(
+                            searcher.low_ply_history[1][mv.from.dense_index()][mv.to.dense_index()]
+                        ),
+                    ],
+                    [
+                        CONTINUATION_HISTORY_LIMIT,
+                        PAWN_HISTORY_LIMIT,
+                        LOW_PLY_HISTORY_LIMIT
+                    ]
+                    .map(|limit| sign * limit),
+                    "continuation, pawn, low ply: mv={mv:?}, sign={sign}",
+                );
+            }
         }
     });
 }
@@ -639,31 +717,39 @@ pub(super) fn fail_low_and_eval_difference_update_recorded_histories() {
 fn fail_low_updates_recorded_capture_history() {
     let context = record(Color::Black, PieceKind::Rook, sq(2, 2), sq(2, 3), None);
     let capture_board = staged_picker_fixture();
-    let capture = legal_moves(&capture_board)
-        .into_iter()
-        .find(|&mv| {
-            capture_board
-                .captured_squares(mv)
-                .iter()
-                .any(Option::is_some)
-        })
-        .unwrap();
+    let capture = step(fs(6, 8), fs(6, 5));
+    assert!(legal_moves(&capture_board).contains(&capture));
+    let mover = PieceCode::new(Color::Black, PieceKind::Rook).unwrap();
+    let victim = PieceKind::Pawn;
     let mut after_capture = capture_board.clone();
     let undo = after_capture.make_move_unchecked(capture, engine_rules());
     let captured = MoveRecord::from_undo(&undo);
     with_root_searcher(&capture_board, &[], |searcher| {
         set_contexts(searcher, [Some(context), Some(captured)]);
-        let before = searcher.capture_history.read_record(captured);
+        let before = searcher.capture_history.read(&capture_board, capture);
+        let source_before = searcher
+            .capture_history
+            .read_parts(mover, capture.from, victim);
         assert_eq!(
-            searcher.capture_history.read(&capture_board, capture),
+            searcher
+                .capture_history
+                .read_parts(mover, capture.to, victim),
             before
         );
         searcher.update_fail_low_histories(2, 4, 0, 0);
-        let after = searcher.capture_history.read_record(captured);
-        assert!(after > before);
+        let after = searcher
+            .capture_history
+            .read_parts(mover, capture.to, victim);
+        assert!(after > before, "recorded capture: {after} <= {before}");
         assert_eq!(
             searcher.capture_history.read(&capture_board, capture),
             after
+        );
+        assert_eq!(
+            searcher
+                .capture_history
+                .read_parts(mover, capture.from, victim),
+            source_before
         );
     });
 }

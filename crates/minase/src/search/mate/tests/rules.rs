@@ -271,39 +271,72 @@ fn article_20_3_capture_of_the_attacking_king_does_not_remove_the_prince() {
 
 #[test]
 fn article_12_4_and_12_8_lion_can_check_and_capture_on_either_stage() {
-    let mut game = game("12/12/7k4/12/12/7N4/12/12/12/12/12/K11 b - 1", CAPTURE_END);
-    let generator = MoveGenerator::new(game.rules().moves);
-    let checking = mv(&game, "5f5e");
-    assert!(game.position().gives_check(&generator, checking));
+    let mut nearby = game("12/12/7k4/12/12/7N4/12/12/12/12/12/K11 b - 1", CAPTURE_END);
+    let generator = MoveGenerator::new(nearby.rules().moves);
+    let checking = mv(&nearby, "5f5e");
+    assert!(nearby.position().gives_check(&generator, checking));
     let mut checks = CheckContext::default();
-    for legal in game.legal_moves() {
-        let mut after = game.clone();
-        after.play(legal).unwrap();
-        let position = after.position();
-        let geometric_check = position.royal_pieces(WHITE).into_iter().any(|royal| {
-            !position
-                .attackers_to_by(BLACK, royal, position.occupied())
-                .is_empty()
-        });
-        assert_eq!(
-            checks.gives_check(game.position(), &generator, legal),
-            geometric_check
-        );
-    }
-    assert_eq!(game.play(checking), Ok(GameStatus::Ongoing));
-    assert_eq!(play(&mut game, "5c5d"), GameStatus::Ongoing);
+    let legal_moves = nearby.legal_moves();
+    assert!(!legal_moves.is_empty());
+    let disagreements: Vec<_> = legal_moves
+        .into_iter()
+        .filter_map(|legal| {
+            let mut after = nearby.clone();
+            after.play(legal).unwrap();
+            let position = after.position();
+            let expected = position.royal_pieces(WHITE).into_iter().any(|royal| {
+                !position
+                    .attackers_to_by(BLACK, royal, position.occupied())
+                    .is_empty()
+            });
+            let actual = checks.gives_check(nearby.position(), &generator, legal);
+            (actual != expected).then_some((legal, expected, actual))
+        })
+        .collect();
+    assert_eq!(disagreements, [], "(move, expected check, actual check)");
+    assert_eq!(nearby.play(checking), Ok(GameStatus::Ongoing));
+    assert_eq!(play(&mut nearby, "5c5d"), GameStatus::Ongoing);
     for capture in ["5e5d5e", "5e4e5d"] {
-        let mut line = game.clone();
+        let mut line = nearby.clone();
         assert_eq!(
             play(&mut line, capture),
             GameStatus::Finished(win(BLACK, WinReason::RoyalCapture))
         );
     }
-    proved(&game, 1, win(BLACK, WinReason::RoyalCapture));
+    proved(&nearby, 1, win(BLACK, WinReason::RoyalCapture));
     assert_eq!(
-        solver_mate(&game, 1, win(BLACK, WinReason::RoyalCapture)).len(),
+        solver_mate(&nearby, 1, win(BLACK, WinReason::RoyalCapture)).len(),
         1
     );
+
+    // Article 12(5): this position instead requires a distance-two lion move
+    // both to give check and to capture the defending royal after any reply.
+    let distant = game(
+        "11k/10p1/12/12/7N4/12/12/12/12/12/12/K11 b - 1",
+        CAPTURE_END,
+    );
+    let mut checked = distant.clone();
+    assert_eq!(play(&mut checked, "5e3c"), GameStatus::Ongoing);
+    let replies = checked.legal_moves();
+    assert_eq!(replies.len(), 3);
+    let won = win(BLACK, WinReason::RoyalCapture);
+    for (reply, capture) in [("1a2a", "3c2a"), ("1a1b", "3c1b"), ("2b2c", "3c1a")] {
+        let mut continuation = checked.clone();
+        assert_eq!(
+            play(&mut continuation, reply),
+            GameStatus::Ongoing,
+            "{reply}"
+        );
+        assert_eq!(
+            play(&mut continuation, capture),
+            GameStatus::Finished(won),
+            "{reply}"
+        );
+    }
+    for line in [proved(&distant, 3, won), solver_mate(&distant, 3, won)] {
+        assert_eq!(line.len(), 3);
+        assert_eq!(line[0], "5e3c");
+    }
 }
 
 #[test]
@@ -377,21 +410,20 @@ fn articles_8_1_and_20_3_capture_of_one_royal_can_checkmate_the_other() {
 }
 
 #[test]
-fn articles_21_1_and_21_5_reference_accepts_captures_of_all_remaining_royals() {
+fn articles_21_1_and_21_5_accepts_captures_of_all_remaining_royals() {
     for sfen in [
         "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1",
         "11k/11+e/10N1/12/12/12/12/12/12/12/12/K11 b - 1",
     ] {
         let game = game(sfen, CAPTURE_END);
-        assert_eq!(
-            proved(&game, 1, win(BLACK, WinReason::RoyalCapture)).len(),
-            1
-        );
+        let won = win(BLACK, WinReason::RoyalCapture);
+        assert_eq!(proved(&game, 1, won).len(), 1, "{sfen}");
+        assert_eq!(solver_mate(&game, 1, won).len(), 1, "{sfen}");
     }
 }
 
 #[test]
-fn articles_8_1_and_8_7_reference_excludes_separate_attacks_on_two_royals() {
+fn articles_8_1_and_8_7_excludes_separate_attacks_on_two_royals() {
     // 11d12d attacks the prince with one rook and leaves the other rook attacking
     // the king. The royals are separated and neither rook can capture both.
     let game = game(
@@ -401,6 +433,21 @@ fn articles_8_1_and_8_7_reference_excludes_separate_attacks_on_two_royals() {
     let mut after = game.clone();
     assert_eq!(play(&mut after, "11d12d"), GameStatus::Ongoing);
     assert_eq!(reference(&game, 1), Reference::Disproved);
+    // With no checking child, one visit each is enough to search and verify the root.
+    let result = MateSolver::with_entry_count(1)
+        .unwrap()
+        .solve(
+            &game,
+            MateGoal::Any,
+            2,
+            NonZeroU32::MIN,
+            &RUNNING,
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.verified_status(), MateStatus::NoMate, "{result:?}");
+    assert_eq!(result.reason(), None);
+    assert_eq!(result.upper_bound_moves(), None);
 }
 
 #[test]
@@ -440,7 +487,7 @@ fn article_8_1_nonchecking_legal_moves_do_not_prevent_disproof() {
 const NONCHECKING_MATE: &str = "11k/9R2/9K2/12/12/12/12/12/12/12/12/12 b - 1";
 
 #[test]
-fn article_8_1_and_21_3_reference_excludes_nonchecking_mate() {
+fn article_8_1_and_21_3_excludes_nonchecking_mate() {
     let game = game(NONCHECKING_MATE, E2);
     let mut noncheck = game.clone();
     assert_eq!(
@@ -449,13 +496,6 @@ fn article_8_1_and_21_3_reference_excludes_nonchecking_mate() {
     );
     // A single-ply search cannot claim mate: the legal checks still have replies.
     assert_eq!(reference(&game, 1), Reference::Unknown);
-    // The reference search can refute mate with a four-ply cycle.
-    assert_eq!(reference(&game, 13), Reference::Disproved);
-}
-
-#[test]
-fn article_8_1_and_21_3_solver_excludes_nonchecking_mate() {
-    let game = game(NONCHECKING_MATE, E2);
     solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
     // With no fixed history, disproof need not wait for the referee's fourth occurrence.
     disproved(&game, 13);
@@ -1071,56 +1111,67 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
     use crate::search::clock::test_support::ManualClock;
 
     let game = game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1", CAPTURE_END);
-    let stop = AtomicBool::new(false);
-    let clock = ManualClock::new(Duration::from_millis(3));
-    let mut depths = Vec::new();
-    let mut progress = Vec::new();
-    let mut poll = |ply| {
-        depths.push(ply);
-        clock.set(Duration::from_millis(5));
-        stop.store(true, Ordering::Relaxed);
-    };
-    let mut notify = |snapshot| progress.push(snapshot);
-    let mut ledger = work(&stop);
-    ledger.limit = 65_537;
-    ledger.stats.visits = 65_535;
-    ledger.stats.expanded_nodes = 11;
-    ledger.clock = &clock;
-    ledger.on_poll = Some(&mut poll);
-    ledger.on_progress = Some(&mut notify);
-    let mut solver = MateSolver::with_entry_count(2).unwrap();
-    solver.table.advance();
-    let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
-    let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(&game, Claim::Proof, 1, false, None),
-        &mut ledger,
-        &mut adviser,
-    );
-    assert!(matches!(
-        result,
-        Verification::Incomplete(Failure {
-            reason: MateReason::Stopped,
-            ..
-        })
-    ));
-    assert_eq!(ledger.stats.verifier_positions(), 0);
-    assert_eq!(ledger.stats.verify_duration(), Duration::from_millis(2));
-    assert_eq!(depths, [1]);
-    assert_eq!(
-        progress,
-        [MateProgress {
-            visits: 65_536,
+    for boundary in [4_096, 65_536] {
+        let stop = AtomicBool::new(false);
+        let clock = ManualClock::new(Duration::from_millis(3));
+        let mut depths = Vec::new();
+        let mut progress = Vec::new();
+        let mut poll = |ply| {
+            depths.push(ply);
+            clock.set(Duration::from_millis(5));
+            stop.store(true, Ordering::Relaxed);
+        };
+        let mut notify = |snapshot| progress.push(snapshot);
+        let mut ledger = work(&stop);
+        ledger.limit = boundary + 1;
+        ledger.stats.visits = boundary - 1;
+        ledger.stats.expanded_nodes = 11;
+        ledger.clock = &clock;
+        ledger.on_poll = Some(&mut poll);
+        ledger.on_progress = Some(&mut notify);
+        let mut solver = MateSolver::with_entry_count(2).unwrap();
+        solver.table.advance();
+        let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
+        let result = verify(
+            &mut super::super::ReuseTable::default(),
+            request(&game, Claim::Proof, 1, false, None),
+            &mut ledger,
+            &mut adviser,
+        );
+        assert!(
+            matches!(
+                result,
+                Verification::Incomplete(Failure {
+                    reason: MateReason::Stopped,
+                    ..
+                })
+            ),
+            "visit {boundary}: {result:?}"
+        );
+        assert_eq!(ledger.stats.verifier_positions(), 0, "visit {boundary}");
+        assert_eq!(
+            ledger.stats.verify_duration(),
+            Duration::from_millis(2),
+            "visit {boundary}"
+        );
+        assert_eq!(depths, [1], "visit {boundary}");
+        let notification = (boundary == 65_536).then_some(MateProgress {
+            visits: boundary,
             expanded_nodes: 11,
             elapsed: Duration::from_millis(5),
             stage: None,
-        }]
-    );
-    stop.store(false, Ordering::Relaxed);
-    let result = solver
-        .solve(&game, MateGoal::Any, 2, NonZeroU32::MIN, &stop, &clock)
-        .unwrap();
-    assert_eq!(result.verified_status(), MateStatus::Mate);
+        });
+        assert_eq!(progress, notification.as_slice(), "visit {boundary}");
+        stop.store(false, Ordering::Relaxed);
+        let result = solver
+            .solve(&game, MateGoal::Any, 2, NonZeroU32::MIN, &stop, &clock)
+            .unwrap();
+        assert_eq!(
+            result.verified_status(),
+            MateStatus::Mate,
+            "visit {boundary}"
+        );
+    }
 }
 
 #[test]

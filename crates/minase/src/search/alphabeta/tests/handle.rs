@@ -249,6 +249,12 @@ fn immediate_stop_request_finishes_with_a_legal_best_move() {
             root_moves.contains(&finished.best_move),
             "threads={threads}"
         );
+        assert_eq!(
+            finished.pv.first(),
+            Some(&finished.best_move),
+            "threads={threads}"
+        );
+        assert_pv_is_legal(&initial, &finished.pv);
         assert!(
             matches!(
                 receive(handle.events(), Duration::from_secs(1)),
@@ -260,6 +266,36 @@ fn immediate_stop_request_finishes_with_a_legal_best_move() {
         let table = returned.transposition_table().unwrap();
         assert_eq!(table.generation(), 1, "threads={threads}");
     }
+}
+
+#[test]
+fn stop_requested_before_current_thread_search_returns_the_first_root_move_without_searching() {
+    use crate::search::{CurrentThreadSearchControl, HistoryTables, search_on_current_thread};
+
+    let snapshot = snapshot_for(&Position::initial());
+    let first_root_move = snapshot.root_moves()[0];
+    let control = CurrentThreadSearchControl::new(false);
+    control.request_stop();
+
+    let completion = search_on_current_thread(
+        test_network(),
+        &snapshot,
+        &depth_limits(1),
+        &mut small_tt(),
+        &mut HistoryTables::new(DEFAULT_THREADS),
+        &ManualClock::new(Duration::ZERO),
+        &control,
+        None,
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(completion.stop_reason, StopReason::ExternalStop);
+    assert_eq!(completion.result.nodes, 0);
+    assert_eq!(completion.result.depth, 0);
+    assert_eq!(completion.result.best_move, first_root_move);
+    assert_eq!(completion.lines.len(), 1);
+    assert_eq!(completion.lines[0].moves, [first_root_move]);
 }
 
 // 無期限ではProgressを送って探索を続け、外部停止要求で停止する。
@@ -423,30 +459,37 @@ fn join_returns_the_transposition_table_for_reuse() {
 // Dropが停止フラグを立て、探索スレッドの終了を待ってから戻る。
 #[test]
 fn dropping_search_handle_requests_stop_and_joins_the_thread() {
-    let worker_finished = Arc::new(AtomicBool::new(false));
-    let finished = Arc::clone(&worker_finished);
+    let deadline = Duration::from_secs(5);
     let (started_tx, started_rx) = mpsc::sync_channel(0);
+    let (stopped_tx, stopped_rx) = mpsc::sync_channel(0);
+    let (release_tx, release_rx) = mpsc::sync_channel(0);
+    let (finished_tx, finished_rx) = mpsc::channel();
     let handle = SearchHandle::spawn(
         Arc::new(ManualClock::new(Duration::ZERO)),
         false,
         move |_, _, stop, _| {
             let searcher = crate::search::Searcher::alpha_beta();
             started_tx.send(()).unwrap();
-            while !stop.load(AtomicOrdering::Acquire) {
-                thread::yield_now();
-            }
-            // joinしない場合に、所有側が先に終了の印を読める余地を作る。
-            // 回数は合否の条件ではない。joinする場合は回数によらず子の終了を待つ。
-            for _ in 0..10_000 {
-                thread::yield_now();
-            }
-            finished.store(true, AtomicOrdering::Release);
+            crate::test_util::wait_until(
+                deadline,
+                "dropping the handle did not request stop",
+                || stop.load(AtomicOrdering::Acquire),
+            );
+            stopped_tx.send(()).unwrap();
+            receive(&release_rx, deadline).unwrap();
+            finished_tx.send(()).unwrap();
             Ok(searcher)
         },
     );
-    receive(&started_rx, Duration::from_secs(5)).unwrap();
-    drop(handle);
-    assert!(worker_finished.load(AtomicOrdering::Acquire));
+    receive(&started_rx, deadline).unwrap();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            receive(&stopped_rx, deadline).unwrap();
+            release_tx.send(()).unwrap();
+        });
+        drop(handle);
+        assert_eq!(finished_rx.try_recv(), Ok(()));
+    });
 }
 
 // SearchHandleは調整役のパニック結果をjoinへ返し、Finishedを捏造しない。

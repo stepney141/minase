@@ -8,39 +8,6 @@ use crate::search::alphabeta::pruning::tests::futility_value;
 use crate::search::history_test_support::{history_samples, seed_histories};
 use crate::search::params;
 
-// 単一ワーカーが深さ1を完了したとき、採用評価値と返却手の最初の平均値を持ち越す。
-#[test]
-fn previous_search_records_the_adopted_main_worker_result() {
-    let mv = legal_moves(&bare_kings())[0];
-    let mut previous_search = PreviousSearch {
-        score_and_average: Some((123, 456)),
-        time_reduction: 777,
-        ponder_search_started: true,
-    };
-    let outcome = summarize_worker_outcomes(
-        &mut [worker_outcome(
-            0,
-            1,
-            7,
-            previous_lines(Some((mv, 55)), &[mv]),
-        )],
-        &mut previous_search,
-        7,
-        StopReason::DepthCompleted,
-        &ManualClock::new(Duration::ZERO),
-    );
-
-    assert_eq!(outcome.result.depth, 1);
-    assert_eq!(
-        previous_search,
-        PreviousSearch {
-            score_and_average: Some((55, 55)),
-            time_reduction: 1000,
-            ponder_search_started: true,
-        }
-    );
-}
-
 // 時間伸縮を使う探索は、完了反復で主ワーカーが最後に求めた短縮率を持ち越す。
 #[test]
 fn scaled_search_records_the_last_main_time_reduction() {
@@ -141,20 +108,6 @@ fn previous_search_is_cleared_when_every_worker_stops_at_depth_zero() {
     );
 }
 
-#[test]
-fn history_tables_clear_removes_previous_search_values_and_ponder_mark() {
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    assert_eq!(histories.previous_search.time_reduction, 850);
-    assert!(!histories.previous_search.ponder_search_started);
-    histories.previous_search.score_and_average = Some((123, 456));
-    histories.previous_search.time_reduction = 777;
-    histories.previous_search.ponder_search_started = true;
-    histories.clear();
-    assert_eq!(histories.previous_search.score_and_average, None);
-    assert_eq!(histories.previous_search.time_reduction, 850);
-    assert!(!histories.previous_search.ponder_search_started);
-}
-
 // 作り直した表には旧番兵が残らず、新品の初期値に初回の減衰がかかる。
 #[test]
 fn prepare_root_rebuilds_history_when_worker_count_changes() {
@@ -186,65 +139,63 @@ fn prepare_root_rebuilds_history_when_worker_count_changes() {
 }
 
 #[test]
-fn prepare_root_marks_ponder_after_rebuilding_history() {
+fn prepare_root_marks_ponder_with_and_without_rebuilding_history() {
     let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    prepare_root(&mut histories, worker_count(2), &depth_limits(1), true);
-    assert_eq!(histories.workers.len(), 2);
-    assert!(histories.previous_search.ponder_search_started);
-}
-
-#[test]
-fn prepare_root_marks_only_ponder_searches() {
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), false);
-    assert!(!histories.previous_search.ponder_search_started);
-    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), true);
-    assert!(histories.previous_search.ponder_search_started);
+    for (threads, ponder) in [
+        (DEFAULT_THREADS, false),
+        (DEFAULT_THREADS, true),
+        (worker_count(2), false),
+        (DEFAULT_THREADS, true),
+        (worker_count(2), true),
+    ] {
+        prepare_root(&mut histories, threads, &depth_limits(1), ponder);
+        assert_eq!(histories.workers.len(), threads.get());
+        assert_eq!(
+            histories.previous_search.ponder_search_started, ponder,
+            "threads={threads}, ponder={ponder}"
+        );
+    }
 }
 
 #[test]
 fn prepare_root_reuses_history_when_worker_count_is_unchanged() {
-    let threads = worker_count(2);
-    let mut histories = HistoryTables::new(threads);
-    let original = seed_histories(&mut histories);
-    prepare_root(&mut histories, threads, &depth_limits(1), false);
-    let after = history_samples(&histories);
-    assert_eq!(after.previous, original.previous);
-    assert_eq!(
-        after.continuation_correction,
-        original.continuation_correction
-    );
-}
-
-#[test]
-fn prepare_root_decays_every_worker_once() {
-    let threads = worker_count(2);
-    let mut histories = HistoryTables::new(threads);
-    let before = seed_histories(&mut histories);
-    prepare_root(&mut histories, threads, &depth_limits(1), false);
-    let after = history_samples(&histories);
-    for (value, original) in after.quiet.into_iter().zip(before.quiet) {
-        assert_truncated_ratio(
-            i64::from(value),
-            i64::from(original) * i64::from(params::history_decay()),
-            100,
+    for threads in [DEFAULT_THREADS, worker_count(2)] {
+        let mut histories = HistoryTables::new(threads);
+        let before = seed_histories(&mut histories);
+        prepare_root(&mut histories, threads, &depth_limits(1), false);
+        let after = history_samples(&histories);
+        assert_eq!(after.previous, before.previous, "threads={threads}");
+        assert_eq!(
+            after.continuation_correction, before.continuation_correction,
+            "threads={threads}"
         );
-    }
-    for (value, original) in after.capture.into_iter().zip(before.capture) {
-        assert_truncated_ratio(
-            i64::from(value),
-            i64::from(original) * i64::from(params::capture_history_decay()),
-            100,
+        assert_eq!(after.shared, before.shared, "threads={threads}");
+        assert_eq!(
+            (before.quiet.len(), before.capture.len()),
+            (threads.get(), threads.get())
         );
+        assert_eq!(
+            (after.quiet.len(), after.capture.len()),
+            (threads.get(), threads.get())
+        );
+        let check_decay = |value, original: i64, decay| {
+            assert_truncated_ratio(value, original * i64::from(decay), 100);
+        };
+        for (value, original) in after.quiet.into_iter().zip(before.quiet) {
+            check_decay(
+                i64::from(value),
+                i64::from(original),
+                params::history_decay(),
+            );
+        }
+        for (value, original) in after.capture.into_iter().zip(before.capture) {
+            check_decay(
+                i64::from(value),
+                i64::from(original),
+                params::capture_history_decay(),
+            );
+        }
     }
-}
-
-#[test]
-fn prepare_root_preserves_shared_history_sentinels() {
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    let before = seed_histories(&mut histories);
-    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), false);
-    assert_eq!(history_samples(&histories).shared, before.shared);
 }
 
 // 学習に使われない初期局面の空升→同じ空升を印とし、反復中の再減衰を検出する。
@@ -271,6 +222,10 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
     for threads in [DEFAULT_THREADS, worker_count(2)] {
         let mut histories = HistoryTables::new(threads);
         seed_histories(&mut histories);
+        // 小さい残存率でも2回のgo後まで丸めで消えにくくする。
+        for (worker, history) in histories.workers.iter_mut().enumerate() {
+            history[0][60][60] = 6000 + worker as i32 * 500;
+        }
         histories
             .pawn
             .store(0, pawn, home_rank_square, pawn_sentinel);
@@ -285,6 +240,10 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
                 .iter()
                 .map(|h| h.read(&board, mv))
                 .collect();
+            assert_eq!(
+                (before.len(), capture_before.len()),
+                (threads.get(), threads.get())
+            );
             let handle = start_search_with_clock(
                 crate::search::alphabeta::Engine {
                     settings: Settings::Native {
@@ -310,6 +269,11 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
             };
             table = engine.transposition_table.unwrap();
             histories = engine.histories.unwrap();
+            assert_eq!(
+                (histories.workers.len(), histories.capture.len()),
+                (threads.get(), threads.get()),
+                "threads={threads}, search_id={search_id}"
+            );
             assert_eq!(
                 histories.pawn.read(0, pawn, home_rank_square),
                 i32::from(pawn_sentinel),
@@ -740,13 +704,19 @@ fn quiet_history_excludes_pruned_quiets_on_promotion_cutoff() {
 fn searched_move_boundary_requires_no_alpha_improvement() {
     use super::super::negamax::{SEARCHED_LIST_CAPACITY, should_record_searched_move};
 
-    assert!(should_record_searched_move(SEARCHED_LIST_CAPACITY, 10, 10));
-    assert!(!should_record_searched_move(
-        SEARCHED_LIST_CAPACITY + 1,
-        10,
-        10
-    ));
-    assert!(!should_record_searched_move(SEARCHED_LIST_CAPACITY, 11, 10));
+    for (count, score, expected) in [
+        (SEARCHED_LIST_CAPACITY, 10, true),
+        (SEARCHED_LIST_CAPACITY + 1, 10, false),
+        (SEARCHED_LIST_CAPACITY, 11, false),
+        (SEARCHED_LIST_CAPACITY - 1, 9, true),
+        (SEARCHED_LIST_CAPACITY - 1, 11, false),
+    ] {
+        assert_eq!(
+            should_record_searched_move(count, score, 10),
+            expected,
+            "count={count}, score={score}, alpha=10"
+        );
+    }
 }
 
 #[test]
@@ -759,10 +729,13 @@ fn quiet_history_gravity_saturates_at_both_limits() {
             assert!((-limit..=limit).contains(&updated));
         }
     }
-    for (bonus, expected) in [(limit + 1, limit), (-(limit + 1), -limit)] {
-        assert_eq!(
-            super::super::history::history_gravity(0, bonus, limit),
-            expected
-        );
+    for old in [-limit, -10, 0, 10, limit] {
+        for (bonus, expected) in [(limit + 1, limit), (-(limit + 1), -limit)] {
+            assert_eq!(
+                super::super::history::history_gravity(old, bonus, limit),
+                expected,
+                "old={old}, bonus={bonus}",
+            );
+        }
     }
 }

@@ -3,22 +3,34 @@
 use super::super::negamax::{ChildSearch, child_cut_node};
 use super::*;
 use crate::search::REPETITION_BAND_START;
+use std::cmp::Ordering;
 
 // F0の受け渡し表を期待値とし、親の値に依存する行は真と偽の両方を検査する。
 #[test]
 fn child_cut_node_follows_the_search_kind_and_parent() {
-    for (child, parent, expected) in [
+    for (case, (child, parent, expected)) in [
         (ChildSearch::NullMove, false, false),
         (ChildSearch::NullMove, true, false),
         (ChildSearch::First { pv_node: true }, false, false),
         (ChildSearch::First { pv_node: false }, false, true),
         (ChildSearch::First { pv_node: false }, true, false),
+        (ChildSearch::Later { depth: 1 }, false, true),
+        (ChildSearch::Later { depth: 1 }, true, false),
+        (ChildSearch::Later { depth: 8 }, false, true),
+        (ChildSearch::Later { depth: 8 }, true, true),
         (ChildSearch::ZeroWindowResearch, false, true),
         (ChildSearch::ZeroWindowResearch, true, false),
         (ChildSearch::FullWindowResearch, false, false),
         (ChildSearch::FullWindowResearch, true, false),
-    ] {
-        assert_eq!(child_cut_node(child, parent), expected, "parent={parent}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            child_cut_node(child, parent),
+            expected,
+            "case={case}, parent={parent}"
+        );
     }
 }
 
@@ -182,38 +194,30 @@ fn assert_negamax_static_eval_on_a_tt_hit(assert_stats: impl FnOnce(&Searcher<'_
     });
 }
 
-// 深さ不足の記録でも記録手があれば、内部反復減深を行わず要求深さ3を保つ。
-// 判断の理由は docs/adr/reduce-depth-by-one-without-tt-move-except-at-all-nodes-and-on-the-previous-pv.md にある。
-#[test]
-fn iir_preserves_depth_when_tt_has_a_move() {
-    let position = bare_kings();
-    let key = search_key(&position);
-    let table = small_tt();
-    let mv = legal_moves(&position)[0];
-    table.store(key, 1, 28_000, None, Bound::Exact, Some(mv), 0, false);
-
-    let (score, nodes) = run_negamax(&position, 3, -INFINITY, INFINITY, 0, &table);
-    assert_ne!(score, 28_000);
-    assert!(nodes > 1);
-    assert_eq!(table.probe(key, 0).unwrap().value.unwrap().depth, 3);
-}
-
-// stand-patに相当する記録手なしのエントリも内部反復減深の対象となる。
+// 深さ不足の記録自体では打ち切らず、記録手のない場合だけ内部反復減深を行う。
 #[test]
 fn iir_reduces_depth_when_tt_entry_has_no_move() {
     let position = bare_kings();
     let key = search_key(&position);
-    let requested_depth = 4;
     let mv = legal_moves(&position)[0];
-    for tt_move in [None, Some(mv)] {
+    for (requested_depth, tt_depth, tt_move, expected) in [
+        (4, 0, None, std::cmp::Ordering::Less),
+        (4, 0, Some(mv), std::cmp::Ordering::Equal),
+        (3, 1, Some(mv), std::cmp::Ordering::Equal),
+    ] {
         let table = small_tt();
-        table.store(key, 0, 28_000, None, Bound::Exact, tt_move, 0, false);
+        table.store(key, tt_depth, 28_000, None, Bound::Exact, tt_move, 0, false);
         let (score, nodes) =
             run_negamax(&position, requested_depth, -INFINITY, INFINITY, 0, &table);
-        assert_ne!(score, 28_000);
-        assert!(nodes > 1);
+        let case = (requested_depth, tt_depth, tt_move);
+        assert_ne!(score, 28_000, "{case:?}");
+        assert!(nodes > 1, "{case:?}: nodes={nodes}");
         let depth = u32::from(table.probe(key, 0).unwrap().value.unwrap().depth);
-        assert_eq!(depth < requested_depth, tt_move.is_none());
+        assert_eq!(
+            depth.cmp(&requested_depth),
+            expected,
+            "{case:?}: saved depth={depth}"
+        );
     }
 }
 
@@ -853,11 +857,44 @@ fn extended_search_stops_at_max_ply() {
     });
 }
 
-/// F4の数値例で初回の値を固定し、零窓と全窓の再探索が調整後の深さを使うことを確かめる。
+/// LMRの初回値がβ以上でも零窓で読み直し、窓内なら調整後の深さで確定する。
 #[test]
 fn lmr_search_move_researches_at_adjusted_depth() {
-    let parent_depth = 8;
-    let reduced_depth = 6;
+    assert_lmr_research(
+        6,
+        500,
+        100,
+        DRAW_SCORE,
+        Ordering::Greater,
+        Ordering::Greater,
+    );
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn lmr_search_move_skips_shallower_research_at_the_initial_depth() {
+    // 浅くする余裕値は0にも調整できるため、非ゼロに固定する。
+    if !super::pruning::isolated_tuning_test(
+        module_path!(),
+        stringify!(lmr_search_move_skips_shallower_research_at_the_initial_depth),
+        &[("LmrDeeperMargin", 50), ("LmrShallowerMargin", 20)],
+    ) {
+        return;
+    }
+    assert_lmr_research(6, 1, 100, DRAW_SCORE, Ordering::Greater, Ordering::Less);
+    // 調整後が初回と同じ深さなら、窓外の初回値をそのまま返す。
+    assert_lmr_research(7, 1, 1, 1, Ordering::Equal, Ordering::Less);
+}
+
+fn assert_lmr_research(
+    reduced_depth: u32,
+    value: i32,
+    beta: i32,
+    expected_score: i32,
+    from_first: Ordering,
+    from_normal: Ordering,
+) {
+    let parent_depth = 9;
     let board = bare_kings();
     let mv = legal_moves(&board)[0];
     let mut child = board.clone();
@@ -867,40 +904,50 @@ fn lmr_search_move_researches_at_adjusted_depth() {
     history.truncate(history.len() - 2);
     history.extend([search_key(&board); 2]);
     // 初回のTT値と、応手が反復で引き分けになる再探索の値を区別する。
-    for value in [900, 1_000] {
-        with_root_searcher(&board, &history, |searcher| {
-            searcher.tt.store(
-                search_key(&child),
-                reduced_depth,
-                -value,
-                None,
-                Bound::Exact,
-                Some(reply),
-                1,
+    let alpha = -1;
+    with_root_searcher(&board, &history, |searcher| {
+        searcher.tt.store(
+            search_key(&child),
+            reduced_depth,
+            -value,
+            None,
+            Bound::Exact,
+            Some(reply),
+            1,
+            false,
+        );
+        let score = searcher
+            .search_move(
+                &mut board.clone(),
+                mv,
+                parent_depth,
+                alpha,
+                beta,
+                0,
                 false,
-            );
-            let score = searcher
-                .search_move(
-                    &mut board.clone(),
-                    mv,
-                    parent_depth,
-                    -1,
-                    INFINITY,
-                    0,
-                    false,
-                    reduced_depth,
-                    Some(50),
-                    false,
-                )
-                .unwrap();
-            let hit = searcher.tt.probe(search_key(&child), 1).unwrap();
-            let saved = hit.value.unwrap();
-            assert!(u32::from(saved.depth) > reduced_depth);
-            assert_eq!(score, DRAW_SCORE);
-            assert_eq!(saved.bound, Bound::Exact);
-            assert_eq!(saved.score, -score);
-        });
-    }
+                reduced_depth,
+                Some(alpha),
+                false,
+            )
+            .unwrap();
+        assert_eq!(score, expected_score, "initial score={value}, beta={beta}");
+        let hit = searcher.tt.probe(search_key(&child), 1).unwrap();
+        let saved = hit.value.unwrap();
+        let saved_depth = u32::from(saved.depth);
+        let normal_depth = parent_depth - 1;
+        assert_eq!(
+            saved_depth.cmp(&reduced_depth),
+            from_first,
+            "initial score={value}, saved depth={saved_depth}, initial depth={reduced_depth}"
+        );
+        assert_eq!(
+            saved_depth.cmp(&normal_depth),
+            from_normal,
+            "initial score={value}, saved depth={saved_depth}, normal depth={normal_depth}"
+        );
+        assert_eq!(saved.bound, Bound::Exact);
+        assert_eq!(saved.score, -score);
+    });
 }
 
 // F5のIIR条件を、探索後に保存される深さで確かめる。
@@ -934,7 +981,17 @@ fn iir_respects_node_type_and_follow_pv() {
                 .unwrap()
                 .value
                 .unwrap();
-            assert_eq!(u32::from(saved.depth) < requested_depth, reduced);
+            let expected = if reduced {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            let depth = u32::from(saved.depth);
+            assert_eq!(
+                depth.cmp(&requested_depth),
+                expected,
+                "window=({alpha}, {beta}), cut_node={cut_node}, follow_pv={follow_pv}, saved depth={depth}"
+            );
         });
     }
 }

@@ -578,10 +578,8 @@ pub(super) fn late_move_pruning_searches_exactly_the_first_counted_quiets_up_to_
     });
 }
 
-/// 読み切ったノードの手数には、手選択器の内部で省いた末尾も含める。
-#[test]
-fn late_move_skipping_preserves_final_move_count() {
-    let with_promotions = position(
+fn quiet_board_with_promotions() -> Position {
+    position(
         Color::Black,
         &[
             (sq(11, 0), Color::Black, PieceKind::King),
@@ -589,8 +587,13 @@ fn late_move_skipping_preserves_final_move_count() {
             (sq(3, 2), Color::Black, PieceKind::GoldGeneral),
             (sq(5, 7), Color::Black, PieceKind::Rook),
         ],
-    );
-    for board in [quiet_board(), with_promotions] {
+    )
+}
+
+/// 読み切ったノードの手数には、手選択器の内部で省いた末尾も含める。
+#[test]
+fn late_move_skipping_preserves_final_move_count() {
+    for board in [quiet_board(), quiet_board_with_promotions()] {
         let expected = legal_moves(&board).len();
         with_root_searcher(&board, &[], |searcher| {
             searcher.seek_mate = true;
@@ -606,4 +609,117 @@ fn late_move_skipping_preserves_final_move_count() {
             assert_eq!(searcher.move_counts[0], expected);
         });
     }
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn late_move_skipping_preserves_ordinals_with_a_small_limit() {
+    if !super::pruning::isolated_tuning_test(
+        module_path!(),
+        stringify!(late_move_skipping_preserves_ordinals_with_a_small_limit),
+        &[
+            ("LmpBase", 100),
+            ("LmpSlope", 0),
+            ("LmpNonImproving", 100),
+            ("OrderingCheckBonus", 0),
+            ("OrderingThreatWeight", 0),
+        ],
+    ) {
+        return;
+    }
+
+    let prioritize_unpromotable_pieces = |searcher: &mut Searcher<'_>| {
+        searcher.history[Color::Black.index()][sq(5, 7).dense_index()].fill(-1000);
+    };
+    let alpha = DRAW_SCORE + 1;
+    let beta = alpha + 1;
+    with_high_futility_margin(|| {
+        for (board, has_promotions) in [
+            (quiet_board(), false),
+            (quiet_board_with_promotions(), true),
+        ] {
+            let moves = legal_moves(&board);
+            let history = repeated_root_children(&board, &moves);
+            with_root_searcher(&board, &history, |searcher| {
+                prioritize_unpromotable_pieces(searcher);
+                assert!(
+                    searcher
+                        .tt
+                        .store_static_eval(search_key(&board), DRAW_SCORE, true)
+                );
+                assert_eq!(
+                    searcher.negamax(&mut board.clone(), 1, alpha, beta, 0, false),
+                    Some(DRAW_SCORE),
+                    "promotions={has_promotions}: the node must finish without a cutoff",
+                );
+                assert!(
+                    searcher.nodes < moves.len() as u64,
+                    "promotions={has_promotions}: no quiet was skipped",
+                );
+                assert_eq!(
+                    searcher.move_counts[0],
+                    moves.len(),
+                    "promotions={has_promotions}"
+                );
+            });
+        }
+
+        let board = quiet_board_with_promotions();
+        let mut ordered = Vec::new();
+        with_root_searcher(&board, &[], |searcher| {
+            prioritize_unpromotable_pieces(searcher);
+            let mut picker = MovePicker::new(None, [None; KILLER_COUNT]);
+            let tt_capture = std::cell::OnceCell::new();
+            while let Some((mv, capture)) = picker.next(
+                &board,
+                searcher.evaluation,
+                &searcher.generator,
+                searcher_move_picker_context(searcher, 0),
+                &tt_capture,
+            ) {
+                ordered.push((mv, capture));
+            }
+        });
+        assert_eq!(ordered.len(), legal_moves(&board).len());
+        assert_eq!(ordered.iter().find(|(_, capture)| *capture), None);
+        let (ordinal, target) = ordered
+            .iter()
+            .map(|&(mv, _)| mv)
+            .enumerate()
+            .find(|&(_, mv)| mv.promote)
+            .expect("the fixture must offer a promotion");
+        // 最初の成り手までに、上限の1手と枝刈りが始まる手に加え、選択器が省く手がある。
+        assert!(ordinal >= 3, "first promotion index={ordinal}");
+        let other_moves: Vec<_> = ordered
+            .iter()
+            .map(|&(mv, _)| mv)
+            .filter(|&mv| mv != target)
+            .collect();
+        let history = repeated_root_children(&board, &other_moves);
+        let mut child = board.clone();
+        child.make_move_unchecked(target, engine_rules());
+        with_root_searcher(&board, &history, |searcher| {
+            prioritize_unpromotable_pieces(searcher);
+            assert!(
+                searcher
+                    .tt
+                    .store_static_eval(search_key(&board), DRAW_SCORE, true)
+            );
+            searcher.tt.store(
+                search_key(&child),
+                0,
+                -beta,
+                None,
+                Bound::Exact,
+                None,
+                1,
+                false,
+            );
+            assert_eq!(
+                searcher.negamax(&mut board.clone(), 1, alpha, beta, 0, false),
+                Some(beta),
+            );
+            assert_eq!(searcher.move_counts[0], ordinal + 1);
+        });
+    });
 }

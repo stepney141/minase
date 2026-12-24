@@ -80,6 +80,8 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
     let mut small = MateSolver::new(1).unwrap();
     let mut large = MateSolver::new(2).unwrap();
     let mut tiny = MateSolver::with_entry_count(16).unwrap();
+    let mut tiny_confirmed = 0;
+    let mut tiny_store_failures = 0;
     for fixture in FIXTURES {
         let game = fixture.root();
         let evidence = match reference(&game, depth.get()) {
@@ -100,11 +102,11 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
             "{}",
             fixture.source
         );
-        for (result, allow_unknown) in [
-            (reused, false),
-            (run(&mut large), false),
-            (run(&mut tiny), true),
-        ] {
+        let crowded = run(&mut tiny);
+        tiny_confirmed += usize::from(crowded.verified_status() != MateStatus::Unknown);
+        tiny_store_failures += crowded.stats().store_failures();
+        for (result, allow_unknown) in [(reused, false), (run(&mut large), false), (crowded, true)]
+        {
             let actual = result.verified_status();
             assert_eq!(
                 result.stats().contradictions(),
@@ -112,19 +114,50 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
                 "{}: {result:?}",
                 fixture.source
             );
-            if allow_unknown && actual == MateStatus::Unknown {
-                continue;
-            }
-            assert_eq!(actual, evidence, "{}: {result:?}", fixture.source);
-            if actual == MateStatus::Mate {
+            let allowed_unknown = allow_unknown && actual == MateStatus::Unknown;
+            let expected = if allowed_unknown {
+                MateStatus::Unknown
+            } else {
+                evidence
+            };
+            assert_eq!(actual, expected, "{}: {result:?}", fixture.source);
+            assert_eq!(
+                allowed_unknown.then(|| (
+                    result.reason().is_some(),
+                    result.upper_bound(),
+                    result.moves().is_empty()
+                )),
+                allowed_unknown.then_some((true, None, true)),
+                "{}: {result:?}",
+                fixture.source
+            );
+            let winner = if actual == MateStatus::Mate {
                 let mut replay = game.clone();
-                for &mv in result.moves() {
-                    replay.play(mv).unwrap();
-                }
-                assert!(
-                    matches!(replay.result(), Some(GameResult::Win { winner, .. }) if winner == game.position().side_to_move())
-                );
-            }
+                result
+                    .moves()
+                    .iter()
+                    .try_for_each(|&mv| replay.play(mv).map(|_| ()))
+                    .map(|()| match replay.result() {
+                        Some(GameResult::Win { winner, .. }) => Some(winner),
+                        _ => None,
+                    })
+            } else {
+                Ok(None)
+            };
+            assert_eq!(
+                winner,
+                Ok((actual == MateStatus::Mate).then_some(game.position().side_to_move())),
+                "{}: {result:?}",
+                fixture.source
+            );
         }
     }
+    assert!(
+        tiny_confirmed > 0,
+        "the small table must yield a verdict to compare"
+    );
+    assert!(
+        tiny_store_failures > 0,
+        "the small table must encounter at least one store failure"
+    );
 }

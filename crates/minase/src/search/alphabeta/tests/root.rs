@@ -102,6 +102,31 @@ fn subsequent_root_move_stats_accumulate_effort_without_overflow() {
 }
 
 #[test]
+fn subsequent_root_move_averages_blend_old_and_new_scores() {
+    let mut stats = RootMoveStats {
+        effort: 100,
+        averages: Some((0, 0)),
+    };
+    stats.update(100, 1_000);
+    let (average, signed_square) = stats.averages.unwrap();
+    assert!((1..1_000).contains(&average), "0 < {average} < 1000");
+    assert!(
+        (1..1_000_000).contains(&signed_square),
+        "0 < {signed_square} < 1000000"
+    );
+}
+
+#[test]
+fn subsequent_root_move_averages_round_negative_fractions_down() {
+    let mut stats = RootMoveStats {
+        effort: 0,
+        averages: Some((0, 0)),
+    };
+    stats.update(1, -1);
+    assert_eq!(stats.averages, Some((-1, -1)));
+}
+
+#[test]
 fn best_move_change_count_excludes_the_first_and_non_improving_root_moves() {
     assert_eq!(counted_root_improvements(&[20], 0, 100), 0);
     assert_eq!(counted_root_improvements(&[20, 10], 0, 100), 0);
@@ -173,10 +198,12 @@ fn iteration_sets_seek_mate_from_previous_score_before_window_research() {
     let moves = legal_moves(&position);
     with_root_searcher(&position, &[], |searcher| {
         assert!(!searcher.seek_mate);
+        // 欠測でも通常の確定値でも、それまで立っていた印を解除する。
         for (previous_score, average, expected) in [
             (Some(MATE - 1), 0, true),
-            (Some(DRAW_SCORE), MATE - 1, false),
             (None, MATE - 1, false),
+            (Some(MATE - 1), 0, true),
+            (Some(DRAW_SCORE), MATE - 1, false),
         ] {
             set_root_move_averages(searcher, moves[0], Some((average, 0)));
             let previous = previous_score.map(|score| (moves[0], score));
@@ -865,7 +892,7 @@ fn iteration_applies_decayed_recovery_to_the_first_window_depth() {
     let position = quiet_midgame();
     let moves = legal_moves(&position);
     let history = repeated_root_children(&position, &moves);
-    let searched_depth = |recovery| {
+    let observe_window = |recovery| {
         let mut stored = None;
         with_root_searcher(&position, &history, |searcher| {
             searcher.fail_high_recovery = recovery;
@@ -881,11 +908,23 @@ fn iteration_applies_decayed_recovery_to_the_first_window_depth() {
                 .value
                 .unwrap();
             assert_eq!(value.bound, Bound::Exact);
-            stored = Some(value.depth);
+            stored = Some((u32::from(value.depth), searcher.fail_high_recovery));
         });
         stored.unwrap()
     };
-    assert!(searched_depth(10) < searched_depth(0));
+    let initial_recovery = 10;
+    let (base_depth, zero_recovery) = observe_window(0);
+    let (window_depth, decayed_recovery) = observe_window(initial_recovery);
+    assert_eq!(zero_recovery, 0);
+    assert!(
+        (1..initial_recovery).contains(&decayed_recovery),
+        "initial recovery={initial_recovery}, decayed recovery={decayed_recovery}"
+    );
+    assert_eq!(
+        base_depth.checked_sub(window_depth),
+        Some(decayed_recovery),
+        "base depth={base_depth}, window depth={window_depth}"
+    );
 }
 
 #[test]

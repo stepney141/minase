@@ -8,12 +8,12 @@ use crate::search::alphabeta::pruning::tests::{
 };
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::{
-    correction::{CorrectionTableKind, correction_update_bonus},
+    correction::CorrectionTableKind,
     pruning::{
-        capture_futility_value, continuation_history_prunes, late_move_limit, lmr_base,
-        quiet_see_margin, razoring_margin, reverse_futility_margin, see_margin,
+        capture_futility_value, late_move_limit, lmr_base, quiet_see_margin, razoring_margin,
+        reverse_futility_margin, see_margin,
     },
-    root::{grow_aspiration_delta, initial_aspiration_delta},
+    root::{RootMoveStats, grow_aspiration_delta},
 };
 #[cfg(feature = "tuning")]
 use crate::search::params;
@@ -73,9 +73,9 @@ fn tuning_parameters_in_isolated_process() {
                 String::from_utf8_lossy(&output.stderr)
             );
             let stdout = String::from_utf8(output.stdout).unwrap();
+            let marker = format!("[minase tuning scenario completed] {scenario}");
             assert!(
-                stdout.lines().any(|line| line
-                    .starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")),
+                stdout.lines().any(|line| line == marker),
                 "{scenario}: {stdout}"
             );
             if matches!(scenario, "lmr table" | "lmr table with unit divisor") {
@@ -99,6 +99,12 @@ fn tuning_parameters_in_isolated_process() {
         return;
     }
     let scenario = scenario.unwrap();
+    run_tuning_scenario(&scenario);
+    println!("\n[minase tuning scenario completed] {scenario}");
+}
+
+#[cfg(feature = "tuning")]
+fn run_tuning_scenario(scenario: &str) {
     // 各Tuneオプションの効果を独立に比較するための固定入力。
     let fixture = [
         ("LmrDivisor", 147),
@@ -274,7 +280,7 @@ fn tuning_parameters_in_isolated_process() {
         return;
     }
 
-    if let Some(limit) = match scenario.as_str() {
+    if let Some(limit) = match scenario {
         "r2 lmp zero limit" => Some(0),
         "r2 lmp small limit" => Some(3),
         "r2 lmp large limit" => Some(20),
@@ -286,7 +292,7 @@ fn tuning_parameters_in_isolated_process() {
         return;
     }
 
-    match scenario.as_str() {
+    match scenario {
         "quiet SEE recheck" => {
             params::set("QuietSeeMargin", 100).unwrap();
             super::pruning::quiet_check_rechecks_see_when_the_second_threshold_is_higher();
@@ -385,10 +391,7 @@ fn tuning_parameters_in_isolated_process() {
         _ => {}
     }
 
-    if matches!(
-        scenario.as_str(),
-        "lmr table" | "lmr table with unit divisor"
-    ) {
+    if matches!(scenario, "lmr table" | "lmr table with unit divisor") {
         // 各ケースを新しいプロセスで初期化し、既定値やOnceLockの状態に依存しない。
         let divisor = if scenario == "lmr table" { 147 } else { 100 };
         params::set("LmrDivisor", divisor).unwrap();
@@ -483,33 +486,19 @@ fn tuning_parameters_in_isolated_process() {
         );
         quiet_precedes(step(sq(6, 4), sq(5, 4)), step(sq(6, 4), sq(7, 4)), &board)
     }
-    fn normal_correction_bonus() -> i64 {
-        i64::from(
-            correction_update_bonus(
-                50,
-                3,
-                Bound::Exact,
-                false,
-                params::correction_bonus(),
-                params::correction_fail_low_bonus(),
-                100,
-            )
-            .unwrap(),
-        )
-    }
-    fn fail_low_correction_bonus() -> i64 {
-        i64::from(
-            correction_update_bonus(
-                -50,
-                3,
-                Bound::Upper,
-                false,
-                params::correction_bonus(),
-                params::correction_fail_low_bonus(),
-                100,
-            )
-            .unwrap(),
-        )
+    fn correction_after_search(bound: Bound, score: i32) -> i64 {
+        let board = bare_kings();
+        let mut learned = 0;
+        with_root_searcher(&board, &[], |searcher| {
+            store_position_correction(searcher, &board, 0);
+            searcher.update_correction(&board, 3, 0, score, bound, false, 0, None);
+            learned = searcher.correction.read(
+                board.side_to_move(),
+                material_key(&board),
+                CorrectionTableKind::Material,
+            );
+        });
+        i64::from(learned)
     }
     fn capture_history_adjustment() -> i64 {
         let board = staged_picker_fixture();
@@ -533,29 +522,115 @@ fn tuning_parameters_in_isolated_process() {
         result
     }
     fn history_decay() -> i64 {
-        let snapshot = snapshot_for(&Position::initial());
         let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
         histories.workers[0][0][60][60] = 100;
-        run_search_team(
-            test_network().into(),
-            &snapshot.position,
-            snapshot.rules(),
-            snapshot.repetition(),
-            DRAW_SCORE,
-            &snapshot.root_moves,
-            NonZeroUsize::MIN,
-            &snapshot.history_keys,
-            &depth_limits(1),
-            &AtomicBool::new(true),
-            DEFAULT_THREADS,
-            &small_tt(),
-            &mut histories,
-            None,
-            &ManualClock::new(Duration::ZERO),
-            &AtomicU64::new(0),
-            false,
-        );
+        prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), false);
         i64::from(histories.workers[0][0][60][60])
+    }
+    fn tt_cutoff_history() -> i64 {
+        let board = bare_kings();
+        let mv = legal_moves(&board)[0];
+        let mut learned = 0;
+        with_root_searcher(&board, &[], |searcher| {
+            searcher.tt.store(
+                search_key(&board),
+                4,
+                100,
+                None,
+                Bound::Lower,
+                Some(mv),
+                0,
+                false,
+            );
+            assert_eq!(
+                searcher.negamax(&mut board.clone(), 3, 99, 100, 0, true),
+                Some(100)
+            );
+            learned = searcher.history[board.side_to_move().index()][mv.from.dense_index()]
+                [mv.to.dense_index()];
+        });
+        i64::from(learned)
+    }
+    fn previous_quiet_history(update: impl FnOnce(&mut Searcher<'_>)) -> i64 {
+        let board = bare_kings();
+        let mv = step(sq(3, 3), sq(3, 4));
+        let mut learned = 0;
+        with_root_searcher(&board, &[], |searcher| {
+            set_test_path_ply(searcher, 1);
+            searcher.path_moves[0].record = Some(MoveRecord {
+                mv,
+                piece: PieceCode::new(Color::White, PieceKind::CopperGeneral).unwrap(),
+                captured: None,
+            });
+            searcher.static_evals[0] = -crate::eval::piece_values::pawn_value();
+            searcher.move_counts[0] = 10;
+            update(searcher);
+            learned =
+                searcher.history[Color::White.index()][mv.from.dense_index()][mv.to.dense_index()];
+        });
+        i64::from(learned)
+    }
+    fn continuation_pruning_nodes() -> i64 {
+        let board = bare_kings();
+        let moves = legal_moves(&board);
+        let target = moves[1];
+        let history = repeated_root_children(&board, &moves);
+        let mut searched = 0;
+        with_root_searcher(&board, &history, |searcher| {
+            // 静的評価をαより高く置いてfutilityを除き、ttPvでreverse futilityも除く。
+            let static_eval = 10 * crate::eval::piece_values::pawn_value();
+            assert!(
+                searcher
+                    .tt
+                    .store_static_eval(search_key(&board), static_eval, true)
+            );
+            searcher.pawn_history.store(
+                searcher.pawn_keys[0],
+                board.piece_at(target.from).unwrap(),
+                target.to,
+                -5000,
+            );
+            assert_eq!(
+                searcher.negamax(
+                    &mut board.clone(),
+                    1,
+                    DRAW_SCORE + 1,
+                    DRAW_SCORE + 2,
+                    0,
+                    false
+                ),
+                Some(DRAW_SCORE)
+            );
+            searched = searcher.nodes;
+        });
+        searched as i64
+    }
+    fn aspiration_nodes(center_offset: i32, signed_square_average: i64) -> i64 {
+        let board = bare_kings();
+        let mv = legal_moves(&board)[0];
+        let history = repeated_root_children(&board, &[mv]);
+        let mut searched = 0;
+        with_root_searcher(&board, &history, |searcher| {
+            searcher.root_move_stats.push((
+                mv,
+                RootMoveStats {
+                    effort: 0,
+                    averages: Some((DRAW_SCORE + center_offset, signed_square_average)),
+                },
+            ));
+            let lines = searcher
+                .search_iteration(
+                    &board,
+                    &[mv],
+                    2,
+                    &previous_lines(Some((mv, DRAW_SCORE)), &[mv]),
+                    1,
+                )
+                .unwrap();
+            assert_eq!(lines[0].score, DRAW_SCORE);
+            searched = searcher.nodes;
+        });
+        searched as i64
     }
     fn qsearch_limit() -> i64 {
         let board = position(
@@ -570,12 +645,37 @@ fn tuning_parameters_in_isolated_process() {
         );
         run_quiesce(&board, -INFINITY, INFINITY, MAX_PLY - 1, &small_tt()).1 as i64
     }
+    fn qsearch_capture_nodes(board: &Position, alpha: i32) -> i64 {
+        let table = small_tt();
+        assert!(table.store_static_eval(search_key(board), 0, false));
+        run_quiesce(board, alpha, INFINITY, MAX_PLY - 1, &table).1 as i64
+    }
     fn delta() -> i64 {
-        let mut result = 0;
-        with_root_searcher(&Position::initial(), &[], |searcher| {
-            result = i64::from(searcher.delta_margin);
-        });
-        result
+        let board = position(
+            Color::Black,
+            &[
+                (sq(0, 0), Color::Black, PieceKind::King),
+                (sq(11, 11), Color::White, PieceKind::King),
+                (sq(5, 2), Color::Black, PieceKind::Rook),
+                (sq(5, 4), Color::White, PieceKind::Pawn),
+            ],
+        );
+        // 余裕が歩兵5枚分なら取る駒と合わせてαを超え、3枚分では超えない。
+        qsearch_capture_nodes(&board, 5 * crate::eval::piece_values::pawn_value())
+    }
+    fn see_floor() -> i64 {
+        let board = position(
+            Color::Black,
+            &[
+                (sq(0, 0), Color::Black, PieceKind::King),
+                (sq(11, 11), Color::White, PieceKind::King),
+                (sq(5, 4), Color::Black, PieceKind::CopperGeneral),
+                (sq(5, 5), Color::White, PieceKind::Pawn),
+                (sq(5, 6), Color::White, PieceKind::Pawn),
+            ],
+        );
+        // 銅将で歩兵を取る手は、後ろの歩兵で取り返される。SEEの下限だけをまたぐ。
+        qsearch_capture_nodes(&board, -INFINITY)
     }
     fn prediction() -> i64 {
         i64::from(iteration_prediction_fits(
@@ -590,11 +690,54 @@ fn tuning_parameters_in_isolated_process() {
         ))
     }
     fn stability() -> i64 {
-        let best = legal_moves(&Position::initial())[0];
-        i64::from(stable_signal(
-            &[best; 4],
-            params::stable_iterations() as usize,
-        ))
+        let board = bare_kings();
+        let roots = [legal_moves(&board)[0]];
+        let history = repeated_root_children(&board, &roots);
+        let clock = ManualClock::new(Duration::ZERO);
+        let budget = TimeBudget {
+            deadline: false,
+            soft: Duration::from_millis(100),
+            hard: Duration::from_millis(400),
+        };
+        let stop = AtomicBool::new(false);
+        let hit_ns = AtomicU64::new(0);
+        let shared = SharedSearch {
+            hard_limit: Some(HardLimit {
+                duration: budget.hard,
+                hit_ns: &hit_ns,
+            }),
+            ..idle_shared_search(&stop, &clock)
+        };
+        let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
+        let outcome = run_main_worker(
+            test_network().into(),
+            &board,
+            engine_rules(),
+            SearchRepetition::R1 {
+                consecutive_attacking_moves: [0; 2],
+            },
+            DRAW_SCORE,
+            &roots,
+            1,
+            &RepetitionHistory::new(&history),
+            9,
+            Some(budget),
+            None,
+            &shared,
+            &small_tt(),
+            &mut histories.workers[0],
+            &mut histories.capture[0],
+            &histories.correction,
+            &mut histories.continuation_correction[0],
+            &histories.continuation,
+            &histories.pawn,
+            Some(&mut |_| clock.set(Duration::from_millis(75))),
+            None,
+            false,
+            false,
+        );
+        assert_eq!(shared.reason(), StopReason::SoftLimit);
+        i64::from(outcome.result.depth)
     }
     fn falling_eval() -> i64 {
         i64::from(falling_eval_factor(
@@ -820,13 +963,7 @@ fn tuning_parameters_in_isolated_process() {
         ("LmrShallowerMargin", 0, || {
             i64::from(super::super::pruning::lmr_research_depth(7, 4, 52, 50, 100))
         }),
-        ("ContinuationPruning", 12_000, || {
-            i64::from(continuation_history_prunes(
-                -10_000,
-                1,
-                params::continuation_pruning(),
-            ))
-        }),
+        ("ContinuationPruning", 12_000, continuation_pruning_nodes),
         ("FutilityBase", 100, || {
             i64::from(futility_value(100, 0, 50, 2))
         }),
@@ -878,23 +1015,9 @@ fn tuning_parameters_in_isolated_process() {
         ("CaptureFutilityHistory", 100, || {
             i64::from(capture_futility_value(208, 0, 0, 100, 1024))
         }),
-        ("AspirationDelta", 100, || {
-            i64::from(initial_aspiration_delta(
-                101,
-                params::aspiration_delta(),
-                params::aspiration_score_width(),
-                0,
-                0,
-            ))
-        }),
+        ("AspirationDelta", 100, || aspiration_nodes(80, 0)),
         ("AspirationScoreWidth", 400, || {
-            i64::from(initial_aspiration_delta(
-                100,
-                params::aspiration_delta(),
-                params::aspiration_score_width(),
-                1_000_000,
-                0,
-            ))
+            aspiration_nodes(350, 1_000_000)
         }),
         ("AspirationGrowth", 300, || {
             i64::from(grow_aspiration_delta(101))
@@ -967,12 +1090,7 @@ fn tuning_parameters_in_isolated_process() {
                 .updates(10, false, 0, false, 0);
             i64::from(updates.decay_quiet_malus(updates.quiet_malus()))
         }),
-        ("HistoryTtCutoffBonus", 0, || {
-            i64::from(super::super::ordering::tt_cutoff_history_bonus(
-                3,
-                params::history_tt_cutoff_bonus(),
-            ))
-        }),
+        ("HistoryTtCutoffBonus", 0, tt_cutoff_history),
         ("HistoryTtMoveBonus", 0, || {
             i64::from(
                 super::super::ordering::HistoryUpdateCoefficients::current()
@@ -981,32 +1099,19 @@ fn tuning_parameters_in_isolated_process() {
             )
         }),
         ("HistoryPriorBonus", 0, || {
-            i64::from(
-                super::super::ordering::fail_low_history_updates(
-                    super::super::ordering::FailLowHistoryInput {
-                        depth: 4,
-                        best_score: 0,
-                        static_eval: 208,
-                        previous_static_eval: -208,
-                        previous_stat_score: 0,
-                        previous_move_count: 10,
-                        pawn_value: 208,
-                    },
-                    params::history_prior_bonus(),
-                )
-                .butterfly,
-            )
+            previous_quiet_history(|searcher| {
+                searcher.update_fail_low_histories(
+                    1,
+                    4,
+                    0,
+                    crate::eval::piece_values::pawn_value(),
+                );
+            })
         }),
         ("HistoryEvalDiff", 0, || {
-            i64::from(
-                super::super::ordering::eval_difference_history_updates(
-                    -208,
-                    0,
-                    208,
-                    params::history_eval_diff(),
-                )
-                .butterfly,
-            )
+            previous_quiet_history(|searcher| {
+                searcher.update_eval_difference_histories(1, 0, false)
+            })
         }),
         ("HistoryDecay", 50, history_decay),
         (
@@ -1035,16 +1140,14 @@ fn tuning_parameters_in_isolated_process() {
         ("CorrectionContinuation6Weight", 200, || {
             continuation_correction_weight(2)
         }),
-        ("CorrectionBonus", 60, normal_correction_bonus),
-        ("CorrectionFailLowBonus", 90, fail_low_correction_bonus),
-        ("DeltaMargin", 300, delta),
-        ("QsearchSeeMargin", 200, || {
-            let mut result = 0;
-            with_root_searcher(&Position::initial(), &[], |searcher| {
-                result = i64::from(searcher.qsearch_see_floor);
-            });
-            result
+        ("CorrectionBonus", 60, || {
+            correction_after_search(Bound::Exact, 50)
         }),
+        ("CorrectionFailLowBonus", 90, || {
+            correction_after_search(Bound::Upper, -50)
+        }),
+        ("DeltaMargin", 300, delta),
+        ("QsearchSeeMargin", 200, see_floor),
         ("QsearchMoveLimit", 1, qsearch_limit),
         ("ExpectedPlies", 250, || {
             clock_budget(clock(100_000, 0, 0)).soft.as_millis() as i64
@@ -1093,9 +1196,10 @@ fn tuning_parameters_in_isolated_process() {
         params::set(name, value).unwrap();
         let after = observe();
         match name {
-            "OrderingCheckBonus" | "OrderingThreatWeight" => {
+            "OrderingCheckBonus" | "OrderingThreatWeight" | "DeltaMargin" => {
                 assert_eq!((before, after), (1, 0), "{name}")
             }
+            "QsearchSeeMargin" => assert_eq!((before, after), (0, 1), "{name}"),
             "CorrectionMaterialWeight"
             | "CorrectionPawnWeight"
             | "CorrectionMinorWeight"
@@ -1113,10 +1217,20 @@ fn tuning_parameters_in_isolated_process() {
             params::set(name, min - 1),
             Err(params::Error::OutOfRange { .. })
         ));
+        assert_eq!(
+            observe(),
+            after,
+            "{name}: rejecting a value below the range must not change the behavior"
+        );
         assert!(matches!(
             params::set(name, max + 1),
             Err(params::Error::OutOfRange { .. })
         ));
+        assert_eq!(
+            observe(),
+            after,
+            "{name}: rejecting a value above the range must not change the behavior"
+        );
         params::set(name, min).unwrap();
         params::set(name, max).unwrap();
         params::set(name, original).unwrap();

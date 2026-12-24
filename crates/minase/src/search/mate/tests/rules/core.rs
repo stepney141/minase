@@ -136,16 +136,41 @@ fn a_disproof_without_checking_moves_still_needs_a_verification_visit() {
 
 #[test]
 fn same_key_and_threshold_reentry_is_observed_across_searches() {
-    let game = game(CAPTURE, CAPTURE_END);
+    let immediate = game(CAPTURE, CAPTURE_END);
     let mut table = Table::new(2).unwrap();
     table.advance();
-    let mut adviser = Dfpn::new(&mut table, BLACK, game.rules().moves);
-    let mut work = work(&RUNNING);
-    for _ in 0..2 {
-        let report = adviser.search(request(&game, 0, 1), &mut work).unwrap();
+    let mut adviser = Dfpn::new(&mut table, BLACK, immediate.rules().moves);
+    let mut ledger = work(&RUNNING);
+    for expected in [0, 1] {
+        let report = adviser
+            .search(request(&immediate, 0, 1), &mut ledger)
+            .unwrap();
         assert_eq!(report.claim(), Some(Claim::Proof));
+        assert_eq!(ledger.stats.same_threshold_reentries(), expected);
     }
-    assert!(work.stats.same_threshold_reentries() > 0);
+
+    let distant = game("K11/12/12/12/12/12/12/12/12/12/12/11k b - 1", CAPTURE_END);
+    let report = adviser
+        .search(request(&distant, 0, 1), &mut ledger)
+        .unwrap();
+    assert_eq!(report.claim(), Some(Claim::Disproof));
+    assert_eq!(ledger.stats.same_threshold_reentries(), 1);
+
+    // Descending through a winning check competes with other checking moves,
+    // unlike starting a separate search at the checked position.
+    let mut forced = game(BOUNDARY, CAPTURE_END);
+    let mut table = Table::new(16).unwrap();
+    table.advance();
+    let mut adviser = Dfpn::new(&mut table, BLACK, forced.rules().moves);
+    let mut ledger = work(&RUNNING);
+    let report = adviser.search(request(&forced, 0, 3), &mut ledger).unwrap();
+    assert_eq!(report.claim(), Some(Claim::Proof));
+    assert_eq!(report.first_move, Some(mv(&forced, "2c1c")));
+    assert_eq!(ledger.stats.same_threshold_reentries(), 0);
+    assert_eq!(play(&mut forced, "2c1c"), GameStatus::Ongoing);
+    let cutoff = adviser.search(request(&forced, 1, 1), &mut ledger).unwrap();
+    assert!(cutoff.used_max_ply_cutoff());
+    assert_eq!(ledger.stats.same_threshold_reentries(), 0);
 }
 
 #[test]
@@ -438,46 +463,52 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
 #[test]
 fn core_poll_observes_stop_and_the_solver_can_be_reused() {
     let game = game(BOUNDARY, CAPTURE_END);
-    let stop = AtomicBool::new(false);
-    let clock = ManualClock::new(Duration::from_millis(3));
-    let mut poll = |ply| {
-        assert_eq!(ply, 1);
-        clock.set(Duration::from_millis(5));
-        stop.store(true, Ordering::Relaxed);
-    };
-    let mut progress = Vec::new();
-    let mut notify = |snapshot| progress.push(snapshot);
-    let mut solver = MateSolver::with_entry_count(2).unwrap();
-    solver.table.advance();
-    let mut ledger = work(&stop);
-    ledger.limit = 65_537;
-    ledger.stats.visits = 65_534;
-    ledger.clock = &clock;
-    ledger.on_poll = Some(&mut poll);
-    ledger.on_progress = Some(&mut notify);
-    let result = Dfpn::new(&mut solver.table, BLACK, game.rules().moves)
-        .search(request(&game, 0, 3), &mut ledger);
-    assert!(matches!(result, Err(MateReason::Stopped)));
-    assert_eq!(
-        progress,
-        [MateProgress {
-            visits: 65_536,
+    for boundary in [4_096, 65_536] {
+        let stop = AtomicBool::new(false);
+        let clock = ManualClock::new(Duration::from_millis(3));
+        let mut depths = Vec::new();
+        let mut poll = |ply| {
+            depths.push(ply);
+            clock.set(Duration::from_millis(5));
+            stop.store(true, Ordering::Relaxed);
+        };
+        let mut progress = Vec::new();
+        let mut notify = |snapshot| progress.push(snapshot);
+        let mut solver = MateSolver::with_entry_count(2).unwrap();
+        solver.table.advance();
+        let mut ledger = work(&stop);
+        ledger.limit = boundary + 1;
+        ledger.stats.visits = boundary - 2;
+        ledger.clock = &clock;
+        ledger.on_poll = Some(&mut poll);
+        ledger.on_progress = Some(&mut notify);
+        let result = Dfpn::new(&mut solver.table, BLACK, game.rules().moves)
+            .search(request(&game, 0, 3), &mut ledger);
+        assert_eq!(result.err(), Some(MateReason::Stopped), "visit {boundary}");
+        assert_eq!(depths, [1], "visit {boundary}");
+        let notification = (boundary == 65_536).then_some(MateProgress {
+            visits: boundary,
             expanded_nodes: 1,
             elapsed: Duration::from_millis(5),
             stage: None,
-        }]
-    );
+        });
+        assert_eq!(progress, notification.as_slice(), "visit {boundary}");
 
-    stop.store(false, Ordering::Relaxed);
-    let result = solver
-        .solve(
-            &game,
-            MateGoal::Any,
-            8_192,
-            NonZeroU32::new(3).unwrap(),
-            &stop,
-            &clock,
-        )
-        .unwrap();
-    assert_eq!(result.verified_status(), MateStatus::Mate);
+        stop.store(false, Ordering::Relaxed);
+        let result = solver
+            .solve(
+                &game,
+                MateGoal::Any,
+                8_192,
+                NonZeroU32::new(3).unwrap(),
+                &stop,
+                &clock,
+            )
+            .unwrap();
+        assert_eq!(
+            result.verified_status(),
+            MateStatus::Mate,
+            "visit {boundary}"
+        );
+    }
 }

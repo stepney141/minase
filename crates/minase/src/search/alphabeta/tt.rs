@@ -620,7 +620,7 @@ const _: () = assert!(MAX_PLY == 256);
 #[cfg(test)]
 mod diagnostic_tests {
     use super::*;
-    use crate::search::snapshot::search_key;
+    use crate::search::{MATE, snapshot::search_key};
     use minase_core::position::PositionBuilder;
     use minase_core::test_util::sq;
     use minase_core::{Color, PieceCode, PieceKind, RuleCode};
@@ -666,35 +666,76 @@ mod diagnostic_tests {
         let best = moves[0];
         let mut child = position.clone();
         child.try_make_move(best, &generator).unwrap();
+        let mut table = TranspositionTable::new(1).unwrap();
         for (board, ply) in [(&position, 0), (&child, 1)] {
+            table.clear();
+            table.new_search();
+            let key = search_key(board);
+            let inspect = |table: &TranspositionTable| {
+                let raw = table.raw_entry(key);
+                let generation = table.generation();
+                let hit = table.inspect(board, ply);
+                assert_eq!(table.raw_entry(key), raw, "ply={ply}");
+                assert_eq!(table.generation(), generation, "ply={ply}");
+                hit
+            };
+
+            assert!(inspect(&table).is_none(), "empty slot, ply={ply}");
+            assert!(table.store_static_eval(key, 123, false));
+            let hit = inspect(&table);
+            assert!(hit.is_some(), "evaluation-only entry, ply={ply}");
+            let hit = hit.unwrap();
+            assert_eq!(hit.static_eval, Some(123), "ply={ply}");
+            assert_eq!(hit.value, None, "ply={ply}");
+            assert_eq!(hit.best_move, None, "ply={ply}");
+            assert!(!hit.is_pv, "ply={ply}");
+
+            // 手数5の局面から3手先の詰みは、照会側の根からは ply + 3 手になる。
+            let win = MATE - (ply as i32 + 3);
+            let check = |bound, best_move, score, expected, static_eval, is_pv| {
+                let case = || format!("{bound:?}, ply={ply}, score={score}, move={best_move:?}");
+                table.store(key, 7, score, static_eval, bound, best_move, 5, is_pv);
+                let hit = inspect(&table);
+                assert!(hit.is_some(), "{}", case());
+                let hit = hit.unwrap();
+                assert_eq!(
+                    hit.value,
+                    Some(TtValue {
+                        score: expected,
+                        depth: 7,
+                        bound,
+                    }),
+                    "{}",
+                    case(),
+                );
+                assert_eq!(hit.best_move, best_move, "{}", case());
+                assert_eq!(hit.static_eval, static_eval, "{}", case());
+                assert_eq!(hit.is_pv, is_pv, "{}", case());
+            };
             for bound in [Bound::Exact, Bound::Lower, Bound::Upper] {
-                for best_move in [Some(best), None] {
-                    for (score, expected) in [
-                        (123, 123),
-                        (29_992, 29_997 - ply as i32),
-                        (-29_992, -29_997 + ply as i32),
-                    ] {
-                        let table = TranspositionTable::new(1).unwrap();
-                        let key = search_key(board);
-                        assert!(table.inspect(board, ply).is_none());
-                        table.store(key, 7, score, None, bound, best_move, 5, false);
-                        let raw = table.raw_entry(key);
-                        let generation = table.generation();
-                        let hit = table.inspect(board, ply).unwrap();
-                        let value = hit.value.unwrap();
-                        assert_eq!(value.depth, 7);
-                        assert_eq!(value.bound, bound);
-                        assert_eq!(hit.best_move, best_move);
-                        assert_eq!(value.score, expected);
-                        assert_eq!(hit.static_eval, None);
-                        assert_eq!(table.raw_entry(key), raw);
-                        assert_eq!(table.generation(), generation);
-                        // 同じスロットでも検証キーが違えば項目なしになる。
-                        table.store(key ^ (1_u64 << 32), 8, 456, None, bound, None, 0, false);
-                        assert!(table.inspect(board, ply).is_none());
+                for best_move in [None, Some(best)] {
+                    for (score, expected) in [(123, 123), (MATE - 8, win), (8 - MATE, -win)] {
+                        check(bound, best_move, score, expected, None, false);
                     }
                 }
             }
+            check(Bound::Lower, Some(best), MATE - 8, win, Some(-321), true);
+
+            // 同じスロットでも検証キーが違えば項目なしになる。
+            table.store(
+                key ^ (1_u64 << 32),
+                8,
+                456,
+                None,
+                Bound::Exact,
+                None,
+                0,
+                false,
+            );
+            assert!(
+                inspect(&table).is_none(),
+                "different verification key, ply={ply}"
+            );
         }
     }
 }

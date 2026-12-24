@@ -585,10 +585,14 @@ mod tests {
             .unwrap();
         assert_eq!(searcher.hash_size_mib(), 3);
         assert_eq!(searcher.transposition_table().unwrap().capacity_mib(), 2);
-        assert!(
-            searcher
-                .set_option("USI_Hash", SearchOptionValue::Spin(0))
-                .is_err()
+        assert_eq!(
+            searcher.set_option("USI_Hash", SearchOptionValue::Spin(0)),
+            Err(SetOptionError::OutOfRange {
+                name: "USI_Hash",
+                value: 0,
+                min: 1,
+                max: 65_536,
+            })
         );
         assert_eq!(searcher.hash_size_mib(), 3);
     }
@@ -603,10 +607,14 @@ mod tests {
             .set_option("USI_Hash", SearchOptionValue::Spin(3))
             .unwrap();
         assert_eq!(searcher.hash_size_mib(), 3);
-        assert!(
-            searcher
-                .set_option("USI_Hash", SearchOptionValue::Spin(0))
-                .is_err()
+        assert_eq!(
+            searcher.set_option("USI_Hash", SearchOptionValue::Spin(0)),
+            Err(SetOptionError::OutOfRange {
+                name: "USI_Hash",
+                value: 0,
+                min: 1,
+                max: 65_536,
+            })
         );
         assert_eq!(searcher.hash_size_mib(), 3);
     }
@@ -664,6 +672,13 @@ mod tests {
                 max: 65_536
             }
         );
+        for value in [1, 65_536] {
+            assert_eq!(
+                hash.validate(&SearchOptionValue::Spin(value)),
+                Ok(()),
+                "USI_Hash={value}"
+            );
+        }
         for value in [0, 65_537] {
             assert_eq!(
                 hash.validate(&SearchOptionValue::Spin(value)),
@@ -748,9 +763,14 @@ mod tests {
 
     #[test]
     fn rejected_alpha_beta_setting_keeps_previous_value_and_history() {
-        use crate::search::history_test_support::{history_samples, seed_histories};
+        use crate::search::history_test_support::{
+            TT_SENTINEL, history_samples, seed_histories, seed_tt, tt_sample,
+        };
 
         let mut searcher = Searcher::alpha_beta();
+        searcher
+            .set_option("Threads", SearchOptionValue::Spin(2))
+            .unwrap();
         searcher
             .set_option("USI_Hash", SearchOptionValue::Spin(1))
             .unwrap();
@@ -764,11 +784,22 @@ mod tests {
             .unwrap();
         searcher.prepare().unwrap();
         let before = seed_histories(searcher.histories_mut_for_test());
-        assert!(matches!(
+        seed_tt(&searcher);
+        let network_id = *searcher.network_sha256().expect("the searcher is prepared");
+        assert_eq!(
             searcher.set_option("Threads", SearchOptionValue::Spin(0)),
-            Err(SetOptionError::OutOfRange { value: 0, .. })
-        ));
-        assert_eq!(searcher.threads().get(), 1);
+            Err(SetOptionError::OutOfRange {
+                name: "Threads",
+                value: 0,
+                min: 1,
+                max: 256,
+            })
+        );
+        assert_eq!(searcher.threads().get(), 2);
+        assert!(searcher.is_prepared());
+        assert_eq!(searcher.network_sha256(), Some(&network_id));
+        assert_eq!(searcher.hash_size_mib(), 1);
+        assert_eq!(tt_sample(&searcher), Some(TT_SENTINEL));
         assert_eq!(history_samples(searcher.histories_for_test()), before);
     }
 

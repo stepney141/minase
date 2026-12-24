@@ -320,16 +320,14 @@ fn check_bonus_requires_a_check_whose_see_is_not_below_the_margin() {
             (sq(11, 11), Color::Black, PieceKind::King),
             (sq(5, 5), Color::Black, PieceKind::Lion),
             (sq(5, 1), Color::White, PieceKind::King),
-            (sq(5, 4), Color::White, PieceKind::Pawn),
+            (sq(6, 4), Color::White, PieceKind::Lion),
         ],
     );
-    let unknown_check = Move {
-        from: sq(5, 5),
-        mid: Some(sq(5, 4)),
-        to: sq(5, 3),
-        promote: false,
-    };
+    // 到達升の獅子を相手の獅子が取り返せるため、静かな手でも交換は判定不能。
+    let unknown_check = step(sq(5, 5), sq(5, 3));
     assert!(legal_moves(&unknown).contains(&unknown_check));
+    assert_eq!(unknown.captured_squares(unknown_check), [None, None]);
+    assert!(direct_check_reference(&unknown, unknown_check));
     assert!(unknown.gives_check(&generator, unknown_check));
     let mut direct_checks = DirectCheckSquares::new(&unknown);
     assert!(qualifies_for_check_bonus(
@@ -342,7 +340,7 @@ fn check_bonus_requires_a_check_whose_see_is_not_below_the_margin() {
 }
 
 #[test]
-fn move_picker_reads_butterfly_pawn_and_all_available_continuations() {
+fn move_picker_reads_quiet_histories_only_at_applicable_plies() {
     let first = step(sq(4, 4), sq(4, 5));
     let second = step(sq(6, 4), sq(6, 5));
     let board = position(
@@ -398,7 +396,7 @@ fn move_picker_reads_butterfly_pawn_and_all_available_continuations() {
                 0,
             );
         }
-        let first_precedes_second = |searcher: &Searcher<'_>| {
+        let first_precedes_second = |searcher: &Searcher<'_>, ply| {
             let mut context = searcher_move_picker_context(searcher, ply);
             context.coefficients = QuietOrderingCoefficients {
                 check_bonus: 0,
@@ -438,24 +436,42 @@ fn move_picker_reads_butterfly_pawn_and_all_available_continuations() {
             ("pawn", &pawn),
         ] {
             set(searcher, 300);
-            assert!(first_precedes_second(searcher), "{name}");
+            assert!(first_precedes_second(searcher, ply), "{name}");
             set(searcher, -300);
-            assert!(!first_precedes_second(searcher), "{name}");
+            assert!(!first_precedes_second(searcher, ply), "{name}");
             set(searcher, 0);
         }
-        let baseline = first_precedes_second(searcher);
+        let baseline = first_precedes_second(searcher, ply);
         for distance in 1..=6 {
             let context = searcher.path_moves[ply as usize - distance].record.unwrap();
             let index = continuation_index(context, piece, first, distance);
             for value in [300, -300] {
                 searcher.continuation_history.store(index, value);
                 assert_eq!(
-                    first_precedes_second(searcher),
+                    first_precedes_second(searcher, ply),
                     if distance == 5 { baseline } else { value > 0 },
                     "distance={distance}, value={value}"
                 );
             }
             searcher.continuation_history.store(index, 0);
+        }
+
+        let shallow = 4;
+        let outside = 5;
+        let outside_order = first_precedes_second(searcher, outside);
+        for value in [300, -300] {
+            searcher.low_ply_history[shallow as usize][first.from.dense_index()]
+                [first.to.dense_index()] = LOW_PLY_HISTORY_INITIAL + value;
+            assert_eq!(
+                first_precedes_second(searcher, shallow),
+                value > 0,
+                "low ply, value={value}"
+            );
+            assert_eq!(
+                first_precedes_second(searcher, outside),
+                outside_order,
+                "outside low ply, value={value}"
+            );
         }
     });
 }
@@ -586,13 +602,19 @@ fn cached_quiet_scores_preserve_reference_order_with_all_history_terms() {
             ) {
                 let mut quiets = Vec::new();
                 generator.generate_quiets(&board, &mut Vec::new(), &mut quiets);
+                let key = pawn_key(&board);
+                searcher.pawn_keys.fill(key);
                 for (i, &mv) in quiets.iter().enumerate() {
                     let piece = board.piece_at(mv.from).unwrap();
                     searcher.history[board.side_to_move().index()][mv.from.dense_index()]
                         [mv.to.dense_index()] = i as i32 % 37 - 18;
                     searcher
                         .pawn_history
-                        .store(0, piece, mv.to, i as i16 % 29 - 14);
+                        .store(key, piece, mv.to, i as i16 % 29 - 14);
+                    for ply in [0, 4] {
+                        searcher.low_ply_history[ply][mv.from.dense_index()][mv.to.dense_index()] =
+                            (i as i16 * 7 + ply as i16) % 31 - 15;
+                    }
                     for (j, path) in searcher.path_moves.iter().enumerate() {
                         if let Some(record) = path.record {
                             searcher.continuation_history.store(

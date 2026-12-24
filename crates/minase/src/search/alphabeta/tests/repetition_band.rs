@@ -98,26 +98,51 @@ fn capture_board() -> (Position, Move) {
 }
 
 #[test]
-fn r1_repetition_band_quiesce_searches_tt_capture_first() {
+fn article_31_r1_repetition_band_quiesce_searches_the_exact_tt_capture_first() {
     let (board, tt_move) = capture_board();
-    // 置換表の指示がなければ金将を取る手が先行する。どちらの捕獲も成れる。
+    let unpromoted = Move {
+        promote: false,
+        ..tt_move
+    };
+    assert!(legal_moves(&board).contains(&unpromoted));
+    let beta = 1_000;
+
     with_budgeted_root_searcher(&board, &[], Some(1), |searcher| {
         searcher.tt.store(
             search_key(&board),
             0,
             REPETITION_WIN - 3,
-            None,
+            Some(DRAW_SCORE),
             Bound::Exact,
             Some(tt_move),
             0,
             false,
         );
+        // 成る手だけが最初の捕獲で親のβに届くよう、2つの子に異なる正確値を仕込む。
+        for (capture, score) in [(tt_move, -beta), (unpromoted, 2 - beta)] {
+            let mut child = board.clone();
+            child.make_move_unchecked(capture, engine_rules());
+            searcher.tt.store(
+                search_key(&child),
+                0,
+                score,
+                None,
+                Bound::Exact,
+                None,
+                1,
+                false,
+            );
+        }
         assert_eq!(
-            searcher.quiesce(&mut board.clone(), -INFINITY, INFINITY, 0),
-            None
+            searcher.quiesce(&mut board.clone(), beta - 1, beta, 0),
+            Some(beta)
         );
         assert_eq!(searcher.nodes, 1);
-        assert_eq!(searcher.previous_move_to[1], Some(tt_move.to));
+        let hit = searcher
+            .tt
+            .inspect(&board, 0)
+            .expect("the root must have a TT record");
+        assert_eq!(hit.best_move, Some(tt_move));
     });
 }
 

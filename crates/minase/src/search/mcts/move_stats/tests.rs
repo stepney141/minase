@@ -63,18 +63,29 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
     ));
     // 親の勝ち7,3は短い順。未確定6,4,8,1は訪問数とQの順。
     // 未訪問9,10,2はlogit順、同値は元の順。親の負け5,0は長い順。
-    let expected = [7, 3, 6, 4, 8, 1, 9, 10, 2, 5, 0];
-    let output = lines(&Position::initial(), &tree, 10, Duration::ZERO, None);
-    assert_eq!(output.len(), 12);
-    for ((line, index), visits) in output[1..]
-        .iter()
-        .zip(expected)
-        .zip([0, 0, 3, 2, 2, 2, 0, 0, 0, 0, 0])
-    {
-        let mv = usi::text_generated(&Position::initial(), moves[index]);
-        assert!(
-            line.starts_with(&format!("movestats move {mv} visits {visits} ")),
-            "{line}"
+    let expected = [
+        (7, 0, 0.0, "-", "win distance 2"),
+        (3, 0, 0.0, "-", "win distance 5"),
+        (6, 3, 0.0, "0", "none"),
+        (4, 2, 1.5, "0.75", "none"),
+        (8, 2, 1.5, "0.75", "none"),
+        (1, 2, 0.5, "0.25", "none"),
+        (9, 0, 0.0, "-", "none"),
+        (10, 0, 0.0, "-", "none"),
+        (2, 0, 0.0, "-", "none"),
+        (5, 0, 0.0, "-", "loss distance 7"),
+        (0, 0, 0.0, "-", "loss distance 2"),
+    ];
+    let position = Position::initial();
+    let output = lines(&position, &tree, 10, Duration::ZERO, None);
+    assert_eq!(output.len(), 1 + expected.len());
+    for (line, (index, visits, value_sum, q, result)) in output[1..].iter().zip(expected) {
+        let mv = usi::text_generated(&position, moves[index]);
+        assert_eq!(
+            line,
+            &format!(
+                "movestats move {mv} visits {visits} value-sum {value_sum} q {q} prior 0 value - result {result}"
+            )
         );
     }
     assert_eq!(tree.best_move(), Some(moves[7]));

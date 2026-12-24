@@ -176,10 +176,18 @@ fn eligible_hard_interruption_preserves_public_pv_and_root_tt() {
         ],
     );
     let mut snapshot = snapshot_for(&position);
-    // どの候補も反復で1ノードずつ完了する。35手なら2回目の時計検査は
-    // 反復の先頭（前回の最善手）を読み終えた後に発生する。
-    snapshot.root_moves.truncate(35);
-    assert_eq!(snapshot.root_moves.len(), 35);
+    // 各候補は反復で1ノードずつ完了する。時計検査が反復の境界ではなく、
+    // 前回の最善手を読み終えた後の窓の途中に来る候補数を選ぶ。
+    let count = (2..=snapshot.root_moves.len())
+        .rev()
+        .find(|&count| {
+            let count = count as u64;
+            let completed = STOP_CHECK_INTERVAL / count;
+            (1..u64::from(MAX_PLY)).contains(&completed)
+                && !STOP_CHECK_INTERVAL.is_multiple_of(count)
+        })
+        .expect("the fixture must reach a clock check inside a later iteration");
+    snapshot.root_moves.truncate(count);
     snapshot.history_keys = repeated_root_children(&position, snapshot.root_moves());
     let clock = ManualClock::new(Duration::ZERO);
     let table = small_tt();
@@ -189,24 +197,32 @@ fn eligible_hard_interruption_preserves_public_pv_and_root_tt() {
         (value.depth, value.score, value.bound, hit.best_move)
     };
     let mut last = None;
-    let mut polls = 0;
+    let has_completed_iteration = std::cell::Cell::new(false);
+    let limits = movetime_limits(1_000);
+    let hard = time_budget(&limits).unwrap().hard;
     let outcome = run_search_on_current_thread(
         test_network().into(),
         &snapshot,
-        &movetime_limits(1_000),
+        &limits,
         &table,
         &mut HistoryTables::new(DEFAULT_THREADS),
         &clock,
         &CurrentThreadSearchControl::new(false),
-        Some(&mut |progress| last = Some((progress.lines[0].clone(), root_tt()))),
+        Some(&mut |progress| {
+            last = Some((progress.lines[0].clone(), root_tt()));
+            has_completed_iteration.set(true);
+        }),
         Some(&mut |_| {
-            polls += 1;
-            if polls == 2 {
-                clock.set(Duration::from_secs(1));
+            if has_completed_iteration.get() {
+                clock.set(hard);
             }
         }),
     )
     .unwrap();
+    assert!(
+        last.is_some(),
+        "an iteration must complete before the interruption"
+    );
     let (completed, completed_tt) = last.unwrap();
     assert_eq!(outcome.stop_reason, StopReason::HardLimit);
     assert_eq!(outcome.result.depth, completed.depth);
