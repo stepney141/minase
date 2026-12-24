@@ -1,3 +1,14 @@
+## minase-core-v0.6.1 (2026-12-24)
+
+minase-core 0.6.1 adds `MoveGenerator::generate_checking_moves`, which appends only the position-legal moves that give check or capture all remaining opponent royals, in the same order as `MoveGenerator::generate_moves`.
+When the opponent has a single royal that is not under attack, generation is restricted to the squares whose changes can create an attack on that royal instead of covering the whole board, and the engine's mate search calls the function in df-pn attack nodes.
+The second item listed below belongs to the engine's mate search and adds only adjudication tests to this crate.
+
+### Performance
+
+- **mate:** Generate check-only moves in df-pn attack nodes
+- **mate:** Close back edges and share verified lower bounds while restoring lines and checking cooks
+
 ## minase-core-v0.6.0 (2026-12-16)
 
 minase-core 0.6.0 adds reversible play to `Game`: `Game::play_with_undo` returns a `GameUndo` token and `Game::unplay` restores the board position, repetition history, piece-exhaustion grace counter, ply count, repetition keys, and game result in place.
