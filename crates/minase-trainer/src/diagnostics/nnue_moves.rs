@@ -249,35 +249,91 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terminal_moves_never_reach_the_static_evaluator() {
-        use minase_core::{PieceCode, PieceKind, PositionBuilder, Square};
-        let mut builder = PositionBuilder::new(Color::Black);
-        for (file, rank, side, kind) in [
-            (0, 0, Color::Black, PieceKind::King),
-            (11, 11, Color::White, PieceKind::King),
-            (11, 8, Color::Black, PieceKind::Rook),
-        ] {
-            builder
-                .put(
-                    Square::new(file, rank).unwrap(),
-                    PieceCode::new(side, kind).unwrap(),
-                )
-                .unwrap();
+    fn article_32_terminal_moves_are_counted_but_excluded_from_delta_statistics() {
+        use crate::{
+            nnue::simple,
+            test_support::{TempDir, write_teacher},
+        };
+        use minase::eval::{
+            features::FEATURE_COUNT,
+            pst::{FM_RANK, FmWeights},
+        };
+        use minase_core::{
+            Color::{Black, White},
+            GameResult,
+            PieceKind::{King, Rook},
+            WinReason,
+            test_util::{position, sq},
+        };
+        use std::fs;
+
+        let board = position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(11, 11), White, King),
+                (sq(11, 8), Black, Rook),
+                (sq(8, 8), White, Rook),
+            ],
+        );
+        let game = Game::from_position(Rules::LISHOGI, board.clone());
+        let outcomes: Vec<_> = game
+            .legal_moves()
+            .into_iter()
+            .map(|mv| {
+                let mut after = game.clone();
+                after.play(mv).unwrap();
+                after.result()
+            })
+            .collect();
+        for reason in [WinReason::RoyalCapture, WinReason::BareKing] {
+            assert!(outcomes.contains(&Some(GameResult::Win {
+                winner: Black,
+                reason
+            })));
         }
-        let game = Game::from_position(Rules::LISHOGI, builder.finish().unwrap());
-        let (rows, terminal) = move_rows(&game, Rules::LISHOGI, |position, _| {
-            for side in Color::ALL {
-                assert!(Square::all().any(|s| {
-                    position.piece_at(s).is_some_and(|p| {
-                        p.color() == Some(side) && p.kind() == Some(PieceKind::King)
-                    })
-                }));
-            }
-            Ok([0])
-        })
+        let ongoing = outcomes.iter().filter(|outcome| outcome.is_none()).count();
+        assert!(ongoing > 0, "the fixture must include nonterminal moves");
+        let terminal = outcomes.len() - ongoing;
+
+        let dir = TempDir::new();
+        let args = MovesArgs {
+            net: dir.join("simple.bin"),
+            base: dir.join("base.bin"),
+            positions: dir.join("positions.mnsd"),
+            output: dir.join("report.json"),
+        };
+        // Simple cannot statically evaluate the position after a last-royal capture.
+        let simple = simple::export(
+            &simple::Parameters::zeros(2).unwrap(),
+            simple::Scale::new(1016.0).unwrap(),
+        )
         .unwrap();
-        assert!(terminal > 0);
-        assert_eq!(rows.len() + terminal, game.legal_moves().len());
+        fs::write(&args.net, simple).unwrap();
+        let baseline = pst::Pst::from_weights_with_fm(
+            &vec![[0; 2]; FEATURE_COUNT],
+            crate::pst::v0_piece_values(),
+            1000.0,
+            "lishogi",
+            FmWeights {
+                embeddings: &vec![[1; FM_RANK]; FEATURE_COUNT],
+                signs: &[1; FM_RANK],
+                exponent: 1,
+            },
+        )
+        .unwrap();
+        fs::write(&args.base, baseline.encode()).unwrap();
+        write_teacher(&args.positions, "L1,L2,P0,P3,R1,E1,E3", 11, &[(0, &board)]);
+
+        let report = run(&args).expect("terminal moves must not reach the Simple evaluator");
+        assert_eq!(report.terminal_count, terminal);
+        let [row] = report.by_position.as_slice() else {
+            panic!("expected one report row, got {}", report.by_position.len());
+        };
+        assert_eq!(row.terminal_count, terminal);
+        assert_eq!(row.matched_count, ongoing);
+        assert_eq!(row.candidate.count, ongoing);
+        assert_eq!(row.baseline.count, ongoing);
     }
 
     #[test]

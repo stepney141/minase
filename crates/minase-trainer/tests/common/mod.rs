@@ -15,24 +15,50 @@ use minase_trainer::{
 };
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
-pub struct Fixture {
-    pub root: PathBuf,
-    pub dataset: Dataset,
-}
-impl Fixture {
-    pub fn new(positions: &[Position]) -> Self {
+
+pub struct TempDir(Option<PathBuf>);
+
+impl TempDir {
+    pub fn new() -> Self {
         let root = std::env::temp_dir().join(format!(
             "nnue-reference-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
-        let path = root.join("records.bin");
+        Self(Some(root))
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.as_deref().unwrap()
+    }
+
+    fn into_path(mut self) -> PathBuf {
+        self.0.take().unwrap()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+}
+
+pub struct Fixture {
+    pub root: PathBuf,
+    pub dataset: Dataset,
+}
+impl Fixture {
+    pub fn new(positions: &[Position]) -> Self {
+        let directory = TempDir::new();
+        let path = directory.path().join("records.bin");
         let header = Header::new(
             "L0,P0,R1,E0".into(),
             "1".repeat(40),
@@ -61,7 +87,7 @@ impl Fixture {
                 .unwrap()
                 .with_lambda(1.0)
                 .unwrap(),
-            root,
+            root: directory.into_path(),
         }
     }
     pub fn batch(&self, set: FeatureSet, indices: &[u64]) -> BatchSlot {

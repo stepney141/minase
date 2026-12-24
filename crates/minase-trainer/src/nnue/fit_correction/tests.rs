@@ -56,10 +56,32 @@ fn regularization_has_finite_precision_and_no_duplicates() {
     }
     let tau = "2".parse::<Tau>().unwrap();
     assert_eq!(tau.precision, 0.25);
-    assert!(matches!(
-        unique_taus(&[tau, tau]),
-        Err(Error::DuplicateTau(_))
-    ));
+    for invalid in ["-3", "abc"] {
+        assert_eq!(
+            arguments(&[invalid, "--horse-from-training"])
+                .err()
+                .unwrap()
+                .kind(),
+            clap::error::ErrorKind::ValueValidation,
+            "{invalid}"
+        );
+    }
+
+    let d = TempDir::new();
+    for (values, duplicate) in [(&["2", "2"][..], 2.0), (&["80", "10", "80.0"], 80.0)] {
+        let mut args = arguments(&["--horse-from-training"]).unwrap();
+        args.tau = values.iter().map(|value| value.parse().unwrap()).collect();
+        args.base = d.join("missing.bin");
+        args.data = vec![d.join("missing.mnsd")];
+        args.output_dir = d.join("out");
+        let out = args.output_dir.clone();
+        let error = run(args).unwrap_err();
+        assert!(
+            matches!(error, Error::DuplicateTau(actual) if actual == duplicate),
+            "{values:?}: expected duplicate {duplicate}, got {error:?}"
+        );
+        assert!(!out.exists(), "{values:?}");
+    }
 }
 
 #[test]
@@ -93,8 +115,35 @@ fn earliest_candidate_wins_equal_losses() {
 
 #[test]
 fn unsupported_network_is_rejected_before_loading_teachers() {
-    let n = Network::Simple(minase::eval::nnue::test_util::fixed_simple());
-    assert!(matches!(layout(&n), Err(Error::UnsupportedNetwork)));
+    use minase::eval::nnue::{SimpleNetwork, SimpleParameters, input::FeatureSet};
+    let width = 2;
+    let n = SimpleNetwork::new(SimpleParameters {
+        width,
+        fv_scale: 128,
+        ft_biases: vec![0; width],
+        ft_weights: vec![0; FeatureSet::HalfKpVm.spec().dimensions() * width],
+        l1_biases: vec![0; 32],
+        l1_weights: vec![0; 32 * 2 * width],
+        l2_biases: vec![0; 32],
+        l2_weights: vec![0; 32 * 32],
+        output_bias: 0,
+        output_weights: vec![0; 32],
+    })
+    .unwrap();
+    let d = TempDir::new();
+    let mut args = arguments(&["--horse-from-training"]).unwrap();
+    args.base = d.join("simple.bin");
+    args.data = vec![d.join("missing.mnsd")];
+    args.output_dir = d.join("out");
+    fs::write(&args.base, n.encode()).unwrap();
+    let base = args.base.clone();
+    let out = args.output_dir.clone();
+    let error = run(args).unwrap_err();
+    assert!(
+        matches!(&error, Error::Input(path, cause) if *path == base && matches!(**cause, Error::UnsupportedNetwork)),
+        "{error:?}"
+    );
+    assert!(!out.exists());
 }
 
 #[test]
@@ -114,22 +163,42 @@ fn writes_three_new_files_and_refuses_an_existing_directory() {
 
 #[test]
 fn output_directory_is_checked_before_reading_inputs() {
+    use std::io::ErrorKind;
+
     let d = TempDir::new();
     let file = d.join("file");
+    let empty = d.join("empty");
+    let occupied = d.join("occupied");
     fs::write(&file, []).unwrap();
-    let bad = [d.join("missing/out"), file.join("out"), d.join("file")];
+    fs::create_dir(&empty).unwrap();
+    fs::create_dir(&occupied).unwrap();
+    let sentinel = occupied.join("summary.json");
+    fs::write(&sentinel, b"keep").unwrap();
+    let bad = [
+        (d.join("missing/out"), ErrorKind::NotFound),
+        (file.join("out"), ErrorKind::NotADirectory),
+        (file, ErrorKind::AlreadyExists),
+        (empty.clone(), ErrorKind::AlreadyExists),
+        (occupied, ErrorKind::AlreadyExists),
+    ];
     #[cfg(unix)]
     let bad = {
         let symlink = d.join("dangling");
         std::os::unix::fs::symlink(d.join("absent"), &symlink).unwrap();
-        bad.into_iter().chain([symlink])
+        bad.into_iter().chain([(symlink, ErrorKind::AlreadyExists)])
     };
-    for path in bad {
+    for (path, kind) in bad {
         let mut a = arguments(&["--horse-from-training"]).unwrap();
         a.base = d.join("missing.bin");
-        a.output_dir = path;
-        assert!(matches!(run(a), Err(Error::Output(_, _))));
+        a.output_dir = path.clone();
+        let error = run(a).unwrap_err();
+        assert!(
+            matches!(&error, Error::Output(actual, cause) if *actual == path && cause.kind() == kind),
+            "expected {kind:?} for {path:?}, got {error:?}"
+        );
     }
+    assert_eq!(fs::read_dir(empty).unwrap().count(), 0);
+    assert_eq!(fs::read(sentinel).unwrap(), b"keep");
 }
 
 #[test]

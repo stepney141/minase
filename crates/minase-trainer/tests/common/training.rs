@@ -129,6 +129,19 @@ pub fn saved_run_artifact_bytes(directory: &Path) -> std::collections::BTreeMap<
         .collect()
 }
 
+pub fn assert_epoch_updates(rows: &[Value], expected: &[[u64; 3]]) {
+    assert_eq!(rows.len(), expected.len(), "number of epoch records");
+    for (row, &counts) in rows.iter().zip(expected) {
+        let actual = ["epoch", "steps", "total_steps"].map(|key| row[key].as_u64());
+        assert_eq!(
+            actual,
+            counts.map(Some),
+            "epoch {}, steps, total_steps",
+            counts[0]
+        );
+    }
+}
+
 pub fn assert_resumed_losses(a: &Value, b: &Value, epoch: usize, optional: &[&str]) {
     for key in ["epoch", "steps", "total_steps"] {
         assert_eq!(a[key].as_u64().unwrap(), b[key].as_u64().unwrap(), "{key}");

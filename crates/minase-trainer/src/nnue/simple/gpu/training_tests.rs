@@ -1,31 +1,39 @@
 //! Simple training-loop contracts, exercised at small widths to bound host memory.
 use crate::nnue::simple::{Checkpoint, Parameter, trainer};
 use crate::nnue::train::Args;
+use crate::test_support::TempDir;
 use clap::Parser;
 use minase::training::records::{
     Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind, Value, Writer,
 };
-use minase_core::Color;
-use std::{
-    fs,
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+use minase_core::{
+    Color,
+    PieceKind::{King, Pawn},
+    Position,
+    test_util::{position, sq},
 };
+use std::fs;
+
+fn board(game: u32) -> Position {
+    let rank = u8::try_from(game % 12).unwrap();
+    position(
+        Color::Black,
+        &[
+            (sq(0, rank), Color::Black, King),
+            (sq(11, 11 - rank), Color::White, King),
+            (sq(4, 3 + rank % 5), Color::Black, Pawn),
+        ],
+    )
+}
 #[derive(Parser)]
 struct Parsed {
     #[command(flatten)]
     args: Args,
 }
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "simple-gpu-loop-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
+    fn new(games: impl IntoIterator<Item = u32>) -> Self {
+        let root = TempDir::new();
         let header = Header::new(
             "JCSA".into(),
             "1".repeat(40),
@@ -37,7 +45,7 @@ impl Fixture {
         .unwrap();
         let path = root.join("data.mnsd");
         let mut writer = Writer::new(std::fs::File::create(&path).unwrap(), header).unwrap();
-        for game in 0..240 {
+        for game in games {
             let record = GameRecord::new(
                 game,
                 Origin::RandomSelfplay,
@@ -46,11 +54,11 @@ impl Fixture {
                     reason: minase_core::WinReason::Resignation,
                 }),
                 0,
-                minase_core::Position::initial(),
+                board(game),
                 vec![
                     Entry::new(
                         None,
-                        Value::AlphaBeta(120),
+                        Value::AlphaBeta(120 + i16::try_from(game).unwrap()),
                         Exclusion::None,
                         Policy::None,
                         None,
@@ -104,11 +112,6 @@ impl Fixture {
         Checkpoint::read(self.0.join(output).join("latest.npz")).unwrap()
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 fn bits(a: &Checkpoint, b: &Checkpoint) {
     assert_eq!(a.optimizer.step, b.optimizer.step);
     for (a, b) in [
@@ -118,11 +121,14 @@ fn bits(a: &Checkpoint, b: &Checkpoint) {
     ] {
         for p in Parameter::ALL {
             assert_eq!(a[p].len(), b[p].len());
-            assert!(
-                a[p].iter()
-                    .zip(&b[p])
-                    .all(|(a, b)| a.to_bits() == b.to_bits()),
-                "{p:?}"
+            let mismatch = a[p]
+                .iter()
+                .zip(&b[p])
+                .position(|(a, b)| a.to_bits() != b.to_bits())
+                .map(|i| (i, a[p][i], b[p][i]));
+            assert_eq!(
+                mismatch, None,
+                "{p:?}: first unequal (index, full, resumed)"
             );
         }
     }
@@ -130,7 +136,7 @@ fn bits(a: &Checkpoint, b: &Checkpoint) {
 #[test]
 #[ignore = "requires a CUDA GPU and NVRTC"]
 fn gpu_resume_inside_epoch_is_bit_identical() {
-    let f = Fixture::new();
+    let f = Fixture::new(0..240);
     trainer::run_width(f.args("full", 3), 16).unwrap();
     let mut args = f.args("resume", 1);
     trainer::run_width(args.clone(), 16).unwrap();
@@ -153,23 +159,36 @@ fn gpu_resume_inside_epoch_is_bit_identical() {
 #[test]
 #[ignore = "requires a CUDA GPU and NVRTC"]
 fn gpu_validation_interval_does_not_change_training() {
-    let f = Fixture::new();
+    let f = Fixture::new(0..240);
     trainer::run_width(f.args("frequent", 3), 16).unwrap();
     let mut args = f.args("sparse", 3);
     args.validation_superbatches = 2.try_into().unwrap();
     trainer::run_width(args, 16).unwrap();
-    let rows: Vec<serde_json::Value> = fs::read_to_string(f.0.join("sparse/training.jsonl"))
-        .unwrap()
-        .lines()
-        .map(|s| serde_json::from_str(s).unwrap())
-        .collect();
-    assert_eq!(
-        rows[1].get("validation_loss"),
-        Some(&serde_json::Value::Null)
-    );
-    assert!(rows[2]["validation_loss"].is_number());
-    assert!(rows[3]["validation_loss"].is_number());
-    bits(&f.checkpoint("frequent"), &f.checkpoint("sparse"));
+    for (run, expected) in [
+        ("frequent", [true, true, true, true]),
+        ("sparse", [true, false, true, true]),
+    ] {
+        let rows: Vec<serde_json::Value> = fs::read_to_string(f.0.join(run).join("training.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), expected.len(), "{run}");
+        let actual: [bool; 4] = std::array::from_fn(|i| {
+            let value = rows[i].get("validation_loss").unwrap();
+            assert!(
+                value.is_number() || value.is_null(),
+                "{run} row {i}: {value}"
+            );
+            value.is_number()
+        });
+        assert_eq!(actual, expected, "{run}");
+    }
+    let frequent = f.checkpoint("frequent");
+    let sparse = f.checkpoint("sparse");
+    assert_eq!(frequent.optimizer.step, 6);
+    assert_eq!(sparse.optimizer.step, 6);
+    bits(&frequent, &sparse);
 }
 
 #[test]
@@ -178,10 +197,11 @@ fn cpu_marked_and_legacy_resume_match_uninterrupted_training() {
         nnue::{options::DeviceKind, simple::Features},
         test_support::write_npz_members,
     };
-    use minase_core::Position;
     use std::collections::BTreeSet;
 
-    let fixture = Fixture::new();
+    // With the teacher file seed 11, game 4 is validation and games 0..4
+    // each use distinct king buckets. Two batches exhaust the training set.
+    let fixture = Fixture::new(0..5);
     let args = |name, budget| {
         let mut args = fixture.args(name, budget);
         args.device = DeviceKind::Cpu;
@@ -190,23 +210,64 @@ fn cpu_marked_and_legacy_resume_match_uninterrupted_training() {
         args.validation_sample = 1;
         args
     };
-    let features = Features::from_position(&Position::initial(), Color::Black).unwrap();
-    let rows: BTreeSet<_> = features.views().iter().flatten().copied().collect();
-    trainer::run_width(args("cpu-full", 2), 2).unwrap();
+    let all_games = [0, 1, 2, 3];
+    let full_args = args("cpu-full", 2);
+    let order = crate::data::epoch_permutation(&all_games, full_args.seed, 1);
+    let feature_rows = |games: &[u64]| {
+        let mut rows = BTreeSet::new();
+        for &game in games {
+            let features =
+                Features::from_position(&board(u32::try_from(game).unwrap()), Color::Black)
+                    .unwrap();
+            rows.extend(features.views().iter().flatten().copied());
+        }
+        rows
+    };
+    let marked_rows = |checkpoint: &Checkpoint| -> BTreeSet<_> {
+        checkpoint
+            .ft_update_marks
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &marked)| marked.then_some(row))
+            .collect()
+    };
+    let first_rows = feature_rows(&order[..2]);
+    let next_rows = feature_rows(&order[2..]);
+    let all_rows = feature_rows(&all_games);
+    assert_eq!((first_rows.len(), all_rows.len()), (4, 8));
+    trainer::run_width(full_args, 2).unwrap();
     let full = fixture.checkpoint("cpu-full");
     assert_eq!(full.optimizer.step, 2);
+    assert_eq!(marked_rows(&full), all_rows);
     for (name, legacy) in [("cpu-marked", false), ("cpu-legacy", true)] {
         let mut args = args(name, 1);
         trainer::run_width(args.clone(), 2).unwrap();
         let first = fixture.checkpoint(name);
         assert_eq!(first.optimizer.step, 1);
-        assert!(
-            first
-                .ft_update_marks
-                .iter()
+        assert_eq!(marked_rows(&first), first_rows, "{name}");
+        let expected_rows = if legacy {
+            // The legacy reader must restore rows with a non-+0.0 moment or an
+            // out-of-range weight (±112/127 for the real Simple FT weights).
+            let ft = Parameter::FtWeights;
+            let weights = &first.parameters[ft];
+            let width = first.settings.width;
+            let limit = 112.0_f32 / 127.0;
+            let mut restored = weights
+                .chunks_exact(width)
                 .enumerate()
-                .all(|(row, &marked)| marked == rows.contains(&row))
-        );
+                .filter_map(|(row, weights)| {
+                    let span = row * width..(row + 1) * width;
+                    let has_moment = [&first.optimizer.m[ft], &first.optimizer.v[ft]]
+                        .iter()
+                        .any(|moment| moment[span.clone()].iter().any(|m| m.to_bits() != 0));
+                    (has_moment || weights.iter().any(|w| w.abs() > limit)).then_some(row)
+                })
+                .collect::<BTreeSet<_>>();
+            restored.extend(&next_rows);
+            restored
+        } else {
+            all_rows.clone()
+        };
         drop(first);
         if legacy {
             let path = args.output_dir.join("latest.npz");
@@ -221,6 +282,6 @@ fn cpu_marked_and_legacy_resume_match_uninterrupted_training() {
         trainer::run_width(args, 2).unwrap();
         let resumed = fixture.checkpoint(name);
         bits(&full, &resumed);
-        assert_eq!(full.ft_update_marks, resumed.ft_update_marks);
+        assert_eq!(marked_rows(&resumed), expected_rows, "{name}");
     }
 }

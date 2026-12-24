@@ -364,6 +364,11 @@ fn checkpoint_round_trip_preserves_next_update_bits() {
     let dir = Directory::new("checkpoint");
     let path = dir.0.join("latest.npz");
     cp.write(&path).unwrap();
+    let key = "weights.ft_weights";
+    let members = crate::nn::npz::decode_selected(&std::fs::read(&path).unwrap(), &[key]).unwrap();
+    // HalfKP_vm has 964,224 real rows, each containing the two width components.
+    assert_eq!(members[key].shape, [964_224, 2]);
+    drop(members);
     let mut restored = Checkpoint::read(&path).unwrap();
     restored.check_settings(&cp.settings).unwrap();
     let requested = Settings {
@@ -491,7 +496,9 @@ fn checkpoint_round_trips_marks_including_history_only_rows() {
 fn checkpoint_restores_missing_marks_but_rejects_malformed_marks() {
     let mut weights = Parameters::zeros(2).unwrap();
     weights[P::FtWeights][3] = 0.9;
-    let checkpoint = Checkpoint::new(weights, checkpoint_settings(), progress()).unwrap();
+    let mut checkpoint = Checkpoint::new(weights, checkpoint_settings(), progress()).unwrap();
+    checkpoint.optimizer.m[P::FtWeights][4] = -0.0; // Row 2 requires an update solely because of its moment.
+    checkpoint.ft_update_marks[2] = true;
     let dir = Directory::new("legacy-checkpoint");
     let path = dir.0.join("latest.npz");
     checkpoint.write(&path).unwrap();
@@ -500,13 +507,24 @@ fn checkpoint_restores_missing_marks_but_rejects_malformed_marks() {
     let mut mask = members.remove(key).unwrap();
     write_npz_members(std::fs::File::create(&path).unwrap(), &members);
     let restored = Checkpoint::read(&path).unwrap();
-    assert_eq!(&restored.ft_update_marks[..3], &[false, true, false]);
-    assert!(restored.ft_update_marks[3..].iter().all(|&marked| !marked));
+    let marked_rows: Vec<_> = restored
+        .ft_update_marks
+        .iter()
+        .enumerate()
+        .filter_map(|(row, &marked)| marked.then_some(row))
+        .collect();
+    assert_eq!(marked_rows, [1, 2]);
     drop(restored);
 
+    mask.data[2] = 0;
+    members.insert(key.into(), mask);
+    write_npz_members(std::fs::File::create(&path).unwrap(), &members);
+    let result = Checkpoint::read(&path).map(|_| ());
+    assert!(matches!(result, Err(Error::UnmarkedFtRow(2))), "{result:?}");
+
+    let mask = members.get_mut(key).unwrap();
     mask.shape[0] -= 1;
     mask.data.pop();
-    members.insert(key.into(), mask);
     write_npz_members(std::fs::File::create(&path).unwrap(), &members);
     assert!(matches!(
         Checkpoint::read(&path),
@@ -586,23 +604,6 @@ fn exported_network_matches_integer_equations_and_folds_unseen_buckets() {
             }
         }
     }
-    // With no downstream weights, the only contribution is the bias 1/64.
-    // It gives 1016/64 cp as float, and trunc(round(8128/64)/8) = 15 cp as integer.
-    let mut bias = Parameters::zeros(2).unwrap();
-    bias[P::L3Bias][0] = 1.0 / 64.0;
-    bias[P::FtBiases][0] = 0.5;
-    bias[P::L1Biases][0] = 0.5;
-    bias[P::L2Biases][0] = 0.5;
-    let position = minase_core::Position::initial();
-    let samples = Color::ALL.map(|side| (&position, side));
-    let report = quantization_report(&bias, scale(), &samples).unwrap();
-    assert_eq!(report.samples, 2);
-    close(report.mean_signed_cp, -0.875, 1e-12);
-    close(report.mean_absolute_cp, 0.875, 1e-12);
-    close(report.max_absolute_cp, 0.875, 1e-12);
-    close(report.ft_saturation, 0.5, 1e-12);
-    close(report.l1_saturation, 31.0 / 32.0, 1e-12);
-    close(report.l2_saturation, 31.0 / 32.0, 1e-12);
     w[P::FtWeights][0] = 200.0;
     w[P::FtVirtual][0] = 200.0;
     assert!(matches!(
@@ -613,6 +614,67 @@ fn exported_network_matches_integer_equations_and_folds_unseen_buckets() {
     w[P::FtVirtual][0] = 1.0; // individually legal i16, but an unsafe accumulator must be rejected by export.
     w[P::FtWeights].fill(10.0);
     assert!(export(&w, scale()).is_err());
+}
+
+#[test]
+fn quantization_report_distinguishes_signed_mean_absolute_mean_and_maximum() {
+    use minase_core::{
+        PieceKind::{King, Pawn},
+        test_util::{position, sq},
+    };
+
+    // With no downstream weights, the only contribution is the bias 1/64.
+    // It gives 1016/64 cp as float, and trunc(round(8128/64)/8) = 15 cp as integer.
+    let mut bias = Parameters::zeros(2).unwrap();
+    bias[P::L3Bias][0] = 1.0 / 64.0;
+    bias[P::FtBiases][0] = 0.5;
+    bias[P::L1Biases][0] = 0.5;
+    bias[P::L2Biases][0] = 0.5;
+    let initial = minase_core::Position::initial();
+    let samples = Color::ALL.map(|side| (&initial, side));
+    let report = quantization_report(&bias, scale(), &samples).unwrap();
+    assert_eq!(report.samples, 2);
+    close(report.mean_signed_cp, -0.875, 1e-12);
+    close(report.mean_absolute_cp, 0.875, 1e-12);
+    close(report.max_absolute_cp, 0.875, 1e-12);
+    close(report.ft_saturation, 0.5, 1e-12);
+    close(report.l1_saturation, 31.0 / 32.0, 1e-12);
+    close(report.l2_saturation, 31.0 / 32.0, 1e-12);
+    let kings = [
+        (sq(0, 0), Color::Black, King),
+        (sq(11, 11), Color::White, King),
+    ];
+    let bare = position(Color::Black, &kings);
+    let pawn = position(
+        Color::Black,
+        &[kings[0], kings[1], (sq(4, 3), Color::Black, Pawn)],
+    );
+    let features = Features::from_position(&pawn, Color::Black).unwrap();
+    let [pawn_row] = features.views()[0].as_slice() else {
+        panic!(
+            "expected one feature for the pawn, got {:?}",
+            features.views()[0]
+        );
+    };
+    bias[P::FtBiases][0] = 0.0;
+    bias[P::L1Biases][0] = 0.0;
+    bias[P::L2Biases][0] = 0.0;
+    bias[P::FtWeights][pawn_row * 2] = 0.75;
+    bias[P::L1Weights][0] = 1.0;
+    bias[P::L2Weights][0] = 1.0;
+    bias[P::L3Weights][0] = -2.0 / 64.0;
+    // The pawn passes 0.75 (integer 95) through both hidden layers.
+    // The errors are 15 - 15.875 and (127 - 2*95)/8, truncated to -7, minus -7.9375.
+    let report = quantization_report(
+        &bias,
+        scale(),
+        &[(&bare, Color::Black), (&pawn, Color::Black)],
+    )
+    .unwrap();
+    assert_eq!(report.samples, 2);
+    close(report.mean_signed_cp, 0.03125, 1e-12);
+    close(report.mean_absolute_cp, 0.90625, 1e-12);
+    close(report.max_absolute_cp, 0.9375, 1e-12);
 }
 #[test]
 fn initialization_consumes_no_randomness_for_virtual_rows() {

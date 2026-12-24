@@ -281,8 +281,10 @@ fn continuous_and_resumed_training_match_all_weights_states_losses_and_outputs()
     }
     let continuous = logs(&args.output_dir);
     let resumed = logs(&split.output_dir);
-    assert_eq!(continuous.len(), 3);
-    assert_eq!(resumed.len(), continuous.len());
+    for rows in [&continuous, &resumed] {
+        // 111 training positions, batched by 16 including the short last batch.
+        common::training::assert_epoch_updates(rows, &[[0, 0, 0], [1, 7, 7], [2, 7, 14]]);
+    }
     for (epoch, (a, b)) in continuous.iter().zip(resumed).enumerate() {
         common::training::assert_resumed_losses(
             a,

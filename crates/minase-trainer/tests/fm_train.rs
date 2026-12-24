@@ -1,7 +1,6 @@
 //! FM学習の数式、固定PST、再現性、出力と拒否条件を検証する。
 use minase_trainer::data::{Outcome, Sample};
 #[path = "common/checkpoint.rs"]
-#[expect(dead_code, reason = "共有の検査補助のうちFM学習に必要なものだけを使う")]
 mod checkpoint_contract;
 mod common;
 #[path = "fm_train/fixture.rs"]
@@ -448,8 +447,13 @@ fn continuous_and_resumed_training_match_weights_moments_losses_and_exports() {
         }
         let continuous = logs(&args.output_dir);
         let resumed = logs(&split.output_dir);
-        assert_eq!(continuous.len(), 3);
-        assert_eq!(resumed.len(), continuous.len());
+        for rows in [&continuous, &resumed] {
+            // 111 training positions, batched by 16 including the short last batch.
+            common::training::assert_epoch_updates(rows, &[[0, 0, 0], [1, 7, 7], [2, 7, 14]]);
+            for key in ["mean", "std", "max_absolute"] {
+                assert_eq!(rows[0]["phi"][key].as_f64(), Some(0.0), "initial phi.{key}");
+            }
+        }
         for (epoch, (a, b)) in continuous.iter().zip(resumed).enumerate() {
             common::training::assert_resumed_losses(
                 a,
@@ -458,6 +462,8 @@ fn continuous_and_resumed_training_match_weights_moments_losses_and_exports() {
                 &["train_loss", "regularization_loss", "total_loss"],
             );
             common::training::assert_resumed_phi(&a["phi"], &b["phi"]);
+            assert_eq!(a["phi"]["samples"], 9, "continuous epoch {epoch}");
+            assert_eq!(b["phi"]["samples"], 9, "resumed epoch {epoch}");
         }
         let init = Pst::decode(&fs::read(&args.init).unwrap()).unwrap();
         let output = Pst::decode(&fs::read(args.output_dir.join("fm.bin")).unwrap()).unwrap();
@@ -613,9 +619,12 @@ fn quantization_failure_keeps_both_exports_and_records_failure() {
 
 #[test]
 fn fm_checkpoint_rejects_crc_corruption_and_another_model_kind() {
-    use minase_trainer::nn::{
-        self,
-        checkpoint::{Configuration, Progress},
+    use minase_trainer::{
+        nn::{
+            self,
+            checkpoint::{Configuration, Progress},
+        },
+        pst as pst_trainer,
     };
     let checkpoint = Checkpoint {
         model: Model::initialize(vec![false; FEATURE_COUNT], 317.25, 1).unwrap(),
@@ -634,23 +643,67 @@ fn fm_checkpoint_rejects_crc_corruption_and_another_model_kind() {
     };
     let mut bytes = Vec::new();
     checkpoint.encode(&mut bytes).unwrap();
-    assert!(matches!(
-        minase_trainer::pst::Checkpoint::decode(&bytes),
-        Err(minase_trainer::pst::Error::Nn(nn::Error::Format(
-            "checkpoint kind mismatch"
-        )))
-    ));
-    let central = bytes
-        .windows(4)
-        .position(|part| part == b"PK\x01\x02")
-        .unwrap();
-    bytes[central - 1] ^= 1; // Member payload only; both ZIP headers remain intact.
-    assert!(matches!(
-        Checkpoint::decode(&bytes)
-            .unwrap_err()
-            .downcast_ref::<nn::Error>(),
-        Some(nn::Error::Format("ZIP CRC32"))
-    ));
+    let arrays = npz::decode_selected(&bytes, &["meta"]).unwrap();
+    let meta: serde_json::Value = serde_json::from_slice(&arrays["meta"].data).unwrap();
+    assert_eq!(meta["kind"], "fm");
+    assert_eq!(
+        Checkpoint::decode(&bytes).unwrap().progress,
+        checkpoint.progress
+    );
+
+    let reject_format = |input: &[u8], case: &str| {
+        let error = Checkpoint::decode(input).err();
+        assert!(
+            matches!(
+                error
+                    .as_ref()
+                    .and_then(|error| error.downcast_ref::<nn::Error>()),
+                Some(nn::Error::Format(_))
+            ),
+            "{case}: {error:?}"
+        );
+    };
+    let other_kind = checkpoint_contract::with_meta(&bytes, |meta| meta["kind"] = json!("pst"));
+    reject_format(&other_kind, "FM archive with PST kind");
+    checkpoint_contract::rejects_invalid_schema(&bytes, |input| Checkpoint::decode(input).is_ok());
+    let pst_checkpoint = pst_trainer::Checkpoint {
+        model: pst_trainer::Model::initialize(&vec![[0.0; 2]; FEATURE_COUNT], 317.25).unwrap(),
+        optimizer: pst_trainer::Adam::new(0.001).unwrap(),
+        progress: checkpoint.progress,
+    };
+    let mut pst_bytes = Vec::new();
+    pst_checkpoint.encode(&mut pst_bytes).unwrap();
+    assert_eq!(
+        pst_trainer::Checkpoint::decode(&pst_bytes).unwrap(),
+        pst_checkpoint
+    );
+    let pst_with_fm_kind =
+        checkpoint_contract::with_meta(&pst_bytes, |meta| meta["kind"] = json!("fm"));
+    let decoded = pst_trainer::Checkpoint::decode(&pst_with_fm_kind);
+    assert!(
+        matches!(decoded, Err(pst_trainer::Error::Nn(nn::Error::Format(_)))),
+        "PST archive with FM kind: expected a format error, got {:?}",
+        decoded.err()
+    );
+
+    // Flip a mantissa bit of the scalar, keeping a valid positive scale
+    // and leaving the ZIP CRC and NPY header unchanged.
+    let member = b"cp_per_logit.npy";
+    let start = bytes
+        .windows(member.len())
+        .position(|part| part == member)
+        .unwrap()
+        + member.len();
+    let header_len = u16::from_le_bytes(bytes[start + 8..start + 10].try_into().unwrap());
+    bytes[start + 10 + usize::from(header_len)] ^= 1;
+    let error = Checkpoint::decode(&bytes).err();
+    assert!(
+        matches!(
+            error.as_deref().and_then(|e| e.downcast_ref::<nn::Error>()),
+            Some(nn::Error::Format("ZIP CRC32"))
+        ),
+        "CRC mismatch in cp_per_logit: {error:?}"
+    );
 }
 
 #[test]

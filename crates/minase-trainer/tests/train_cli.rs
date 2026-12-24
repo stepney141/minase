@@ -174,9 +174,20 @@ fn required_arguments_and_numeric_domains_are_checked_before_input() {
             .downcast_ref::<minase_trainer::nnue::layerstack::Error>(),
         Some(minase_trainer::nnue::layerstack::Error::TeacherScale(0.0))
     ));
-    for hours in [0.0, -1.0, 24.1, f64::INFINITY] {
+    let mut args = Parsed::parse_from(argv()).args;
+    args.time_limit_hours = 24.0;
+    args.validate().expect("24 hours is accepted");
+    for hours in [0.0, -1.0, 24.1, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
         args.time_limit_hours = hours;
-        assert!(args.validate().is_err());
+        let error = args.validate().expect_err("invalid time limit");
+        assert!(
+            matches!(
+                error.downcast_ref::<minase_trainer::nnue::train::Error>(),
+                Some(minase_trainer::nnue::train::Error::Invalid(message))
+                    if message.contains("--time-limit-hours")
+            ),
+            "{hours}: {error:?}"
+        );
     }
     let args = Parsed::parse_from(argv()).args;
     assert_eq!(args.batch, 16384);
@@ -327,6 +338,7 @@ fn training_report_matches_selected_network_and_samples() {
     let expected_network = export(&checkpoint.parameters, checkpoint.settings.scale).unwrap();
 
     let mut history = logs(&args.output_dir);
+    assert_eq!(history.len(), 3);
     for (row, loss) in history.iter_mut().zip([0.8, 0.4, 0.7]) {
         row["validation_loss"] = json!(loss);
     }
@@ -353,6 +365,9 @@ fn training_report_matches_selected_network_and_samples() {
     assert!(selected.evaluate_for(&one, Black).unwrap() < 0);
     let summary = document(args.output_dir.join("summary.json"));
     assert_eq!(summary["status"], "candidate");
+    assert_eq!(summary["selected_superbatch"], 1);
+    assert_eq!(summary["selected_validation_loss"], serde_json::json!(0.4));
+    assert_eq!(summary["final_validation_loss"], serde_json::json!(0.7));
     assert_eq!(summary["removal_sign"]["reversals"]["count"], 4);
     removal_contract::assert_report(
         &summary["removal_sign"],
@@ -555,10 +570,26 @@ fn validation_interval(device: DeviceKind) {
     b.validation_superbatches = 2.try_into().unwrap();
     run(a.clone()).unwrap();
     run(b.clone()).unwrap();
-    let sparse = logs(&b.output_dir);
-    assert_eq!(sparse[1].get("validation_loss"), Some(&Value::Null));
-    assert!(sparse[2]["validation_loss"].is_number());
-    assert!(sparse[3]["validation_loss"].is_number());
+    for (path, expected) in [
+        (&a.output_dir, [true, true, true, true]),
+        (&b.output_dir, [true, false, true, true]),
+    ] {
+        let history = logs(path);
+        assert_eq!(history.len(), expected.len(), "{}", path.display());
+        for (superbatch, (row, validated)) in history.iter().zip(expected).enumerate() {
+            assert_eq!(row["superbatch"], superbatch, "{}", path.display());
+            let loss = row.get("validation_loss");
+            assert_eq!(
+                (
+                    loss.is_some_and(Value::is_number),
+                    loss == Some(&Value::Null)
+                ),
+                (validated, !validated),
+                "{} superbatch {superbatch}: {loss:?}",
+                path.display()
+            );
+        }
+    }
     bits(
         &Checkpoint::read(a.output_dir.join("latest.npz")).unwrap(),
         &Checkpoint::read(b.output_dir.join("latest.npz")).unwrap(),

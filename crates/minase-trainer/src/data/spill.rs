@@ -1026,10 +1026,12 @@ mod tests {
         for kind in ["train", "validation", "scale", "bucket-0", "bucket-2"] {
             for boundary in [true, false] {
                 let spill = open(&directory, &paths, 3, 100);
-                let mut epoch = spill
-                    .epoch(3, 1, instant_anchor() + Duration::from_secs(60))
-                    .unwrap()
-                    .unwrap();
+                let mut epoch = kind.starts_with("bucket-").then(|| {
+                    spill
+                        .epoch(3, 1, instant_anchor() + Duration::from_secs(60))
+                        .unwrap()
+                        .unwrap()
+                });
                 let path = if kind.starts_with("bucket-") {
                     spill.directory().join("epoch").join(format!("{kind}.bin"))
                 } else {
@@ -1052,14 +1054,19 @@ mod tests {
                     "train" => spill.for_each_training(|_| Ok(())).unwrap_err(),
                     "validation" => spill.validation_chunks(100).next().unwrap().unwrap_err(),
                     "scale" => spill.estimate_teacher_cp_per_logit().unwrap_err(),
-                    "bucket-0" => epoch.next_chunk(100).unwrap_err(),
-                    "bucket-2" => loop {
-                        match epoch.next_chunk(3) {
-                            Ok(Some(_)) => {}
-                            Ok(None) => panic!("epoch read succeeded despite truncated bucket-2"),
-                            Err(error) => break error,
+                    "bucket-0" => epoch.unwrap().next_chunk(100).unwrap_err(),
+                    "bucket-2" => {
+                        let epoch = epoch.as_mut().unwrap();
+                        loop {
+                            match epoch.next_chunk(3) {
+                                Ok(Some(_)) => {}
+                                Ok(None) => {
+                                    panic!("epoch read succeeded despite truncated bucket-2")
+                                }
+                                Err(error) => break error,
+                            }
                         }
-                    },
+                    }
                     _ => unreachable!(),
                 };
                 assert!(
@@ -1086,18 +1093,26 @@ mod tests {
         let path = spill.directory().to_owned();
         drop(spill);
         assert!(!path.exists());
-        let bad = vec![directory.0.join("missing.mnsd")];
-        assert!(
-            SpillStore::create(
-                &bad,
-                None,
-                NonZeroUsize::new(1).unwrap(),
-                &directory.0,
-                3,
-                10
-            )
-            .is_err()
+        let bad = [directory.0.join("missing.mnsd")];
+        let result = SpillStore::create(
+            &bad,
+            None,
+            NonZeroUsize::new(1).unwrap(),
+            &directory.0,
+            3,
+            10,
         );
-        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
+        let Err(Error::Io(error)) = result else {
+            panic!(
+                "missing input should be an I/O error, got {:?}",
+                result.err()
+            );
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        let remaining: HashSet<_> = fs::read_dir(&directory.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(remaining, paths.into_iter().collect());
     }
 }

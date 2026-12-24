@@ -1,15 +1,10 @@
 use super::*;
-use crate::test_support::instant_anchor;
 use crate::{
-    data::Dataset,
     nnue::{data::FeatureSet, train::supply::Build},
-};
-use minase::training::records::{
-    Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind,
-    Value as RecordValue, Writer,
+    test_support::{TempDir, dataset, instant_anchor, write_teacher},
 };
 use minase_core::Position;
-use std::{cell::Cell, fs, num::NonZeroUsize, path::PathBuf};
+use std::cell::Cell;
 
 #[test]
 fn measure_interval_returns_only_the_work_duration() {
@@ -22,50 +17,10 @@ fn measure_interval_returns_only_the_work_duration() {
 
 #[test]
 fn bench_supply_time_excludes_measured_updates() {
-    struct Fixture(PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            fs::remove_file(&self.0).unwrap();
-        }
-    }
-
-    let path =
-        std::env::temp_dir().join(format!("trainer-bench-supply-{}.mnsd", std::process::id()));
-    let file = fs::File::create_new(&path).unwrap();
-    let fixture = Fixture(path);
-    let header = Header::new(
-        "JCSA".into(),
-        "1".repeat(40),
-        [2; 32],
-        TeacherKind::AlphaBeta,
-        200,
-        11,
-    )
-    .unwrap();
-    let mut writer = Writer::new(file, header).unwrap();
-    let entry = Entry::new(
-        None,
-        RecordValue::AlphaBeta(120),
-        Exclusion::None,
-        Policy::None,
-        None,
-    )
-    .unwrap();
-    let game = GameRecord::new(
-        0,
-        Origin::RandomSelfplay,
-        Outcome::MaxPlyDraw,
-        29,
-        Position::initial(),
-        vec![entry],
-    )
-    .unwrap();
-    writer.write_game(&game).unwrap();
-    writer.finish().unwrap();
-    let dataset = Dataset::open(std::slice::from_ref(&fixture.0), None, NonZeroUsize::MIN)
-        .unwrap()
-        .with_lambda(0.75)
-        .unwrap();
+    let dir = TempDir::new();
+    let path = dir.join("data.mnsd");
+    write_teacher(&path, "JCSA", 11, &[(0, &Position::initial())]);
+    let dataset = dataset(&[path], 0.75);
 
     let build = Build {
         feature_set: FeatureSet::A,
@@ -181,6 +136,12 @@ fn bench_report_keeps_transfer_milliseconds_separate_from_compute() {
     assert_eq!(report["compute_ms"], 14.0);
     assert_eq!(report["input_transfer_ms"], 3.5);
     assert_eq!(report["input_transfer_bytes"], 768);
+    assert_eq!(report["device_array_bytes"], 4_096);
+    assert_eq!(report["gpu_memory_used_bytes"], 8_192);
+    assert_eq!(report["gpu_memory_total_bytes"], 16_384);
+    assert_eq!(report["elapsed_seconds"], 0.285);
     assert_eq!(report["profile"]["forward_ms"], 3.0);
+    assert_eq!(report["profile"]["backward_ms"], 6.0);
+    assert_eq!(report["profile"]["optimizer_ms"], 5.0);
     assert_eq!(report["profile"]["cpu_backward_includes_forward"], false);
 }

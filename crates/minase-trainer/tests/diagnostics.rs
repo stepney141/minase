@@ -420,17 +420,51 @@ fn distribution_preserves_python_schema_order_statistics_and_identities() {
         assert_close(&pair["spearman_correlation"], 1.0, 1e-12);
         assert_close(&pair["regression_residual_std_cp"], 0.0, 1e-12);
         assert_eq!(pair["verdict"], verdict);
-        for interval in pair["by_phase_q"].as_array().unwrap() {
-            assert_eq!(interval["sample_count"], 16);
-        }
+        let phase = pair["by_phase_q"].as_array().unwrap();
+        assert_eq!(phase.len(), 3, "{name}: phase bands");
+        assert_eq!(
+            phase
+                .iter()
+                .map(interval_bounds_and_count)
+                .collect::<Vec<_>>(),
+            [(0, Some(29), 16), (30, Some(59), 16), (60, Some(90), 16)],
+            "{name}: phase bands"
+        );
         // 基準値は各絶対値帯に2種類ずつ、2ファイルで計12件。
-        for interval in pair["by_baseline_absolute_cp"].as_array().unwrap() {
-            assert_eq!(interval["sample_count"], 12);
-        }
+        let absolute = pair["by_baseline_absolute_cp"].as_array().unwrap();
+        assert_eq!(absolute.len(), 4, "{name}: absolute score bands");
+        assert_eq!(
+            absolute
+                .iter()
+                .map(interval_bounds_and_count)
+                .collect::<Vec<_>>(),
+            [
+                (0, Some(99), 12),
+                (100, Some(299), 12),
+                (300, Some(999), 12),
+                (1000, None, 12)
+            ],
+            "{name}: absolute score bands"
+        );
     }
     let saved = fs::read(f.path("report.json")).unwrap();
     assert!(f.diagnose(&args).is_err());
     assert_eq!(fs::read(f.path("report.json")).unwrap(), saved);
+}
+
+fn interval_bounds_and_count(interval: &Value) -> (i64, Option<i64>, u64) {
+    let upper = interval.get("upper_inclusive");
+    assert!(upper.is_some(), "missing upper_inclusive: {interval:?}");
+    let upper = upper.unwrap();
+    assert!(
+        upper.is_null() || upper.is_i64(),
+        "invalid upper_inclusive: {upper:?}"
+    );
+    (
+        interval["lower_inclusive"].as_i64().unwrap(),
+        upper.as_i64(),
+        interval["sample_count"].as_u64().unwrap(),
+    )
 }
 
 #[test]
@@ -484,7 +518,7 @@ fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() 
     duplicate.extend(["--pair", "same", "base.bin", "net.bin"]);
     assert!(f.diagnose(&duplicate).is_err());
     assert!(!f.path("report.json").exists());
-    // 空の帯や分散0は報告を作成せずに拒否する。
+    // 全体の分散が0なら報告を作成せずに拒否する。
     f.network(
         "constant.bin",
         &model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0),
@@ -492,6 +526,35 @@ fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() 
     let mut constant = args;
     constant[10] = "constant.bin";
     assert!(f.diagnose(&constant).is_err());
+    assert!(!f.path("report.json").exists());
+}
+
+#[test]
+fn distribution_with_an_empty_phase_band_rejects_without_creating_a_report() {
+    let f = Fixture::new();
+    let positions = distribution_positions();
+    // 最後の位相帯だけを空にする。残る2帯には絶対値4帯の全事例がある。
+    f.data("data.mnsd", &positions[..16], 11, &[4; 16], "JCSA");
+    f.baseline("base.bin", &pawn_linear(50.0), 0);
+    f.network("net.bin", &model(&pawn_linear(50.0), 1016.0));
+    let result = f.diagnose(&[
+        "nnue-distribution",
+        "--data",
+        "data.mnsd",
+        "--sample",
+        "16",
+        "--seed",
+        "9",
+        "--pair",
+        "same",
+        "base.bin",
+        "net.bin",
+        "--output",
+        "report.json",
+    ]);
+    assert!(result.is_err(), "accepted an empty phase band");
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("interval [60, 90]"), "{error}");
     assert!(!f.path("report.json").exists());
 }
 

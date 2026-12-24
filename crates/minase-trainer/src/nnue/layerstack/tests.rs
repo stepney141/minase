@@ -11,98 +11,20 @@ use minase_core::{
 
 #[test]
 fn time_limit_before_initial_validation_exits_incomplete_without_network() {
-    use crate::data::is_validation;
-    use crate::nnue::{
-        options::{DeviceKind, TrainingOptions},
-        schedule::LrSchedule,
-        train::{self, Args},
+    use crate::{
+        nnue::train,
+        test_support::{TempDir, nnue_args, two_games},
     };
-    use minase::training::records::{
-        Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind, Value, Writer,
-    };
-    use minase_core::{GameResult, WinReason};
-    use std::{fs, num::NonZeroU64, path::PathBuf};
+    use serde_json::Value;
 
-    struct TestDir(PathBuf);
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
-
-    let root = std::env::temp_dir().join(format!("nnue-spent-budget-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let fixture = TestDir(root);
-    let data = fixture.0.join("data.mnsd");
-    let output = fixture.0.join("output");
-    let seed = 11;
-    let header = Header::new(
-        "JCSA".into(),
-        "1".repeat(40),
-        [1; 32],
-        TeacherKind::AlphaBeta,
-        200,
-        seed,
-    )
-    .unwrap();
-    let mut writer = Writer::new(fs::File::create(&data).unwrap(), header).unwrap();
-    let mut games = [false, true].map(|validation| {
-        (0..)
-            .find(|&game| is_validation(seed, game) == validation)
-            .unwrap()
-    });
-    games.sort_unstable();
-    for game in games {
-        let record = GameRecord::new(
-            game,
-            Origin::RandomSelfplay,
-            Outcome::Game(GameResult::Win {
-                winner: Color::Black,
-                reason: WinReason::Resignation,
-            }),
-            0,
-            Position::initial(),
-            vec![
-                Entry::new(
-                    None,
-                    Value::AlphaBeta(20),
-                    Exclusion::None,
-                    Policy::None,
-                    None,
-                )
-                .unwrap(),
-            ],
-        )
-        .unwrap();
-        writer.write_game(&record).unwrap();
-    }
-    writer.finish().unwrap();
-
-    let args = Args {
-        buckets: 1,
-        bucket_positions: None,
-        scratch_dir: None,
-        device: DeviceKind::Cpu,
-        training: TrainingOptions::new(0.75),
-        lr_schedule: LrSchedule::Constant { multiplier: 1.0 },
-        data: vec![data],
-        train_subsample: None,
-        teacher_cp_per_logit: 1072.65,
-        rules: "JCSA".into(),
-        output_dir: output.clone(),
-        lookahead_gamma: None,
-        lookahead_plies: None,
-        batch: 1,
-        superbatches: NonZeroU64::MIN,
-        batches_per_superbatch: NonZeroU64::MIN,
-        validation_superbatches: NonZeroU64::MIN,
-        validation_patience: None,
-        seed,
-        time_limit_hours: 1.0,
-        validation_sample: 1,
-        threads: Some(1),
-        resume: None,
-    };
+    let dir = TempDir::new();
+    let data = dir.join("data.mnsd");
+    let output = dir.join("output");
+    two_games(&data);
+    let mut args = nnue_args();
+    args.data = vec![data];
+    args.output_dir = output.clone();
+    args.time_limit_hours = 1.0;
 
     let result = train::run_with(
         args,
@@ -118,11 +40,16 @@ fn time_limit_before_initial_validation_exits_incomplete_without_network() {
         result.unwrap_err().downcast_ref::<train::Error>(),
         Some(train::Error::Incomplete)
     ));
-    let summary: serde_json::Value =
-        serde_json::from_slice(&fs::read(output.join("summary.json")).unwrap()).unwrap();
+    let summary: Value =
+        serde_json::from_slice(&std::fs::read(output.join("summary.json")).unwrap()).unwrap();
     assert_eq!(summary["status"], "incomplete");
-    assert!(!output.join("nnue.bin").exists());
-    assert!(!output.join("latest.npz").exists());
+    assert_eq!(summary["stopped_by"], "time_limit");
+    assert_eq!(summary["completed_steps"], 0);
+    assert_eq!(summary.get("final_validation_loss"), Some(&Value::Null));
+    assert_eq!(summary.get("selected_superbatch"), Some(&Value::Null));
+    for file in ["nnue.bin", "latest.npz", "training.jsonl"] {
+        assert!(!output.join(file).try_exists().unwrap(), "{file}");
+    }
 }
 
 fn scale() -> Scale {
@@ -820,6 +747,29 @@ fn quantization_report_has_signed_absolute_maximum_errors_and_saturation() {
         close(actual, expected, 1e-12 * (1.0 + expected.abs()));
     }
     assert!(quantization_report(&w, scale(), &[]).is_err());
+
+    use minase_core::{
+        PieceKind::{King, Pawn},
+        test_util::{position, sq},
+    };
+    let kings = [
+        (sq(0, 0), Color::Black, King),
+        (sq(11, 11), Color::White, King),
+    ];
+    let bare = position(Color::Black, &kings);
+    let pawn = position(
+        Color::Black,
+        &[kings[0], kings[1], (sq(7, 3), Color::Black, Pawn)],
+    );
+    // 自駒の生の歩兵は駒状態29。筋7は筋4との鏡映対なので正準行は29×72＋3×6＋4＝2110。
+    w[Psqt][2110] = -3.0 / 64.0;
+    let r =
+        quantization_report(&w, scale(), &[(&bare, Color::Black), (&pawn, Color::Black)]).unwrap();
+    // 玉だけなら 15 - 15.875、歩を加えた場合は PSQT 差の半分が加わり -7 - (-7.9375)。
+    assert_eq!(r.samples, 2);
+    close(r.mean_signed_cp, 0.03125, 1e-12);
+    close(r.mean_absolute_cp, 0.90625, 1e-12);
+    close(r.max_absolute_cp, 0.9375, 1e-12);
 }
 
 #[test]
@@ -876,6 +826,8 @@ fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
     drop((checkpoint, resumed, gradients));
     let mut members =
         crate::nn::npz::read(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).unwrap();
+    // 保存する行は正準 6,840 行と埋め草 1 行で、それぞれ第1層の幅256を持つ。
+    assert_eq!(members["weights.ft_weights"].shape, [6_841, 256]);
     // Preserve the NPZ layout and checksums; only a decoded AdamW variance is invalid.
     members
         .get_mut("v.l3_bias")

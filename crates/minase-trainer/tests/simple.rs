@@ -71,6 +71,7 @@ fn hand_numbered_features_virtual_rows_and_reverse_index_match_engine() {
 fn simple_check_and_bench_reject_invalid_scale_before_loading() {
     use clap::Parser;
     use minase_trainer::nnue::simple::{self, commands};
+    use std::ffi::OsStr;
 
     #[derive(Parser)]
     struct Check {
@@ -94,15 +95,25 @@ fn simple_check_and_bench_reject_invalid_scale_before_loading() {
         "0",
     ];
     let check = Check::parse_from(argv).args;
-    let bench = Bench::parse_from(argv.into_iter().chain(["--data", "missing.mnsd"])).args;
-    for error in [
-        commands::check(check).unwrap_err(),
-        commands::bench(bench).unwrap_err(),
+    let directory = common::TempDir::new();
+    let missing = directory.path().join("missing.mnsd");
+    let bench = Bench::parse_from(
+        argv.into_iter()
+            .map(OsStr::new)
+            .chain([OsStr::new("--data"), missing.as_os_str()]),
+    )
+    .args;
+    for (command, error) in [
+        ("check-equivalence", commands::check(check).unwrap_err()),
+        ("bench-step", commands::bench(bench).unwrap_err()),
     ] {
-        assert!(matches!(
-            error.downcast_ref::<simple::Error>(),
-            Some(simple::Error::TeacherScale(0.0))
-        ));
+        assert!(
+            matches!(
+                error.downcast_ref::<simple::Error>(),
+                Some(simple::Error::TeacherScale(0.0))
+            ),
+            "{command}: {error:?}"
+        );
     }
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_minase-trainer"))
         .args(["nnue", "check-equivalence"])
@@ -110,7 +121,12 @@ fn simple_check_and_bench_reject_invalid_scale_before_loading() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid teacher scale: 0"));
+    let diagnostic = format!("minase-trainer: {}", simple::Error::TeacherScale(0.0));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.lines().any(|line| line == diagnostic),
+        "expected diagnostic line {diagnostic:?}, got {stderr:?}"
+    );
 }
 
 #[test]
@@ -128,8 +144,8 @@ fn memory_and_spill_preserve_anchor_error_origin_and_skip_valueless_entries() {
         Black,
         None,
     );
-    let fixture = common::Fixture::new(&[minase_core::Position::initial()]);
-    let path = fixture.root.join("source.mnsd");
+    let directory = common::TempDir::new();
+    let path = directory.path().join("source.mnsd");
     let write = |with_value| {
         let header = Header::new(
             "JCSA".into(),
@@ -183,7 +199,7 @@ fn memory_and_spill_preserve_anchor_error_origin_and_skip_valueless_entries() {
             std::slice::from_ref(&path),
             None,
             1.try_into().unwrap(),
-            &fixture.root,
+            directory.path(),
             2,
             100,
         )

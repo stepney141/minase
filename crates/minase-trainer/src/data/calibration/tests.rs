@@ -21,52 +21,80 @@ fn fixture(lambda: f64) -> (TempDir, Dataset) {
     (dir, dataset)
 }
 
+fn resolve_document(dir: &TempDir, dataset: &Dataset, input: &Value) -> Result<TeacherCalibration> {
+    let path = dir.join("calibration.json");
+    fs::write(&path, serde_json::to_vec(input).unwrap()).unwrap();
+    TeacherCpPerLogitSource::File(path).resolve(dataset, 400.0)
+}
+
 #[test]
 fn calibration_rejects_invalid_scale_with_entry_number() {
-    let (_dir, dataset) = fixture(0.75);
+    let (dir, single_class) = fixture(0.75);
+    let assert_invalid = |dataset: &Dataset, mut input: Value, entry: usize, invalid| {
+        input["classes"][entry]["teacher_cp_per_logit"] = invalid;
+        let invalid = &input["classes"][entry]["teacher_cp_per_logit"];
+        let result = resolve_document(&dir, dataset, &input);
+        assert!(
+            matches!(result, Err(Error::CalibrationScale { entry: reported }) if reported == entry),
+            "expected invalid scale at {entry} for {invalid}, got {:?}",
+            result.err()
+        );
+    };
     for invalid in [json!(0.0), json!(-1.0), Value::Null, json!("Infinity")] {
-        let mut input = document();
-        input["classes"][0]["teacher_cp_per_logit"] = invalid;
-        assert!(matches!(
-            match_calibration(&input, &dataset),
-            Err(Error::CalibrationScale { entry: 0 })
-        ));
+        assert_invalid(&single_class, document(), 0, invalid);
     }
+
+    let second = dir.join("second.mnsd");
+    write_teacher(&second, "LISHOGI", 19, &[(0, &Position::initial())]);
+    let both_classes = dataset(&[dir.join("data.mnsd"), second], 0.75);
+    let mut input = document();
+    let mut class = input["classes"][0].clone();
+    class["rule_set"] = json!("LISHOGI");
+    input["classes"].as_array_mut().unwrap().push(class);
+    assert_invalid(&both_classes, input, 1, json!(0.0));
 }
 
 #[test]
 fn calibration_distinguishes_duplicate_missing_and_unexpected_classes() {
-    let (_dir, dataset) = fixture(0.75);
+    let (dir, dataset) = fixture(0.75);
     let mut input = document();
     let class = input["classes"][0].clone();
     input["classes"] = json!([class, class]);
-    assert!(matches!(
-        match_calibration(&input, &dataset),
-        Err(Error::DuplicateCalibrationClass { entry: 1 })
-    ));
+    let result = resolve_document(&dir, &dataset, &input);
+    let Err(Error::DuplicateCalibrationClass { entry }) = result else {
+        panic!("expected duplicate class, got {:?}", result.err());
+    };
+    assert_eq!(entry, 1);
+
     input["classes"][1]["search_budget"] = json!(201);
-    assert!(matches!(
-        match_calibration(&input, &dataset),
-        Err(Error::UnexpectedCalibrationClass { entry: 1 })
-    ));
+    let result = resolve_document(&dir, &dataset, &input);
+    let Err(Error::UnexpectedCalibrationClass { entry }) = result else {
+        panic!("expected unexpected class, got {:?}", result.err());
+    };
+    assert_eq!(entry, 1);
+
     input["classes"] = json!([]);
-    assert!(matches!(
-        match_calibration(&input, &dataset),
-        Err(Error::MissingCalibrationClass { class: 0 })
-    ));
+    let result = resolve_document(&dir, &dataset, &input);
+    let Err(Error::MissingCalibrationClass { class }) = result else {
+        panic!("expected missing class, got {:?}", result.err());
+    };
+    assert_eq!(class, 0);
+
     input["format"] = json!("unknown");
-    assert!(matches!(
-        match_calibration(&input, &dataset),
-        Err(Error::CalibrationFormat)
-    ));
+    let result = resolve_document(&dir, &dataset, &input);
+    assert!(
+        matches!(result, Err(Error::CalibrationFormat)),
+        "expected unknown format, got {:?}",
+        result.err()
+    );
 }
 
 #[test]
 fn calibration_matches_all_six_teacher_class_attributes() {
-    let (_dir, dataset) = fixture(0.75);
+    let (dir, dataset) = fixture(0.75);
     let valid = document();
-    let estimates = match_calibration(&valid, &dataset).unwrap();
-    assert_eq!(estimates[0].unwrap().value, 200.0);
+    let estimates = resolve_document(&dir, &dataset, &valid).unwrap();
+    assert_eq!(estimates.teacher_cp_per_logit, [Some(200.0)]);
     for (field, replacement) in [
         ("generation_commit", json!("a".repeat(40))),
         ("network_checksum", json!("ff".repeat(32))),
@@ -77,13 +105,11 @@ fn calibration_matches_all_six_teacher_class_attributes() {
     ] {
         let mut input = valid.clone();
         input["classes"][0][field] = replacement;
-        assert!(
-            matches!(
-                match_calibration(&input, &dataset),
-                Err(Error::UnexpectedCalibrationClass { entry: 0 })
-            ),
-            "{field}"
-        );
+        let result = resolve_document(&dir, &dataset, &input);
+        let Err(Error::UnexpectedCalibrationClass { entry }) = result else {
+            panic!("{field}: expected unexpected class, got {:?}", result.err());
+        };
+        assert_eq!(entry, 0, "{field}");
     }
 }
 

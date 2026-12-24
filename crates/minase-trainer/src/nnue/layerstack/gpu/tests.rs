@@ -200,6 +200,9 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         let (loss, gradient) = backward(&w, scale(), &features, &targets).unwrap();
         let first = evaluator.evaluate(&batch, &targets).unwrap();
         let second = evaluator.evaluate(&batch, &targets).unwrap();
+        assert_eq!(features.len(), n, "CPU features");
+        assert_eq!(first.forward.len(), n, "first GPU evaluation");
+        assert_eq!(second.forward.len(), n, "second GPU evaluation");
         close("loss", first.validation.loss(), loss);
         let (statistics, square_lower, square_upper) =
             evaluator.validate(&batch, &targets).unwrap();

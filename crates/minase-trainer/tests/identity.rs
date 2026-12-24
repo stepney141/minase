@@ -1,4 +1,4 @@
-//! tatara形式は全バイト、他の入力はヘッダと長さで識別する。
+//! 整数NNUEは全バイト、他の入力はヘッダと長さで識別する。
 #[path = "common/mnsd.rs"]
 mod mnsd;
 use minase::training::records::{Header, Origin};
@@ -91,28 +91,35 @@ fn identities_use_paths_lengths_and_header_fields() {
 
 #[test]
 fn network_identity_hashes_header_and_payload_for_all_formats() {
-    use minase_trainer::nnue::layerstack::{Parameters, Scale, export};
     use sha2::{Digest, Sha256};
     let directory = TempDirectory::new();
     let path = directory.0.join("net.bin");
-    let scale = Scale::new(679.03).unwrap();
-    let original = export(&Parameters::initialize(1, scale), scale).unwrap();
-    for version in [0x7AF32F21_u32, 0x7AF32F16, u32::from_le_bytes(*b"DSA1")] {
-        let mut bytes = original.clone();
-        bytes[..4].copy_from_slice(&version.to_le_bytes());
-        fs::write(&path, &bytes).unwrap();
+    for magic in [
+        0x7AF32F21_u32.to_le_bytes(),
+        0x7AF32F16_u32.to_le_bytes(),
+        *b"DSA1",
+    ] {
+        // tataraの構造記述は1バイト、直接出力のヘッダは16バイト。本体末尾はどちらよりも後ろに置く。
+        let mut bytes = [0; 32];
+        bytes[..4].copy_from_slice(&magic);
+        bytes[8] = 1;
+        bytes[12] = b'A';
+        fs::write(&path, bytes.as_slice()).unwrap();
         let initial = serde_json::to_value(file_identity(&path).unwrap()).unwrap();
         assert_eq!(
             initial,
-            json!({"path": path.canonicalize().unwrap(), "checksum": format!("{:x}", Sha256::digest(&bytes))})
+            json!({"path": path.canonicalize().unwrap(), "checksum": format!("{:x}", Sha256::digest(bytes.as_slice()))})
         );
         // 識別は妥当性検査と分離し、ヘッダと本体のいずれの変更も検出する。
-        for offset in [8, bytes.len() - 1] {
+        for offset in [4, bytes.len() - 1] {
             bytes[offset] ^= 1;
-            fs::write(&path, &bytes).unwrap();
+            fs::write(&path, bytes.as_slice()).unwrap();
             let changed = serde_json::to_value(file_identity(&path).unwrap()).unwrap();
             assert_ne!(changed, initial);
-            assert_eq!(changed["checksum"], format!("{:x}", Sha256::digest(&bytes)));
+            assert_eq!(
+                changed["checksum"],
+                format!("{:x}", Sha256::digest(bytes.as_slice()))
+            );
             bytes[offset] ^= 1;
         }
     }

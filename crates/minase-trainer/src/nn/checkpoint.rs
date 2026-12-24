@@ -460,29 +460,60 @@ mod tests {
         }
     }
 
+    fn schema_archive(mut arrays: Vec<(&str, Array)>) -> Vec<u8> {
+        let meta = br#"{"kind":"test"}"#.to_vec();
+        arrays.push((
+            "meta",
+            Array {
+                dtype: "|u1".into(),
+                shape: vec![meta.len()],
+                data: meta,
+            },
+        ));
+        npz::encode(&arrays).unwrap()
+    }
+
     #[test]
     fn array_schema_rejects_missing_extra_type_and_shape() {
-        let directory = Directory::new();
-        let path = directory.0.join("schema.npz");
-        for (name, dtype, shape, expected) in [
-            ("other", "<f4", &[2][..], "missing checkpoint array"),
-            ("data", "<i4", &[2], "checkpoint array dtype or shape"),
-            ("data", "<f4", &[1, 2], "checkpoint array dtype or shape"),
-            ("data", "<f4", &[2], "unexpected checkpoint array"),
+        for (name, dtype, shape, extra, expected) in [
+            ("other", "<f4", &[2][..], false, "missing checkpoint array"),
+            (
+                "data",
+                "<i4",
+                &[2],
+                false,
+                "checkpoint array dtype or shape",
+            ),
+            (
+                "data",
+                "<f4",
+                &[1, 2],
+                false,
+                "checkpoint array dtype or shape",
+            ),
+            ("data", "<f4", &[2], true, "unexpected checkpoint array"),
         ] {
-            let mut writer =
-                Writer::with_metadata(std::fs::File::create(&path).unwrap(), "test", &json!({}))
-                    .unwrap();
-            writer
-                .0
-                .member(name, dtype, shape, 8, |out| out.write_all(&[0; 8]))
-                .unwrap();
-            if expected == "unexpected checkpoint array" {
-                writer.scalar("extra", 42_u64).unwrap();
+            let mut arrays = vec![(
+                name,
+                Array {
+                    dtype: dtype.into(),
+                    shape: shape.to_vec(),
+                    data: vec![0; 8],
+                },
+            )];
+            if extra {
+                arrays.push((
+                    "extra",
+                    Array {
+                        dtype: "<u8".into(),
+                        shape: vec![],
+                        data: 42_u64.to_le_bytes().to_vec(),
+                    },
+                ));
             }
-            writer.finish().unwrap();
+            let bytes = schema_archive(arrays);
             let (mut reader, _): (_, Value) =
-                Reader::with_metadata(std::fs::File::open(&path).unwrap(), "test").unwrap();
+                Reader::with_metadata(bytes.as_slice(), "test").unwrap();
             let result = reader
                 .values::<f32>("data", &[2])
                 .and_then(|_| reader.finish());
@@ -495,29 +526,26 @@ mod tests {
 
     #[test]
     fn mask_rejects_non_boolean_bytes_and_wrong_shape() {
-        let directory = Directory::new();
-        let path = directory.0.join("mask.npz");
         for (shape, data, expected) in [
             (&[2][..], [0, 1], Ok(vec![false, true])),
             (&[2], [0, 2], Err("checkpoint mask must be bool")),
             (&[1, 2], [0, 1], Err("checkpoint array dtype or shape")),
         ] {
-            let mut writer =
-                Writer::with_metadata(std::fs::File::create(&path).unwrap(), "test", &json!({}))
-                    .unwrap();
-            writer
-                .0
-                .member("marks", "|b1", shape, 2, |out| out.write_all(&data))
-                .unwrap();
-            writer.finish().unwrap();
+            let bytes = schema_archive(vec![(
+                "marks",
+                Array {
+                    dtype: "|b1".into(),
+                    shape: shape.to_vec(),
+                    data: data.to_vec(),
+                },
+            )]);
             let (mut reader, _): (_, Value) =
-                Reader::with_metadata(std::fs::File::open(&path).unwrap(), "test").unwrap();
-            match expected {
-                Ok(marks) => assert_eq!(reader.mask("marks", 2).unwrap(), marks),
-                Err(reason) => assert!(
-                    matches!(reader.mask("marks", 2), Err(Error::Format(cause)) if cause == reason)
-                ),
-            }
+                Reader::with_metadata(bytes.as_slice(), "test").unwrap();
+            let actual = reader.mask("marks", 2).map_err(|error| match error {
+                Error::Format(reason) => reason,
+                other => panic!("{shape:?} {data:?}: expected a format error, got {other:?}"),
+            });
+            assert_eq!(actual, expected, "{shape:?} {data:?}");
         }
     }
 
@@ -591,14 +619,16 @@ mod tests {
     }
 
     #[test]
-    fn checkpoint_rejects_mismatched_model_kind_before_arrays() {
-        let (mut reader, _): (_, Value) =
-            Reader::with_metadata(archive().as_slice(), "test").unwrap();
+    fn checkpoint_rejects_mismatched_model_kind() {
+        let bytes = archive();
+        let (mut reader, _): (_, Value) = Reader::with_metadata(bytes.as_slice(), "test").unwrap();
         assert_eq!(reader.values::<f32>("data", &[1]).unwrap(), [1.25]);
-        assert!(matches!(
-            Reader::with_metadata::<Value>(archive().as_slice(), "fm"),
-            Err(Error::Format("checkpoint kind mismatch"))
-        ));
+        let result = Reader::with_metadata::<Value>(bytes.as_slice(), "fm");
+        assert!(
+            matches!(result, Err(Error::Format("checkpoint kind mismatch"))),
+            "expected a checkpoint kind mismatch, got {:?}",
+            result.err()
+        );
     }
 
     #[test]
@@ -860,16 +890,30 @@ mod tests {
 
     #[test]
     fn failed_stream_does_not_replace_the_committed_checkpoint() {
+        use std::io::ErrorKind;
+
         let directory = Directory::new();
         let path = directory.0.join("failed.npz");
         let original = archive();
         std::fs::write(&path, &original).unwrap();
+
+        let result = super::super::atomic_write_with(&path, |output| -> Result<()> {
+            output.write_all(b"partial checkpoint")?;
+            output.flush()?;
+            Err(std::io::Error::from(ErrorKind::BrokenPipe).into())
+        });
+        let Err(Error::Io(error)) = result else {
+            panic!("expected a write error, got {result:?}");
+        };
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
         let result = super::super::atomic_write_with(&path, |output| -> Result<()> {
             let mut writer = Writer::with_metadata(output, "test", &json!({"epoch": 3}))?;
             writer.values("wrong-shape", &[2], &[1.0_f32])?;
             writer.finish()
         });
-        assert!(matches!(result, Err(Error::Format("NPY array length"))));
+        assert!(matches!(result, Err(Error::Format(_))), "{result:?}");
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }
 }

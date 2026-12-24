@@ -68,6 +68,7 @@ fn fit_rows_apply_phase_once_and_normalize_per_game() {
         },
     };
     let games = vec![
+        vec![point(Color::Black, 60, 0, Outcome::Win)].into_boxed_slice(),
         vec![
             point(Color::White, 99, 75, Outcome::Draw),
             point(Color::Black, 120, 140, Outcome::Loss),
@@ -75,12 +76,15 @@ fn fit_rows_apply_phase_once_and_normalize_per_game() {
         .into_boxed_slice(),
     ];
     let rows = fit_rows(games, &c);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].terms.as_ref(), &[(1, -0.002)]);
-    assert_eq!(rows[0].offset, -0.25);
-    assert_eq!(rows[1].offset, 0.5);
-    assert_eq!(rows[0].weight, 0.5);
-    assert_eq!(rows[0].target, 0.5);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1].terms.as_ref(), &[(1, -0.002)]);
+    assert_eq!(rows[1].offset, -0.25);
+    assert_eq!(rows[2].offset, 0.5);
+    assert_eq!(
+        [rows[0].weight, rows[1].weight, rows[2].weight],
+        [1.0, 0.5, 0.5]
+    );
+    assert_eq!(rows[1].target, 0.5);
 }
 
 #[test]
@@ -92,15 +96,18 @@ fn loss_averages_positions_within_each_game() {
             white: 0.0,
         },
     };
-    let p = |y| point(Color::Black, 60, 0, y);
+    let p = |score, y| point(Color::Black, 60, score, y);
     let games = vec![
-        vec![p(Outcome::Win)].into_boxed_slice(),
-        vec![p(Outcome::Loss), p(Outcome::Loss)].into_boxed_slice(),
+        vec![p(1, Outcome::Win)].into_boxed_slice(),
+        vec![p(1, Outcome::Loss), p(0, Outcome::Loss)].into_boxed_slice(),
     ];
-    // 3/4を予測すると勝局の損失は−log(3/4)、敗局は−log(1/4)。
-    let expected = -(0.75_f64.ln() + 0.25_f64.ln()) / 2.0;
-    let loss = mean_loss(&games, &c, |_| Ok(500. * 3.0_f64.ln())).unwrap();
-    assert!((loss - expected).abs() < 1e-10);
+    // 勝局では勝率3/4、敗局では勝率3/4と1/2を予測する。
+    let expected = -(0.75_f64.ln() + (0.25_f64.ln() + 0.5_f64.ln()) / 2.0) / 2.0;
+    let loss = mean_loss(&games, &c, |p| {
+        Ok(f64::from(p.evaluation) * 500. * 3.0_f64.ln())
+    })
+    .unwrap();
+    assert!((loss - expected).abs() < 1e-10, "{loss} != {expected}");
     assert!(matches!(
         mean_loss(&games, &c, |_| Ok(f64::NAN)),
         Err(Error::Loss)

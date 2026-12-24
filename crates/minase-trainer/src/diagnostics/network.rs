@@ -160,18 +160,30 @@ impl FloatCheckpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use minase::eval::nnue::input::FeatureSet;
+
     #[test]
     fn reads_both_architectures_and_rejects_malformed_inputs() {
-        use crate::nnue::layerstack::{Parameters, Scale, export};
-        let scale = Scale::new(679.03).unwrap();
-        let bytes = export(&Parameters::initialize(7, scale), scale).unwrap();
-        let net = IntegerNetwork::decode(&bytes).unwrap();
-        assert_eq!(net.width(), 256);
-        assert_eq!(net.fv_scale(), 12);
-        use minase::eval::nnue::{
-            input::FeatureSet,
-            network::{SimpleNetwork, SimpleParameters},
+        use minase::eval::nnue::network::{
+            LayerStackNetwork, LayerStackParameters, SimpleNetwork, SimpleParameters,
         };
+
+        let layer_stack = LayerStackNetwork::new(LayerStackParameters {
+            width: 2,
+            fv_scale: 7,
+            ft_biases: vec![0; 2],
+            ft_weights: vec![0; FeatureSet::A.spec().dimensions() * 2],
+            psqt_bias: 0,
+            psqt_weights: vec![0; FeatureSet::A.spec().dimensions()],
+            l1_biases: vec![0; 16],
+            l1_weights: vec![0; 16 * 2],
+            l2_biases: vec![0; 32],
+            l2_weights: vec![0; 32 * 30],
+            output_bias: 84,
+            output_weights: vec![0; 32],
+        })
+        .unwrap()
+        .encode();
         let simple = SimpleNetwork::new(SimpleParameters {
             width: 2,
             fv_scale: 8,
@@ -181,16 +193,30 @@ mod tests {
             l1_weights: vec![0; 32 * 4],
             l2_biases: vec![0; 32],
             l2_weights: vec![0; 32 * 32],
-            output_bias: 0,
+            output_bias: 40,
             output_weights: vec![0; 32],
         })
         .unwrap()
         .encode();
-        let net = IntegerNetwork::decode(&simple).unwrap();
-        assert_eq!(net.evaluate(&Position::initial(), Color::Black).unwrap(), 0);
+        let position = Position::initial();
+        for (bytes, features, divisor, expected_cp) in [
+            (layer_stack.as_slice(), FeatureSet::A, 7, 12),
+            (simple.as_slice(), FeatureSet::HalfKpVm, 8, 5),
+        ] {
+            let net = IntegerNetwork::decode(bytes).unwrap();
+            assert_eq!(net.feature_set(), features);
+            assert_eq!(net.width(), 2, "{features:?}");
+            assert_eq!(net.fv_scale(), divisor, "{features:?}");
+            // Only the output bias contributes; the divisor converts it to cp.
+            assert_eq!(
+                net.evaluate(&position, Color::Black).unwrap(),
+                expected_cp,
+                "{features:?}"
+            );
+        }
         for bad in [
-            &bytes[..3],
-            &bytes[..bytes.len() - 1],
+            &layer_stack[..3],
+            &layer_stack[..layer_stack.len() - 1],
             b"invalid network".as_slice(),
         ] {
             assert!(matches!(IntegerNetwork::decode(bad), Err(Error::Format(_))));
@@ -200,13 +226,21 @@ mod tests {
     #[test]
     fn direct_supports_integer_evaluation_but_has_no_float_checkpoint() {
         use minase::eval::nnue::test_util::fixed_direct;
+        use minase_core::{
+            PieceKind::Pawn,
+            test_util::{position, sq},
+        };
+
         let direct = Network::Direct(fixed_direct());
         let net = IntegerNetwork::decode(&direct.encode()).unwrap();
-        let position = Position::initial();
-        assert_eq!(
-            net.evaluate(&position, Color::White).unwrap(),
-            direct.evaluate_for(&position, Color::White).unwrap()
-        );
+        assert_eq!(net.feature_set(), FeatureSet::A);
+        assert_eq!(net.width(), 2);
+        assert_eq!(net.fv_scale(), 1);
+
+        let board = position(Color::Black, &[(sq(0, 0), Color::Black, Pawn)]);
+        // The SCReLU term gives -17/-14; the lone pawn adds -1/+2 at the endgame endpoint.
+        assert_eq!(net.evaluate(&board, Color::Black).unwrap(), -18);
+        assert_eq!(net.evaluate(&board, Color::White).unwrap(), -12);
         let Err(error) = FloatCheckpoint::read(Path::new(""), &net) else {
             panic!("Direct has no supported float checkpoint");
         };

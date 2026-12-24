@@ -63,23 +63,73 @@ fn header(rules: &str, seed: u64, checksum: u8) -> Header {
 }
 
 #[test]
-fn duplicate_seeds_and_mixed_sources_fail_at_the_header() {
-    let mut inputs = Headers::default();
+fn ingest_rejects_duplicate_seeds_and_mismatched_teacher_identity() {
+    let ingest = |inputs: &mut Dataset, header: Header| {
+        let sample = match header.teacher_kind() {
+            TeacherKind::AlphaBeta => entry(Value::AlphaBeta(0), Exclusion::None),
+            TeacherKind::Mcts => Entry::new(
+                None,
+                Value::Mcts(32768),
+                Exclusion::None,
+                Policy::None,
+                Some(1),
+            )
+            .unwrap(),
+            TeacherKind::NoSearch => entry(Value::None, Exclusion::None),
+        };
+        let game = GameRecord::new(
+            1,
+            Origin::RandomSelfplay,
+            GameOutcome::MaxPlyDraw,
+            60,
+            Position::initial(),
+            vec![sample],
+        )
+        .unwrap();
+        inputs.ingest(
+            &encode_with_header(header, &[game]),
+            1,
+            Layout::Direct,
+            |_| Ok(0),
+        )
+    };
     let rules = "L0,P0,R1,E0";
-    inputs.add(&header(rules, 3, 1)).unwrap();
-    inputs.add(&header(rules, 4, 1)).unwrap();
-    assert!(matches!(
-        inputs.add(&header(rules, 3, 1)),
-        Err(Error::DuplicateSeed(3))
-    ));
-    assert!(matches!(
-        inputs.add(&header("L1,L2,P0,P3,R1,E1,E3", 5, 1)),
-        Err(Error::MixedTeacher)
-    ));
-    assert!(matches!(
-        inputs.add(&header(rules, 6, 9)),
-        Err(Error::MixedTeacher)
-    ));
+    let make = |rules: &str, hex: &str, checksum, kind, budget, seed| {
+        Header::new(
+            rules.into(),
+            hex.repeat(40),
+            [checksum; 32],
+            kind,
+            budget,
+            seed,
+        )
+        .unwrap()
+    };
+    let ab = TeacherKind::AlphaBeta;
+    let mcts = TeacherKind::Mcts;
+    let mut inputs = Dataset::default();
+    ingest(&mut inputs, make(rules, "a", 1, ab, 20000, 3)).unwrap();
+    ingest(&mut inputs, make(rules, "A", 1, ab, 20000, 4)).unwrap();
+
+    for (field, header) in [
+        ("rules", make("L1,L2,P0,P3,R1,E1,E3", "a", 1, ab, 20000, 5)),
+        ("checksum", make(rules, "a", 9, ab, 20000, 6)),
+        ("commit", make(rules, "b", 1, ab, 20000, 7)),
+        ("budget", make(rules, "a", 1, ab, 20001, 8)),
+    ] {
+        let result = ingest(&mut inputs, header);
+        assert!(
+            matches!(result, Err(Error::MixedTeacher)),
+            "{field}: {result:?}"
+        );
+    }
+    let result = ingest(&mut inputs, make(rules, "a", 1, mcts, 20000, 9));
+    assert!(
+        matches!(result, Err(Error::TeacherKind(TeacherKind::Mcts))),
+        "{result:?}"
+    );
+    let result = ingest(&mut inputs, make(rules, "a", 1, ab, 20000, 3));
+    assert!(matches!(result, Err(Error::DuplicateSeed(3))), "{result:?}");
 }
 
 fn record(
@@ -101,7 +151,11 @@ fn record(
 }
 
 fn encode(games: &[GameRecord]) -> Vec<u8> {
-    let mut w = Writer::new(Cursor::new(Vec::new()), header("L0,P0,R1,E0", 7_100_000, 1)).unwrap();
+    encode_with_header(header("L0,P0,R1,E0", 7_100_000, 1), games)
+}
+
+fn encode_with_header(header: Header, games: &[GameRecord]) -> Vec<u8> {
+    let mut w = Writer::new(Cursor::new(Vec::new()), header).unwrap();
     for game in games {
         w.write_game(game).unwrap();
     }
@@ -158,64 +212,57 @@ fn raw_occupancy_includes_excluded_training_games_but_never_other_splits() {
 }
 
 #[test]
-fn a_human_opening_or_empty_split_stops_the_fit() {
-    for origin in [Origin::RandomSelfplay, Origin::HumanOpeningSelfplay] {
-        let data = encode(&[record(
-            1,
-            60,
-            origin,
-            GameOutcome::MaxPlyDraw,
-            Exclusion::None,
-        )]);
+fn ingest_rejects_a_human_opening() {
+    let data = encode(&[record(
+        1,
+        60,
+        Origin::HumanOpeningSelfplay,
+        GameOutcome::MaxPlyDraw,
+        Exclusion::None,
+    )]);
+    let result = Dataset::default().ingest(&data, 20261103, Layout::Direct, |_| Ok(0));
+    assert!(matches!(result, Err(Error::Origin(1))), "{result:?}");
+}
+
+#[test]
+fn fitting_requires_each_of_the_three_splits_to_be_nonempty() {
+    // 種20261103では教師の第1局が訓練用、第2局が選択用、第79局が判定用。
+    let dataset = |ids: &[u32]| {
+        let games: Vec<_> = ids
+            .iter()
+            .map(|&id| {
+                record(
+                    id,
+                    60,
+                    Origin::RandomSelfplay,
+                    GameOutcome::MaxPlyDraw,
+                    Exclusion::None,
+                )
+            })
+            .collect();
         let mut ds = Dataset::default();
-        let r = ds.ingest(&data, 20261103, Layout::Direct, |_| Ok(0));
-        if origin == Origin::RandomSelfplay {
-            r.unwrap();
-            assert!(matches!(
-                ds.require_splits(),
-                Err(Error::EmptySplit("tau selection"))
-            ));
-        } else {
-            assert!(matches!(r, Err(Error::Origin(1))));
-        }
+        ds.ingest(&encode(&games), 20261103, Layout::Direct, |_| Ok(0))
+            .unwrap();
+        ds
+    };
+    dataset(&[1, 2, 79]).require_splits().unwrap();
+    for (missing, ids) in [
+        ("training", [2, 79]),
+        ("tau selection", [1, 79]),
+        ("decision", [1, 2]),
+    ] {
+        let result = dataset(&ids).require_splits();
+        assert!(
+            matches!(result, Err(Error::EmptySplit(actual)) if actual == missing),
+            "{missing}: {result:?}"
+        );
     }
 }
 
 #[test]
-fn teacher_identity_uses_the_commit_value_and_the_search_budget() {
-    let make = |hex: &str, kind, budget, seed| {
-        Header::new(
-            "L0,P0,R1,E0".into(),
-            hex.repeat(40),
-            [1; 32],
-            kind,
-            budget,
-            seed,
-        )
-        .unwrap()
-    };
-    let mut group = Headers::default();
-    group
-        .add(&make("a", TeacherKind::AlphaBeta, 20000, 1))
-        .unwrap();
-    group
-        .add(&make("A", TeacherKind::AlphaBeta, 20000, 2))
-        .unwrap();
-    for (hex, budget) in [("b", 20000), ("a", 20001)] {
-        assert!(matches!(
-            group.add(&make(hex, TeacherKind::AlphaBeta, budget, 3)),
-            Err(Error::MixedTeacher)
-        ));
-    }
-    assert!(matches!(
-        group.add(&make("a", TeacherKind::Mcts, 20000, 4)),
-        Err(Error::TeacherKind(TeacherKind::Mcts))
-    ));
-    let mut ds = Dataset::default();
-    assert!(matches!(
-        ds.ingest(&encode(&[]), 1, Layout::Direct, |_| Ok(0)),
-        Err(Error::EmptyTeacher)
-    ));
+fn ingest_rejects_a_teacher_without_games() {
+    let result = Dataset::default().ingest(&encode(&[]), 1, Layout::Direct, |_| Ok(0));
+    assert!(matches!(result, Err(Error::EmptyTeacher)), "{result:?}");
 }
 
 mod fit;

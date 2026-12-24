@@ -68,6 +68,24 @@ fn deltas_follow_owner_rank_reflection_and_round_to_even() {
         by_square(&theta, Layout::Direct),
         Err(Error::Range("DragonHorse", _))
     ));
+
+    theta[21 * 7 + 11 * 6 + 5] = 0.0;
+    let horse = PieceCode::new(Black, PieceKind::DragonHorse).unwrap();
+    let row = minase::eval::features::feature_index(Black, horse, sq(5, 6));
+    // 相手側では符号を反転するので、両側に収まる境界は±2,147,483,647。
+    for boundary in [-i32::MAX, i32::MAX] {
+        theta[11 * 7 + 6] = f64::from(boundary) / 8.0;
+        let deltas = by_square(&theta, Layout::Direct).unwrap();
+        assert_eq!(deltas[row], boundary);
+    }
+    for outside in [-2_147_483_648.0, 2_147_483_648.0] {
+        theta[11 * 7 + 6] = outside / 8.0;
+        let result = by_square(&theta, Layout::Direct);
+        assert!(
+            matches!(result, Err(Error::Range("DragonHorse", actual)) if actual == outside),
+            "{outside}: expected Range for DragonHorse"
+        );
+    }
 }
 
 #[test]

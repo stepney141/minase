@@ -2,7 +2,7 @@ use super::*;
 use crate::nnue::train::store::DatasetInfo;
 use crate::{
     nn::checkpoint::{Configuration, MismatchField},
-    test_support::{TempDir, nnue_args, two_games},
+    test_support::{JCSA_CODES, TempDir, nnue_args, two_games, write_teacher},
 };
 
 fn config(args: &Args, paths: Vec<&Path>) -> Configuration {
@@ -69,16 +69,46 @@ fn nnue_resume_settings_include_bucket_count_and_exclude_budget() {
         );
     }
 
+    let mut args = nnue_args();
+    args.superbatches = 6.try_into().unwrap();
+    args.validation_patience = Some(2.try_into().unwrap());
+    args.validation_superbatches = 2.try_into().unwrap();
+    args.validate().unwrap();
+    let saved_patience = config(&args, vec![]);
+    args.validation_superbatches = 3.try_into().unwrap();
+    args.validate().unwrap();
+    let difference = saved_patience.check(&config(&args, vec![]));
+    assert!(
+        matches!(
+            difference,
+            Err(crate::nn::Error::CheckpointMismatch(
+                MismatchField::Settings
+            ))
+        ),
+        "{difference:?}"
+    );
+
     let dir = TempDir::new();
     let teacher = dir.join("teacher.mnsd");
     let copy = dir.join("teacher-copy.mnsd");
     two_games(&teacher);
     std::fs::copy(&teacher, &copy).unwrap();
     let args = nnue_args();
+    let saved_teacher = config(&args, vec![&teacher]);
     assert!(matches!(
-        config(&args, vec![&teacher]).check(&config(&args, vec![&copy])),
+        saved_teacher.check(&config(&args, vec![&copy])),
         Err(crate::nn::Error::CheckpointMismatch(MismatchField::Inputs))
     ));
+    let position = minase_core::Position::initial();
+    write_teacher(&teacher, JCSA_CODES, 12, &[(0, &position), (4, &position)]);
+    let difference = saved_teacher.check(&config(&args, vec![&teacher]));
+    assert!(
+        matches!(
+            difference,
+            Err(crate::nn::Error::CheckpointMismatch(MismatchField::Inputs))
+        ),
+        "{difference:?}"
+    );
 }
 
 #[test]

@@ -186,6 +186,21 @@ mod bucket_tests {
     use super::*;
 
     #[test]
+    fn bucket_assigner_preserves_high_bucket_numbers() {
+        let buckets = 4096;
+        let mut assigner = BucketAssigner::new(3, 0, buckets);
+        let assigned: [u32; 16] = std::array::from_fn(|_| assigner.next());
+        assert!(
+            assigned.iter().all(|&bucket| bucket < buckets),
+            "bucket numbers outside 0..{buckets}: {assigned:?}"
+        );
+        assert!(
+            assigned.iter().any(|&bucket| bucket >= 2048),
+            "no bucket number reached 2048: {assigned:?}"
+        );
+    }
+
+    #[test]
     fn rao_sandelius_matches_fixed_bucket_permutations() {
         assert!(rao_sandelius_order(0, 3, 7, 0).is_empty());
         assert_eq!(rao_sandelius_order(1, 3, 7, 0), [0]);

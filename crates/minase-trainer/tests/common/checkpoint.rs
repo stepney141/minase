@@ -17,6 +17,16 @@ fn change_meta(arrays: &mut BTreeMap<String, Array>, change: impl FnOnce(&mut Va
     array.shape = vec![array.data.len()];
 }
 
+pub fn with_arrays(bytes: &[u8], change: impl FnOnce(&mut BTreeMap<String, Array>)) -> Vec<u8> {
+    let mut arrays = npz::decode(bytes).unwrap();
+    change(&mut arrays);
+    encode(arrays)
+}
+
+pub fn with_meta(bytes: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    with_arrays(bytes, |arrays| change_meta(arrays, change))
+}
+
 /// 指示書の契約に従い、正当なZIP内の種別・配列集合・dtype・論理形状の違いを拒否する。
 pub fn rejects_invalid_schema(bytes: &[u8], accepts: impl Fn(&[u8]) -> bool) {
     let arrays = npz::decode(bytes).unwrap();

@@ -270,8 +270,9 @@ fn continuous_two_epochs_equal_one_plus_resume_in_weights_moments_and_logs() {
         assert_eq!(ck.optimizer.step(), 14); // 111訓練局面、16件×6バッチ＋15件の端数、2エポック。
         let rows = logs(&args.output_dir);
         let resumed = logs(&split.output_dir);
-        assert_eq!(rows.len(), 3);
-        assert_eq!(resumed.len(), rows.len());
+        for log in [&rows, &resumed] {
+            common::training::assert_epoch_updates(log, &[[0, 0, 0], [1, 7, 7], [2, 7, 14]]);
+        }
         for (i, (left, right)) in rows.iter().zip(resumed).enumerate() {
             common::training::assert_resumed_losses(
                 left,

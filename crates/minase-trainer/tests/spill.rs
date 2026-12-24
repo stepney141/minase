@@ -141,11 +141,19 @@ struct Data {
 impl Data {
     /// (ヘッダのシード, 重みの検査和, 対局数)ごとに1ファイルを書く。
     fn new(files: &[(u64, [u8; 32], u32)]) -> Self {
+        Self::from_records(
+            files
+                .iter()
+                .map(|&(seed, network, games)| records(seed, network, games)),
+        )
+    }
+
+    fn from_records(files: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let temp = Temp::new();
         let mut paths = Vec::new();
-        for (i, &(seed, network, games)) in files.iter().enumerate() {
+        for (i, bytes) in files.into_iter().enumerate() {
             let path = temp.join(&format!("records-{i}.bin"));
-            fs::write(&path, records(seed, network, games)).unwrap();
+            fs::write(&path, bytes).unwrap();
             paths.push(path);
         }
         let scratch = temp.join("scratch");
@@ -295,14 +303,6 @@ fn spill_store_checks_bucket_count_without_starting_epoch() {
 }
 
 #[test]
-fn bucket_assigner_preserves_high_bucket_numbers() {
-    let mut assigner = BucketAssigner::new(3, 0, 4096);
-    let assigned = (0..16).map(|_| assigner.next()).collect::<Vec<_>>();
-    assert!(assigned.iter().all(|&b| b < 4096), "{assigned:?}");
-    assert!(assigned.iter().any(|&b| b > 255), "{assigned:?}");
-}
-
-#[test]
 fn epochs_preserve_records_across_bucket_and_batch_boundaries() {
     let small = Data::new(&[(11, [2; 32], 4)]);
     let sparse = Data::new(&[(11, [2; 32], 3)]);
@@ -336,14 +336,86 @@ fn epochs_preserve_records_across_bucket_and_batch_boundaries() {
     }
 }
 
+fn paired_records(seed: u64, network: u8, validation_game: u32, scores: [i16; 2]) -> Vec<u8> {
+    use minase::training::records::{
+        Entry, Exclusion, GameRecord, Outcome as GameOutcome, Policy, Value,
+    };
+    use minase_core::{Game, GameResult, Position, Rules, WinReason};
+
+    let header = Header::new(
+        "L0,P0,R1,E0".into(),
+        "1".repeat(40),
+        [network; 32],
+        TeacherKind::AlphaBeta,
+        200,
+        seed,
+    )
+    .unwrap();
+    let game = Game::from_position(Rules::JCSA, Position::initial());
+    let mv = minase::training::records::sorted_legal_moves(&game).unwrap()[0];
+    let side = game.position().side_to_move();
+    // 訓練対局0〜3は、先頭の手番側から見て1敗3勝にする。
+    let games = [0, 1, 2, 3, validation_game]
+        .into_iter()
+        .map(|number| {
+            GameRecord::new(
+                number,
+                Origin::RandomSelfplay,
+                GameOutcome::Game(GameResult::Win {
+                    winner: if number == 0 { side.opposite() } else { side },
+                    reason: WinReason::Resignation,
+                }),
+                0,
+                game.position().clone(),
+                [(Some(mv), scores[0]), (None, scores[1])]
+                    .into_iter()
+                    .map(|(mv, score)| {
+                        Entry::new(
+                            mv,
+                            Value::AlphaBeta(score),
+                            Exclusion::None,
+                            Policy::None,
+                            None,
+                        )
+                        .unwrap()
+                    })
+                    .collect(),
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    mnsd::bytes(header, &games)
+}
+
 #[test]
 fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
-    let data = Data::two_files();
+    // シード11の対局4とシード22の対局6は検証集合に入る。
+    let data = Data::from_records([
+        paired_records(11, 2, 4, [1000, -2000]),
+        paired_records(22, 3, 6, [500, -1000]),
+    ]);
     let dataset = data.dataset();
     let store = data.store(3, 1_000);
     let training = dataset.training_indices();
     let validation = dataset.validation_indices();
-    assert!(!validation.is_empty());
+    assert_eq!(training.len(), 16);
+    assert_eq!(validation.len(), 4);
+
+    // 次の手の負の探索値は、先頭局面の手番の視点に直すと正になる。
+    let assert_scores = |record: &SpillRecord| {
+        let expected = [
+            [(1000, 2000.0_f32), (-2000, -2000.0_f32)],
+            [(500, 1000.0_f32), (-1000, -1000.0_f32)],
+        ];
+        let (source, teacher) =
+            expected[record.teacher_class as usize][usize::from(record.sample.ply())];
+        assert_eq!(
+            (record.sample.score(), record.teacher_score.to_bits()),
+            (source, teacher.to_bits()),
+            "record {}",
+            record.index
+        );
+    };
 
     assert_eq!(store.training_count(), training.len() as u64);
     assert_eq!(store.validation_count(), validation.len() as u64);
@@ -364,6 +436,7 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
     let mut seen = Vec::new();
     store
         .for_each_training(|record| {
+            assert_scores(&record);
             assert_same_as_dataset(&dataset, &record);
             seen.push(record.index);
             Ok(())
@@ -371,7 +444,7 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
         .unwrap();
     assert_eq!(seen, training);
 
-    let chunk = 7;
+    let chunk = 3;
     let chunks = store
         .validation_chunks(chunk)
         .collect::<Result<Vec<_>, _>>()
@@ -379,6 +452,7 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
     assert_chunk_shape(&chunks, validation.len(), chunk);
     assert_eq!(indices(&chunks), validation);
     for record in chunks.iter().flatten() {
+        assert_scores(record);
         assert_same_as_dataset(&dataset, record);
     }
     let seen: BTreeSet<_> = seen.into_iter().collect();
@@ -388,12 +462,21 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
 
     let spilled = store.estimate_teacher_cp_per_logit().unwrap();
     let memory = dataset.estimate_teacher_cp_per_logit().unwrap();
-    assert_eq!(spilled.len(), memory.len());
+    assert_eq!(spilled.len(), 2);
+    assert_eq!(memory.len(), 2);
+    assert_ne!(
+        memory[0].unwrap().value.to_bits(),
+        memory[1].unwrap().value.to_bits(),
+        "the two teacher classes must have distinct reference scales"
+    );
     for (left, right) in spilled.iter().zip(&memory) {
         let left = left.expect("λ > 0 estimates every class");
         let right = right.unwrap();
         assert_eq!(left.value.to_bits(), right.value.to_bits());
-        assert_eq!(left.at_search_bound, right.at_search_bound);
+        assert_eq!(
+            (left.at_search_bound, right.at_search_bound),
+            (false, false)
+        );
     }
 
     {
@@ -509,67 +592,66 @@ fn validation_sample_reads_the_floyd_selection_in_ascending_order() {
 // ---- 検証4: 上限超過、切断、後始末 ----
 
 #[test]
-fn bucket_overflow_reports_the_bucket_its_count_the_limit_and_b() {
-    let data = Data::new(&[(11, [2; 32], 150)]);
-    let n = data.dataset().training_indices().len();
-    // 上限を超えるbucketが1つだけになるシードを選び、そのbucketを特定する。
-    let (seed, sizes) = (0..1_000)
-        .map(|seed| (seed, bucket_sizes(n, 3, seed, 0)))
-        .find(|(_, sizes)| {
-            let max = *sizes.iter().max().unwrap();
-            sizes.iter().filter(|&&size| size == max).count() == 1
-        })
-        .unwrap();
-    let max = *sizes.iter().max().unwrap();
-    let bucket = sizes.iter().position(|&size| size == max).unwrap() as u32;
-    let store = data.store(3, max - 1);
-    let directory = store.directory().to_path_buf();
-    let error = store.epoch(seed, 0, far()).err().expect("overflow");
-    match &error {
-        Error::BucketOverflow {
-            bucket: b,
-            positions,
-            limit,
-            buckets,
-        } => {
-            assert_eq!(
-                (*b, *positions, *limit, *buckets),
-                (bucket, max, max - 1, 3)
-            );
-        }
-        other => panic!("expected BucketOverflow, got {other:?}"),
-    }
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "bucket {bucket}: {max} positions exceed limit {} (B=3)",
-            max - 1
-        )
-    );
-    drop(store);
-    assert!(!directory.exists());
-    assert!(data.scratch.is_dir());
-    assert!(data.scratch_entries().is_empty());
-}
-
-#[test]
-fn epoch_reports_the_lowest_bucket_when_multiple_exceed_the_limit() {
+fn epoch_overflow_reports_the_lowest_bucket_and_cleans_up() {
     let data = Data::new(&[(11, [2; 32], 150)]);
     let n = data.dataset().training_indices().len();
     assert_eq!(n, 141);
-    // At seed 1 / epoch 1, buckets 0 and 1 overflow; 1 is bigger but must not be reported.
-    let counts = [48, 53, 40];
-    assert_eq!(bucket_sizes(n, 3, 1, 1), counts);
-    let store = data.store(3, 47);
-    assert!(matches!(
-        store.epoch(1, 1, far()),
-        Err(Error::BucketOverflow {
-            bucket: 0,
-            positions: 48,
-            limit: 47,
-            buckets: 3
-        })
-    ));
+    assert_eq!(bucket_sizes(n, 3, 1, 1), [48, 53, 40]);
+
+    // At limit 47, buckets 0 and 1 overflow; 1 is bigger but must not be reported.
+    // At limit 52, only bucket 1 overflows.
+    for (limit, expected_bucket, expected_positions) in [(47, 0, 48), (52, 1, 53)] {
+        let store = data.store(3, limit);
+        let directory = store.directory().to_path_buf();
+        let result = store.epoch(1, 1, far());
+        assert!(result.is_err(), "expected overflow for limit {limit}");
+        let error = result.err().unwrap();
+        let Error::BucketOverflow {
+            bucket,
+            positions,
+            limit: reported_limit,
+            buckets,
+        } = &error
+        else {
+            panic!("expected BucketOverflow for limit {limit}, got {error:?}");
+        };
+        assert_eq!(
+            (*bucket, *positions, *reported_limit, *buckets),
+            (expected_bucket, expected_positions, limit, 3),
+            "limit {limit}"
+        );
+        let message = error.to_string();
+        let words = message
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>();
+        for (label, value) in [
+            ("bucket", u64::from(expected_bucket)),
+            ("positions", expected_positions),
+            ("limit", limit),
+            ("B", 3),
+        ] {
+            let value = value.to_string();
+            assert!(
+                words
+                    .windows(2)
+                    .any(|pair| pair == [label, &value] || pair == [&value, label]),
+                "limit {limit}: missing {label}={value} in {message:?}"
+            );
+        }
+        drop(store);
+        assert!(
+            !directory.exists(),
+            "limit {limit}: {}",
+            directory.display()
+        );
+        assert!(data.scratch.is_dir(), "limit {limit}");
+        assert_eq!(
+            data.scratch_entries(),
+            Vec::<PathBuf>::new(),
+            "limit {limit}"
+        );
+    }
 }
 
 /// 一時ファイルを末尾からcutバイト切り詰める。

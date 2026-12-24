@@ -26,13 +26,18 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Fixture(PathBuf);
 impl Fixture {
-    fn new() -> Self {
+    fn empty() -> Self {
         let root = std::env::temp_dir().join(format!(
             "teacher-calibration-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+
+    fn new() -> Self {
+        let fixture = Self::empty();
         let pst = Pst::from_weights(
             &vec![[0; 2]; FEATURE_COUNT],
             pst::v0_piece_values(),
@@ -40,8 +45,8 @@ impl Fixture {
             "L0,P0,R1,E0",
         )
         .unwrap();
-        fs::write(root.join("init.bin"), pst.encode()).unwrap();
-        Self(root)
+        fs::write(fixture.0.join("init.bin"), pst.encode()).unwrap();
+        fixture
     }
 
     fn input(&self, name: &str, class: u8, score: i16, origin: Origin, training: bool) -> PathBuf {
@@ -488,7 +493,8 @@ fn calibration_cli_requires_inputs_output_and_paired_lookahead() {
             clap::error::ErrorKind::MissingRequiredArgument
         );
     }
-    let args = Parsed::try_parse_from(required.into_iter().chain([
+    let fixture = Fixture::empty();
+    let mut args = Parsed::try_parse_from(required.into_iter().chain([
         "--lookahead-gamma",
         "0.9",
         "--lookahead-plies",
@@ -496,12 +502,16 @@ fn calibration_cli_requires_inputs_output_and_paired_lookahead() {
     ]))
     .unwrap()
     .args;
+    args.data = vec![fixture.0.join("missing.mnsd")];
+    args.output = fixture.0.join("calibration.json");
     assert!(matches!(
         data::calibrate(args).unwrap_err().downcast_ref::<Error>(),
         Some(Error::LookaheadParameters)
     ));
     let mut args = Parsed::try_parse_from(required).unwrap().args;
     args.threads = Some(0);
+    args.data = vec![fixture.0.join("missing.mnsd")];
+    args.output = fixture.0.join("calibration.json");
     assert!(matches!(
         data::calibrate(args)
             .unwrap_err()
@@ -558,6 +568,7 @@ fn search_bounds_warn_once_per_class_and_are_recorded_without_stopping() {
     let inputs = vec![
         fixture.input("lower.mnsd", 1, 1, Origin::RandomSelfplay, true),
         fixture.input("upper.mnsd", 2, 32767, Origin::RandomSelfplay, true),
+        fixture.input("interior.mnsd", 3, 1000, Origin::RandomSelfplay, true),
     ];
     let args = fixture.calibrate_args(inputs.clone(), "bounds.json");
     let calibration = calibration_cli(&args);
@@ -572,32 +583,43 @@ fn search_bounds_warn_once_per_class_and_are_recorded_without_stopping() {
     }
     let document = read(&args.output);
     let config = read(train.output_dir.join("config.json"));
-    assert_eq!(document["classes"].as_array().unwrap().len(), 2);
-    for (index, bound) in [50.0, 4000.0].into_iter().enumerate() {
+    assert_eq!(document["classes"].as_array().unwrap().len(), 3);
+    for (index, bound) in [Some(50.0), Some(4000.0), None].into_iter().enumerate() {
         let class = &document["classes"][index];
         let value = class["teacher_cp_per_logit"].as_f64().unwrap();
-        assert!((value - bound).abs() < 1e-9);
-        assert_eq!(class["at_search_bound"], true);
+        assert!(
+            match bound {
+                Some(bound) => (value - bound).abs() < 1e-9,
+                None => 50.0 < value && value < 4000.0,
+            },
+            "class {index}: expected {bound:?} or an interior scale for None, got {value}"
+        );
+        assert_eq!(class["at_search_bound"], bound.is_some());
         assert_eq!(
             config["preprocessing"]["teacher_cp_per_logit"][index],
             class["teacher_cp_per_logit"]
         );
-        let warning = format!(
-            "warning: teacher class {index}: teacher_cp_per_logit={value} reached a search bound"
-        );
         for result in [&calibration, &training] {
-            assert_eq!(
-                String::from_utf8_lossy(&result.stderr)
-                    .lines()
-                    .filter(|line| *line == warning)
-                    .count(),
-                1
-            );
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            let class_label = format!("teacher class {index}:");
+            let expected = bound.map(|_| value).into_iter().collect::<Vec<_>>();
+            let actual = stderr
+                .lines()
+                .filter(|line| line.starts_with("warning:") && line.contains(&class_label))
+                .map(|line| {
+                    line.split_ascii_whitespace()
+                        .find_map(|word| word.strip_prefix("teacher_cp_per_logit="))
+                        .unwrap_or_else(|| panic!("missing scale in {line}"))
+                        .parse::<f64>()
+                        .unwrap()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "{class_label} {stderr}");
         }
     }
     assert_eq!(
         config["preprocessing"]["teacher_cp_per_logit_at_search_bound"],
-        json!([true, true])
+        json!([true, true, false])
     );
 }
 

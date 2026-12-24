@@ -1085,6 +1085,7 @@ mod tests {
         let mut session = cpu_session(&fixture);
         let validation = session.validate().unwrap().unwrap();
         let training = pipeline::Training {
+            loss: 6.0,
             compute_seconds: 0.5,
             steps: 2,
             positions: 12,
@@ -1095,14 +1096,10 @@ mod tests {
             .unwrap();
         assert_eq!(record.training_seconds, Some(3.0));
         assert_eq!(record.training_positions_per_second, Some(4.0));
-    }
-
-    #[test]
-    fn cumulative_elapsed_includes_previous_and_current_training() {
-        assert_eq!(
-            cumulative_elapsed_seconds(7_200.0, Duration::from_secs(3)),
-            7_203.0
-        );
+        assert_eq!(record.validation_seconds, Some(2.0));
+        assert_eq!(record.update_seconds, Some(0.25));
+        assert_eq!(record.train_loss, Some(0.5));
+        assert_eq!(record.steps, 2);
     }
 
     #[test]
@@ -1170,6 +1167,26 @@ mod tests {
             stopping_condition(&progress, &args, &history),
             Some(StopReason::ValidationPatience)
         );
+
+        args.superbatches = 8.try_into().unwrap();
+        progress.elapsed_seconds = 3599.0;
+        let mut history = record::ValidationHistory::default();
+        for (step, loss, expected) in [
+            (1, 0.5, None),
+            (2, 0.5, None),
+            (3, 0.25, None),
+            (4, 0.25, None),
+            (5, 0.25, Some(StopReason::ValidationPatience)),
+        ] {
+            progress.completed_superbatches = step;
+            progress.completed_steps = step;
+            history.record(step, loss);
+            assert_eq!(
+                stopping_condition(&progress, &args, &history),
+                expected,
+                "superbatch {step}"
+            );
+        }
     }
 
     #[test]

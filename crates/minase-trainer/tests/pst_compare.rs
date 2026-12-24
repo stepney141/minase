@@ -165,7 +165,7 @@ fn assert_same_report(first: &Path, second: &Path) {
     assert_eq!(left, right);
 }
 #[test]
-fn synthetic_mnsd_preserves_bands_artifacts_promotions_and_deterministic_output() {
+fn article_18_1_synthetic_mnsd_retains_legal_promotions_and_diagnostic_artifacts() {
     let fixture = Fixture::new();
     let report = fixture.run("first");
     assert_eq!(report["bands"].as_array().unwrap().len(), 10);
@@ -192,20 +192,38 @@ fn synthetic_mnsd_preserves_bands_artifacts_promotions_and_deterministic_output(
         report["rust_promotion_agreement"],
         json!({"base": 1, "candidate": 1})
     );
-    for representative in report["representatives"].as_array().unwrap() {
-        if let Some(moves) = representative["promotions"]["base"].as_array() {
-            for mv in moves {
-                assert_eq!(
-                    mv["delta"].as_i64().unwrap(),
-                    mv["placement"].as_i64().unwrap() + mv["turn"].as_i64().unwrap()
-                );
-                assert_eq!(
-                    mv["delta"].as_i64().unwrap(),
-                    -mv["after"]["eval"].as_i64().unwrap()
-                        - representative["evaluations"]["base"].as_i64().unwrap()
-                );
-            }
-        }
+    let representatives = report["representatives"].as_array();
+    assert_eq!(representatives.map(Vec::len), Some(3));
+    let representatives = representatives.unwrap();
+    for i in [0, 2] {
+        assert_eq!(
+            representatives[i]["promotions"],
+            json!({"base": null, "candidate": null}),
+            "representative {i}"
+        );
+        assert_eq!(representatives[i]["promotion_reason"], "no legal promotion");
+    }
+    let sparse_representative = &representatives[1];
+    assert_eq!(
+        sparse_representative.get("promotion_reason"),
+        Some(&Value::Null)
+    );
+    for role in ["base", "candidate"] {
+        let moves = sparse_representative["promotions"][role].as_array();
+        assert_eq!(moves.map(Vec::len), Some(1), "{role}");
+        let mv = &moves.unwrap()[0];
+        assert_eq!(mv["promote"], true, "{role}");
+        assert_eq!(
+            mv["delta"].as_i64().unwrap(),
+            mv["placement"].as_i64().unwrap() + mv["turn"].as_i64().unwrap(),
+            "{role}"
+        );
+        assert_eq!(
+            mv["delta"].as_i64().unwrap(),
+            -mv["after"]["eval"].as_i64().unwrap()
+                - sparse_representative["evaluations"][role].as_i64().unwrap(),
+            "{role}"
+        );
     }
     let first = fixture.root.join("first");
     let bytes = fs::read(first.join("diagnostic-samples.bin")).unwrap();
@@ -221,6 +239,7 @@ fn synthetic_mnsd_preserves_bands_artifacts_promotions_and_deterministic_output(
         std::num::NonZeroUsize::new(1).unwrap(),
     )
     .unwrap();
+    assert_eq!(dataset.validation_indices().len(), 6);
     for (number, &index) in dataset.validation_indices().iter().enumerate() {
         let game = reader.read_game().unwrap().unwrap();
         assert_eq!(game.record().game_number(), number as u32 + 1);
@@ -234,30 +253,43 @@ fn synthetic_mnsd_preserves_bands_artifacts_promotions_and_deterministic_output(
         );
     }
     assert!(reader.read_game().unwrap().is_none());
-    for name in [
-        "diagnostic-samples.bin",
-        "representatives.bin",
-        "removals.bin",
+    // Two initial positions have 90 non-royal pieces each (articles 4 and 5);
+    // the sparse position contributes two further removable pawns.
+    for (name, count) in [
+        ("diagnostic-samples.bin", 6u32),
+        ("representatives.bin", 3),
+        ("removals.bin", 182),
     ] {
         let mut reader = Reader::new(fs::File::open(first.join(name)).unwrap()).unwrap();
-        let mut number = 0;
-        while let Some(game) = reader.read_game().unwrap() {
-            number += 1;
-            assert_eq!(game.record().game_number(), number);
-            assert_eq!(game.record().origin(), Origin::Synthetic);
-            assert_eq!(game.record().outcome(), GameOutcome::NotFromGame);
-            assert_eq!(game.record().entries().len(), 1);
+        assert_eq!(reader.header().game_count(), u64::from(count), "{name}");
+        for number in 1..=count {
+            let game = reader.read_game().unwrap();
+            assert!(game.is_some(), "{name}: missing game {number}");
+            let game = game.unwrap();
+            assert_eq!(game.record().game_number(), number, "{name}");
+            assert_eq!(game.record().origin(), Origin::Synthetic, "{name}");
+            assert_eq!(game.record().outcome(), GameOutcome::NotFromGame, "{name}");
+            assert_eq!(game.record().entries().len(), 1, "{name}");
             let entry = &game.record().entries()[0];
-            assert_eq!(entry.value(), TeacherValue::None);
-            assert_eq!(entry.policy(), &Policy::None);
-            assert_eq!(entry.played_move(), None);
+            assert_eq!(entry.value(), TeacherValue::None, "{name}");
+            assert_eq!(entry.policy(), &Policy::None, "{name}");
+            assert_eq!(entry.played_move(), None, "{name}");
         }
+        assert!(reader.read_game().unwrap().is_none(), "{name}: extra game");
     }
     let mut representatives =
         Reader::new(fs::File::open(first.join("representatives.bin")).unwrap()).unwrap();
     let initial = representatives.read_game().unwrap().unwrap();
     assert_eq!(initial.positions(), &[Position::initial()]);
     assert_eq!(initial.record().start_ply(), 0);
+    assert_eq!(
+        representatives.read_game().unwrap().unwrap().positions(),
+        &[sparse()]
+    );
+    assert_eq!(
+        representatives.read_game().unwrap().unwrap().positions(),
+        &[Position::initial()]
+    );
     assert_eq!(report["representatives"][1]["index"], 3);
     assert_eq!(report["representatives"][2]["index"], 5);
     diagnostics::run(Command::PstCompare(fixture.args("repeated"))).unwrap();
@@ -438,42 +470,53 @@ fn seeded_sampling_is_without_replacement_and_applies_the_cap_per_band() {
         .unwrap(),
     );
     fs::write(path, mnsd::bytes(header, &games)).unwrap();
-    for name in ["small1", "small2"] {
+    for (name, seed) in [("seed-1", 1), ("seed-1-repeat", 1), ("seed-0", 0)] {
         let mut args = fixture.args(name);
         args.sample_size = 2;
+        args.seed = seed;
         diagnostics::run(Command::PstCompare(args)).unwrap();
     }
-    assert_same_report(&fixture.root.join("small1"), &fixture.root.join("small2"));
-    let report = read_report(&fixture.root.join("small1"));
-    assert_eq!(report["quantization"]["samples"], 6);
-    // SplitMix64(1) and partial Fisher–Yates choose 6 then 3 from [3,4,6].
-    // The other non-empty bands are small enough to take all their candidates.
-    for (i, band) in report["bands"].as_array().unwrap().iter().enumerate() {
-        let expected: &[i64] = match i {
-            0 => &[3, 6],
-            4 => &[5],
-            5 => &[10, 11],
-            9 => &[12],
-            _ => &[],
-        };
-        let path = fixture.root.join("small1").join(format!(
-            "diagnostic-indices-generation{}-band{}.npy",
-            i / 5,
-            i % 5
-        ));
-        let array = decode_npy(&fs::read(path).unwrap()).unwrap();
-        assert_eq!(array.dtype, "<i8");
-        assert_eq!(array.shape, [expected.len()]);
-        let (values, remainder) = array.data.as_chunks::<8>();
-        assert!(remainder.is_empty());
-        assert!(
-            values
-                .iter()
-                .copied()
-                .map(i64::from_le_bytes)
-                .eq(expected.iter().copied())
-        );
-        assert_eq!(band["samples"], expected.len());
+    assert_same_report(
+        &fixture.root.join("seed-1"),
+        &fixture.root.join("seed-1-repeat"),
+    );
+    // The first two SplitMix64 draws in the partial shuffle of [3, 4, 6]
+    // select 6 then 3 for seed 1, and 4 then 3 for seed 0.
+    for (name, first_band) in [("seed-1", [3, 6]), ("seed-0", [3, 4])] {
+        let directory = fixture.root.join(name);
+        let report = read_report(&directory);
+        assert_eq!(report["quantization"]["samples"], 6);
+        let expected: [&[i64]; 10] = [
+            &first_band,
+            &[],
+            &[],
+            &[],
+            &[5],
+            &[10, 11],
+            &[],
+            &[],
+            &[],
+            &[12],
+        ];
+        let bands = report["bands"].as_array();
+        assert_eq!(bands.map(Vec::len), Some(expected.len()), "{name}");
+        for (i, (band, indices)) in bands.unwrap().iter().zip(expected).enumerate() {
+            let (generation, number) = (i / 5, i % 5);
+            let context = format!("{name}, generation {generation}, band {number}");
+            assert_eq!(band["generation"], generation, "{context}");
+            assert_eq!(band["band"], number, "{context}");
+            assert_eq!(band["samples"], indices.len(), "{context}");
+            let path = directory.join(format!(
+                "diagnostic-indices-generation{generation}-band{number}.npy"
+            ));
+            let array = decode_npy(&fs::read(path).unwrap()).unwrap();
+            assert_eq!(array.dtype, "<i8", "{context}");
+            assert_eq!(array.shape, [indices.len()], "{context}");
+            let (values, remainder) = array.data.as_chunks::<8>();
+            assert_eq!(remainder.len(), 0, "{context}");
+            let values: Vec<_> = values.iter().copied().map(i64::from_le_bytes).collect();
+            assert_eq!(values, indices, "{context}");
+        }
     }
 }
 
@@ -519,14 +562,22 @@ fn removing_the_promoted_kirin_trigger_keeps_its_restore_failure() {
     .unwrap();
     fs::write(path, mnsd::bytes(header, &games)).unwrap();
     let report = fixture.run("skipped");
-    assert_eq!(report["rust_removal_agreement"]["base"]["skipped"], 1);
-    let removal = &report["representatives"][1]["removals"][0];
+    let removals = report["representatives"][1]["removals"].as_array();
+    assert_eq!(removals.map(Vec::len), Some(1));
+    let removal = &removals.unwrap()[0];
     assert_eq!(removal["square"], square.dense_index());
-    assert_eq!(removal["total_delta_cp"].get("base"), Some(&Value::Null));
-    assert!(removal["delta_cp"]["base"].is_i64());
     assert_eq!(
-        removal["skipped"]["base"],
-        "lion-promotion flag mismatch: recorded true, restored false"
+        removal["total_delta_cp"],
+        json!({"base": null, "candidate": null})
+    );
+    let reason = minase_trainer::data::Error::LionPromotionMismatch {
+        recorded: true,
+        restored: false,
+    }
+    .to_string();
+    assert_eq!(
+        removal["skipped"],
+        json!({"base": reason, "candidate": reason})
     );
     let mut reader =
         Reader::new(fs::File::open(fixture.root.join("skipped/removals.bin")).unwrap()).unwrap();
@@ -534,12 +585,17 @@ fn removing_the_promoted_kirin_trigger_keeps_its_restore_failure() {
     while reader.read_game().unwrap().is_some() {
         count += 1;
     }
-    assert_eq!(
-        count,
-        report["rust_removal_agreement"]["base"]["checked"]
-            .as_u64()
-            .unwrap()
-    );
+    for role in ["base", "candidate"] {
+        assert!(removal["delta_cp"][role].is_i64(), "{role}");
+        assert_eq!(
+            report["rust_removal_agreement"][role]["skipped"], 1,
+            "{role}"
+        );
+        assert_eq!(
+            report["rust_removal_agreement"][role]["checked"], count,
+            "{role}"
+        );
+    }
 }
 
 #[test]
@@ -714,6 +770,27 @@ fn comparison_records_calibration_source_multiplier_bounds_and_inactive_classes(
         fixed["teacher_cp_per_logit_source"],
         json!({"calibration_file": path.canonicalize().unwrap(), "calibration": calibration})
     );
+
+    assert_ne!(value, 200.0, "fixed scale must differ from the estimate");
+    calibration["classes"][0]["teacher_cp_per_logit"] = json!(200.0);
+    fs::write(&path, serde_json::to_vec(&calibration).unwrap()).unwrap();
+    let base = Pst::from_weights(&fixture.weights, piece_values(), 300.0, "L0,P0,R1,E0").unwrap();
+    fs::write(fixture.root.join("base.bin"), base.encode()).unwrap();
+    let mut args = fixture.args("different-fixed-scale");
+    args.teacher_cp_per_logit = TeacherCpPerLogitSource::File(path);
+    diagnostics::run(Command::PstCompare(args)).unwrap();
+    let report = read_report(&fixture.root.join("different-fixed-scale"));
+    assert_eq!(report["teacher_cp_per_logit"], json!([200.0, null]));
+    assert_eq!(report["teacher_score_multiplier"], json!([0.5, null]));
+    // Both models score the symmetric sparse position at zero. The two
+    // teachers, 400 and -500 cp, are scaled by the candidate's 100/200.
+    for role in ["base", "candidate"] {
+        let actual = report["bands"][0][role]["mae_scaled_cp"].as_f64();
+        assert!(
+            actual.is_some_and(|value| (value - 225.0).abs() <= 1e-12),
+            "{role}: {actual:?}"
+        );
+    }
 }
 
 #[test]

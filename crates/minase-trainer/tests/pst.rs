@@ -8,7 +8,7 @@ use minase_trainer::data::{Outcome, Sample};
 mod checkpoint_contract;
 mod common;
 
-use common::{Fixture, mirror, position, positions};
+use common::{TempDir, mirror, position, positions};
 use minase::eval::{
     features::{FEATURE_COUNT, feature_index, lion_feature_index, mirror_feature},
     pst::Pst,
@@ -357,7 +357,7 @@ fn adam_matches_bias_corrected_formula_updates_absent_rows_and_clamps() {
 
 #[test]
 fn ties_to_even_and_npz_preserve_endpoints_and_metadata() {
-    let fixture = Fixture::new(&positions());
+    let directory = TempDir::new();
     let mut model = Model::initialize(&vec![[0.0; 2]; FEATURE_COUNT], 317.25).unwrap();
     let values = [
         0.0625, 0.1875, 0.3125, -0.0625, -0.1875, -0.3125, -4096.0, 4095.875,
@@ -384,9 +384,14 @@ fn ties_to_even_and_npz_preserve_endpoints_and_metadata() {
     for (state, value) in values.into_iter().enumerate() {
         assert_eq!(written.piece_value_of_state(state), value);
     }
-    let path = fixture.root.join("pst.npz");
-    std::fs::write(&path, encode_pst_npz(&model.expanded()).unwrap()).unwrap();
-    assert_eq!(load_initial(path).unwrap(), model.expanded());
+    let path = directory.path().join("pst.npz");
+    let expanded = model.expanded();
+    std::fs::write(&path, encode_pst_npz(&expanded).unwrap()).unwrap();
+    let loaded = load_initial(path).unwrap();
+    assert_eq!(loaded.len(), expanded.len());
+    for (i, (actual, expected)) in loaded.iter().zip(&expanded).enumerate() {
+        assert_eq!(actual, expected, "PST feature {i}");
+    }
     model.weights_mut()[0] = 4095.9375;
     assert!(quantize(&model).is_err());
     model.weights_mut()[0] = f32::NAN;
@@ -428,6 +433,33 @@ fn pst_checkpoint_roundtrip_validates_progress_padding_and_corruption() {
     checkpoint_contract::rejects_invalid_schema(&bytes, |bytes| Checkpoint::decode(bytes).is_ok());
     assert_eq!(Checkpoint::decode(&bytes).unwrap(), ck);
     assert!(minase_trainer::nnue::layerstack::Checkpoint::decode(&bytes).is_err());
+
+    // The last row of each two-endpoint array is padding and must be zero.
+    for name in ["pst_weights", "pst_m", "pst_v"] {
+        let changed = checkpoint_contract::with_arrays(&bytes, |arrays| {
+            let data = &mut arrays.get_mut(name).unwrap().data;
+            let start = data.len() - size_of::<f32>();
+            data[start..].copy_from_slice(&1.0_f32.to_le_bytes());
+        });
+        let error = Checkpoint::decode(&changed).err();
+        assert!(
+            matches!(error, Some(pst::Error::Invalid(_))),
+            "nonzero {name} padding: {error:?}"
+        );
+    }
+
+    let future_best = checkpoint_contract::with_meta(&bytes, |meta| {
+        meta["best"] = serde_json::json!({"epoch": 1, "validation_loss": 0.5});
+    });
+    let error = Checkpoint::decode(&future_best).err();
+    assert!(
+        matches!(
+            error,
+            Some(pst::Error::Nn(minase_trainer::nn::Error::Invalid(_)))
+        ),
+        "best epoch 1 after completed epoch 0: {error:?}"
+    );
+
     let mut corrupt = bytes;
     corrupt[160] ^= 1;
     assert!(Checkpoint::decode(&corrupt).is_err());

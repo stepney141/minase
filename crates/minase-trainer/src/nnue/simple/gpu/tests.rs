@@ -201,7 +201,14 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         let (loss, gradient) = backward(&w, scale(), &features, &targets).unwrap();
         let first = evaluator.evaluate(&batch, &targets).unwrap();
         let second = evaluator.evaluate(&batch, &targets).unwrap();
+        assert_eq!(features.len(), n, "CPU features");
+        assert_eq!(first.forward.len(), n, "first GPU evaluation");
+        assert_eq!(second.forward.len(), n, "second GPU evaluation");
         close("loss", first.validation.loss_sum / n as f64, loss);
+        assert_eq!(
+            first.validation.loss_sum.to_bits(),
+            second.validation.loss_sum.to_bits()
+        );
         let statistics = evaluator.validate(&batch, &targets).unwrap();
         assert_eq!(statistics.loss_sum, first.validation.loss_sum);
         assert_eq!(statistics.sums, first.validation.sums);
@@ -215,6 +222,11 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         }
         for ((a, b), feature) in first.forward.iter().zip(&second.forward).zip(&features) {
             let cpu = forward_validated(&w, feature);
+            // Each view has one accumulator; their clipped outputs are concatenated.
+            for result in [a, b, &cpu] {
+                assert_eq!(result.a.each_ref().map(Vec::len), [16, 16]);
+                assert_eq!(result.x.len(), 32);
+            }
             for ((a, b), c) in forward_values(a)
                 .into_iter()
                 .zip(forward_values(b))

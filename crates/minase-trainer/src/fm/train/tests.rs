@@ -36,17 +36,24 @@ fn first_five_embedding_gradients_distinguish_zero_and_nonzero() {
             [0.0; 5],
             Err(ContractError::ZeroGradient(GradientGroup::Embedding)),
         ),
+        ([0.0; 5], [0.25, 0.0, 0.0, 0.0, 0.0], Ok(())),
         ([0.0; 5], [0.0, 0.0, 0.25, 0.0, 0.0], Ok(())),
+        ([0.0; 5], [0.0, 0.0, 0.0, 0.0, 0.25], Ok(())),
     ] {
+        let norms: [GradientNorm; 5] = std::array::from_fn(|i| GradientNorm {
+            step: i as u64 + 1,
+            a: a[i],
+            embedding: embedding[i],
+        });
         let mut recorded = Vec::new();
-        for (i, (a, embedding)) in a.into_iter().zip(embedding).enumerate() {
-            let step = i as u64 + 1;
+        for norm in &norms {
             assert_eq!(
-                record_gradient_norm(&mut recorded, GradientNorm { step, a, embedding }),
-                if step == 5 { expected } else { Ok(()) },
-                "step {step}"
+                record_gradient_norm(&mut recorded, norm.clone()),
+                if norm.step == 5 { expected } else { Ok(()) },
+                "{embedding:?}, step {}",
+                norm.step
             );
         }
-        assert_eq!(recorded.last().unwrap().step, 5);
+        assert_eq!(recorded, norms);
     }
 }
