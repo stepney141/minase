@@ -29,6 +29,8 @@ def main(argv=None):
     start.add_argument("--workstation-budget-hours", type=float, required=True)
     start.add_argument("--kind-limit", action="append", default=[])
     start.add_argument("--bench-cpu", type=int, required=True)
+    start.add_argument("--colab-budget-cu", type=float, required=True)
+    start.add_argument("--colab-gpu", choices=("L4", "A100", "G4"))
     start.add_argument("--vast-budget-usd", type=float, required=True)
     start.add_argument("--external-rl3-spent-usd", type=float, required=True)
     start.add_argument("--session-budget-usd", type=float, required=True)
@@ -44,6 +46,7 @@ def main(argv=None):
     extend = commands["extend"]
     extend.add_argument("--deadline")
     extend.add_argument("--add-workstation-budget-hours", type=float, default=0)
+    extend.add_argument("--add-colab-budget-cu", type=float, default=0)
     extend.add_argument("--add-vast-budget-usd", type=float, default=0)
 
     extend.add_argument("--add-session-budget-usd", type=float, default=0)
@@ -73,7 +76,7 @@ def main(argv=None):
             result = getattr(instance, action)(**args)
             if action == "status":
                 print(json.dumps(result, ensure_ascii=False, indent=2))
-    except (OSError, ValueError, runner.LoopLockError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, runner.LoopLockError, runner.colab_ops.ColabError, subprocess.CalledProcessError) as error:
         print(f"loop: {error}", file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError) and error.stderr:
             print(error.stderr.rstrip(), file=sys.stderr)

@@ -177,6 +177,7 @@ class Options:
     machine: str
     vast_instance: int | None
     session: str | None
+    colab_config: Path | None
     generation_commit: str
     trainer_commit: str
     first_cycle: int
@@ -220,6 +221,8 @@ class Options:
         if type(self.branch_from) is not int or not 0 <= self.branch_from < self.first_cycle:
             raise ValueError("branch-from must be nonnegative and less than first-cycle")
         if self.machine == "colab":
+            if self.colab_config is None:
+                raise ValueError("--colab-config is required for colab")
             if self.vast_instance is not None:
                 raise ValueError("--vast-instance cannot be used with --machine colab")
             if self.session is None or re.fullmatch(r"[A-Za-z0-9_-]+", self.session) is None:
@@ -227,6 +230,8 @@ class Options:
             if self.cycle_cu is None or not math.isfinite(self.cycle_cu) or self.cycle_cu <= 0:
                 raise ValueError("--cycle-cu is required for colab and must be finite and positive")
         elif self.machine == "vast":
+            if self.colab_config is not None:
+                raise ValueError("--colab-config cannot be used with --machine vast")
             if type(self.vast_instance) is not int or self.vast_instance < 1:
                 raise ValueError("--vast-instance is required for vast and must be a positive integer")
             if self.session is not None or self.cycle_cu is not None:
@@ -289,6 +294,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--machine", choices=("colab", "vast"), required=True)
     parser.add_argument("--vast-instance", type=int)
     parser.add_argument("--session")
+    parser.add_argument("--colab-config", type=Path)
     parser.add_argument("--cycle-cu", type=float)
     for name in ("generation-commit", "trainer-commit"):
         parser.add_argument(f"--{name}", required=True)
@@ -458,6 +464,17 @@ def load_vast_common():
     return module
 
 
+
+def load_colab_ops():
+    path = Path(__file__).resolve().parents[4] / "scripts/colab/colab_ops.py"
+    spec = importlib.util.spec_from_file_location("minase_zero_colab_ops", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load Colab helpers: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def machine_info(cgroup: str) -> dict:
     """GPUとCPUの割当てを調べる。
 
@@ -539,7 +556,8 @@ class Trace:
 class Remote:
     """ssh、rsync、残高の照会を逐次実行し、接続障害だけを有限回再試行する。"""
 
-    def __init__(self, session: str | None):
+    def __init__(self, session: str | None, colab_config: Path | None = None):
+        self.colab_config = colab_config
         self.session = session
         self.trace: Trace | None = None
 
@@ -550,11 +568,13 @@ class Remote:
         self.paths = RemotePaths(kind)
         self.verified: dict[str, str] = {}
         if kind == "colab":
+            if self.colab_config is None:
+                raise ValueError("--colab-config is required for colab")
             self.host = "colab"
-            self.ssh = ["ssh", "-o", f"ProxyCommand=colab ssh --proxy-mode -s {self.session}",
-                        "-o", "ControlMaster=auto", "-o", f"ControlPath=/tmp/colab-cm-{self.session}",
-                        "-o", "ControlPersist=900", "-o", "StrictHostKeyChecking=no",
-                        "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
+            ops = load_colab_ops()
+            self.ssh = ops.build_ssh_options(
+                self.colab_config, ops.control_socket_path(self.session),
+            )
         else:
             common = load_vast_common()
             self.host, port = common.ssh_address(vast_instance, 600)
@@ -567,7 +587,9 @@ class Remote:
         for attempt in range(6):
             started = time.time()
             try:
-                result = subprocess.run(argv, input=input_text, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+                input_options = {"stdin": subprocess.DEVNULL} if input_text is None else {"input": input_text}
+                result = subprocess.run(argv, **input_options, capture_output=True, text=True,
+                                        encoding="utf-8", timeout=timeout)
             except subprocess.TimeoutExpired as error:
                 if self.trace is not None:
                     self.trace.write("call", program=argv[0], started=started, ended=time.time(), returncode=None)
@@ -700,7 +722,8 @@ print(json.dumps(records))
         self.shell(shlex.join(["rm", "-f", "--", relative]), 120)
 
     def usage(self) -> float:
-        return parse_balance(self._call(["colab", "usage"], 120))
+        ops = load_colab_ops()
+        return ops.parse_balance_from_status(self._call(ops.query_status_command(), 120))
 
     def machine(self) -> dict:
         with Trace.span(self.trace, "query", "machine"):
@@ -1265,8 +1288,11 @@ class Runner:
                 return
             if options.machine == "colab":
                 balance = self.remote.usage()
+                if datetime.now(UTC) + timedelta(minutes=options.cycle_minutes) > options.deadline:
+                    self.log(cycle, "deadline does not allow another cycle")
+                    return
                 if not can_start(datetime.now(UTC), options.deadline, options.cycle_minutes, balance, options.cycle_cu):
-                    self.log(cycle, "time or balance does not allow another cycle")
+                    self.log(cycle, "balance does not allow another cycle")
                     return
                 if start_balance is None:
                     start_balance = balance

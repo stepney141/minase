@@ -29,12 +29,15 @@ colab usage
 
 借りたら、GPUの種別が指定どおりかを確かめる。
 指定と異なるGPUが割り当てられた場合は、そのセッションを止めて借り直す。
-`colab new`が失敗した場合は仮想機械がないためCUを消費しないが、同じ日に3回続けて指定した種別を借りられなければ、利用者へ報告して種別を決め直す。
 
 ```console
 echo 'import subprocess; print(subprocess.run("nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv; nproc", shell=True, capture_output=True, text=True).stdout)' \
   | colab exec -s <名前> --timeout 60
 ```
+
+`colab new`が割当拒否（HTTP 412や400）で失敗した場合は仮想機械がないためCUを消費しない。
+一方、タイムアウトや通信断で作成の結果が不明になった場合はサーバ側に割当が残り得るため、認証が有効な状態で割当一覧（`colab usage`の`Active assignments`や`scripts/colab/colab_query.py status`）を確かめてから次へ進む。
+同じ日に3回続けて指定した種別を借りられなければ、手動の運用では利用者へ報告して種別を決め直し、無人の改善ループ（[操作の手引き](loop.md)）ではColabを無効化したうえで、vast.aiの予算枠が残っていればvast.aiへ切り替える。
 
 ### 指定できるGPU種別と消費レート
 

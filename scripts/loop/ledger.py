@@ -88,6 +88,8 @@ class RunState:
     pending_branch_intents: dict = field(default_factory=dict)
     training_branches: dict[str, TrainingBranch] = field(default_factory=dict)
     vast_disabled_reason: str | None = None
+    colab_disabled_reason: str | None = None
+    pending_colab_intents: dict = field(default_factory=dict)
     pending_vast_intents: dict = field(default_factory=dict)
     exhausted_kinds: set[str] = field(default_factory=set)
     session_cost_usd: float = 0.0
@@ -164,6 +166,63 @@ class RunLedger(EventLog):
         proposals = self.derive_state().proposals
         return f"p{max((int(key[1:]) for key in proposals), default=0) + 1:04d}"
 
+    def _colab_budget_entries(self):
+        reserved, settled = {}, {}
+        for event in self.read_events():
+            if event["event_type"] == "colab_budget_reserved":
+                reserved[event["reservation_id"]] = event
+            elif event["event_type"] == "colab_budget_settled":
+                settled[event["reservation_id"]] = event
+        return reserved, settled
+
+    def colab_budget_summary(self, run_budget_cu):
+        reserved, settled = self._colab_budget_entries()
+        spent = sum(event["actual_cu"] for event in settled.values())
+        outstanding = sum(reserved[key]["amount_cu"] for key in reserved.keys() - settled.keys())
+        return dict(spent_cu=spent, reserved_cu=outstanding,
+                    available_cu=max(0.0, run_budget_cu - spent - outstanding))
+
+    def next_colab_attempt_index(self, run_name, branch_id):
+        prefix = f"{run_name}:{branch_id}:s"
+        highest = 0
+        for event in self.read_events():
+            if event["event_type"] not in ("intent_colab_create", "colab_budget_reserved"):
+                continue
+            reservation = event.get("reservation_id")
+            if isinstance(reservation, str) and reservation.startswith(prefix):
+                suffix = reservation[len(prefix):]
+                if suffix.isdigit():
+                    highest = max(highest, int(suffix))
+        return highest + 1
+
+    def reserve_colab_budget(self, *, reservation_id, amount_cu, run_budget_cu,
+                             branch_id, session_name, gpu, **details):
+        event = dict(event_type="colab_budget_reserved", reservation_id=reservation_id,
+                     amount_cu=_amount(amount_cu), branch_id=branch_id,
+                     session_name=session_name, gpu=gpu, **details)
+        reserved, settled = self._colab_budget_entries()
+        if reservation_id in settled:
+            raise LedgerError("Colab reservation already settled")
+        if reservation_id in reserved:
+            if reserved[reservation_id] != event:
+                raise LedgerError("conflicting Colab reservation")
+            return
+        if amount_cu > self.colab_budget_summary(run_budget_cu)["available_cu"]:
+            raise BudgetExceededError("insufficient Colab CU")
+        self.append(event)
+
+    def settle_colab_budget(self, *, reservation_id, actual_cu, balance_diff_cu=None):
+        reserved, settled = self._colab_budget_entries()
+        if reservation_id not in reserved:
+            raise LedgerError("unknown Colab reservation")
+        event = dict(event_type="colab_budget_settled", reservation_id=reservation_id,
+                     actual_cu=_amount(actual_cu), balance_diff_cu=balance_diff_cu)
+        if reservation_id in settled:
+            if settled[reservation_id] != event:
+                raise LedgerError("conflicting Colab settlement")
+            return
+        self.append(event)
+
     def derive_state(self):
         state = RunState()
         streaks = {}
@@ -225,6 +284,16 @@ class RunLedger(EventLog):
                         raise LedgerError("invalid training branch update")
                     for key, value in event.items():
                         setattr(branch, key, value)
+                elif kind == "colab_rental_disabled":
+                    state.colab_disabled_reason = event["reason"]
+                elif kind == "colab_rental_enabled":
+                    state.colab_disabled_reason = None
+                elif kind in ("intent_colab_create", "colab_session_created"):
+                    state.pending_colab_intents.setdefault(event["reservation_id"], {}).update(event)
+                elif kind == "colab_reconciled":
+                    state.pending_colab_intents.pop(event["reservation_id"], None)
+                elif kind in ("colab_budget_reserved", "colab_budget_settled", "colab_allocation_result"):
+                    pass
                 elif kind == "vast_rental_disabled":
                     state.vast_disabled_reason = event["reason"]
                 elif kind == "intent_vast_create":

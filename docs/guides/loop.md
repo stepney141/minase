@@ -1,7 +1,7 @@
 # 無人で改善するループの操作の手引き
 
-本書は、minaseを無人で改善するループの実行器 `scripts/loop/loop.py` について、実行の開始、進行と状態の確認、一時停止と再開、期限と予算の延長、および中断した実行の終了の手順を定める。
-台帳の項目、状態の遷移、保護の検査、および終了時の確認の仕様は `scripts/loop/` 配下の各モジュールのdocstringが定め、改善の種別ごとの設定項目と対象範囲は `scripts/loop/kinds/` の定義ファイルが定める。
+本書は、AIエージェントに改良案を作らせて測定と採否の判定を自動で繰り返す実行器 `scripts/loop/loop.py`（無人で改善するループ）について、実行の開始、進行と状態の確認、一時停止と再開、期限と予算の延長、および中断した実行の終了の手順を定める。
+実行の状態や採否を記録する台帳の項目、状態の遷移、保護の検査、および終了時の確認の仕様は `scripts/loop/` 配下の各モジュールのdocstringが定め、改善の種別（`strength` など）ごとの設定項目と対象範囲は `scripts/loop/kinds/` の定義ファイルが定める。
 実行が終わった後の振り返りと測定記録を置く規則は、[docs/loop/README.md](../loop/README.md) に従う。
 
 ## 開始前の準備
@@ -11,20 +11,21 @@
 
 - リポジトリの `.cargo/` に未コミットの変更を残さない。
 - [テスト運用の手引き](testing-operations.md#マージ前の検査) にある `cargo-nextest` と、`~/.cache/minase-clock-lint/bin/python` の仮想環境を導入しておく。
-- メモリを制限してコマンドを起動する `compute`、AIエージェントを対話なしで起動する `omp`（1回の起動を以下ではセッションと呼ぶ）、および終了時の確認の対局に使う外部の中将棋エンジン HaChu が実行できることを確かめる。
-- 対局と速度測定に使う [標準の評価関数のネットワーク](evaluation-nnue.md) を手元のディスクまたはネットワーク接続ストレージ（NAS）に置き、速度測定を固定する論理CPU番号には `/sys/devices/cpu_core/cpus` に含まれる性能コアを選ぶ。
+- メモリを制限してコマンドを起動する `compute`、AIエージェントを対話なしで起動する `omp`（1回の起動を以下では**セッション**と呼ぶ）、および終了時の確認で行う対局に使う外部の中将棋エンジン HaChu が実行できることを確かめる。
+- 対局と速度測定に使う [標準の評価関数のネットワーク](evaluation-nnue.md) を手元のディスクまたはネットワーク接続ストレージ（NAS）に置き、速度測定を実行する論理CPU番号（`--bench-cpu` に渡す番号）には `/sys/devices/cpu_core/cpus` に含まれる性能コアの番号を選ぶ。
 
-vast.aiで時間単位で借りるGPU計算機（以下、借用機）を使う実行、すなわち `--vast-budget-usd` に0より大きい値を渡す実行では、さらに次の準備を行う。
+学習系列の借用機を使う実行、すなわち `--colab-budget-cu` または `--vast-budget-usd` に0より大きい値を渡す実行では、さらに次の準備を行う。
 
-1. vast.aiの口座に自動の残高補充と支払い用のカードを設定せず、口座の残高を `--vast-budget-usd` に渡す金額以下に保つ。
-2. `start` の直前に `vastai` コマンドの認証を更新し、有効であることを確かめる。
-3. 借用機の異常や削除を確認できない状態を利用者へ知らせる通知コマンドを `--notify-cmd` に渡せるよう用意する。
-4. 分岐の元になる親のネットワークを置いた、[強化学習の手引き](alphazero-training.md) の作業ディレクトリを `--alphazero-root` に渡せるよう用意する。
+1. 作業機で `tools/train/zero/setup.sh` を実行し、`tools/train/zero/.runtime/` と `tools/train/zero/.venv/` の推論環境を導入しておく。`start` は `tools/train/zero/env.sh` から `ORT_DYLIB_PATH` のライブラリパスと `LD_LIBRARY_PATH` の3ディレクトリを抽出して存在を確かめ、設定ファイルへ保存して強さの測定時に自動で渡す。
+2. 借用機の異常や停止および削除を確認できない状態を利用者へ知らせる通知コマンドを `--notify-cmd` に渡せるよう用意する。
+3. 分岐の元になる親のネットワークを置いた、[強化学習の手引き](alphazero-training.md) の作業ディレクトリを `--alphazero-root` に渡せるよう用意する。
+4. Colab（`--colab-budget-cu > 0`）を使う場合は、[AlphaZero型探索で借りる機械の操作の手引き](alphazero-machines.md) の手順で Colab CLI 0.7.5 の認証を更新して有効であることを確かめ、`--colab-gpu` に `G4`、`A100`、または `L4` を指定する。実行中は、同じGoogleアカウントでほかのColab機を同時に使用しない。
+5. vast.ai（`--vast-budget-usd > 0`）を使う場合は、口座に自動の残高補充と支払い用のカードを設定せず、口座の残高を `--vast-budget-usd` に渡す金額以下に保ち、`start` の直前に `vastai` コマンドの認証を更新する。
 
 ## 実行の開始と進行（`start`、`run`、`status`）
 
 `start` は、実行のディレクトリ `data/loop/<名前>/` を作り、開始時点の `master` からビルドした判定用の `minase` 実行ファイルと速度測定のスクリプトをそこに固定する。
-あわせて設定とSHA-256の検査和を保存し、採用された変更を積むブランチ `loop/<名前>` を開始時点の `master` の先頭から作成する。
+あわせて実行の設定と、固定した `minase` 実行ファイルおよび評価関数ファイルのSHA-256検査和を保存し、採用された変更を積むブランチ `loop/<名前>` を開始時点の `master` の先頭から作成する。
 期限の `--deadline` は、`2026-12-28T09:00:00+09:00` のようにタイムゾーン付きのISO 8601形式で指定する。
 作業機を測定に使う時間の枠は `--workstation-budget-hours` に、種別ごとの時間の上限は `--kind-limit <種別>=<時間>` にそれぞれ時間単位で渡し、セッションの費用の枠は `--session-budget-usd` に米ドル単位で渡す。
 
@@ -39,6 +40,7 @@ python3 scripts/loop/loop.py start \
   --kind-limit speed=8 \
   --kind-limit cleanup=4 \
   --bench-cpu 0 \
+  --colab-budget-cu 0 \
   --vast-budget-usd 0 \
   --external-rl3-spent-usd 0 \
   --session-budget-usd 20 \
@@ -46,7 +48,11 @@ python3 scripts/loop/loop.py start \
   --hachu-bin ../hachu-debian/hachu
 ```
 
-借用機を使う実行では、`--vast-budget-usd` に借用機の予算（米ドル）を、`--external-rl3-spent-usd` に3回目の強化学習と共有する上限100米ドルのうちループの外で使った累計額を渡し、`--kind-limit training=<時間>`、`--notify-cmd`、および `--alphazero-root` を追加する。
+借用機を使う実行では、上の引数に加えて `--kind-limit training=<時間>`、`--notify-cmd`、および `--alphazero-root` を渡す。
+Colabの枠は `--colab-budget-cu` に計算単位（CU）で指定し、`--colab-gpu` にGPU種別を渡す。
+vast.aiの枠は `--vast-budget-usd` に米ドル単位で指定し、`--external-rl3-spent-usd` には3回目の強化学習と共有する上限100米ドルのうち、ループの外で使った累計額を渡す。
+`--colab-budget-cu` と `--vast-budget-usd` の両方に正の値を渡した場合はColabを先に使い、CU枠の不足、作成前の認証失効、または同日3回連続の割当失敗が起きたときにvast.aiへ切り替える。
+片方を0にすれば単独でも運用できる（`--colab-budget-cu 0` のときは `--colab-gpu` を省略する）。
 
 ```console
 python3 scripts/loop/loop.py start \
@@ -58,6 +64,8 @@ python3 scripts/loop/loop.py start \
   --kind-limit cleanup=4 \
   --kind-limit training=24 \
   --bench-cpu 0 \
+  --colab-budget-cu 300 \
+  --colab-gpu G4 \
   --vast-budget-usd 40 \
   --external-rl3-spent-usd 0 \
   --session-budget-usd 30 \
@@ -67,7 +75,7 @@ python3 scripts/loop/loop.py start \
   --hachu-bin ../hachu-debian/hachu
 ```
 
-`start` が完了したら、`run` でループの進行を始める。
+`start` が完了したら、`run` でループを実行する。
 `run` は、期限や予算の上限に達するか全種別が終わるまで、セッションの起動と採否の測定を繰り返す。
 全種別が完了したとき、または未決着の測定がない状態で上限に達したときは、終了時の確認と振り返りの生成まで行って終了する。
 
@@ -75,7 +83,7 @@ python3 scripts/loop/loop.py start \
 python3 scripts/loop/loop.py run --name <名前>
 ```
 
-実行の状態、残りの時間と予算、および各改良案や学習系列の分岐の判定は、`status` でJSONとして確認できる。
+実行の状態、残りの時間と予算、および各改良案と学習系列の分岐に対する判定は、`status` でJSONとして確認できる。
 
 ```console
 python3 scripts/loop/loop.py status --name <名前>
@@ -90,7 +98,7 @@ touch data/loop/<名前>/STOP
 ```
 
 実行器は `STOP` を検知すると新しいセッションと測定の開始を止め、実行中の測定を中断する。
-借用機が動いていれば成果物を回収して機械を停止および削除し、実行を中断の状態（`interrupted`）にして止まる。
+借用機が動いていれば成果物を回収して停止および削除し、実行を中断の状態（`interrupted`）にして止まる。
 
 続きから再開するときは、`STOP` を削除してから再び `run` を起動する。
 実行器は台帳から中断前の状態と測定の実行ディレクトリを読み直し、途中の対局を同じシードのまま再開する。
@@ -106,6 +114,7 @@ python3 scripts/loop/loop.py run --name <名前>
 また、エンジンの異常や検査和の不一致が起きた場合は、調査待ちの状態（`needs_investigation`）で止まる。
 中断した実行や、原因を解消した調査待ちの実行を続けるときは、`extend` で期限の延長や予算の追加を行う。
 `--deadline` を渡す場合は現在の期限より後の時刻を指定し、各予算の追加分には0以上の値を指定する。
+ただし、`start` 時に `--colab-budget-cu` と `--vast-budget-usd` を両方0にした実行へ後から学習予算を足すこと、および `--colab-gpu` を指定せずに開始した実行へ `--add-colab-budget-cu` で正の値を足すことはエラーになる。
 
 ```console
 python3 scripts/loop/loop.py extend \
@@ -113,6 +122,7 @@ python3 scripts/loop/loop.py extend \
   --deadline 2026-12-31T09:00:00+09:00 \
   --add-workstation-budget-hours 24 \
   --add-session-budget-usd 10 \
+  --add-colab-budget-cu 0 \
   --add-vast-budget-usd 0
 ```
 
@@ -130,6 +140,6 @@ python3 scripts/loop/loop.py run --name <名前>
 python3 scripts/loop/loop.py finish --name <名前>
 ```
 
-`finish` は、借用機の削除と金額の予約の精算、および `loop/<名前>` ブランチのコミット列と台帳にある採用の記録の一致を先に確かめる。
-これらがすべて確認できたら、未決着の改良案を終了時の不採用（`unadopted_on_finish`）として記録し、`data/loop/<名前>/retrospective.md` に振り返りを出力して終了の状態 `completed` にする。
-借用機の削除や金額の予約の精算を確認できない場合、またはブランチのコミット列が台帳と一致しない場合は、未決着の改良案の状態を変えずに調査待ちのまま止まるため、原因を解消してから改めて `extend` または `finish` を選ぶ。
+`finish` は、借用機の削除と借用機予算の予約分の精算、および `loop/<名前>` ブランチのコミット列が台帳の採用記録と一致することを先に確かめる。
+これらがすべて確認できたら、未決着の改良案を終了時の不採用（`unadopted_on_finish`）として記録し、`data/loop/<名前>/retrospective.md` に振り返りを出力して終了の状態（`completed`）にする。
+借用機の削除や予約分の精算を確認できない場合、またはブランチのコミット列が台帳と一致しない場合は、未決着の改良案の状態を変えずに調査待ちの状態（`needs_investigation`）で止まるため、原因を解消してから改めて `extend` または `finish` を選ぶ。

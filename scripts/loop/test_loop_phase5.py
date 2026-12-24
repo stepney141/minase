@@ -395,8 +395,11 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             download_bytes_cap=est.download_bytes_cap,
         )
         # Positive budget below 3 * quote.total_usd must fail validation; >= 3 * quote.total_usd passes; 0.0 passes.
-        with self.assertRaisesRegex(ValueError, "vast budget"):
-            runner.validate_minimum_training_vast_budget(
+        with self.assertRaisesRegex(ValueError, "budget"):
+            runner.validate_minimum_training_budget(
+                colab_budget_cu=0.0,
+                colab_balance_cu=None,
+                colab_branch_cu=None,
                 vast_budget_usd=3 * quote.total_usd - 0.01,
                 available_vast_usd=3 * quote.total_usd - 0.01,
                 offers=[offer],
@@ -404,7 +407,10 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                 disk_gb=100,
                 transfer_estimate=est,
             )
-        runner.validate_minimum_training_vast_budget(
+        runner.validate_minimum_training_budget(
+            colab_budget_cu=0.0,
+            colab_balance_cu=None,
+            colab_branch_cu=None,
             vast_budget_usd=3 * quote.total_usd,
             available_vast_usd=3 * quote.total_usd,
             offers=[offer],
@@ -412,7 +418,10 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             disk_gb=100,
             transfer_estimate=est,
         )
-        runner.validate_minimum_training_vast_budget(
+        runner.validate_minimum_training_budget(
+            colab_budget_cu=0.0,
+            colab_balance_cu=None,
+            colab_branch_cu=None,
             vast_budget_usd=0.0,
             available_vast_usd=0.0,
             offers=[],
@@ -648,12 +657,22 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         minase_bin.chmod(0o755)
         _git(repo, "branch", f"loop/{name}", head)
         (self.az / "src" / f"minase-{head}.tar").write_bytes(b"source-archive" * 100)
+        ort_lib = ws / "fake-ort/libonnxruntime.so"
+        ort_lib.parent.mkdir(parents=True, exist_ok=True)
+        ort_lib.write_bytes(b"fake-ort")
+        ld_dirs = []
+        for rel in ("trt", "cu13", "cudnn"):
+            d = ws / "fake-ld" / rel
+            d.mkdir(parents=True, exist_ok=True)
+            ld_dirs.append(str(d))
         config = {
             "name": name,
             "deadline": "2099-01-01T00:00:00+00:00",
             "workstation_budget_hours": 100.0,
             "kind_limits": {},
             "bench_cpu": 0,
+            "colab_budget_cu": 0.0,
+            "colab_gpu": None,
             "vast_budget_usd": 60.0,
             "external_rl3_spent_usd": 0.0,
             "session_budget_usd": 10.0,
@@ -661,6 +680,10 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             "session_max_cost_usd": 2.0,
             "notify_cmd": "/bin/true",
             "alphazero_root": str(self.az),
+            "inference_env": {
+                "ort_dylib_path": str(ort_lib),
+                "required_ld_dirs": ld_dirs,
+            },
             "eval_file": str(eval_file),
             "eval_sha256": hashlib.sha256(eval_file.read_bytes()).hexdigest(),
             "hachu_bin": "/bin/true",
@@ -1214,6 +1237,23 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         _git(repo, "commit", "-m", "chore: add all loop kinds for start test")
         head = _git(repo, "rev-parse", "HEAD")
 
+        zero_dir = repo / "tools/train/zero"
+        ort_lib = zero_dir / ".runtime/onnxruntime-linux-x64-gpu_cuda13-1.31.1/lib/libonnxruntime.so"
+        ort_lib.parent.mkdir(parents=True, exist_ok=True)
+        ort_lib.write_bytes(b"fake-ort")
+        site = zero_dir / ".venv/lib/python3.13/site-packages"
+        for rel in ("tensorrt_libs", "nvidia/cu13/lib", "nvidia/cudnn/lib"):
+            (site / rel).mkdir(parents=True, exist_ok=True)
+        (zero_dir / "env.sh").write_text(
+            "#!/usr/bin/env bash\n"
+            'ZERO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"\n'
+            'ORT_DIR="$ZERO_DIR/.runtime/onnxruntime-linux-x64-gpu_cuda13-1.31.1"\n'
+            'ZERO_SITE_PACKAGES="$ZERO_DIR/.venv/lib/python3.13/site-packages"\n'
+            'export ORT_DYLIB_PATH="$ORT_DIR/lib/libonnxruntime.so"\n'
+            'export LD_LIBRARY_PATH="$ZERO_SITE_PACKAGES/tensorrt_libs:$ZERO_SITE_PACKAGES/nvidia/cu13/lib:$ZERO_SITE_PACKAGES/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n',
+            encoding="utf-8",
+        )
+
         archive_path = self.az / "src" / f"minase-{head}.tar"
         self.assertFalse(archive_path.exists())
 
@@ -1241,6 +1281,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                         "training=20",
                         "--bench-cpu",
                         "2",
+                        "--colab-budget-cu",
+                        "0",
                         "--vast-budget-usd",
                         "60",
                         "--external-rl3-spent-usd",
@@ -1282,6 +1324,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                         "training=20",
                         "--bench-cpu",
                         "2",
+                        "--colab-budget-cu",
+                        "0",
                         "--vast-budget-usd",
                         "60",
                         "--external-rl3-spent-usd",
@@ -1311,7 +1355,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             with tarfile.open(archive_path, "r") as tf:
                 self.assertIn("scripts/loop/kinds/training.toml", tf.getnames())
 
-            # Genuine vast_budget_usd=0 start followed by extend --add-vast-budget-usd 60 also materializes archive
+            # Starting with both training budgets at 0 skips archive materialization and rejects later training budget extension.
             archive_path.unlink()
             self.assertEqual(
                 loop.main(
@@ -1327,6 +1371,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                         "training=20",
                         "--bench-cpu",
                         "2",
+                        "--colab-budget-cu",
+                        "0",
                         "--vast-budget-usd",
                         "0",
                         "--external-rl3-spent-usd",
@@ -1356,13 +1402,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             self.assertFalse(archive_path.exists())
             lr_ext = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-src-ext")
             lr_ext.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
-            lr_ext.extend(add_vast_budget_usd=60.0)
-            with (
-                mock.patch("scripts.vast.zero.rental.list_offers", return_value=[]),
-                mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
-            ):
-                lr_ext._run_training_kind(lr_ext.kind_defs["training"])
-            self.assertTrue(archive_path.is_file())
+            with self.assertRaises(ValueError):
+                lr_ext.extend(add_vast_budget_usd=60.0)
         finally:
             os.environ["PATH"] = old_path
 
