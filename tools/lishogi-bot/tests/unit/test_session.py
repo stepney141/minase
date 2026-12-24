@@ -90,7 +90,7 @@ def complete_handshake(sess: GameSession, now_ms: int = 100) -> tuple[SessionAct
 
 
 class TestGameSession(unittest.TestCase):
-    def test_handshake_options_usinewgame_first_move_ponder_hit_and_erosion_fallback(self) -> None:
+    def test_handshake_configures_engine_before_starting_first_search(self) -> None:
         sess = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         sess.on_stream_connected(1, now_ms=0)
         a_gf = sess.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=10, now_ms=10)
@@ -101,9 +101,9 @@ class TestGameSession(unittest.TestCase):
         self.assertEqual(len(chats), 1)
         self.assertIn("minase-bot", chats[0].chat_text or "")
 
-        a_hs = complete_handshake(sess, now_ms=50)
-        hs_cmds = usi_cmds(a_hs)
-        for expected in (
+        hs_cmds = usi_cmds(sess.on_usi_line("usiok", now_ms=50))
+        self.assertEqual(hs_cmds[-1:], ["isready"])
+        self.assertCountEqual(hs_cmds[:-1], (
             "setoption name RuleSet value lishogi",
             "setoption name EvalFile value /opt/minase/eval.nnue",
             "setoption name USI_Variant value chushogi",
@@ -112,15 +112,21 @@ class TestGameSession(unittest.TestCase):
             "setoption name ByoyomiMargin value 3000",
             "setoption name DrawValueBlack value -1",
             "setoption name DrawValueWhite value -1",
-            "isready",
-            "usinewgame",
-            "position startpos",
-            "go movetime 1000",
-        ):
-            self.assertIn(expected, hs_cmds)
-        self.assertTrue(all("ResignValue" not in c for c in hs_cmds))
+        ))
+        sha = "546d2085" + "0" * 56
+        self.assertEqual(usi_cmds(sess.on_usi_line(f"info string network_sha256 {sha}", now_ms=60)), [])
+        self.assertEqual(
+            usi_cmds(sess.on_usi_line("readyok", now_ms=70)),
+            ["usinewgame", "position startpos", "go movetime 1000"],
+        )
         self.assertEqual(sess.engine_phase, EnginePhase.SEARCHING)
-        self.assertEqual(sess.network_sha256, "546d2085" + "0" * 56)
+        self.assertEqual(sess.network_sha256, sha)
+
+    def test_confirmed_move_starts_ponder_and_erosion_requires_fresh_search(self) -> None:
+        sess = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
+        sess.on_stream_connected(1, now_ms=0)
+        sess.on_stream_event(1, make_gf(), received_ms=10)
+        complete_handshake(sess, now_ms=50)
 
         # Duplicate gameState while searching MUST NOT re-trigger search:
         self.assertEqual(
@@ -196,7 +202,30 @@ class TestGameSession(unittest.TestCase):
             ],
         )
 
-    def test_ponder_miss_skip_ponder_when_opponent_already_replied_and_unsolicited_bestmove_fault(self) -> None:
+    def test_ponder_miss_discards_bestmove_before_searching_actual_reply(self) -> None:
+        sess = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
+        sess.on_stream_connected(1, now_ms=0)
+        sess.on_stream_event(1, make_gf(), received_ms=0)
+        complete_handshake(sess, now_ms=10)
+        sess.on_usi_line("bestmove 8i8h ponder 5d5e", now_ms=50)
+        ponder = sess.on_stream_event(1, make_gf(moves=("8i8h",)).state, received_ms=60)
+        self.assertEqual(usi_cmds(ponder), [
+            "position startpos moves 8i8h 5d5e",
+            "go ponder btime 600000 wtime 600000 byoyomi 30000",
+        ])
+
+        miss = sess.on_stream_event(1, make_gf(moves=("8i8h", "2c2b")).state, received_ms=70)
+        self.assertEqual(usi_cmds(miss), ["stop"])
+        self.assertEqual(post_actions(miss), [])
+
+        reclaimed = sess.on_usi_line("bestmove resign", now_ms=70)
+        self.assertEqual(post_actions(reclaimed), [])
+        self.assertEqual(usi_cmds(reclaimed), [
+            "position startpos moves 8i8h 2c2b",
+            "go btime 600000 wtime 600000 byoyomi 30000",
+        ])
+
+    def test_skip_ponder_when_opponent_already_replied_and_unsolicited_bestmove_fault(self) -> None:
         sess = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         sess.on_stream_connected(1, now_ms=0)
         sess.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
@@ -242,11 +271,18 @@ class TestGameSession(unittest.TestCase):
         )
 
     def test_disconnect_immediately_revokes_search_and_reconnect_never_uses_ponderhit_or_stale_connection(self) -> None:
+        def search_id(actions: tuple[SessionAction, ...]) -> int:
+            ids = [a.search_id for a in actions if isinstance(a, SendUsiAction) and a.command.startswith("go ")]
+            self.assertEqual(len(ids), 1)
+            result = ids[0]
+            assert result is not None
+            return result
+
         # 1. Disconnect during normal SEARCHING: bestmove arriving before reconnect MUST NOT be posted!
         sess = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         sess.on_stream_connected(1, now_ms=0)
         sess.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
-        complete_handshake(sess, now_ms=10)
+        first_id = search_id(complete_handshake(sess, now_ms=10))
         self.assertEqual(sess.engine_phase, EnginePhase.SEARCHING)
 
         a_disc = sess.on_stream_disconnected(1, now_ms=100, retry_delay_ms=1_000)
@@ -270,7 +306,7 @@ class TestGameSession(unittest.TestCase):
         self.assertEqual(sess.engine_phase, EnginePhase.STOPPING)
 
         # bestmove arriving while STOPPING and disconnected is discarded!
-        a_bm_disc = sess.on_usi_line("bestmove 8i8h", now_ms=120)
+        a_bm_disc = sess.on_usi_line("bestmove 8i8h", now_ms=120, search_id=first_id)
         self.assertEqual(post_actions(a_bm_disc), [])
         self.assertEqual(sess.engine_phase, EnginePhase.IDLE)
 
@@ -301,17 +337,19 @@ class TestGameSession(unittest.TestCase):
 
         # 2. Disconnect during PONDERING when opponent played the pondered move while disconnected:
         # MUST send stop (NEVER ponderhit) and re-search with fresh gameFull clock!
-        sess2 = GameSession(CFG, ACCOUNT, "g2", WorkerLaunchMode.INITIAL)
+        sess2 = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         sess2.on_stream_connected(1, now_ms=0)
         sess2.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=("8i8h", "5d5e")), received_ms=0)
-        complete_handshake(sess2, now_ms=10)
-        sess2.on_usi_line("bestmove 7j6h ponder 2c2b", now_ms=50)
-        sess2.on_stream_event(
+        initial_search = search_id(complete_handshake(sess2, now_ms=10))
+        sess2.on_usi_line("bestmove 7j6h ponder 2c2b", now_ms=50, search_id=initial_search)
+        pondering = sess2.on_stream_event(
             1,
             make_gf(bot_color=Color.SENTE, moves=("8i8h", "5d5e", "7j6h")).state,
             received_ms=80,
         )
         self.assertEqual(sess2.engine_phase, EnginePhase.PONDERING)
+        old_id = search_id(pondering)
+        self.assertGreater(old_id, initial_search)
 
         # Disconnect -> stop sent immediately; reconnect arrives BEFORE bestmove is reclaimed!
         a_d2 = sess2.on_stream_disconnected(1, now_ms=100)
@@ -330,7 +368,7 @@ class TestGameSession(unittest.TestCase):
         )
         # Still STOPPING: must NOT send a second stop, must NOT send ponderhit, must wait for bestmove!
         self.assertEqual(usi_cmds(a_gf2), [])
-        a_reclaim2 = sess2.on_usi_line("bestmove 6i6h", now_ms=230)
+        a_reclaim2 = sess2.on_usi_line("bestmove 6i6h", now_ms=230, search_id=old_id)
         self.assertEqual(post_actions(a_reclaim2), [])
         self.assertEqual(
             usi_cmds(a_reclaim2),
@@ -340,9 +378,15 @@ class TestGameSession(unittest.TestCase):
             ],
         )
 
+        new_id = search_id(a_reclaim2)
+        self.assertGreater(new_id, old_id)
+        self.assertEqual(sess2.on_usi_line("bestmove resign", now_ms=240, search_id=old_id), ())
+        self.assertEqual(sess2.engine_phase, EnginePhase.SEARCHING)
+
         # Even if a snapshot gameFull arrives directly while PONDERING with matching move and 0 clock drop,
         # snapshot gameFull MUST send stop (never ponderhit)!
-        sess2.on_usi_line("bestmove 6i6h ponder 5a6b", now_ms=250)
+        adopted = sess2.on_usi_line("bestmove 6i6h ponder 5a6b", now_ms=250, search_id=new_id)
+        self.assertEqual([(p.kind, p.move) for p in post_actions(adopted)], [(PostKind.MOVE, "6i6h")])
         sess2.on_stream_event(
             2,
             make_gf(bot_color=Color.SENTE, moves=("8i8h", "5d5e", "7j6h", "2c2b", "6i6h"), btime=449_980, wtime=580_000).state,
@@ -364,17 +408,21 @@ class TestGameSession(unittest.TestCase):
         self.assertEqual(sess2.engine_phase, EnginePhase.STOPPING)
 
     def test_uncertain_post_reconciliation_four_branches_and_max_one_retry(self) -> None:
-        # Helper to bring session to IN_FLIGHT move POST "8i8h" at ply 0:
-        def setup_in_flight() -> tuple[GameSession, SendPostAction]:
+        # Both the prefix and the submitted move must match the reconnect snapshot.
+        prefix = ("8i8h", "5d5e")
+        move = "7j6h"
+
+        def setup_in_flight(history=prefix, submitted_move=move) -> tuple[GameSession, SendPostAction]:
             s = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
             s.on_stream_connected(1, now_ms=0)
-            s.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
+            s.on_stream_event(1, make_gf(moves=history), received_ms=0)
             complete_handshake(s, now_ms=10)
-            abm = s.on_usi_line("bestmove 8i8h", now_ms=50)
-            req = [p for p in post_actions(abm) if p.kind is PostKind.MOVE][0]
-            return s, req
+            abm = s.on_usi_line(f"bestmove {submitted_move}", now_ms=50)
+            requests = [p for p in post_actions(abm) if p.kind is PostKind.MOVE]
+            self.assertEqual(len(requests), 1)
+            return s, requests[0]
 
-        # Branch A: POST fails retryably -> reconnects -> gameFull shows our move "8i8h" was accepted -> Confirmed, NO resend!
+        # Branch A: accepted move is confirmed without resending and the game continues.
         s_acc, req_acc = setup_in_flight()
         a_unc = s_acc.on_post_result(req_acc.request_id, PostStatus.RETRYABLE_ERROR, now_ms=100)
         self.assertEqual(post_actions(a_unc), [])
@@ -382,33 +430,42 @@ class TestGameSession(unittest.TestCase):
         s_acc.on_stream_connected(2, now_ms=200)
         a_rec_acc = s_acc.on_stream_event(
             2,
-            make_gf(bot_color=Color.SENTE, moves=("8i8h",)),
+            make_gf(moves=(*prefix, move)),
             received_ms=210,
         )
         self.assertEqual(post_actions(a_rec_acc), [])
-
-        # Branch B: gameFull shows ply==0 still our turn -> retries ONCE (attempt=2); if attempt=2 also fails and ply==0 -> WorkerFault!
-        s_ret, req_ret = setup_in_flight()
-        s_ret.on_post_result(req_ret.request_id, PostStatus.RETRYABLE_ERROR, now_ms=100)
-        s_ret.on_stream_connected(2, now_ms=200)
-        a_rec_ret = s_ret.on_stream_event(2, make_gf(bot_color=Color.SENTE, moves=()), received_ms=210)
-        retries = [p for p in post_actions(a_rec_ret) if p.kind is PostKind.MOVE]
-        self.assertEqual(len(retries), 1)
-        self.assertEqual(retries[0].move, "8i8h")
-        self.assertEqual(retries[0].attempt, 2)
-        self.assertEqual(usi_cmds(a_rec_ret), [])  # Does NOT re-search!
-
-        # Attempt 2 also fails retryably and reconciles to ply==0 -> faults instead of 3rd retry!
-        s_ret.on_post_result(retries[0].request_id, PostStatus.RETRYABLE_ERROR, now_ms=300)
-        s_ret.on_stream_connected(3, now_ms=400)
-        a_rec_fail = s_ret.on_stream_event(3, make_gf(bot_color=Color.SENTE, moves=()), received_ms=410)
-        self.assertEqual([p for p in post_actions(a_rec_fail) if p.kind is PostKind.MOVE], [])
-        self.assertTrue(
-            any(
-                isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT
-                for a in a_rec_fail
-            )
+        self.assertEqual([a for a in a_rec_acc if isinstance(a, NotifyProgressAction)], [NotifyProgressAction(3)])
+        self.assertEqual([a for a in a_rec_acc if isinstance(a, FinishSessionAction)], [])
+        a_reply = s_acc.on_stream_event(
+            2, make_gf(moves=(*prefix, move, "2c2b")).state, received_ms=220,
         )
+        self.assertEqual(
+            usi_cmds(a_reply),
+            ["position startpos moves 8i8h 5d5e 7j6h 2c2b", "go btime 600000 wtime 600000 byoyomi 30000"],
+        )
+
+        # Branch B: unchanged snapshot -> exactly one retry, including at ply zero.
+        for history, submitted_move in (((), "8i8h"), (prefix, move)):
+            with self.subTest(history=history):
+                s_ret, req_ret = setup_in_flight(history, submitted_move)
+                a_unc = s_ret.on_post_result(req_ret.request_id, PostStatus.RETRYABLE_ERROR, now_ms=100)
+                self.assertEqual(post_actions(a_unc), [])
+                self.assertEqual([a for a in a_unc if isinstance(a, ReconnectStreamAction)],
+                                 [ReconnectStreamAction(0)])
+                s_ret.on_stream_connected(2, now_ms=200)
+                a_rec_ret = s_ret.on_stream_event(2, make_gf(moves=history), received_ms=210)
+                retries = [p for p in post_actions(a_rec_ret) if p.kind is PostKind.MOVE]
+                self.assertEqual(len(retries), 1)
+                self.assertEqual(retries[0].move, submitted_move)
+                self.assertEqual(retries[0].attempt, 2)
+                self.assertEqual(usi_cmds(a_rec_ret), [])
+
+                s_ret.on_post_result(retries[0].request_id, PostStatus.RETRYABLE_ERROR, now_ms=300)
+                s_ret.on_stream_connected(3, now_ms=400)
+                a_rec_fail = s_ret.on_stream_event(3, make_gf(moves=history), received_ms=410)
+                self.assertEqual([p for p in post_actions(a_rec_fail) if p.kind is PostKind.MOVE], [])
+                self.assertEqual([a.outcome for a in a_rec_fail if isinstance(a, FinishSessionAction)],
+                                 [WorkerOutcome.WORKER_FAULT])
 
         # Branch C: gameFull shows game already finished -> finishes cleanly without resend!
         s_fin, req_fin = setup_in_flight()
@@ -416,7 +473,7 @@ class TestGameSession(unittest.TestCase):
         s_fin.on_stream_connected(2, now_ms=200)
         a_rec_fin = s_fin.on_stream_event(
             2,
-            make_gf(bot_color=Color.SENTE, moves=(), status="aborted"),
+            make_gf(moves=prefix, status="aborted"),
             received_ms=210,
         )
         self.assertEqual([p for p in post_actions(a_rec_fin) if p.kind is PostKind.MOVE], [])
@@ -427,22 +484,18 @@ class TestGameSession(unittest.TestCase):
             )
         )
 
-        # Branch D: gameFull shows a DIFFERENT move at ply 0 -> protocol mismatch WorkerFault, NO resend!
-        s_mis, req_mis = setup_in_flight()
-        s_mis.on_post_result(req_mis.request_id, PostStatus.RETRYABLE_ERROR, now_ms=100)
-        s_mis.on_stream_connected(2, now_ms=200)
-        a_rec_mis = s_mis.on_stream_event(
-            2,
-            make_gf(bot_color=Color.SENTE, moves=("7j6h",)),
-            received_ms=210,
-        )
-        self.assertEqual([p for p in post_actions(a_rec_mis) if p.kind is PostKind.MOVE], [])
-        self.assertTrue(
-            any(
-                isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT
-                for a in a_rec_mis
-            )
-        )
+        # Branch D: last move differs, or last move matches but earlier history differs.
+        for moves in ((*prefix, "6i6h"), ("9i9h", "5d5e", move)):
+            with self.subTest(moves=moves):
+                s_mis, req_mis = setup_in_flight()
+                s_mis.on_post_result(req_mis.request_id, PostStatus.RETRYABLE_ERROR, now_ms=100)
+                s_mis.on_stream_connected(2, now_ms=200)
+                a_rec_mis = s_mis.on_stream_event(2, make_gf(moves=moves), received_ms=210)
+                self.assertEqual([p for p in post_actions(a_rec_mis) if p.kind is PostKind.MOVE], [])
+                self.assertEqual(
+                    [a.outcome for a in a_rec_mis if isinstance(a, FinishSessionAction)],
+                    [WorkerOutcome.WORKER_FAULT],
+                )
 
         # Branch E: 429 Retry-After race (earlier stream disconnect schedules 1s reconnect before 60s 429 arrives):
         # premature gameFull at 1,400 ms MUST NOT resend before 60,400 ms; RECONNECT_WAIT timer at 60,400 ms triggers fresh reconnect + attempt 2!
@@ -457,20 +510,19 @@ class TestGameSession(unittest.TestCase):
         rw_timer = [a for a in a_429 if isinstance(a, SetTimerAction) and a.kind is TimerKind.RECONNECT_WAIT][0]
         self.assertEqual(rw_timer.deadline_ms, 60_400)
         s_429.on_stream_connected(2, now_ms=1_300)
-        a_early_gf = s_429.on_stream_event(2, make_gf(bot_color=Color.SENTE, moves=()), received_ms=1_400)
+        a_early_gf = s_429.on_stream_event(2, make_gf(moves=prefix), received_ms=1_400)
         self.assertEqual([p for p in post_actions(a_early_gf) if p.kind is PostKind.MOVE], [])
         rw_timer2 = [a for a in a_early_gf if isinstance(a, SetTimerAction) and a.kind is TimerKind.RECONNECT_WAIT][0]
         self.assertEqual(rw_timer2.deadline_ms, 60_400)
         a_rw_exp = s_429.on_timer_expired(rw_timer2.timer_id, now_ms=60_400)
         self.assertTrue(any(isinstance(a, ReconnectStreamAction) for a in a_rw_exp))
         s_429.on_stream_connected(3, now_ms=60_450)
-        a_after_429 = s_429.on_stream_event(3, make_gf(bot_color=Color.SENTE, moves=()), received_ms=60_500)
+        a_after_429 = s_429.on_stream_event(3, make_gf(moves=prefix), received_ms=60_500)
         retries_429 = [p for p in post_actions(a_after_429) if p.kind is PostKind.MOVE]
         self.assertEqual(len(retries_429), 1)
         self.assertEqual(retries_429[0].attempt, 2)
 
-    def test_resignation_errors_watchdogs_opening_abort_and_correspondence_checkin_and_timer_cancellation(self) -> None:
-        # 1. Adopted bestmove resign calls resign POST:
+    def test_adopted_resignation_posts_resign(self) -> None:
         sess = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         sess.on_stream_connected(1, now_ms=0)
         sess.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=("8i8h", "5d5e")), received_ms=0)
@@ -478,54 +530,54 @@ class TestGameSession(unittest.TestCase):
         a_res = sess.on_usi_line("bestmove resign", now_ms=50)
         self.assertEqual([p.kind for p in post_actions(a_res)], [PostKind.RESIGN])
 
-        # 2. Engine info string error -> immediate forced close + WorkerFault:
-        a_err = sess.on_usi_line("info string error: illegal move", now_ms=60)
-        self.assertTrue(any(isinstance(a, CloseEngineAction) and a.force for a in a_err))
-        self.assertTrue(
-            any(
-                isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT
-                for a in a_err
-            )
+    def assert_worker_fault(self, actions: tuple[SessionAction, ...]) -> None:
+        self.assertEqual([a.force for a in actions if isinstance(a, CloseEngineAction)], [True])
+        self.assertEqual(
+            [a.outcome for a in actions if isinstance(a, FinishSessionAction)],
+            [WorkerOutcome.WORKER_FAULT],
         )
 
-        # 3. Handshake missing network_sha256 before readyok, plus Handshake / Search / Stop watchdog timeouts -> WorkerFault:
-        s_nosha = GameSession(CFG, ACCOUNT, "g_nosha", WorkerLaunchMode.INITIAL)
-        s_nosha.on_stream_connected(1, now_ms=0)
-        s_nosha.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
-        s_nosha.on_usi_line("usiok", now_ms=5)
-        a_nosha = s_nosha.on_usi_line("readyok", now_ms=10)
-        self.assertTrue(any(isinstance(a, CloseEngineAction) and a.force for a in a_nosha))
-        self.assertTrue(
-            any(isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT for a in a_nosha)
-        )
+    def test_engine_error_forces_worker_fault_even_while_stopping(self) -> None:
+        for stopping in (False, True):
+            with self.subTest(stopping=stopping):
+                session = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
+                session.on_stream_connected(1, now_ms=0)
+                session.on_stream_event(1, make_gf(moves=("8i8h", "5d5e")), received_ms=0)
+                complete_handshake(session, now_ms=10)
+                if stopping:
+                    session.on_stream_disconnected(1, now_ms=50)
+                else:
+                    session.on_usi_line("bestmove resign", now_ms=50)
+                self.assert_worker_fault(session.on_usi_line("info string error: illegal move", now_ms=60))
 
-        s_hw = GameSession(CFG, ACCOUNT, "g_hw", WorkerLaunchMode.INITIAL)
-        s_hw.on_stream_connected(1, now_ms=0)
-        a_init = s_hw.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
-        hw_timer = [a for a in a_init if isinstance(a, SetTimerAction) and a.kind is TimerKind.HANDSHAKE_WATCHDOG][0]
-        a_hw_exp = s_hw.on_timer_expired(hw_timer.timer_id, now_ms=hw_timer.deadline_ms)
-        self.assertTrue(any(isinstance(a, CloseEngineAction) and a.force for a in a_hw_exp))
-        self.assertTrue(
-            any(
-                isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT
-                for a in a_hw_exp
-            )
-        )
+    def test_readyok_without_network_digest_forces_worker_fault(self) -> None:
+        session = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
+        session.on_stream_connected(1, now_ms=0)
+        session.on_stream_event(1, make_gf(), received_ms=0)
+        session.on_usi_line("usiok", now_ms=5)
+        self.assert_worker_fault(session.on_usi_line("readyok", now_ms=10))
 
-        # Search watchdog timeout -> forced close + WorkerFault:
-        s_sw = GameSession(CFG, ACCOUNT, "g_sw", WorkerLaunchMode.INITIAL)
-        s_sw.on_stream_connected(1, now_ms=0)
-        s_sw.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
-        a_sw_hs = complete_handshake(s_sw, now_ms=10)
-        sw_timer = [a for a in a_sw_hs if isinstance(a, SetTimerAction) and a.kind is TimerKind.SEARCH_WATCHDOG][0]
-        a_sw_exp = s_sw.on_timer_expired(sw_timer.timer_id, now_ms=sw_timer.deadline_ms)
-        self.assertTrue(any(isinstance(a, CloseEngineAction) and a.force for a in a_sw_exp))
-        self.assertTrue(
-            any(isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT for a in a_sw_exp)
-        )
+    def test_watchdog_expiry_at_contract_deadlines_forces_worker_fault(self) -> None:
+        # usi at 0 + 15 s; go at 30 + movetime 1 s + 15 s; stop at 50 + 5 s.
+        for kind, deadline in (
+            (TimerKind.HANDSHAKE_WATCHDOG, 15_000),
+            (TimerKind.SEARCH_WATCHDOG, 16_030),
+            (TimerKind.STOP_WATCHDOG, 5_050),
+        ):
+            with self.subTest(kind=kind):
+                session = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
+                session.on_stream_connected(1, now_ms=0)
+                actions = session.on_stream_event(1, make_gf(), received_ms=0)
+                if kind is not TimerKind.HANDSHAKE_WATCHDOG:
+                    actions = complete_handshake(session, now_ms=10)
+                if kind is TimerKind.STOP_WATCHDOG:
+                    actions = session.on_stream_disconnected(1, now_ms=50)
+                timers = [a for a in actions if isinstance(a, SetTimerAction) and a.kind is kind]
+                self.assertEqual([a.deadline_ms for a in timers], [deadline])
+                self.assert_worker_fault(session.on_timer_expired(timers[0].timer_id, now_ms=deadline))
 
-        # Stop watchdog timeout, game finish during STOPPING (waits for bestmove before quit), and info string error during STOPPING:
-        s_stw = GameSession(CFG, ACCOUNT, "g_stw", WorkerLaunchMode.INITIAL)
+    def test_terminal_update_during_search_defers_quit_until_reclaimed(self) -> None:
+        s_stw = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         s_stw.on_stream_connected(1, now_ms=0)
         s_stw.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
         complete_handshake(s_stw, now_ms=10)
@@ -544,26 +596,8 @@ class TestGameSession(unittest.TestCase):
             any(isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.GAME_FINISHED for a in a_fin_reclaim)
         )
 
-        # Stop watchdog expiry AND info string error during STOPPING:
-        for use_watchdog in (True, False):
-            s_st2 = GameSession(CFG, ACCOUNT, "g_st2", WorkerLaunchMode.INITIAL)
-            s_st2.on_stream_connected(1, now_ms=0)
-            s_st2.on_stream_event(1, make_gf(bot_color=Color.SENTE, moves=()), received_ms=0)
-            complete_handshake(s_st2, now_ms=10)
-            a_d = s_st2.on_stream_disconnected(1, now_ms=50)
-            stop_t = [a for a in a_d if isinstance(a, SetTimerAction) and a.kind is TimerKind.STOP_WATCHDOG][0]
-            a_fault = (
-                s_st2.on_timer_expired(stop_t.timer_id, now_ms=stop_t.deadline_ms)
-                if use_watchdog
-                else s_st2.on_usi_line("info string error: crash during stop", now_ms=55)
-            )
-            self.assertTrue(any(isinstance(a, CloseEngineAction) and a.force for a in a_fault))
-            self.assertTrue(
-                any(isinstance(a, FinishSessionAction) and a.outcome is WorkerOutcome.WORKER_FAULT for a in a_fault)
-            )
-
-        # 4. Opening abort timer on opponent's turn (ply 0, bot is GOTE):
-        s_ab = GameSession(CFG, ACCOUNT, "g_ab", WorkerLaunchMode.INITIAL)
+    def test_opponent_opening_timeout_posts_abort_and_ends_game(self) -> None:
+        s_ab = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         s_ab.on_stream_connected(1, now_ms=0)
         a_ab_init = s_ab.on_stream_event(1, make_gf(bot_color=Color.GOTE, moves=()), received_ms=1_000)
         ab_timer = [a for a in a_ab_init if isinstance(a, SetTimerAction) and a.kind is TimerKind.OPENING_ABORT][0]
@@ -579,8 +613,8 @@ class TestGameSession(unittest.TestCase):
             )
         )
 
-        # 5. Correspondence CHECKIN on opponent's turn yields IMMEDIATELY without starting engine:
-        s_chk = GameSession(CFG, ACCOUNT, "g_corr", WorkerLaunchMode.CHECKIN)
+    def test_correspondence_checkin_on_opponents_turn_yields_without_engine(self) -> None:
+        s_chk = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.CHECKIN)
         s_chk.on_stream_connected(1, now_ms=0)
         a_chk = s_chk.on_stream_event(
             1,
@@ -595,8 +629,8 @@ class TestGameSession(unittest.TestCase):
             )
         )
 
-        # 6. Correspondence INITIAL on opponent's turn sets 150s timer, CANCELS it if opponent moves at 149s (so our 600s search is NOT killed at 150s!), and sets new 150s timer after our move!
-        s_cinit = GameSession(CFG, ACCOUNT, "g_corr2", WorkerLaunchMode.INITIAL)
+    def test_correspondence_wait_survives_reconnect_and_restarts_after_our_move(self) -> None:
+        s_cinit = GameSession(CFG, ACCOUNT, "g1", WorkerLaunchMode.INITIAL)
         s_cinit.on_stream_connected(1, now_ms=0)
         a_ci = s_cinit.on_stream_event(
             1,

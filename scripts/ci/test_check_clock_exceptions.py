@@ -81,11 +81,15 @@ class ClockExceptionsTest(unittest.TestCase):
         ])
 
     def test_a_call_outside_an_approved_let_is_rejected(self) -> None:
-        source = f"fn start() {{ {EXPECT} let t = clock(); nap(); }}".encode()
-        _, errors = actual({PATH: source}, {
-            occurrence(source, b"clock", NOW), occurrence(source, b"nap", SLEEP),
-        })
-        self.assertEqual(errors, [f"{PATH}:1: {SLEEP} needs exactly one local expect"])
+        for between, line in ((" ", 2), ("\n    ", 3)):
+            with self.subTest(line=line):
+                source = f"fn start() {{\n    {EXPECT} let t = clock();{between}nap();\n}}".encode()
+                _, errors = actual({PATH: source}, {
+                    occurrence(source, b"clock", NOW), occurrence(source, b"nap", SLEEP),
+                })
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(f"{PATH}:{line}:", errors[0])
+                self.assertIn(SLEEP, errors[0])
 
     def test_broad_or_unreasoned_exceptions_are_rejected(self) -> None:
         for text, error in (

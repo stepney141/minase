@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -176,27 +177,22 @@ def write_elo_match_dir(
         (pairs_dir / f"{idx:020d}.json").write_text(json.dumps(pair) + "\n", encoding="utf-8")
 
 
+class EndOfRunEstimateTests(unittest.TestCase):
+    def test_estimate_end_of_run_hours_boundaries(self):
+        hachu_hours = retrospective.HACHU_AUDIT_ESTIMATED_HOURS
+        both_hours = retrospective.OVERALL_LTC_ESTIMATED_HOURS + hachu_hours
+        self.assertEqual(
+            tuple(map(retrospective.estimate_end_of_run_hours, (0, 1, 2, 5))),
+            (0.0, hachu_hours, both_hours, both_hours),
+        )
+
+
 class BranchCommitVerificationAndAdoptionCountTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="minase-loop-retro-commits-")
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.repo, self.start_commit = _init_git_repo(self.root / "ws")
-
-    def test_estimate_end_of_run_hours_boundaries(self):
-        self.assertAlmostEqual(retrospective.estimate_end_of_run_hours(0), 0.0)
-        self.assertAlmostEqual(
-            retrospective.estimate_end_of_run_hours(1),
-            retrospective.HACHU_AUDIT_ESTIMATED_HOURS,
-        )
-        self.assertAlmostEqual(
-            retrospective.estimate_end_of_run_hours(2),
-            retrospective.OVERALL_LTC_ESTIMATED_HOURS + retrospective.HACHU_AUDIT_ESTIMATED_HOURS,
-        )
-        self.assertAlmostEqual(
-            retrospective.estimate_end_of_run_hours(5),
-            retrospective.OVERALL_LTC_ESTIMATED_HOURS + retrospective.HACHU_AUDIT_ESTIMATED_HOURS,
-        )
 
     def test_verify_loop_branch_commits_handles_out_of_order_registration_stacked_adoptions_and_drift(self):
         c1 = _commit_file(
@@ -335,7 +331,7 @@ class BranchCommitVerificationAndAdoptionCountTests(unittest.TestCase):
 
 
 class HaChuCommandAndInspectionTests(unittest.TestCase):
-    def test_hachu_command_real_manifest_validation_resumed_interrupted_flag_and_all_discarded(self):
+    def test_hachu_command_uses_handicap_conditions_for_fixed_pairs(self):
         cmd = retrospective.build_hachu_handicap_command(
             harness=Path("/data/loop/r1/bin/minase"),
             run_dir=Path("/data/loop/r1/matches/audit-hachu-head"),
@@ -385,6 +381,7 @@ class HaChuCommandAndInspectionTests(unittest.TestCase):
             ],
         )
 
+    def test_hachu_inspection_requires_complete_pairs_and_reports_discarded_pairs(self):
         with tempfile.TemporaryDirectory() as tmp:
             # 1. Real Rust harness manifest (mode={"kind": "elo"}, baseline.identity.kind="command" + protocol="cecp",
             #    engine_threads={"candidate": 1, "baseline": None}) AND resumed run (interrupted=True, invocation_active=False)
@@ -405,16 +402,12 @@ class HaChuCommandAndInspectionTests(unittest.TestCase):
                 interrupted=True,
                 invocation_active=False,
             )
-            summary = retrospective.inspect_hachu_benchmark(
-                m_dir,
-                expected_seed=5_000_000,
-                expected_candidate_commit="a" * 40,
-                expected_eval_sha256="e" * 64,
-                expected_eval_file=Path("/nets/eval.bin"),
-                expected_hachu_bin="/usr/games/hachu",
-                expected_threads=1,
-                expected_hash_mb=256,
+            expectations = dict(
+                expected_seed=5_000_000, expected_candidate_commit="a" * 40, expected_eval_sha256="e" * 64,
+                expected_eval_file=Path("/nets/eval.bin"), expected_hachu_bin="/usr/games/hachu",
+                expected_threads=1, expected_hash_mb=256,
             )
+            summary = retrospective.inspect_hachu_benchmark(m_dir, **expectations)
             self.assertEqual(summary.completed_pairs, 100)
             self.assertEqual(summary.valid_pairs, 98)
             self.assertEqual(summary.discarded_pairs, 2)
@@ -424,6 +417,19 @@ class HaChuCommandAndInspectionTests(unittest.TestCase):
             self.assertEqual(summary.hachu_illegal_moves, 3)
             self.assertEqual(summary.hachu_rejected_moves, 2)
             self.assertEqual(summary.candidate_rejected_moves, 1)
+
+            for field, mismatch in (
+                ("expected_seed", 5_000_001),
+                ("expected_candidate_commit", "b" * 40),
+                ("expected_eval_sha256", "f" * 64),
+                ("expected_hachu_bin", "/usr/games/other"),
+                ("expected_eval_file", Path("/nets/other.bin")),
+                ("expected_threads", 4),
+                ("expected_hash_mb", 64),
+            ):
+                with self.subTest(mismatched=field):
+                    with self.assertRaises(ValueError):
+                        retrospective.inspect_hachu_benchmark(m_dir, **{**expectations, field: mismatch})
 
             # 2. All 100 pairs discarded -> score_rate must be None (not 0.0!), and markdown notes score unavailable
             m_all_disc = Path(tmp) / "hachu-all-discarded"
@@ -449,6 +455,9 @@ class HaChuCommandAndInspectionTests(unittest.TestCase):
             )
             self.assertEqual(sum_disc.valid_pairs, 0)
             self.assertIsNone(sum_disc.score_rate)
+            rendered = retrospective.render_hachu_markdown("audit-hachu-head", "a" * 40, 5_000_000, sum_disc)
+            self.assertIn("算出不可", rendered)
+            self.assertNotIn("0.0%", rendered)
 
             # 3. invocation_active=True (still running / unresumed crash) or < 100 pairs MUST raise ValueError
             m_active = Path(tmp) / "hachu-active"
@@ -469,57 +478,48 @@ class HaChuCommandAndInspectionTests(unittest.TestCase):
                     expected_eval_sha256="e" * 64,
                 )
 
-            # 4. Table-driven manifest field mutations MUST each raise ValueError
-            base_manifest = make_real_hachu_manifest(
-                seed=5_000_000,
-                cand_commit="a" * 40,
-                eval_file="/nets/eval.bin",
-                eval_sha="e" * 64,
-                hachu_bin="/usr/games/hachu",
+            m_short = Path(tmp) / "hachu-short"
+            write_elo_match_dir(
+                m_short, seed=5_000_000, cand_commit="a" * 40, hachu_bin="/usr/games/hachu",
+                eval_sha="e" * 64, eval_file="/nets/eval.bin", pentanomial=(0, 0, 99, 0, 0),
             )
-            bad_mutations: list[tuple[str, callable]] = [
-                ("bad_mode", lambda m: m.__setitem__("mode", {"kind": "gsprt"})),
-                ("extra_mode_pairs", lambda m: m.__setitem__("mode", {"kind": "elo", "pairs": 100})),
-                ("bad_seed", lambda m: m.__setitem__("seed", 5_000_001)),
-                ("bad_rules", lambda m: m.__setitem__("rules_source", "JCSA")),
-                ("bad_ponder", lambda m: m.__setitem__("ponder", True)),
-                ("bad_max_ply", lambda m: m.__setitem__("max_ply", 512)),
-                ("bad_timeout", lambda m: m.__setitem__("response_timeout_secs", 30)),
-                ("bad_cand_commit", lambda m: m["candidate"]["identity"].__setitem__("hash", "b" * 40)),
-                ("bad_eval_sha", lambda m: m["candidate"].__setitem__("network_sha256", "f" * 64)),
-                ("bad_eval_opt", lambda m: m["candidate"].__setitem__("options", [["EvalFile", "/other.bin"]])),
-                ("bad_cand_limit", lambda m: m["candidate"]["limit"].__setitem__("base_ms", 60000)),
-                ("bad_base_limit", lambda m: m["baseline"]["limit"].__setitem__("base_ms", 937)),
-                ("bad_base_protocol", lambda m: m["baseline"]["identity"].__setitem__("protocol", "usi")),
-                ("bad_base_program", lambda m: m["baseline"]["identity"].__setitem__("program", "/usr/games/other")),
-                ("bad_threads", lambda m: m["engine_threads"].__setitem__("candidate", 4)),
-                ("bad_hash", lambda m: m["hash_mb"].__setitem__("baseline", 64)),
-            ]
-            for label, mutate in bad_mutations:
-                with self.subTest(mutation=label):
-                    bad = copy.deepcopy(base_manifest)
-                    mutate(bad)
-                    d_bad = Path(tmp) / f"mut-{label}"
-                    write_elo_match_dir(
-                        d_bad,
-                        seed=5_000_000,
-                        cand_commit="a" * 40,
-                        hachu_bin="/usr/games/hachu",
-                        eval_sha="e" * 64,
-                        eval_file="/nets/eval.bin",
-                        manifest_override=bad,
-                    )
-                    with self.assertRaises(ValueError):
-                        retrospective.inspect_hachu_benchmark(
-                            d_bad,
-                            expected_seed=5_000_000,
-                            expected_candidate_commit="a" * 40,
-                            expected_eval_sha256="e" * 64,
-                            expected_eval_file=Path("/nets/eval.bin"),
-                            expected_hachu_bin="/usr/games/hachu",
-                            expected_threads=1,
-                            expected_hash_mb=256,
-                        )
+            with self.assertRaises(ValueError):
+                retrospective.inspect_hachu_benchmark(
+                    m_short, expected_seed=5_000_000, expected_candidate_commit="a" * 40,
+                    expected_eval_sha256="e" * 64,
+                )
+
+    def test_hachu_manifest_rejects_mismatched_conditions_and_identities(self):
+        base_manifest = make_real_hachu_manifest(
+            seed=5_000_000, cand_commit="a" * 40, eval_file="/nets/eval.bin",
+            eval_sha="e" * 64, hachu_bin="/usr/games/hachu",
+        )
+        expectations = {"expected_eval_file": Path("/nets/eval.bin"),
+                        "expected_hachu_bin": "/usr/games/hachu", "expected_threads": 1}
+        retrospective.check_hachu_manifest(base_manifest, 5_000_000, "a" * 40, "e" * 64, 256, **expectations)
+        for label, mutate in (
+            ("bad_mode", lambda m: m.__setitem__("mode", {"kind": "gsprt"})),
+            ("extra_mode_pairs", lambda m: m.__setitem__("mode", {"kind": "elo", "pairs": 100})),
+            ("bad_seed", lambda m: m.__setitem__("seed", 5_000_001)),
+            ("bad_rules", lambda m: m.__setitem__("rules_source", "JCSA")),
+            ("bad_ponder", lambda m: m.__setitem__("ponder", True)),
+            ("bad_max_ply", lambda m: m.__setitem__("max_ply", 512)),
+            ("bad_timeout", lambda m: m.__setitem__("response_timeout_secs", 30)),
+            ("bad_cand_commit", lambda m: m["candidate"]["identity"].__setitem__("hash", "b" * 40)),
+            ("bad_eval_sha", lambda m: m["candidate"].__setitem__("network_sha256", "f" * 64)),
+            ("bad_eval_opt", lambda m: m["candidate"].__setitem__("options", [["EvalFile", "/other.bin"]])),
+            ("bad_cand_limit", lambda m: m["candidate"]["limit"].__setitem__("base_ms", 60000)),
+            ("bad_base_limit", lambda m: m["baseline"]["limit"].__setitem__("base_ms", 937)),
+            ("bad_base_protocol", lambda m: m["baseline"]["identity"].__setitem__("protocol", "usi")),
+            ("bad_base_program", lambda m: m["baseline"]["identity"].__setitem__("program", "/usr/games/other")),
+            ("bad_threads", lambda m: m["engine_threads"].__setitem__("candidate", 4)),
+            ("bad_hash", lambda m: m["hash_mb"].__setitem__("baseline", 64)),
+        ):
+            with self.subTest(mutation=label):
+                bad = copy.deepcopy(base_manifest)
+                mutate(bad)
+                with self.assertRaises(ValueError):
+                    retrospective.check_hachu_manifest(bad, 5_000_000, "a" * 40, "e" * 64, 256, **expectations)
 
 
 class RetrospectiveRendererUnitTests(unittest.TestCase):
@@ -542,6 +542,7 @@ class RetrospectiveRendererUnitTests(unittest.TestCase):
             rl.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
             # Injected session_runner exhausted event without cost_usd
             rl.append({"event_type": "session_finished", "kind": "strength", "outcome": "exhausted"})
+            rl.append({"event_type": "session_finished", "kind": "training", "outcome": "submit", "cost_usd": 0.75})
             # Ranked training branches (including perspective "該当なし") and controls
             for bid, persp, claim, verdict, ranking in (
                 ("control-1", "control", "control 1", "screened", None),
@@ -551,7 +552,7 @@ class RetrospectiveRendererUnitTests(unittest.TestCase):
                     "該当なし",
                     "cosine lr training branch",
                     "ranked",
-                    {"comparison": {"mean_diff": 0.085, "ci_lower": 0.025, "ci_upper": 0.145}},
+                    {"comparison": {"valid_both": {"mean": 0.085, "lower": 0.025, "upper": 0.145}}},
                 ),
             ):
                 rl.append(
@@ -615,6 +616,21 @@ class RetrospectiveRendererUnitTests(unittest.TestCase):
             self.assertIn("p0001", table1_block)
             self.assertNotIn("cosine lr training branch", table1_block)
             self.assertIn("cosine lr training branch", md)
+            self.assertIn("keep identifier run-2026-12-24 and pipe &#124; newline safe", table1_block)
+            self.assertIn("0.75 米ドルを使った", md)
+            training_row = [line for line in md.splitlines() if line.startswith("| b0001 |")]
+            self.assertEqual(len(training_row), 1, training_row)
+            self.assertIn("+8.50", training_row[0])
+            self.assertIn("+2.50 ～ +14.50", training_row[0])
+            control_difference = [
+                line for line in md.splitlines()
+                if "予備測定" in line and "control-1" in line and "control-2" in line and "ポイント" in line
+            ]
+            self.assertEqual(len(control_difference), 1, control_difference)
+            self.assertEqual(re.findall(r"control-[12]", control_difference[0]), ["control-2", "control-1"])
+            points = re.findall(r"[+-]\d+(?:\.\d+)?(?=\s*ポイント)", control_difference[0])
+            self.assertEqual(len(points), 1, control_difference)
+            self.assertAlmostEqual(float(points[0]), 2.0)
 
 
 class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
@@ -656,7 +672,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
                     "calls": [],
                     "create_stop_on_first_ltc": False,
                     "create_stop_on_first_hachu": False,
-                    "sleep_on_ltc_seconds": 0.0,
+                    "pause_on_ltc_until_interrupted": False,
                 }
             ),
             encoding="utf-8",
@@ -670,7 +686,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         # - Interrupted invocations leave invocation_active=True, and --resume writes interrupted=True, invocation_active=False!
         minase_bin.write_text(
             f"#!{sys.executable}\n"
-            "import json, os, pathlib, sys, time\n"
+            "import json, os, pathlib, signal, sys\n"
             f"st_path = pathlib.Path({str(state_file)!r})\n"
             f"stop_path = pathlib.Path({str(stop_path)!r})\n"
             f"eval_sha = {eval_sha!r}\n"
@@ -748,10 +764,12 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "        data['create_stop_on_first_ltc'] = False\n"
             "        st_path.write_text(json.dumps(data))\n"
             "        stop_path.write_text('stop\\n')\n"
-            "        time.sleep(5)\n"
-            "        sys.exit(130)\n"
-            "    if data.get('sleep_on_ltc_seconds', 0) > 0:\n"
-            "        time.sleep(data['sleep_on_ltc_seconds'])\n"
+            "        signal.pause()\n"
+            "    if data.get('pause_on_ltc_until_interrupted'):\n"
+            "        data['pause_on_ltc_until_interrupted'] = False\n"
+            "        st_path.write_text(json.dumps(data))\n"
+            "        (run_dir / 'ready').touch()\n"
+            "        signal.pause()\n"
             "    (run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 2000000000, 'interrupted': prev_interrupted, 'invocation_active': False}))\n"
             "    print(f'seed: {seed}')\n"
             "    print('summary: mode=gsprt pairs=1 valid_pairs=1 discarded_pairs=0')\n"
@@ -787,8 +805,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "        data['create_stop_on_first_hachu'] = False\n"
             "        st_path.write_text(json.dumps(data))\n"
             "        stop_path.write_text('stop\\n')\n"
-            "        time.sleep(5)\n"
-            "        sys.exit(130)\n"
+            "        signal.pause()\n"
             "    for i in range(1, pairs + 1):\n"
             "        cat = None if i == pairs else (4 if i <= 58 else 0)\n"
             "        if cat is None:\n"
@@ -841,6 +858,8 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         (fake_bin / "compute").chmod(0o755)
         (fake_bin / "lscpu").write_text("#!/bin/sh\nprintf '0,0\\n0,1\\n0,2\\n0,3\\n'\n", encoding="utf-8")
         (fake_bin / "lscpu").chmod(0o755)
+        (fake_bin / "ps").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (fake_bin / "ps").chmod(0o755)
         return fake_bin
 
     def test_natural_completion_with_two_adoptions_runs_overall_ltc_and_hachu_even_when_workstation_budget_exhausted_without_reverting_or_counting_ltc_h0(self):
@@ -929,16 +948,17 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         )
 
         fake_bin = self._fake_bin()
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(loop_runner, "_external_measurement", return_value=False),
-        ):
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
             loop_runner.run()
 
         state = loop_runner.run_ledger.derive_state()
         self.assertEqual(state.run_status, "completed")
         self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/nat2"), c2)
         self.assertEqual(loop_runner.shared_ledger.consecutive_ltc_h0(), 2)
+        for name, commit in (("audit-overall-ltc", c2), ("audit-hachu-start", start_commit), ("audit-hachu-head", c2)):
+            with self.subTest(audit=name):
+                manifest = json.loads((loop_runner.directory / "matches" / name / "manifest.json").read_text())
+                self.assertEqual(manifest["candidate"]["identity"]["hash"], commit)
 
         seed_ltc = json.loads((loop_runner.directory / "matches/audit-overall-ltc/manifest.json").read_text())["seed"]
         seed_start = json.loads((loop_runner.directory / "matches/audit-hachu-start/manifest.json").read_text())["seed"]
@@ -961,8 +981,11 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         self.assertIn("max_resource_ratio", retro_text)
         self.assertIn("max_parent_nps_width", retro_text)
         self.assertIn("min_cumulative_nps_gain", retro_text)
-        self.assertIn("forbidden path", retro_text)
-        self.assertIn("hold_for_user", retro_text)
+        reasons = retro_text.split("## 棄却と保留および失敗の理由\n", 1)[1].split("\n## ", 1)[0]
+        self.assertCountEqual(
+            reasons.strip().splitlines()[2:],
+            ["| rejected | forbidden path | 1 |", "| held | hold_for_user | 1 |", "| セッション失敗 | timeout | 1 |"],
+        )
         self.assertIn("Add mate-search benchmark harness for df-pn.", retro_text)
         self.assertIn("不正着手 3 件", retro_text)
         self.assertIn("破棄 1 ペア", retro_text)
@@ -1011,17 +1034,19 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             loop_runner.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "done"})
 
         fake_bin = self._fake_bin()
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(loop_runner, "_external_measurement", return_value=False),
-        ):
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
             loop_runner.run()
 
         self.assertEqual(loop_runner.run_ledger.derive_state().run_status, "completed")
         self.assertFalse((loop_runner.directory / "matches/audit-overall-ltc").exists())
         self.assertTrue((loop_runner.directory / "matches/audit-hachu-start/summary.json").is_file())
         self.assertTrue((loop_runner.directory / "matches/audit-hachu-head/summary.json").is_file())
+        for name, commit in (("audit-hachu-start", start_commit), ("audit-hachu-head", s2)):
+            with self.subTest(audit=name):
+                manifest = json.loads((loop_runner.directory / "matches" / name / "manifest.json").read_text())
+                self.assertEqual(manifest["candidate"]["identity"]["hash"], commit)
         retro_text = (loop_runner.directory / "retrospective.md").read_text(encoding="utf-8")
+        self.assertIn("audit-overall-ltc は採用件数が2件未満", retro_text)
         t1_stack = retro_text[
             retro_text.index("## 観点が該当なしだった採用項目") : retro_text.index("## 暫定値と実行記録")
         ]
@@ -1034,196 +1059,158 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             loop_runner.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "empty"})
 
         fake_bin = self._fake_bin()
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(loop_runner, "_external_measurement", return_value=False),
-        ):
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
             loop_runner.run()
 
         self.assertEqual(loop_runner.run_ledger.derive_state().run_status, "completed")
         self.assertFalse((loop_runner.directory / "matches/audit-overall-ltc").exists())
         self.assertFalse((loop_runner.directory / "matches/audit-hachu-start").exists())
         self.assertFalse((loop_runner.directory / "matches/audit-hachu-head").exists())
-        self.assertTrue((loop_runner.directory / "retrospective.md").is_file())
+        retro = (loop_runner.directory / "retrospective.md").read_text(encoding="utf-8")
+        self.assertIn("audit-overall-ltc は採用件数が2件未満", retro)
+        self.assertIn("audit-hachu-start と audit-hachu-head は採用件数が0件", retro)
 
-    def test_deadline_boundaries_at_26h_and_2h_and_mid_audit_deadline_expiry_interrupts_resumably(self):
+    @staticmethod
+    def _audit_clock(read_now):
+        class AuditDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return read_now().astimezone(tz)
+
+        return mock.patch.object(runner, "datetime", AuditDateTime)
+
+    def _started_audit_run(self, name, deadline, *, adoptions, complete_kinds=True):
+        lr, repo, start, state_file = self._build_loop_runner(name, deadline=deadline.isoformat())
+        parent = start
+        for index in range(adoptions):
+            pid = f"p{index + 1:04d}"
+            candidate = _commit_file(
+                repo, parent, "crates/minase/src/search/alphabeta/search.rs",
+                f"pub fn change_{index}() {{}}\n", f"feat: adoption {index + 1}",
+            )
+            lr.run_ledger.append({
+                "event_type": "proposal_registered", "proposal_id": pid, "parent_proposal_id": None,
+                "kind": "strength", "perspective": "1", "claim": pid, "baseline_commit": parent,
+                "proposal_commit": candidate, "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
+            })
+            lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": pid, "stacked": False})
+            parent = candidate
+        _git(repo, "update-ref", f"refs/heads/{lr.branch}", parent)
+        if complete_kinds:
+            for kind in ("strength", "speed", "cleanup", "training"):
+                lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "done"})
+        return lr, start, state_file
+
+    def test_audit_deadline_accepts_exact_and_surplus_time_but_skips_shortfall(self):
+        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
         fake_bin = self._fake_bin()
-
-        # 1. Just below 26.0h (25.95h): skips Item 6, runs Item 7
-        dl_under26 = (datetime.now(timezone.utc) + timedelta(hours=25.95)).isoformat()
-        lr_u26, repo_u26, start_u26, _ = self._build_loop_runner("dlu26", deadline=dl_under26)
-        c1 = _commit_file(repo_u26, start_u26, "crates/minase/src/search/alphabeta/search.rs", "pub fn c1() {}\n", "feat: c1")
-        c2 = _commit_file(repo_u26, c1, "crates/minase/src/search/alphabeta/search.rs", "pub fn c2() {}\n", "feat: c2")
-        _git(repo_u26, "update-ref", "refs/heads/loop/dlu26", c2)
-        for pid, base_c, cur_c in (("p0001", start_u26, c1), ("p0002", c1, c2)):
-            lr_u26.run_ledger.append(
-                {
-                    "event_type": "proposal_registered",
-                    "proposal_id": pid,
-                    "parent_proposal_id": None,
-                    "kind": "strength",
-                    "perspective": "1",
-                    "claim": pid,
-                    "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-                    "baseline_commit": base_c,
-                    "proposal_commit": cur_c,
-                }
-            )
-            lr_u26.run_ledger.append({"event_type": "branch_advanced", "proposal_id": pid, "stacked": False})
-        for kind_name in ("strength", "speed", "cleanup", "training"):
-            lr_u26.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "done"})
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_u26, "_external_measurement", return_value=False),
+        names = ("audit-overall-ltc", "audit-hachu-start", "audit-hachu-head")
+        for adoptions, hours, delta, expected in (
+            (2, 26, -1, (False, True, True)),
+            (2, 26, 0, (True, True, True)),
+            (2, 26, 1, (True, True, True)),
+            (1, 2, -1, (False, False, False)),
+            (1, 2, 0, (False, True, True)),
+            (1, 2, 1, (False, True, True)),
         ):
-            lr_u26.run()
-        self.assertEqual(lr_u26.run_ledger.derive_state().run_status, "completed")
-        self.assertFalse((lr_u26.directory / "matches/audit-overall-ltc").exists())
-        self.assertTrue((lr_u26.directory / "matches/audit-hachu-head/summary.json").is_file())
+            with self.subTest(adoptions=adoptions, seconds_from_boundary=delta):
+                lr, _, _ = self._started_audit_run(
+                    f"deadline-{adoptions}-{delta + 1}", now + timedelta(hours=hours, seconds=delta),
+                    adoptions=adoptions,
+                )
+                with (
+                    self._audit_clock(lambda: now),
+                    mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
+                ):
+                    lr.run()
+                self.assertEqual(lr.status()["status"], "completed")
+                self.assertEqual(
+                    {name: (lr.directory / "matches" / name / "summary.json").is_file() for name in names},
+                    dict(zip(names, expected, strict=True)),
+                )
 
-        # 2. Above 26.0h (26.1h): runs Item 6 AND Item 7
-        dl_over26 = (datetime.now(timezone.utc) + timedelta(hours=26.1)).isoformat()
-        lr_o26, repo_o26, start_o26, _ = self._build_loop_runner("dlo26", deadline=dl_over26)
-        c1o = _commit_file(repo_o26, start_o26, "crates/minase/src/search/alphabeta/search.rs", "pub fn c1() {}\n", "feat: c1")
-        c2o = _commit_file(repo_o26, c1o, "crates/minase/src/search/alphabeta/search.rs", "pub fn c2() {}\n", "feat: c2")
-        _git(repo_o26, "update-ref", "refs/heads/loop/dlo26", c2o)
-        for pid, base_c, cur_c in (("p0001", start_o26, c1o), ("p0002", c1o, c2o)):
-            lr_o26.run_ledger.append(
-                {
-                    "event_type": "proposal_registered",
-                    "proposal_id": pid,
-                    "parent_proposal_id": None,
-                    "kind": "strength",
-                    "perspective": "1",
-                    "claim": pid,
-                    "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-                    "baseline_commit": base_c,
-                    "proposal_commit": cur_c,
-                }
-            )
-            lr_o26.run_ledger.append({"event_type": "branch_advanced", "proposal_id": pid, "stacked": False})
-        for kind_name in ("strength", "speed", "cleanup", "training"):
-            lr_o26.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "done"})
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_o26, "_external_measurement", return_value=False),
+    def test_session_does_not_start_inside_audit_time_reserve(self):
+        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+        fake_bin = self._fake_bin()
+        hachu_hours = retrospective.HACHU_AUDIT_ESTIMATED_HOURS
+        ltc_hours = retrospective.OVERALL_LTC_ESTIMATED_HOURS
+        for adoptions, hours, expected_hachu in (
+            (1, hachu_hours, False),
+            (2, hachu_hours + ltc_hours, True),
         ):
-            lr_o26.run()
-        self.assertEqual(lr_o26.run_ledger.derive_state().run_status, "completed")
-        self.assertTrue((lr_o26.directory / "matches/audit-overall-ltc/summary.json").is_file())
-        self.assertTrue((lr_o26.directory / "matches/audit-hachu-head/summary.json").is_file())
+            with self.subTest(adoptions=adoptions):
+                lr, _, _ = self._started_audit_run(
+                    f"session-reserve-{adoptions}", now + timedelta(hours=hours, seconds=-1),
+                    adoptions=adoptions, complete_kinds=False,
+                )
+                with (
+                    self._audit_clock(lambda: now),
+                    mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
+                    mock.patch("scripts.loop.session.OmpSessionRunner",
+                               return_value=lambda **_: self.fail("new session consumed the audit time reserve")),
+                ):
+                    lr.run()
+                self.assertEqual(lr.status()["status"], "completed")
+                self.assertEqual((lr.directory / "matches/audit-hachu-start/summary.json").is_file(), expected_hachu)
 
-        # 3. Just below 2.0h (1.95h) with 1 adoption: stops new sessions early AND skips Item 7
-        dl_u2 = (datetime.now(timezone.utc) + timedelta(hours=1.95)).isoformat()
-        lr_u2, repo_u2, start_u2, _ = self._build_loop_runner("dlu2", deadline=dl_u2)
-        d1 = _commit_file(repo_u2, start_u2, "crates/minase/src/search/alphabeta/search.rs", "pub fn d1() {}\n", "feat: d1")
-        _git(repo_u2, "update-ref", "refs/heads/loop/dlu2", d1)
-        lr_u2.run_ledger.append(
-            {
-                "event_type": "proposal_registered",
-                "proposal_id": "p0001",
-                "parent_proposal_id": None,
-                "kind": "strength",
-                "perspective": "1",
-                "claim": "d1",
-                "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-                "baseline_commit": start_u2,
-                "proposal_commit": d1,
-            }
-        )
-        lr_u2.run_ledger.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
-        fake_omp = mock.Mock(side_effect=AssertionError("omp must not be launched inside end-of-run deadline buffer"))
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_u2, "_external_measurement", return_value=False),
-            mock.patch("scripts.loop.session.OmpSessionRunner", return_value=fake_omp),
+    def test_completed_hachu_start_leaves_only_head_time_to_reserve(self):
+        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+        fake_bin = self._fake_bin()
+        for seconds, expected_head, expected_shortfall in (
+            (1800, False, True), (3599, False, True), (3600, True, False),
         ):
-            lr_u2.run()
-        self.assertEqual(lr_u2.run_ledger.derive_state().run_status, "completed")
-        fake_omp.assert_not_called()
-        self.assertFalse((lr_u2.directory / "matches/audit-hachu-start").exists())
+            with self.subTest(seconds=seconds):
+                lr, start, state_file = self._started_audit_run(
+                    f"dlhead-{seconds}", now + timedelta(seconds=seconds), adoptions=1,
+                )
+                seed = lr.shared_ledger.allocate_seed(lr.name, "audit-hachu-start")
+                start_path = lr.directory / "matches/audit-hachu-start"
+                write_elo_match_dir(
+                    start_path, seed=seed, cand_commit=start,
+                    hachu_bin=lr.config["hachu_bin"], eval_sha=lr.config["eval_sha256"], eval_file=lr.config["eval_file"],
+                )
+                manifest_before = (start_path / "manifest.json").read_bytes()
+                with (
+                    self._audit_clock(lambda: now),
+                    mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
+                ):
+                    lr.run()
+                self.assertEqual(lr.status()["status"], "completed")
+                self.assertEqual((start_path / "manifest.json").read_bytes(), manifest_before)
+                head = lr.directory / "matches/audit-hachu-head"
+                self.assertEqual(head.is_dir(), expected_head)
+                self.assertEqual(len(json.loads(state_file.read_text())["calls"]), int(expected_head))
+                report = (lr.directory / "retrospective.md").read_text(encoding="utf-8")
+                checks = report.split("## 終了時の確認\n", 1)[1].split("\n## ", 1)[0]
+                self.assertEqual("audit-hachu-head は期限までの残り時間不足" in checks, expected_shortfall)
+                _, _, after_start = checks.partition("### audit-hachu-start\n")
+                self.assertIn("全 100 ペア", after_start.split("\n### ", 1)[0])
 
-        # 4. Completed audit-hachu-start + fresh audit-hachu-head with only 0.5h left (< 1.0h needed for 1 fresh HaChu match):
-        #    keeps completed audit-hachu-start, skips fresh audit-hachu-head without launching minase!
-        dl_half_h = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
-        lr_half, repo_half, start_half, st_half = self._build_loop_runner("dlhalf", deadline=dl_half_h)
-        h1 = _commit_file(repo_half, start_half, "crates/minase/src/search/alphabeta/search.rs", "pub fn h1() {}\n", "feat: h1")
-        _git(repo_half, "update-ref", "refs/heads/loop/dlhalf", h1)
-        lr_half.run_ledger.append(
-            {
-                "event_type": "proposal_registered",
-                "proposal_id": "p0001",
-                "parent_proposal_id": None,
-                "kind": "strength",
-                "perspective": "1",
-                "claim": "h1",
-                "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-                "baseline_commit": start_half,
-                "proposal_commit": h1,
-            }
-        )
-        lr_half.run_ledger.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
-        for kind_name in ("strength", "speed", "cleanup", "training"):
-            lr_half.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "done"})
-        start_seed = lr_half.shared_ledger.allocate_seed("dlhalf", "audit-hachu-start")
-        write_elo_match_dir(
-            lr_half.directory / "matches/audit-hachu-start",
-            seed=start_seed,
-            cand_commit=start_half,
-            hachu_bin=lr_half.config["hachu_bin"],
-            eval_sha=lr_half.config["eval_sha256"],
-            eval_file=lr_half.config["eval_file"],
-        )
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_half, "_external_measurement", return_value=False),
-        ):
-            lr_half.run()
-        self.assertEqual(lr_half.run_ledger.derive_state().run_status, "completed")
-        self.assertFalse((lr_half.directory / "matches/audit-hachu-head").exists())
-        self.assertEqual(json.loads(st_half.read_text(encoding="utf-8"))["calls"], [])
-        retro_half = (lr_half.directory / "retrospective.md").read_text(encoding="utf-8")
-        self.assertIn("audit-hachu-start", retro_half)
-        self.assertIn("期限までの残り時間不足", retro_half)
+    def test_audit_deadline_expiry_after_start_interrupts_and_preserves_seed_for_resume(self):
+        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+        deadline = now + timedelta(hours=27)
+        lr, _, state_file = self._started_audit_run("dlmid", deadline, adoptions=2)
+        data = json.loads(state_file.read_text())
+        data["pause_on_ltc_until_interrupted"] = True
+        state_file.write_text(json.dumps(data))
+        match_dir = lr.directory / "matches/audit-overall-ltc"
+        ready = match_dir / "ready"
+        fake_bin = self._fake_bin()
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
+            with self._audit_clock(lambda: deadline if ready.is_file() else now):
+                lr.run()
+            self.assertEqual(lr.status()["status"], "interrupted")
+            self.assertTrue(ready.is_file())
+            self.assertFalse((lr.directory / "retrospective.md").exists())
+            old_seed = json.loads((match_dir / "manifest.json").read_text())["seed"]
+            with self._audit_clock(lambda: deadline):
+                lr.extend(deadline=(deadline + timedelta(hours=3)).isoformat())
+                lr.run()
+        self.assertEqual(lr.status()["status"], "completed")
+        self.assertEqual(json.loads((match_dir / "manifest.json").read_text())["seed"], old_seed)
+        self.assertIn(["match", "run", "--resume", str(match_dir)], json.loads(state_file.read_text())["calls"])
 
-        # 5. Deterministic mid-audit deadline expiry on an already-started audit-overall-ltc MUST interrupt (resumable), NOT complete unfinished!
-        lr_mid, repo_mid, start_mid, st_mid = self._build_loop_runner("dlmid")
-        m1 = _commit_file(repo_mid, start_mid, "crates/minase/src/search/alphabeta/search.rs", "pub fn m1() {}\n", "feat: m1")
-        m2 = _commit_file(repo_mid, m1, "crates/minase/src/search/alphabeta/search.rs", "pub fn m2() {}\n", "feat: m2")
-        _git(repo_mid, "update-ref", "refs/heads/loop/dlmid", m2)
-        for pid, base_c, cur_c in (("p0001", start_mid, m1), ("p0002", m1, m2)):
-            lr_mid.run_ledger.append(
-                {
-                    "event_type": "proposal_registered",
-                    "proposal_id": pid,
-                    "parent_proposal_id": None,
-                    "kind": "strength",
-                    "perspective": "1",
-                    "claim": pid,
-                    "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-                    "baseline_commit": base_c,
-                    "proposal_commit": cur_c,
-                }
-            )
-            lr_mid.run_ledger.append({"event_type": "branch_advanced", "proposal_id": pid, "stacked": False})
-        for kind_name in ("strength", "speed", "cleanup", "training"):
-            lr_mid.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "done"})
-        data = json.loads(st_mid.read_text(encoding="utf-8"))
-        data["sleep_on_ltc_seconds"] = 3.0
-        st_mid.write_text(json.dumps(data), encoding="utf-8")
-
-        ltc_manifest_path = lr_mid.directory / "matches/audit-overall-ltc/manifest.json"
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_mid, "_external_measurement", return_value=False),
-            mock.patch.object(lr_mid, "_expired", side_effect=lambda: ltc_manifest_path.is_file()),
-        ):
-            lr_mid.run()
-        self.assertEqual(lr_mid.run_ledger.derive_state().run_status, "interrupted")
-        self.assertTrue(ltc_manifest_path.is_file())
-        self.assertFalse((lr_mid.directory / "retrospective.md").exists())
-
-    def test_stop_resumes_with_real_interrupted_flag_handles_partial_init_and_handles_extend_with_new_head(self):
+    def test_audit_stop_resumes_after_partial_initialization(self):
         lr_stop, repo, start_commit, st_file = self._build_loop_runner("stop_audit")
         c1 = _commit_file(repo, start_commit, "crates/minase/src/search/alphabeta/search.rs", "pub fn c1() {}\n", "feat: c1")
         c2 = _commit_file(repo, c1, "crates/minase/src/search/alphabeta/search.rs", "pub fn c2() {}\n", "feat: c2")
@@ -1257,10 +1244,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         st_file.write_text(json.dumps(data), encoding="utf-8")
 
         fake_bin = self._fake_bin()
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_stop, "_external_measurement", return_value=False),
-        ):
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
             # 1st run: cleans partial init dir, starts overall LTC, interrupted by STOP
             lr_stop.run()
             self.assertEqual(lr_stop.run_ledger.derive_state().run_status, "interrupted")
@@ -1285,7 +1269,8 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         seed_resumed = json.loads((lr_stop.directory / "matches/audit-overall-ltc/manifest.json").read_text())["seed"]
         self.assertEqual(seed_first, seed_resumed)
 
-        # Also test extend + new adoption c3 after an earlier audit on c2: archives superseded c2 audit and completes on c3!
+    def test_extending_with_new_head_archives_superseded_audit(self):
+        fake_bin = self._fake_bin()
         lr_ext, repo_ext, start_ext, st_ext = self._build_loop_runner("ext_head")
         e1 = _commit_file(repo_ext, start_ext, "crates/minase/src/search/alphabeta/search.rs", "pub fn e1() {}\n", "feat: e1")
         e2 = _commit_file(repo_ext, e1, "crates/minase/src/search/alphabeta/search.rs", "pub fn e2() {}\n", "feat: e2")
@@ -1311,13 +1296,16 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         d_ext = json.loads(st_ext.read_text(encoding="utf-8"))
         d_ext["create_stop_on_first_hachu"] = True
         st_ext.write_text(json.dumps(d_ext), encoding="utf-8")
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_ext, "_external_measurement", return_value=False),
-        ):
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
             lr_ext.run()
             self.assertEqual(lr_ext.run_ledger.derive_state().run_status, "interrupted")
-            old_ltc_seed = json.loads((lr_ext.directory / "matches/audit-overall-ltc/manifest.json").read_text())["seed"]
+            old_ltc_path = lr_ext.directory / "matches/audit-overall-ltc"
+            old_manifest = json.loads((old_ltc_path / "manifest.json").read_text())
+            old_ltc_seed = old_manifest["seed"]
+            old_pairs = {p.name: p.read_bytes() for p in (old_ltc_path / "pairs").glob("*.json")}
+            self.assertTrue(old_pairs)
+            commands = (old_ltc_path.with_suffix(".commands")).read_text()
+            lr_ext.extend(add_workstation_budget_hours=1)
             (lr_ext.directory / "STOP").unlink()
             # Simulate a 3rd adoption e3 added after extending
             _git(repo_ext, "update-ref", "refs/heads/loop/ext_head", e3)
@@ -1341,8 +1329,15 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         new_ltc_manifest = json.loads((lr_ext.directory / "matches/audit-overall-ltc/manifest.json").read_text())
         self.assertEqual(new_ltc_manifest["candidate"]["identity"]["hash"], e3)
         self.assertGreaterEqual(abs(new_ltc_manifest["seed"] - old_ltc_seed), 1_000_000)
+        archived = lr_ext.directory / f"matches/superseded-audit-overall-ltc-{e2[:12]}"
+        self.assertEqual(json.loads((archived / "manifest.json").read_text()), old_manifest)
+        self.assertEqual({p.name: p.read_bytes() for p in (archived / "pairs").glob("*.json")}, old_pairs)
+        archived_commands = archived / "audit-overall-ltc.commands"
+        self.assertTrue(archived_commands.is_file(), archived_commands)
+        self.assertEqual(archived_commands.read_text(), commands)
 
-        # Replay with has_new_work=False (final pair persisted before crash, leaving invocation_active=True even after --resume exits 0)
+    def test_replaying_completed_audit_with_active_flag_reports_saved_result(self):
+        fake_bin = self._fake_bin()
         lr_rep, repo_rep, start_rep, st_rep = self._build_loop_runner("replay_active")
         r1 = _commit_file(repo_rep, start_rep, "crates/minase/src/search/alphabeta/search.rs", "pub fn r1() {}\n", "feat: r1")
         r2 = _commit_file(repo_rep, r1, "crates/minase/src/search/alphabeta/search.rs", "pub fn r2() {}\n", "feat: r2")
@@ -1441,12 +1436,11 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         d_rep["replay_no_new_work_ltc"] = True
         st_rep.write_text(json.dumps(d_rep), encoding="utf-8")
 
-        with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(lr_rep, "_external_measurement", return_value=False),
-        ):
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
             lr_rep.run()
         self.assertEqual(lr_rep.run_ledger.derive_state().run_status, "completed")
+        self.assertIn("audit-overall-ltc", (lr_rep.directory / "retrospective.md").read_text(encoding="utf-8"))
+        self.assertTrue((lr_rep.directory / "measurements/audit-overall-ltc.md").is_file())
 
     def test_finish_skips_conditional_audits_and_records_skipped_items_in_retrospective(self):
         loop_runner, repo, start_commit, _ = self._build_loop_runner("fin1")
@@ -1472,29 +1466,78 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
 
         loop_runner.finish()
         self.assertEqual(loop_runner.run_ledger.derive_state().run_status, "completed")
-        self.assertFalse((loop_runner.directory / "matches/audit-overall-ltc").exists())
-        self.assertFalse((loop_runner.directory / "matches/audit-hachu-head").exists())
-        retro_path = loop_runner.directory / "retrospective.md"
-        self.assertTrue(retro_path.is_file())
-        retro_text = retro_path.read_text(encoding="utf-8")
-        self.assertIn("finish", retro_text)
+        retro_text = (loop_runner.directory / "retrospective.md").read_text(encoding="utf-8")
+        _, heading, rest = retro_text.partition("## 終了時の確認\n")
+        self.assertTrue(heading, "missing end-of-run checks section")
+        checks = rest.partition("\n## ")[0].splitlines()
+        for name in ("audit-overall-ltc", "audit-hachu-start", "audit-hachu-head"):
+            with self.subTest(audit=name):
+                self.assertFalse((loop_runner.directory / "matches" / name).exists())
+                lines = [line for line in checks if line.startswith(f"{name} ")]
+                self.assertEqual(len(lines), 1, lines)
+                self.assertIn("finish", lines[0])
+                self.assertIn("省略", lines[0])
 
     def test_unconfirmed_vast_deletion_blocks_completion(self):
         loop_runner, _, _, _ = self._build_loop_runner("vast_hold", vast_budget_usd=30.0)
         for kind_name in ("strength", "speed", "cleanup", "training"):
             loop_runner.run_ledger.append({"event_type": "kind_completed", "kind": kind_name, "decision": "done"})
-        notified: list[str] = []
+        notified = self.root / "notification"
+        notify_cmd = self.root / "notify"
+        notify_cmd.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" > "{notified}"\n', encoding="utf-8")
+        notify_cmd.chmod(0o755)
+        loop_runner.config["notify_cmd"] = str(notify_cmd)
         leftover = [{"id": 707, "label": "minase-loop-vast_hold-control-1", "actual_status": "stopped"}]
         with (
             mock.patch.object(loop_runner, "_external_measurement", return_value=False),
-            mock.patch.object(loop_runner, "_notify_vast", side_effect=notified.append),
             mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, leftover)),
             mock.patch("scripts.vast.common.common.destroy", side_effect=RuntimeError("2FA expired")),
         ):
             loop_runner.run()
         self.assertEqual(loop_runner.run_ledger.derive_state().run_status, "needs_investigation")
         self.assertFalse((loop_runner.directory / "retrospective.md").exists())
-        self.assertTrue(notified)
+        status = loop_runner.status()
+        self.assertTrue(notified.is_file())
+        self.assertEqual(notified.read_text().strip(), status["vast_disabled_reason"])
+        self.assertIn("707", notified.read_text())
+        self.assertIn("untracked stopped", notified.read_text())
+
+    def test_finish_preserves_reservation_when_deleting_a_salvaged_rental_fails(self):
+        lr, _, _, _ = self._build_loop_runner("salvaged", vast_budget_usd=30.0)
+        notification = self.root / "salvaged-notification"
+        notify_cmd = self.root / "notify-salvaged"
+        notify_cmd.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" > "{notification}"\n', encoding="utf-8")
+        notify_cmd.chmod(0o755)
+        lr.config["notify_cmd"] = str(notify_cmd)
+        label = "minase-loop-salvaged-control-1"
+        reservation = "salvaged:control-1"
+        lr.run_ledger.append(dict(event_type="training_branch_registered", branch_id="control-1",
+                                  settings={}, generation_seed_offset=1_000_000, train_seed_base=2_000_000))
+        lr.run_ledger.append(dict(event_type="intent_vast_create", branch_id="control-1", label=label,
+                                  reservation_id=reservation))
+        lr.run_ledger.append(dict(event_type="training_branch_updated", branch_id="control-1",
+                                  verdict="renting", rental={"phase": "salvaged", "instance_id": 707}))
+        lr.shared_ledger.reserve_vast_budget(
+            reservation_id=reservation, run_name="salvaged", amount_usd=5,
+            run_budget_usd=30, external_rl3_spent_usd=0,
+        )
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+        leftover = [{"id": 707, "label": label, "actual_status": "stopped"}]
+        with (
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, leftover)),
+            mock.patch("scripts.vast.common.common.destroy", side_effect=RuntimeError("2FA expired")),
+        ):
+            lr.finish()
+        status = lr.status()
+        self.assertEqual(status["status"], "needs_investigation")
+        self.assertEqual(status["remaining_vast_usd"], 25)
+        self.assertIn(reservation, lr.run_ledger.derive_state().pending_vast_intents)
+        self.assertFalse((lr.directory / "retrospective.md").exists())
+        self.assertTrue(notification.is_file())
+        reason = notification.read_text().strip()
+        self.assertIn("707", reason)
+        self.assertIn("2FA expired", reason)
+        self.assertEqual(status["vast_disabled_reason"], reason)
 
     def test_failed_finish_preserves_pending_proposals_for_extend_and_succeeds_after_resolution(self):
         lr_unsettled, repo, start_commit, _ = self._build_loop_runner("unsettled_hold", vast_budget_usd=30.0)

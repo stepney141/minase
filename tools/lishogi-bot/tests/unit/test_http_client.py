@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import queue
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 from lishogi_bot.http_client import (
     HttpClientError,
@@ -62,18 +64,25 @@ class TestHttpPolicyPure(unittest.TestCase):
 
 
 class TestHttpClientLoopback(unittest.TestCase):
-    def test_ndjson_chunk_splitting_heartbeats_post_endpoints_and_token_redaction(self) -> None:
+    def start_server(self, handler: type[BaseHTTPRequestHandler]) -> str:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever)
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        thread.start()
+        return f"http://127.0.0.1:{server.server_address[1]}/"
+
+    def test_ndjson_heartbeats_and_http_action_requests_match_api_contract(self) -> None:
         secret = "lip_unit_secret_xyz"
-        received_auth: list[str] = []
-        received_paths: list[tuple[str, str]] = []
-        slow_release = threading.Event()
+        requests: list[tuple[str, str, str | None, bytes | dict[str, list[str]]]] = []
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: object) -> None:  # noqa: A002
                 del format, args
 
             def do_GET(self) -> None:  # noqa: N802
-                received_auth.append(self.headers.get("Authorization", ""))
+                requests.append(("GET", self.path, self.headers.get("Authorization"), b""))
                 if self.path == "/api/account":
                     body = json.dumps({"id": "minase-bot", "username": "minase-bot"}).encode("utf-8")
                     self.send_response(200)
@@ -92,11 +101,6 @@ class TestHttpClientLoopback(unittest.TestCase):
                     self.wfile.flush()
                     self.wfile.write(part2)
                     self.wfile.flush()
-                elif self.path == "/api/stream/stall":
-                    self.send_response(200)
-                    self.end_headers()
-                    self.wfile.flush()
-                    slow_release.wait(timeout=2.0)
                 elif self.path == "/api/fail401":
                     body = f"invalid token {secret}".encode("utf-8")
                     self.send_response(401)
@@ -106,15 +110,19 @@ class TestHttpClientLoopback(unittest.TestCase):
 
             def do_POST(self) -> None:  # noqa: N802
                 length = int(self.headers.get("Content-Length", "0"))
-                raw = self.rfile.read(length).decode("utf-8")
-                received_paths.append((self.path, raw))
-                if "/429/" in self.path:
+                raw = self.rfile.read(length)
+                payload = (
+                    parse_qs(raw.decode("utf-8"), keep_blank_values=True, strict_parsing=True)
+                    if self.path.endswith(("/chat", "/decline")) else raw
+                )
+                requests.append(("POST", self.path, self.headers.get("Authorization"), payload))
+                if self.path.startswith(("/api/bot/game/429/", "/api/challenge/429/")):
                     self.send_response(429)
                     self.send_header("Retry-After", "7")
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                if "/404/" in self.path:
+                if self.path.startswith(("/api/bot/game/404/", "/api/challenge/404/")):
                     self.send_response(404)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
@@ -126,73 +134,82 @@ class TestHttpClientLoopback(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        client = LishogiHttpClient(self.start_server(Handler), secret)
+        self.assertEqual(client.get_account()["id"], "minase-bot")
+        self.assertEqual(
+            list(client.iter_ndjson_stream("/api/stream/event")),
+            [{"type": "ping"}, None, None, {"type": "gameFinish", "game": {"id": "g1"}}],
+        )
+        with self.assertRaises(HttpClientError) as ctx_auth:
+            client.get_json("/api/fail401")
+        self.assertEqual(ctx_auth.exception.status_code, 401)
+        self.assertNotIn(secret, str(ctx_auth.exception))
+
+        self.assertEqual(client.post_game_action("g1", PostKind.MOVE, move="8i8h"), (PostStatus.OK, None))
+        self.assertEqual(client.post_game_action("g1", PostKind.CHAT, chat_text="Hello + 世界"), (PostStatus.OK, None))
+        self.assertEqual(client.post_game_action("404", PostKind.RESIGN), (PostStatus.NOT_FOUND_404, None))
+        self.assertEqual(client.post_game_action("429", PostKind.ABORT), (PostStatus.RETRYABLE_ERROR, 7_000))
+        self.assertTrue(client.accept_challenge("ch_ok"))
+        self.assertTrue(client.decline_challenge("ch_no", "later"))
+        self.assertFalse(client.accept_challenge("404"))
+        with self.assertRaises(HttpClientError) as ctx_ch429:
+            client.accept_challenge("429")
+        self.assertEqual(ctx_ch429.exception.status_code, 429)
+
+        auth = f"Bearer {secret}"
+        self.assertEqual(requests, [
+            ("GET", "/api/account", auth, b""),
+            ("GET", "/api/stream/event", auth, b""),
+            ("GET", "/api/fail401", auth, b""),
+            ("POST", "/api/bot/game/g1/move/8i8h", auth, b""),
+            ("POST", "/api/bot/game/g1/chat", auth, {"room": ["player"], "text": ["Hello + 世界"]}),
+            ("POST", "/api/bot/game/404/resign", auth, b""),
+            ("POST", "/api/bot/game/429/abort", auth, b""),
+            ("POST", "/api/challenge/ch_ok/accept", auth, b""),
+            ("POST", "/api/challenge/ch_no/decline", auth, {"reason": ["later"]}),
+            ("POST", "/api/challenge/404/accept", auth, b""),
+            ("POST", "/api/challenge/429/accept", auth, b""),
+        ])
+
+    def test_stream_read_timeout_after_headers_on_stalled_body(self) -> None:
+        secret = "lip_unit_secret_xyz"
+        headers_received = threading.Event()
+        release_body = threading.Event()
+        results: queue.Queue[Exception | None] = queue.Queue()
+
+        class StallHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                del format, args
+
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.flush()
+                release_body.wait()
+
+        client = LishogiHttpClient(self.start_server(StallHandler), secret, connect_timeout=10, read_timeout=0.15)
+
+        def read_stream():
+            try:
+                list(client.iter_ndjson_stream("/api/stream/stall", on_connected=headers_received.set))
+            except Exception as error:
+                results.put(error)
+            else:
+                results.put(None)
+
+        reader = threading.Thread(target=read_stream)
+        reader.start()
         try:
-            client = LishogiHttpClient(
-                f"http://127.0.0.1:{port}/",
-                secret,
-                connect_timeout=1.0,
-                read_timeout=0.15,
-            )
-            acc = client.get_account()
-            self.assertEqual(acc["id"], "minase-bot")
-            self.assertEqual(received_auth[0], f"Bearer {secret}")
-
-            items = list(client.iter_ndjson_stream("/api/stream/event"))
-            self.assertEqual(
-                items,
-                [
-                    {"type": "ping"},
-                    None,
-                    None,
-                    {"type": "gameFinish", "game": {"id": "g1"}},
-                ],
-            )
-
-            # Read timeout detection on stalled stream:
-            with self.assertRaises(HttpClientError) as ctx_timeout:
-                list(client.iter_ndjson_stream("/api/stream/stall"))
-            self.assertNotIn(secret, str(ctx_timeout.exception))
-            slow_release.set()
-
-            # 401 exception redacts token even when server echoes token in response body:
-            with self.assertRaises(HttpClientError) as ctx_auth:
-                client.get_json("/api/fail401")
-            self.assertNotIn(secret, str(ctx_auth.exception))
-
-            # Game POST actions & single-attempt non-retrying return values:
-            self.assertEqual(
-                client.post_game_action("g1", PostKind.MOVE, move="8i8h"),
-                (PostStatus.OK, None),
-            )
-            self.assertEqual(
-                client.post_game_action("g1", PostKind.CHAT, chat_text="Hello!"),
-                (PostStatus.OK, None),
-            )
-            self.assertEqual(
-                client.post_game_action("404", PostKind.RESIGN),
-                (PostStatus.NOT_FOUND_404, None),
-            )
-            self.assertEqual(
-                client.post_game_action("429", PostKind.ABORT),
-                (PostStatus.RETRYABLE_ERROR, 7_000),
-            )
-            # Single-attempt verification: each post_game_action sent exactly 1 POST request without hidden retries:
-            self.assertEqual(len(received_paths), 4)
-            self.assertIn(("/api/bot/game/g1/move/8i8h", ""), received_paths)
-            self.assertTrue(client.accept_challenge("ch_ok"))
-            self.assertFalse(client.accept_challenge("404"))
-            with self.assertRaises(HttpClientError) as ctx_ch429:
-                client.accept_challenge("429")
-            self.assertEqual(ctx_ch429.exception.status_code, 429)
+            self.assertTrue(headers_received.wait(timeout=3), "response headers not received")
+            try:
+                error = results.get(timeout=3)
+            except queue.Empty:
+                self.fail("read did not time out while the server held the response body")
+            self.assertIsInstance(error, HttpClientError)
+            self.assertNotIn(secret, str(error))
         finally:
-            slow_release.set()
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2.0)
+            release_body.set()
+            reader.join()
 
 
 if __name__ == "__main__":

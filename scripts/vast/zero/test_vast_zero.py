@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Spec-first unit tests for scripts/vast/zero parent setup, offer selection, reservation, and lifecycle."""
 
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -157,6 +160,13 @@ class ParentReferenceTests(unittest.TestCase):
             (target / "cycle-0003/check/pytorch.json").read_bytes(),
             (parent / "check/pytorch.json").read_bytes(),
         )
+        for name in ("summary.json", "cpu-b1.compare.json"):
+            with self.subTest(workstation_output=name):
+                contents = (parent / "check-workstation" / name).read_bytes()
+                relative = f"cycle-0003/check/{name}"
+                self.assertTrue((target / relative).is_file(), relative)
+                self.assertEqual((target / relative).read_bytes(), contents)
+                self.assertEqual(manifest["files"][relative], _sha256_bytes(contents))
         self.assertFalse((target / "cycle-0003/check/trt-cache").exists())
 
         # Verification passes on unmodified directory and fails if any teacher or summary changes.
@@ -222,13 +232,30 @@ class ParentReferenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             zero_vast.verify_parent_reference(target, expected_last_cycle=2)
 
+        # The training list names a missing file outside the numbered chunk sequence.
+        missing_name = "chunk-00010.mnsd"
+        folder = az / "cycles-rl2-az/cycle-0002/selfplay"
+        summary_path = folder / "summary.json"
+        summary = json.loads(summary_path.read_text())
+        summary["training_files"].append(missing_name)
+        summary_path.write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, missing_name):
+            zero_vast.prepare_parent_reference(
+                alphazero_root=az, parent_run_dir=parent,
+                target_base_dir="other-reference", last_cycle=2,
+            )
 
-class TransferAndReservationTests(unittest.TestCase):
+
+class TransferEstimateTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="minase-vast-zero-quote-")
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.az, self.parent = build_mini_alphazero_root(self.root, cycles=3)
+        for cycle, size in ((1, 11), (2, 23), (3, 37)):
+            folder = self.az / "cycles-rl2-az" / f"cycle-{cycle:04d}/selfplay"
+            (folder / "chunk-00000.mnsd").write_bytes(b"a" * size)
+            (folder / "chunk-00001.mnsd").write_bytes(b"b" * (size + 1))
         zero_vast.prepare_parent_reference(
             alphazero_root=self.az,
             source_series="cycles-rl2-az",
@@ -238,84 +265,77 @@ class TransferAndReservationTests(unittest.TestCase):
         )
 
     def test_transfer_estimate_applies_replay_cap_and_one_retry_multiplier(self):
-        # Each cycle has 100 games; replay_buffer_games=200 selects cycles 2 and 3 only.
-        est_200 = zero_vast.estimate_transfer_bytes(
-            alphazero_root=self.az,
-            base_cycles_dir="cycles-loop-rl3-base",
-            branch_from=3,
-            num_cycles=10,
-            replay_buffer_games=200,
-            commit=COMMIT,
+        base = self.az / "cycles-loop-rl3-base"
+        replay = (
+            "cycle-0002/selfplay/chunk-00000.mnsd", "cycle-0002/selfplay/chunk-00001.mnsd",
+            "cycle-0003/selfplay/chunk-00000.mnsd", "cycle-0003/selfplay/chunk-00001.mnsd",
         )
-        est_300 = zero_vast.estimate_transfer_bytes(
-            alphazero_root=self.az,
-            base_cycles_dir="cycles-loop-rl3-base",
-            branch_from=3,
-            num_cycles=10,
-            replay_buffer_games=300,
-            commit=COMMIT,
-        )
-        c1_mnsd = sum(
-            (self.az / f"cycles-loop-rl3-base/cycle-0001/selfplay/chunk-0000{i}.mnsd").stat().st_size
-            for i in (0, 1)
-        )
-        # Upload cap includes 1 retry (2x), so adding cycle 1 increases upload_bytes_cap by exactly 2 * c1_mnsd.
-        self.assertEqual(est_300.upload_bytes_cap - est_200.upload_bytes_cap, 2 * c1_mnsd)
-        self.assertGreater(est_200.download_bytes_cap, 0)
+        selected = zero_vast.replay_upload_files(base, 3, 200)
+        self.assertCountEqual([str(path.relative_to(base)) for path in selected], replay)
+        opts = dict(alphazero_root=self.az, base_cycles_dir=base.name, branch_from=3, commit=COMMIT)
+        est_200 = zero_vast.estimate_transfer_bytes(**opts, num_cycles=1, replay_buffer_games=200)
+        est_300 = zero_vast.estimate_transfer_bytes(**opts, num_cycles=3, replay_buffer_games=300)
+        final = base / "cycle-0003"
+        launch_scripts = REPO_ROOT / "scripts/vast/zero"
+        sent = sum(path.stat().st_size for path in (
+            *(base / name for name in replay),
+            final / "train/checkpoint.pt", final / "train/model.onnx", final / "check/pytorch.json",
+            self.az / "src" / f"minase-{COMMIT}.tar", self.az / "src" / zero_vast.ORT_ARCHIVE,
+            launch_scripts / "vast-setup.sh", launch_scripts / "check_outputs.py",
+        ))
+        self.assertEqual(est_200.upload_bytes_cap, 2 * sent)
+        # Expanding the replay cap adds the 11- and 12-byte chunks from cycle 1, plus one retry.
+        self.assertEqual(est_300.upload_bytes_cap - est_200.upload_bytes_cap, 46)
 
-        # Missing ORT archive or missing teacher file must fail fast so we refuse to rent.
+        received = sum((final / name).stat().st_size for name in (
+            "selfplay/summary.json", "selfplay/config.json",
+            "selfplay/chunk-00000.mnsd", "selfplay/chunk-00000.json",
+            "selfplay/chunk-00001.mnsd", "selfplay/chunk-00001.json",
+            "train/checkpoint.pt", "train/model.onnx", "train/summary.json",
+            "check/pytorch.json", "check/summary.json", "check/cpu-b1.compare.json",
+        ))
+        self.assertEqual(est_200.download_bytes_cap, 2 * received)
+        self.assertEqual(est_300.download_bytes_cap, 6 * received)
+
         (self.az / "src" / zero_vast.ORT_ARCHIVE).unlink()
-        with self.assertRaises(ValueError):
-            zero_vast.estimate_transfer_bytes(
-                alphazero_root=self.az,
-                base_cycles_dir="cycles-loop-rl3-base",
-                branch_from=3,
-                num_cycles=10,
-                replay_buffer_games=200,
-                commit=COMMIT,
-            )
+        with self.assertRaisesRegex(ValueError, "missing regular file"):
+            zero_vast.estimate_transfer_bytes(**opts, num_cycles=1, replay_buffer_games=200)
 
-    def test_reservation_formula_and_exact_budget_boundary(self):
+
+class ReservationTests(unittest.TestCase):
+    def test_reservation_includes_both_transfer_directions_and_stopped_disk(self):
         offer = make_offer(
             dph_total=2.0,
             storage_cost=0.36,
             inet_down_cost=0.01,
-            inet_up_cost=0.02,
+            inet_up_cost=0.03,
         )
         quote = zero_vast.compute_reservation(
             offer,
             estimated_branch_hours=3.0,
             disk_gb=100,
             upload_bytes_cap=10_000_000_000,    # 10 GB uploaded -> billed at inet_down_cost = $0.10
-            download_bytes_cap=5_000_000_000,   # 5 GB downloaded -> billed at inet_up_cost = $0.10
+            download_bytes_cap=5_000_000_000,   # 5 GB downloaded -> billed at inet_up_cost = $0.15
         )
         self.assertEqual(quote.max_runtime_hours, 6.0)
         self.assertEqual(quote.self_stop_hours, 5.5)
         self.assertAlmostEqual(quote.compute_usd, 12.0, places=12)
-        self.assertAlmostEqual(quote.transfer_cap_usd, 0.20, places=12)
+        self.assertAlmostEqual(quote.transfer_cap_usd, 0.25, places=12)
         # 100 GB * $0.36 / 720 h * 168 h = $8.40
         self.assertAlmostEqual(quote.stopped_disk_7d_usd, 8.40, places=12)
-        self.assertAlmostEqual(quote.total_usd, 20.60, places=12)
+        self.assertAlmostEqual(quote.total_usd, 20.65, places=12)
 
-        # Exact boundary: available_budget_usd == quote.total_usd is accepted; slightly below is rejected.
-        accepted = zero_vast.select_offers(
-            [offer],
-            available_budget_usd=quote.total_usd,
-            estimated_branch_hours=3.0,
-            disk_gb=100,
-            upload_bytes_cap=10_000_000_000,
-            download_bytes_cap=5_000_000_000,
-        )
-        self.assertEqual(len(accepted), 1)
-        rejected = zero_vast.select_offers(
-            [offer],
-            available_budget_usd=quote.total_usd - 1e-9,
-            estimated_branch_hours=3.0,
-            disk_gb=100,
-            upload_bytes_cap=10_000_000_000,
-            download_bytes_cap=5_000_000_000,
-        )
-        self.assertEqual(rejected, [])
+    def test_offer_is_accepted_at_budget_but_not_below_it(self):
+        # Six hours at $2/hour, seven stopped days of 100 GB at $0.375/GB-month,
+        # and 10 GB in / 5 GB out at $0.01 / $0.03 per GB: $12 + $8.75 + $0.25.
+        offer = make_offer(dph_total=2, storage_cost=0.375, inet_down_cost=0.01, inet_up_cost=0.03)
+        for budget, expected_ids in ((21.0, [1001]), (20.99, [])):
+            with self.subTest(budget=budget):
+                selected = zero_vast.select_offers(
+                    [offer], available_budget_usd=budget, estimated_branch_hours=3,
+                    disk_gb=100, upload_bytes_cap=10_000_000_000, download_bytes_cap=5_000_000_000,
+                )
+                self.assertEqual([row["id"] for row, _ in selected], expected_ids)
 
 
 class OfferSelectionTests(unittest.TestCase):
@@ -354,9 +374,23 @@ class OfferSelectionTests(unittest.TestCase):
         )
         self.assertEqual([offer["id"] for offer, _ in selected], [1, 3, 2])
 
+    def test_offer_missing_transfer_price_is_not_selected(self):
+        good = make_offer(id=1, dph_total=1.0)
+        missing_price = make_offer(id=2, dph_total=0.5)
+        del missing_price["inet_down_cost"]
+        selected = zero_vast.select_offers(
+            [missing_price, good],
+            available_budget_usd=50.0,
+            estimated_branch_hours=3.0,
+            disk_gb=100,
+            upload_bytes_cap=1_000_000_000,
+            download_bytes_cap=1_000_000_000,
+        )
+        self.assertEqual([o["id"] for o, _ in selected], [1])
+
 
 class LifecycleAndSafetyTests(unittest.TestCase):
-    def test_auth_failure_returns_false_and_prevents_rental(self):
+    def test_auth_failure_returns_false_and_empty_instance_list(self):
         def expired_call(_seconds, *_args, **_kwargs):
             raise vast_common.AuthenticationExpired("401 expired")
 
@@ -364,7 +398,47 @@ class LifecycleAndSafetyTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(instances, [])
 
-    def test_first_cycle_cost_projection_and_transfer_cap_guard(self):
+    def test_auth_failure_prevents_rental_and_notifies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            az, parent = build_mini_alphazero_root(root, cycles=1)
+            zero_vast.prepare_parent_reference(alphazero_root=az, parent_run_dir=parent, last_cycle=1)
+            branch = mock.Mock(rental={
+                "label": "minase-loop-auth-b0001",
+                "offer": make_offer(),
+                "quote": {"self_stop_hours": 1},
+                "transfer": {"upload_bytes_cap": 10_000, "download_bytes_cap": 10_000},
+            })
+            notifications = []
+            records = []
+            commands = []
+
+            def expired(args, *_args, **_kwargs):
+                commands.append(args)
+                raise subprocess.CalledProcessError(1, args, stderr='{"status_code": 401}')
+
+            with (
+                mock.patch.object(vast_common, "run_timed", side_effect=expired),
+                mock.patch.object(rental.time, "time", return_value=1_000),
+                redirect_stderr(io.StringIO()),
+            ):
+                result = rental.run_branch(
+                    repo=REPO_ROOT, root=az, directory=root / "branch", commit=COMMIT,
+                    kind={"base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 1, "disk_gb": 100},
+                    branch=branch, harness=Path("/bin/true"), record=records.append,
+                    notify=notifications.append, run_deadline=20_000, may_continue=lambda: True,
+                )
+            self.assertEqual(commands, [["vastai", "show", "instances", "--raw"]])
+            self.assertEqual(records, [])
+            self.assertEqual(result["completed_cycles"], 0)
+            self.assertFalse(result["all_cycles_complete"])
+            self.assertEqual(result["actual_cost_usd"], 0)
+            self.assertTrue(result["destroyed"])
+            self.assertEqual(len(notifications), 1, notifications)
+            self.assertIn("authentication", notifications[0].lower())
+            self.assertIn("expir", notifications[0].lower())
+
+    def test_first_cycle_projection_holds_only_above_reservation(self):
         # Reserved $6.00 for 10 cycles; setup=$0.40, cycle 1=$0.60 -> projected $6.40 > $6.00 -> hold!
         self.assertTrue(
             zero_vast.exceeds_first_cycle_projection(
@@ -384,87 +458,71 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             )
         )
 
+    def test_transfer_at_cap_succeeds_and_over_cap_leaves_totals_unchanged(self):
         tracker = zero_vast.TransferTracker(upload_bytes_cap=1000, download_bytes_cap=2000)
         tracker.record_upload(600)
         tracker.record_upload(400)
-        with self.assertRaises(zero_vast.TransferCapExceededError):
+        with self.assertRaisesRegex(zero_vast.TransferCapExceededError, "upload"):
             tracker.record_upload(1)
+        self.assertEqual((tracker.uploaded, tracker.downloaded), (1000, 0))
         tracker.record_download(2000)
-        with self.assertRaises(zero_vast.TransferCapExceededError):
+        with self.assertRaisesRegex(zero_vast.TransferCapExceededError, "download"):
             tracker.record_download(1)
+        self.assertEqual((tracker.uploaded, tracker.downloaded), (1000, 2000))
 
     def test_reconcile_labeled_instances_salvages_destroys_and_notifies_on_destroy_failure(self):
-        destroyed = []
-        salvaged = []
-        notifications = []
-
         instances = [
-            {"id": 77, "label": "minase-loop-runA-b0001", "actual_status": "running", "dph_total": 1.5},
-            {"id": 88, "label": "unrelated-instance", "actual_status": "running", "dph_total": 1.5},
+            {"id": 77, "label": "minase-loop-runA-b0001"},
+            {"id": 88, "label": "unrelated-instance"},
         ]
-        outcomes = zero_vast.reconcile_run_instances(
-            run_name="runA",
-            instances=instances,
-            salvage_fn=lambda inst: salvaged.append(inst["id"]),
-            destroy_fn=lambda inst_id: destroyed.append(inst_id),
-            notify_fn=lambda msg: notifications.append(msg),
-        )
-        self.assertEqual(salvaged, [77])
-        self.assertEqual(destroyed, [77])
-        self.assertEqual(notifications, [])
-        self.assertTrue(outcomes.all_destroyed)
+        for failure, expected_ids, expected_copies in (
+            (None, {88}, {77}),
+            ("recover", {77, 88}, set()),
+            ("delete", {77, 88}, {77}),
+        ):
+            with self.subTest(failure=failure):
+                live_ids = {77, 88}
+                recovered = set()
+                notifications = []
 
-        # If destroy fails (e.g. 2FA expired), notify immediately and report unconfirmed deletion!
-        def failing_destroy(_inst_id):
-            raise vast_common.AuthenticationExpired("2FA required")
+                def recover(instance):
+                    if failure == "recover":
+                        raise ValueError("checksum mismatch")
+                    if instance["id"] in live_ids:
+                        recovered.add(instance["id"])
 
-        outcomes_fail = zero_vast.reconcile_run_instances(
-            run_name="runA",
-            instances=instances,
-            salvage_fn=lambda inst: None,
-            destroy_fn=failing_destroy,
-            notify_fn=lambda msg: notifications.append(msg),
-        )
-        self.assertFalse(outcomes_fail.all_destroyed)
-        self.assertEqual(outcomes_fail.remaining_ids, (77,))
-        self.assertEqual(len(notifications), 1)
+                def destroy(instance_id):
+                    if failure == "delete":
+                        raise vast_common.AuthenticationExpired("2FA required")
+                    live_ids.remove(instance_id)
+
+                outcome = zero_vast.reconcile_run_instances(
+                    run_name="runA", instances=instances, salvage_fn=recover,
+                    destroy_fn=destroy, notify_fn=notifications.append,
+                )
+                self.assertEqual(recovered, expected_copies)
+                self.assertEqual(live_ids, expected_ids)
+                self.assertEqual(outcome.remaining_ids, (77,) if failure else ())
+                self.assertEqual(outcome.all_destroyed, failure is None)
+                self.assertEqual(len(notifications), int(failure is not None))
+                self.assertEqual([msg.split(":")[0] for msg in notifications],
+                                 ["Vast instance 77"] if failure else [])
 
     def test_check_outputs_runs_when_deployed_to_shallow_directory(self):
         # On Vast, check_outputs.py runs at /workspace/check_outputs.py (only 2 parent levels).
-        shallow_dir = Path("/tmp") / f"minase-check-{os.getpid()}"
-        if shallow_dir.exists():
-            shutil.rmtree(shallow_dir)
-        shallow_dir.mkdir()
-        self.addCleanup(lambda: shutil.rmtree(shallow_dir, ignore_errors=True))
-
-        deployed = shallow_dir / "check_outputs.py"
-        shutil.copyfile(REPO_ROOT / "scripts/vast/zero/check_outputs.py", deployed)
-        self.assertEqual(len(deployed.resolve().parents), 3)
-
-        # Verify importing/running at depth 2 (/tmp/check_outputs_<pid>.py) also works!
-        top_deployed = Path("/tmp") / f"check_outputs_{os.getpid()}.py"
-        shutil.copyfile(REPO_ROOT / "scripts/vast/zero/check_outputs.py", top_deployed)
-        self.addCleanup(lambda: top_deployed.unlink(missing_ok=True))
-        self.assertEqual(len(top_deployed.resolve().parents), 2)
+        shallow_dir = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp", prefix="minase-check-")))
+        deployed = self.enterContext(tempfile.NamedTemporaryFile(dir="/tmp", suffix=".py"))
+        deployed.write((REPO_ROOT / "scripts/vast/zero/check_outputs.py").read_bytes())
+        deployed.flush()
 
         src = shallow_dir / "src"
         (src / "target/release").mkdir(parents=True)
         (src / "tools/train/zero").mkdir(parents=True)
         fake_minase = src / "target/release/minase"
-        fake_minase.write_text(
-            "#!/usr/bin/env python3\n"
-            "import pathlib, sys\n"
-            "for line in sys.stdin.read().splitlines():\n"
-            "    if line.startswith('nn-eval out '):\n"
-            "        out = pathlib.Path(line.split(' ', 2)[2])\n"
-            "        out.parent.mkdir(parents=True, exist_ok=True)\n"
-            "        out.write_text('{\"ok\": true}\\n')\n"
-            "print('info string end')\n",
-            encoding="utf-8",
-        )
+        fake_minase.write_text("#!/usr/bin/env python3\nprint('info string end')\n", encoding="utf-8")
         fake_minase.chmod(fake_minase.stat().st_mode | stat.S_IXUSR)
         (src / "tools/train/zero/nn_compare.py").write_text(
-            "import sys\nprint('{\"max_diff\": 0.0}')\nsys.exit(0)\n",
+            "print('{}')\n",
             encoding="utf-8",
         )
         net = shallow_dir / "model.onnx"
@@ -476,7 +534,7 @@ class LifecycleAndSafetyTests(unittest.TestCase):
         proc = subprocess.run(
             [
                 sys.executable,
-                str(top_deployed),
+                deployed.name,
                 "--source-root",
                 str(src),
                 "--net",
@@ -494,304 +552,131 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(summary["results"]), 6)
-        self.assertTrue(all(r["exit_code"] == 0 for r in summary["results"]))
+        self.assertTrue((out_dir / "summary.json").is_file())
 
-    def test_offer_query_malformed_offer_handling_label_isolation_and_stopped_billing(self):
-        # 1. list_offers must specify --storage, -o dph, and num_gpus<=4 (not 'in [1,2,4]' which Vast rejects).
-        captured_args = []
+    def run_network_check(self, *, rejected_candidate=None):
+        from scripts.vast.zero import check_outputs
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        net, ref, out_dir = root / "net.onnx", root / "pytorch.json", root / "out"
+        args = SimpleNamespace(source_root=root, net=net, reference=ref, out=out_dir, nn_cp_per_logit="1072.65")
+        engines = []
+
+        def run(command, *, stdout, **kwargs):
+            exit_code = 0
+            if command[0] == str(root / "target/release/minase"):
+                engines.append(command[1:])
+                commands = kwargs["input"].splitlines()
+                _, path = next(line.split("nn-eval out ", 1) for line in commands if line.startswith("nn-eval out "))
+                Path(path).write_text("\n".join(commands))
+                print("info string end", file=stdout)
+            else:
+                json.dump(command[3:], stdout)
+                candidate = Path(command[command.index("--candidate") + 1])
+                exit_code = int(candidate.name == rejected_candidate)
+            return subprocess.CompletedProcess(command, exit_code)
+
+        with (
+            mock.patch.dict(os.environ, {"ORT_DYLIB_PATH": "/offline/libonnxruntime.so"}),
+            mock.patch.object(subprocess, "run", side_effect=run),
+            redirect_stdout(io.StringIO()),
+        ):
+            status = check_outputs.check_outputs(args)
+        return status, args, engines
+
+    def test_check_outputs_selects_distinct_usi_batches_and_backend_comparisons(self):
+        status, args, engines = self.run_network_check()
+        self.assertEqual(status, 0)
+        net, ref, out_dir = args.net, args.reference, args.out
+        self.assertEqual(engines, [["--protocol", "usi", "--search", "mcts"]] * 6)
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertCountEqual(
+            [(row["backend"], row["batch"], row["exit_code"]) for row in summary["results"]],
+            [("cpu", 1, 0), ("cpu", 7, 0), ("cpu", 256, 0),
+             ("tensorrt", 1, 0), ("tensorrt", 7, 0), ("tensorrt", 256, 0)],
+        )
+        for backend, label, policy, tolerance in (
+            ("cpu", "cpu", "fp16-logits", 1e-4),
+            ("tensorrt", "trt", "probabilities", 5e-2),
+        ):
+            for batch in (1, 7, 256):
+                with self.subTest(backend=backend, batch=batch):
+                    name = f"{label}-b{batch}"
+                    candidate = out_dir / f"{name}.json"
+                    options = [
+                        f"setoption name NnModel value {net}",
+                        "setoption name RuleSet value lishogi",
+                        "setoption name NnCpPerLogit value 1072.65",
+                        f"setoption name NnBackend value {backend}",
+                        f"setoption name NnBatchSize value {batch}",
+                    ]
+                    if backend == "tensorrt":
+                        options.append(f"setoption name NnCacheDir value {out_dir / 'trt-cache'}")
+                    commands = candidate.read_text().splitlines()
+                    self.assertEqual(commands[:1], ["usi"])
+                    self.assertCountEqual(commands[1:-3], options)
+                    self.assertEqual(commands[-3:], ["isready", f"nn-eval out {candidate}", "quit"])
+                    argv = json.loads((out_dir / f"{name}.compare.json").read_text())
+                    self.assertEqual(len(argv), 10)
+                    flags = dict(zip(argv[::2], argv[1::2]))
+                    self.assertEqual(flags["--reference"], str(ref))
+                    self.assertEqual(flags["--candidate"], str(candidate))
+                    self.assertEqual(flags["--policy"], policy)
+                    self.assertEqual(float(flags["--policy-tolerance"]), tolerance)
+                    self.assertEqual(float(flags["--value-tolerance"]), tolerance)
+
+    def test_check_outputs_fails_when_one_comparison_rejects_the_candidate(self):
+        status, args, _ = self.run_network_check(rejected_candidate="trt-b7.json")
+
+        self.assertEqual(status, 1)
+        summary = json.loads((args.out / "summary.json").read_text(encoding="utf-8"))
+        rejected = [(row["backend"], row["batch"], row["exit_code"])
+                    for row in summary["results"] if row["exit_code"] != 0]
+        self.assertEqual(rejected, [("tensorrt", 7, 1)])
+
+    def test_offer_query_pairs_storage_and_price_sort_with_their_values(self):
+        # Vast rejects the GPU-count syntax 'in [1,2,4]'.
+        requests = []
 
         def fake_call(_timeout, *args):
-            captured_args.extend(args)
+            requests.append(args)
             return "[]"
 
         with mock.patch.object(vast_common, "call", side_effect=fake_call):
-            self.assertEqual(rental.list_offers(disk_gb=100), [])
-        self.assertIn("--storage", captured_args)
-        self.assertIn("100", captured_args)
-        self.assertIn("-o", captured_args)
-        self.assertIn("dph", captured_args)
-        query_str = captured_args[2]
-        self.assertIn("num_gpus<=4", query_str)
-        self.assertNotIn("in [1,2,4]", query_str)
+            self.assertEqual(rental.list_offers(disk_gb=120), [])
+        self.assertEqual(len(requests), 1)
+        args = requests[0]
+        self.assertEqual(len(args), 12)
+        self.assertEqual(args[:2], ("search", "offers"))
+        self.assertCountEqual(args[2].split(), (
+            "reliability>0.98", "verified=true", "rentable=true", "direct_port_count>=1",
+            "cuda_vers>=13.0", "pcie_bw>=20", "num_gpus<=4", "cpu_cores_effective>=8",
+            "cpu_ram>=32", "disk_space>=120",
+        ))
+        options = args[3:]
+        self.assertEqual(options.count("--raw"), 1)
+        for flag, value in (("--storage", "120"), ("-o", "dph"), ("--type", "on-demand"), ("--limit", "200")):
+            with self.subTest(flag=flag):
+                self.assertIn(flag, options)
+                index = options.index(flag)
+                self.assertEqual(options[index:index + 2], (flag, value))
 
-        # 2. Malformed offer missing inet_down_cost must be skipped without crashing select_offers.
-        good = make_offer(id=1, dph_total=1.0)
-        missing_price = make_offer(id=2, dph_total=0.5)
-        del missing_price["inet_down_cost"]
-        selected = zero_vast.select_offers(
-            [missing_price, good],
-            available_budget_usd=50.0,
-            estimated_branch_hours=3.0,
-            disk_gb=100,
-            upload_bytes_cap=1_000_000_000,
-            download_bytes_cap=1_000_000_000,
-        )
-        self.assertEqual([o["id"] for o, _ in selected], [1])
-
-        # 3. Run "a" must not match instances belonging to run "a-b".
+    def test_run_label_rejects_a_different_run_with_the_same_prefix(self):
         self.assertTrue(zero_vast.is_run_instance_label("minase-loop-a-control-1", "a"))
         self.assertTrue(zero_vast.is_run_instance_label("minase-loop-a-b0001", "a"))
         self.assertFalse(zero_vast.is_run_instance_label("minase-loop-a-b-control-1", "a"))
         self.assertFalse(zero_vast.is_run_instance_label("minase-loop-a-b-b0001", "a"))
 
-        # 4. Billing charges dph_total only during running interval and storage rate while stopped.
-        offer = make_offer(dph_total=2.0, storage_cost=0.36)  # 100 GB * 0.36 / 720 = $0.05/h stopped disk
-        cost = zero_vast.compute_actual_vast_cost(
-            offer,
-            started=1000.0,
-            stopped_at=4600.0,      # 1.0 hour running -> $2.00
-            destroyed_at=40600.0,   # 10.0 hours stopped -> $0.50
-            disk_gb=100,
-            transfer_cost_usd=0.25,
-        )
-        self.assertAlmostEqual(cost, 2.75, places=12)
-
-    def test_run_branch_create_failure_preupload_projection_and_fault_tolerant_cleanup(self):
-        with tempfile.TemporaryDirectory(prefix="minase-rental-run-") as tmp:
-            root = Path(tmp)
-            az, parent = build_mini_alphazero_root(root, cycles=3)
-            zero_vast.prepare_parent_reference(
-                alphazero_root=az,
-                source_series="cycles-rl2-az",
-                parent_run_dir=parent,
-                target_base_dir="cycles-loop-rl3-base",
-                last_cycle=3,
-            )
-            offer = make_offer(dph_total=1.0, storage_cost=0.36, inet_down_cost=1.0, inet_up_cost=0.01)
-            est = zero_vast.estimate_transfer_bytes(
-                alphazero_root=az,
-                base_cycles_dir="cycles-loop-rl3-base",
-                branch_from=3,
-                num_cycles=2,
-                replay_buffer_games=300,
-                commit=COMMIT,
-            )
-            quote = zero_vast.compute_reservation(
-                offer,
-                estimated_branch_hours=3.0,
-                disk_gb=100,
-                upload_bytes_cap=est.upload_bytes_cap,
-                download_bytes_cap=est.download_bytes_cap,
-            )
-            kind = {
-                "base_cycles_dir": "cycles-loop-rl3-base",
-                "branch_from": 3,
-                "cycles_per_branch": 2,
-                "estimated_branch_hours": 3.0,
-                "disk_gb": 100,
-            }
-            settings = {
-                "replay_buffer_games": 300,
-                "nn_cp_per_logit": 1072.65,
-                "batch_size": 1024,
-                "micro_batch_size": 256,
-            }
-
-            class BranchStub:
-                branch_id = "b0001"
-                generation_seed_offset = 20_000_000
-                train_seed_base = 1_000_000
-                rental = {
-                    "label": "minase-loop-r1-b0001",
-                    "offer": offer,
-                    "quote": {
-                        "max_runtime_hours": quote.max_runtime_hours,
-                        "self_stop_hours": quote.self_stop_hours,
-                        "compute_usd": quote.compute_usd,
-                        "transfer_cap_usd": quote.transfer_cap_usd,
-                        "stopped_disk_7d_usd": quote.stopped_disk_7d_usd,
-                        "total_usd": quote.total_usd,
-                    },
-                    "transfer": {
-                        "upload_bytes_cap": est.upload_bytes_cap,
-                        "download_bytes_cap": est.download_bytes_cap,
-                    },
-                }
-
-            BranchStub.settings = settings
-
-            # Case A: common.create fails (e.g. no_such_ask) and 0 instances exist -> transient_create_failure=True, destroyed=True, actual_cost_usd=0.0.
-            with (
-                mock.patch.object(zero_vast, "check_auth_and_list_instances", return_value=(True, [])),
-                mock.patch.object(vast_common, "create", side_effect=vast_common.VastError("no_such_ask")),
-            ):
-                res_fail = rental.run_branch(
-                    repo=REPO_ROOT,
-                    root=az,
-                    directory=root / "branch-create-fail",
-                    commit=COMMIT,
-                    kind=kind,
-                    branch=BranchStub(),
-                    harness=Path("/bin/true"),
-                    record=lambda _info: None,
-                    notify=lambda _msg: None,
-                    run_deadline=9_999_999_999.0,
-                    may_continue=lambda: True,
+    def test_actual_cost_charges_running_and_stopped_intervals_at_their_rates(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36)  # Stopped disk: $0.05/h.
+        # Billing ends after 11 hours. A stop after the first hour leaves 10 hours of disk charges.
+        for stopped_at, expected in ((None, 22.25), (4600.0, 2.75)):
+            with self.subTest(stopped_at=stopped_at):
+                cost = zero_vast.compute_actual_vast_cost(
+                    offer, started=1000.0, stopped_at=stopped_at, destroyed_at=40600.0,
+                    disk_gb=100, transfer_cost_usd=0.25,
                 )
-            self.assertTrue(res_fail["destroyed"])
-            self.assertEqual(res_fail["actual_cost_usd"], 0.0)
-            self.assertTrue(res_fail.get("transient_create_failure"))
-
-            # Case B1: Replay pre-upload precedes worker; worker runs & corrupts transfers.json; salvage succeeds;
-            # notify fails -> MUST stop & destroy, and settle using reserved transfer_cap_usd (not stale pre-worker journal!).
-            events_order = []
-            stopped_ids = []
-            destroyed_ids = []
-            branch_dir = root / "branch-corrupt"
-
-            class CompleteFakeRemote:
-                salvage_error = None
-
-                def __init__(self, _host, _port, journal):
-                    self.journal = journal
-
-                def shell(self, *_args, **_kwargs):
-                    return ""
-
-                def upload(self, paths, *_args, **_kwargs):
-                    self.journal.record("upload", sum(p.stat().st_size for p in paths))
-
-                def upload_replay(self, _root_dir, paths, **_kwargs):
-                    events_order.append("upload_replay")
-                    self.journal.record("upload", sum(p.stat().st_size for p in paths))
-
-                def salvage_inventory(self, _label):
-                    events_order.append("salvage_inventory")
-                    if self.salvage_error is not None:
-                        raise self.salvage_error
-                    return {}
-
-                def salvage(self, *_args, **_kwargs):
-                    events_order.append("salvage")
-                    if self.salvage_error is not None:
-                        raise self.salvage_error
-
-            def corrupt_cycle_run(*_args, **_kwargs):
-                events_order.append("worker_ran")
-                (branch_dir / "transfers.json").write_text("{corrupt-json", encoding="utf-8")
-                return subprocess.CompletedProcess(["worker"], 1)
-
-            def failing_notify(_msg):
-                raise RuntimeError("notify command failed")
-
-            with (
-                mock.patch.object(zero_vast, "check_auth_and_list_instances", return_value=(True, [])),
-                mock.patch.object(vast_common, "create", return_value=555),
-                mock.patch.object(vast_common, "wait_running"),
-                mock.patch.object(vast_common, "ssh_address", return_value=("127.0.0.1", 2222)),
-                mock.patch.object(vast_common, "wait_ssh"),
-                mock.patch.object(vast_common, "instance", return_value={"end_date": 9_999_999_999.0, "actual_status": "running"}),
-                mock.patch.object(vast_common, "stop", side_effect=lambda i: stopped_ids.append(i)),
-                mock.patch.object(vast_common, "destroy", side_effect=lambda i: destroyed_ids.append(i)),
-                mock.patch.object(rental, "Remote", CompleteFakeRemote),
-                mock.patch.object(rental.subprocess, "run", side_effect=corrupt_cycle_run),
-            ):
-                res_corrupt = rental.run_branch(
-                    repo=REPO_ROOT,
-                    root=az,
-                    directory=branch_dir,
-                    commit=COMMIT,
-                    kind=kind,
-                    branch=BranchStub(),
-                    harness=Path("/bin/true"),
-                    record=lambda _info: None,
-                    notify=failing_notify,
-                    run_deadline=9_999_999_999.0,
-                    may_continue=lambda: True,
-                )
-            self.assertIn("upload_replay", events_order)
-            self.assertIn("worker_ran", events_order)
-            self.assertLess(events_order.index("upload_replay"), events_order.index("worker_ran"))
-            self.assertEqual(stopped_ids, [555])
-            self.assertEqual(destroyed_ids, [555])
-            self.assertTrue(res_corrupt["destroyed"])
-            self.assertGreaterEqual(res_corrupt["actual_cost_usd"], quote.transfer_cap_usd)
-
-            # Case B2: Salvage FAILS after worker started -> MUST stop instance, MUST NOT destroy unrecovered artifacts!
-            stopped_unsalvaged = []
-            destroyed_unsalvaged = []
-
-            class FailingSalvageRemote(CompleteFakeRemote):
-                def salvage(self, *_args, **_kwargs):
-                    raise ValueError("salvage SHA-256 mismatch")
-
-            with (
-                mock.patch.object(zero_vast, "check_auth_and_list_instances", return_value=(True, [])),
-                mock.patch.object(vast_common, "create", return_value=556),
-                mock.patch.object(vast_common, "wait_running"),
-                mock.patch.object(vast_common, "ssh_address", return_value=("127.0.0.1", 2222)),
-                mock.patch.object(vast_common, "wait_ssh"),
-                mock.patch.object(vast_common, "instance", return_value={"end_date": 9_999_999_999.0, "actual_status": "running"}),
-                mock.patch.object(vast_common, "stop", side_effect=lambda i: stopped_unsalvaged.append(i)),
-                mock.patch.object(vast_common, "destroy", side_effect=lambda i: destroyed_unsalvaged.append(i)),
-                mock.patch.object(rental, "Remote", FailingSalvageRemote),
-                mock.patch.object(
-                    rental.subprocess,
-                    "run",
-                    return_value=subprocess.CompletedProcess(["worker"], 1),
-                ),
-            ):
-                res_unsalvaged = rental.run_branch(
-                    repo=REPO_ROOT,
-                    root=az,
-                    directory=root / "branch-unsalvaged",
-                    commit=COMMIT,
-                    kind=kind,
-                    branch=BranchStub(),
-                    harness=Path("/bin/true"),
-                    record=lambda _info: None,
-                    notify=lambda _msg: None,
-                    run_deadline=9_999_999_999.0,
-                    may_continue=lambda: True,
-                )
-            self.assertEqual(stopped_unsalvaged, [556])
-            self.assertEqual(destroyed_unsalvaged, [])
-            self.assertFalse(res_unsalvaged["destroyed"])
-
-            # Case B3: Worker exits 75 (TransferCapExceededError) -> MUST stop & notify, MUST NOT salvage or destroy!
-            stopped_cap = []
-            destroyed_cap = []
-            salvage_called = []
-
-            class SpySalvageRemote(CompleteFakeRemote):
-                def salvage(self, *_args, **_kwargs):
-                    salvage_called.append(True)
-
-            with (
-                mock.patch.object(zero_vast, "check_auth_and_list_instances", return_value=(True, [])),
-                mock.patch.object(vast_common, "create", return_value=557),
-                mock.patch.object(vast_common, "wait_running"),
-                mock.patch.object(vast_common, "ssh_address", return_value=("127.0.0.1", 2222)),
-                mock.patch.object(vast_common, "wait_ssh"),
-                mock.patch.object(vast_common, "instance", return_value={"end_date": 9_999_999_999.0, "actual_status": "running"}),
-                mock.patch.object(vast_common, "stop", side_effect=lambda i: stopped_cap.append(i)),
-                mock.patch.object(vast_common, "destroy", side_effect=lambda i: destroyed_cap.append(i)),
-                mock.patch.object(rental, "Remote", SpySalvageRemote),
-                mock.patch.object(
-                    rental.subprocess,
-                    "run",
-                    return_value=subprocess.CompletedProcess(["worker"], 75),
-                ),
-            ):
-                res_cap = rental.run_branch(
-                    repo=REPO_ROOT,
-                    root=az,
-                    directory=root / "branch-cap",
-                    commit=COMMIT,
-                    kind=kind,
-                    branch=BranchStub(),
-                    harness=Path("/bin/true"),
-                    record=lambda _info: None,
-                    notify=lambda _msg: None,
-                    run_deadline=9_999_999_999.0,
-                    may_continue=lambda: True,
-                )
-            self.assertEqual(stopped_cap, [557])
-            self.assertEqual(salvage_called, [])
-            self.assertEqual(destroyed_cap, [])
-            self.assertFalse(res_cap["destroyed"])
+                self.assertAlmostEqual(cost, expected, places=12)
 
     def test_cycle_worker_suppresses_intermediate_checkpoint_polls_and_returns_75_on_cap_exceeded(self):
         from scripts.vast.zero import cycle_worker
@@ -805,41 +690,45 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             )
             journal.save()
 
-            exists_queries = []
+            observations = []
+            intermediate_checkpoint_queries = []
+            checkpoint = "b/cycle-0101/train/checkpoint.pt"
+            other_checkpoint = "b/cycle-0100/train/checkpoint.pt"
+            training_log = "b/cycle-0101/train.log"
+            output = root / "ckpt.pt"
 
             class FakeBaseRemote:
                 def __init__(self, _trace):
                     self.wait_states = ["running", 0]
+                    self.training_state = None
 
                 def wait(self, _stem, _watch, _known, _seconds):
-                    return self.wait_states.pop(0), []
+                    self.training_state = self.wait_states.pop(0)
+                    return self.training_state, []
 
                 def exists(self, relative):
-                    exists_queries.append(relative)
+                    if self.training_state == "running" and relative == checkpoint:
+                        intermediate_checkpoint_queries.append(relative)
                     return True
 
                 def size(self, _relative):
                     return 600  # exceeds download_bytes_cap=500!
 
-                def download(self, _relative, _target, _timeout):
-                    pass
+                def download(self, _relative, target, _timeout):
+                    target.write_bytes(b"x" * 600)
 
             class FakeRunner:
                 def __init__(self, _opts, remote):
                     self.remote = remote
 
                 def run(self):
-                    # Before wait(), exists() delegates to base remote (resume check).
-                    assert self.remote.exists("b/cycle-0101/train/checkpoint.pt") is True
-                    # While wait() reports "running" on train stem, intermediate checkpoint download is suppressed.
-                    st, _ = self.remote.wait("b/cycle-0101/train", None, frozenset(), 60)
-                    assert st == "running"
-                    assert self.remote.exists("b/cycle-0101/train/checkpoint.pt") is False
-                    # Once wait() reports exit code 0, exists() returns True again and download enforces cap!
-                    st, _ = self.remote.wait("b/cycle-0101/train", None, frozenset(), 60)
-                    assert st == 0
-                    assert self.remote.exists("b/cycle-0101/train/checkpoint.pt") is True
-                    self.remote.download("b/cycle-0101/train/checkpoint.pt", root / "ckpt.pt", 60)
+                    observations.append(self.remote.exists(checkpoint))
+                    state, _ = self.remote.wait("b/cycle-0101/train", None, frozenset(), 60)
+                    observations.append((state, self.remote.exists(checkpoint),
+                                         self.remote.exists(other_checkpoint), self.remote.exists(training_log)))
+                    state, _ = self.remote.wait("b/cycle-0101/train", None, frozenset(), 60)
+                    observations.append((state, self.remote.exists(checkpoint)))
+                    self.remote.download(checkpoint, output, 60)
 
             fake_module = type(sys)("minase_zero.runner")
             fake_module.Options = lambda **kw: kw
@@ -855,11 +744,12 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             ):
                 rc = cycle_worker.main()
             self.assertEqual(rc, 75)
-            # Base exists() was called twice (before wait and after exit 0), NOT during "running"!
-            self.assertEqual(len(exists_queries), 2)
+            self.assertEqual(observations, [True, ("running", False, True, True), (0, True)])
+            self.assertEqual(intermediate_checkpoint_queries, [])
+            self.assertFalse(output.exists())
+            self.assertEqual(rental.TransferJournal.load(journal_path).tracker.downloaded, 0)
 
-    def test_ensure_source_archive_materializes_tar_from_git_and_rejects_bad_inputs(self):
-        import subprocess
+    def test_source_archive_contains_requested_revision_not_head(self):
         import tarfile
 
         with tempfile.TemporaryDirectory(prefix="minase-src-archive-") as tmp:
@@ -867,7 +757,7 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             repo = root / "repo"
             repo.mkdir()
             git_env = {
-                **os.environ,
+                **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
                 "GIT_CONFIG_GLOBAL": "/dev/null",
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_AUTHOR_NAME": "Test",
@@ -875,62 +765,62 @@ class LifecycleAndSafetyTests(unittest.TestCase):
                 "GIT_COMMITTER_NAME": "Test",
                 "GIT_COMMITTER_EMAIL": "test@example.com",
             }
-            subprocess.run(
-                ["git", "-C", str(repo), "init", "-b", "master"],
-                check=True,
-                capture_output=True,
-                env=git_env,
-            )
-            (repo / "README.txt").write_text("hello source archive\n", encoding="utf-8")
-            subprocess.run(
-                ["git", "-C", str(repo), "add", "README.txt"],
-                check=True,
-                capture_output=True,
-                env=git_env,
-            )
-            subprocess.run(
-                ["git", "-C", str(repo), "commit", "-m", "chore: init"],
-                check=True,
-                capture_output=True,
-                env=git_env,
-            )
-            head = subprocess.run(
-                ["git", "-C", str(repo), "rev-parse", "HEAD"],
-                check=True,
-                capture_output=True,
-                text=True,
-                env=git_env,
-            ).stdout.strip()
+
+            def git(*args):
+                return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                                      capture_output=True, text=True).stdout.strip()
 
             az = root / "az"
             az.mkdir()
-            expected_path = az / "src" / f"minase-{head}.tar"
-            self.assertFalse(expected_path.exists())
+            with mock.patch.dict(os.environ, git_env, clear=True):
+                git("init", "-b", "master", "--object-format=sha1")
+                (repo / "README.txt").write_bytes(b"hello source archive\n")
+                git("add", "README.txt")
+                git("commit", "-m", "first revision")
+                revision = git("rev-parse", "HEAD")
+                (repo / "README.txt").write_bytes(b"new content at HEAD\n")
+                git("commit", "-am", "second revision")
 
-            created = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=head)
-            self.assertEqual(created, expected_path)
-            self.assertTrue(expected_path.is_file())
-            with tarfile.open(expected_path, "r") as tf:
-                self.assertIn("README.txt", tf.getnames())
-                self.assertEqual(tf.extractfile("README.txt").read(), b"hello source archive\n")
+                created = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=revision)
+                self.assertEqual(created, az / "src" / f"minase-{revision}.tar")
+                with tarfile.open(created, "r") as archive:
+                    self.assertIn("README.txt", archive.getnames())
+                    self.assertEqual(archive.extractfile("README.txt").read(), b"hello source archive\n")
 
-            # Idempotent second call reuses existing archive without rewriting its bytes
-            expected_path.write_bytes(b"sentinel-existing-archive")
-            again = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=head)
-            self.assertEqual(again, expected_path)
-            self.assertEqual(expected_path.read_bytes(), b"sentinel-existing-archive")
+                missing = "f" * 40
+                with self.assertRaisesRegex(ValueError, "git archive"):
+                    zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=missing)
+                self.assertFalse((az / "src" / f"minase-{missing}.tar").exists())
+                self.assertEqual(list((az / "src").glob(".minase-*")), [])
 
-            # Invalid commit strings, missing commits, empty archives, and symlinks fail fast with ValueError
-            uppercase_head = head.upper() if any(ch in head for ch in "abcdef") else "A" * 40
-            for bad_commit in ("HEAD", "../etc/passwd", head[:39], uppercase_head):
-                with self.subTest(bad_commit=bad_commit):
+    def test_source_archive_preserves_existing_file(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "src").mkdir()
+        archive = root / "src" / f"minase-{COMMIT}.tar"
+        archive.write_bytes(b"sentinel-existing-archive")
+
+        def regenerate(args, **_kwargs):
+            Path(args[args.index("-o") + 1]).write_bytes(b"replacement")
+            return subprocess.CompletedProcess(args, 0)
+
+        with mock.patch.object(zero_vast.subprocess, "run", side_effect=regenerate):
+            actual = zero_vast.ensure_source_archive(repo_root=root, alphazero_root=root, commit=COMMIT)
+        self.assertEqual(actual, archive)
+        self.assertEqual(archive.read_bytes(), b"sentinel-existing-archive")
+
+    def test_source_archive_rejects_invalid_commit_and_unsafe_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = repo = Path(tmp)
+            az = root / "az"
+            az.mkdir()
+            (az / "src").mkdir()
+            expected_path = az / "src" / f"minase-{COMMIT}.tar"
+            expected_path.write_bytes(b"existing archive")
+            for bad_commit in ("HEAD", "../etc/passwd", COMMIT[:39], COMMIT.upper()):
+                with self.subTest(bad_commit=bad_commit), mock.patch.object(zero_vast.subprocess, "run") as git_run:
                     with self.assertRaises(ValueError):
                         zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=bad_commit)
-            missing_commit = "f" * 40
-            with self.assertRaises(ValueError):
-                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az, commit=missing_commit)
-            self.assertFalse((az / "src" / f"minase-{missing_commit}.tar").exists())
-            self.assertEqual(list((az / "src").glob(".minase-*")), [])
+                    git_run.assert_not_called()
 
             empty_commit = "e" * 40
             (az / "src" / f"minase-{empty_commit}.tar").write_bytes(b"")
@@ -950,13 +840,195 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             az_symlink = root / "az-link"
             az_symlink.symlink_to(az)
             with self.assertRaises(ValueError):
-                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az_symlink, commit=head)
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az_symlink, commit=COMMIT)
 
             az_bad_src = root / "az-bad-src"
             az_bad_src.mkdir()
             (az_bad_src / "src").symlink_to(az / "src")
             with self.assertRaises(ValueError):
-                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az_bad_src, commit=head)
+                zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=az_bad_src, commit=COMMIT)
+
+
+class RentalBranchTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.az, parent = build_mini_alphazero_root(self.root, cycles=1)
+        zero_vast.prepare_parent_reference(alphazero_root=self.az, parent_run_dir=parent, last_cycle=1)
+        self.directory = self.root / "branch"
+        self.label = "minase-loop-r1-b0001"
+        self.instance = 555
+        self.now = 1_000
+        self.events = []
+        self.records = []
+        self.notifications = []
+        self.cycles = []
+        self.recovered = self.directory / "salvage/result"
+        self.recovery_error = None
+        self.kind = dict(base_cycles_dir="cycles-loop-rl3-base", branch_from=1,
+                         cycles_per_branch=2, estimated_branch_hours=3, disk_gb=100)
+        self.branch = SimpleNamespace(
+            generation_seed_offset=20_000_000, train_seed_base=1_000_000,
+            settings=dict(replay_buffer_games=100, nn_cp_per_logit=1072.65,
+                          batch_size=1024, micro_batch_size=256),
+            rental=dict(label=self.label,
+                        offer=make_offer(dph_total=1, inet_down_cost=1, inet_up_cost=1),
+                        quote=dict(self_stop_hours=5.5, total_usd=10, transfer_cap_usd=0.25),
+                        transfer=dict(upload_bytes_cap=125_000_000, download_bytes_cap=125_000_000)),
+        )
+        remote_case = self
+
+        class Remote:
+            def __init__(self, _host, _port, journal):
+                self.journal = journal
+
+            def shell(self, _command, **_kwargs):
+                return ""
+
+            def upload(self, paths, _destination, **_kwargs):
+                self.journal.record("upload", sum(path.stat().st_size for path in paths))
+
+            def upload_replay(self, _root, paths, **_kwargs):
+                self.journal.record("upload", sum(path.stat().st_size for path in paths))
+                remote_case.events.append("replay uploaded")
+
+            def salvage(self, _root, destination, _label):
+                if remote_case.recovery_error is not None:
+                    raise remote_case.recovery_error
+                data = b"retained output"
+                self.journal.record("download", len(data))
+                destination.mkdir()
+                (destination / "result").write_bytes(data)
+                remote_case.events.append("salvaged")
+
+        for module, name, replacement in (
+            (zero_vast, "check_auth_and_list_instances", lambda: (True, [])),
+            (rental.time, "time", lambda: self.now),
+            (vast_common, "wait_running", mock.Mock()),
+            (vast_common, "ssh_address", lambda *_: ("127.0.0.1", 2222)),
+            (vast_common, "wait_ssh", mock.Mock()),
+            (vast_common, "instance", lambda *_: {"end_date": 100_000, "actual_status": "running"}),
+            (vast_common, "stop", lambda instance: self.events.append(("stop", instance))),
+            (vast_common, "destroy", lambda instance: self.events.append(("destroy", instance))),
+            (rental, "Remote", Remote),
+        ):
+            self.enterContext(mock.patch.object(module, name, replacement))
+        self.create = self.enterContext(mock.patch.object(vast_common, "create", return_value=self.instance))
+        self.worker = self.enterContext(mock.patch.object(rental.subprocess, "run", side_effect=self.complete_cycle))
+
+    def complete_cycle(self, command, **_kwargs):
+        cycle = int(command[command.index("--first-cycle") + 1])
+        self.cycles.append(cycle)
+        self.now += 3600
+        output = self.az / self.label / f"cycle-{cycle:04d}"
+        for name in ("train/model.onnx", "train/summary.json", "check/pytorch.json", "selfplay/summary.json"):
+            path = output / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"artifact")
+        with (self.az / f"{self.label}.jsonl").open("a") as ledger:
+            ledger.write(json.dumps(dict(cycle=cycle, machine=dict(vast_instance=self.instance))) + "\n")
+        return subprocess.CompletedProcess(command, 0)
+
+    def run_branch(self, *, notify=None):
+        return rental.run_branch(
+            repo=REPO_ROOT, root=self.az, directory=self.directory, commit=COMMIT,
+            kind=self.kind, branch=self.branch, harness=Path("/bin/true"),
+            record=lambda info: self.records.append(info.copy()),
+            notify=self.notifications.append if notify is None else notify,
+            run_deadline=100_000, may_continue=lambda: True,
+        )
+
+    def test_missing_offer_leaves_no_rental_charge(self):
+        self.create.side_effect = vast_common.VastError("no_such_ask")
+        result = self.run_branch()
+        self.assertTrue(result["destroyed"])
+        self.assertEqual(result["actual_cost_usd"], 0)
+        self.assertTrue(result.get("transient_create_failure"))
+        self.assertEqual(self.events, [])
+        self.worker.assert_not_called()
+
+    def test_first_cycle_projection_at_reservation_allows_next_cycle(self):
+        self.branch.rental["offer"].update(inet_down_cost=0, inet_up_cost=0)
+        self.branch.rental["quote"]["total_usd"] = 2
+        result = self.run_branch()
+        self.assertEqual(self.cycles, [2, 3])
+        self.assertEqual(result["completed_cycles"], 2)
+        self.assertTrue(result["all_cycles_complete"])
+        final = self.az / self.label / "cycle-0003/train/model.onnx"
+        self.assertEqual(result["final_network_path"], str(final))
+        self.assertEqual(final.read_bytes(), b"artifact")
+
+    def test_first_cycle_projection_over_reservation_recovers_then_holds(self):
+        self.branch.rental["offer"].update(inet_down_cost=0, inet_up_cost=0)
+        self.branch.rental["quote"]["total_usd"] = 1.99
+        result = self.run_branch()
+        self.assertEqual(self.cycles, [2])
+        self.assertEqual(result["completed_cycles"], 1)
+        self.assertFalse(result["all_cycles_complete"])
+        self.assertIn("project", result["held_reason"].lower())
+        self.assertIn("reservation", result["held_reason"].lower())
+        self.assertEqual(self.events, ["replay uploaded", "salvaged", ("stop", 555), ("destroy", 555)])
+        self.assertEqual(self.recovered.read_bytes(), b"retained output")
+
+    def test_corrupt_transfer_journal_uses_reserved_cost_even_if_notification_fails(self):
+        before_worker = []
+        self.branch.rental["offer"]["storage_cost"] = 0.36
+        destroy = vast_common.destroy
+
+        def corrupt(command, **_kwargs):
+            before_worker.extend(self.events)
+            self.now += 3600
+            (self.directory / "transfers.json").write_text("{corrupt-json", encoding="utf-8")
+            return subprocess.CompletedProcess(command, 1)
+
+        def destroy_after_two_hours(instance):
+            self.now += 7200
+            destroy(instance)
+
+        def failing_notify(message):
+            self.notifications.append(message)
+            raise RuntimeError("notify command failed")
+
+        self.worker.side_effect = corrupt
+        with (
+            redirect_stderr(io.StringIO()) as errors,
+            mock.patch.object(vast_common, "destroy", side_effect=destroy_after_two_hours),
+        ):
+            result = self.run_branch(notify=failing_notify)
+        self.assertIn("notify command failed", errors.getvalue())
+        self.assertEqual(before_worker, ["replay uploaded"])
+        self.assertEqual(self.events[-2:], [("stop", 555), ("destroy", 555)])
+        self.assertTrue(result["destroyed"])
+        # $1.00 running, $0.10 stopped disk, and $0.25 reserved transfer.
+        self.assertAlmostEqual(result["actual_cost_usd"], 1.35, places=12)
+        self.assertTrue(self.records)
+        self.assertTrue(self.records[-1].get("journal_corrupt"))
+
+    def test_recovery_failure_stops_without_deleting_the_instance(self):
+        self.recovery_error = ValueError("salvage SHA-256 mismatch")
+        self.worker.side_effect = lambda command, **_kwargs: subprocess.CompletedProcess(command, 1)
+        result = self.run_branch()
+        self.assertEqual(self.events, ["replay uploaded", ("stop", 555)])
+        self.assertFalse(result["destroyed"])
+        self.assertIsNone(result["actual_cost_usd"])
+        self.assertEqual(len(self.notifications), 1, self.notifications)
+        message = self.notifications[0]
+        self.assertRegex(message, r"\b555\b")
+        self.assertIn("salvage", message.lower())
+        self.assertIn(str(self.recovery_error), message)
+
+    def test_transfer_cap_stops_without_recovery_and_records_hold(self):
+        self.worker.side_effect = lambda command, **_kwargs: subprocess.CompletedProcess(command, 75)
+        result = self.run_branch()
+        self.assertEqual(self.events, ["replay uploaded", ("stop", 555)])
+        self.assertFalse(result["destroyed"])
+        self.assertIsNone(result["actual_cost_usd"])
+        self.assertEqual(len(self.notifications), 1, self.notifications)
+        message = self.notifications[0].lower()
+        self.assertIn("transfer", message)
+        self.assertIn("cap", message)
+        self.assertIn("exceed", message)
+        self.assertTrue(self.records)
+        self.assertTrue(self.records[-1].get("transfer_cap_exceeded"))
 
 
 if __name__ == "__main__":

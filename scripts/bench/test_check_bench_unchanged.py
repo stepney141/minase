@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """探索結果の親比較の判断を、小さな履歴と出力で検査する。"""
 
+from contextlib import redirect_stdout
+import hashlib
+import io
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from bench_ci_range import select_range
 from bench_usi import run_usi
 from bench_validation import compare_outputs, validate_alpha, validate_mcts
-from check_bench_unchanged import Commit, build_inputs, choose_groups, git, read_history
+from check_bench_unchanged import Commit, Group, build_inputs, check_groups, choose_groups, git, read_history
 
 
 def oid(label):
@@ -39,6 +44,12 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         return messages
 
+    def assert_diagnostic(self, messages, label, *fragments):
+        matching = [message for message in messages if oid(label) in message]
+        self.assertEqual(len(matching), 1, messages)
+        for fragment in fragments:
+            self.assertIn(fragment, matching[0])
+
     def test_linear_invariant_and_change_boundary(self):
         history = [commit("O", ""), commit("P", "O"), commit("A", "P", "refactor(search)!: move code"),
                    commit("B", "A", "docs: explain bench")]
@@ -63,7 +74,8 @@ class HistoryTests(unittest.TestCase):
         common = [commit("O", ""), commit("P", "O"), commit("A", "P", "feat: change search A"),
                   commit("B", "P", "fix: change search B"), commit("C", "AB", "Merge B")]
         messages = self.check_history(common, "OPA", {("B", "B"): set(), ("C", "C"): set()})
-        self.assertEqual([message.split()[0].removesuffix(":") for message in messages if "either parent" in message], [oid("C")])
+        self.assertEqual(len(messages), 1, messages)
+        self.assert_diagnostic(messages, "C", "no match", "parent")
         self.check_history([*common, commit("D", "BA", "Merge A"), commit("E", "CD", "Merge D")],
                            "OPABC", {("D", "D"): set(), ("E", "E"): set()})
 
@@ -91,19 +103,19 @@ class HistoryTests(unittest.TestCase):
                                        commit("B", "A", correction("Z")), commit("C", "B")], "OPAB",
                                       {("B", "C"): {"BC"}})
         self.assertEqual(len(messages), 2)
-        self.assertIn("allowing changes (outside range)", messages[0])
-        self.assertIn("ignoring it (outside range)", messages[1])
+        self.assert_diagnostic(messages, "A", "subject", "changes", "outside range")
+        self.assert_diagnostic(messages, "B", "correction", "ignor", "outside range")
 
     def test_legacy_revert_without_target_and_revert_of_it(self):
         messages = self.check_history([commit("O", ""), commit("A", "O", "revert: legacy undo"),
                                        commit("P", "A"), commit("B", "P", revert("A"))], "O",
                                       {("A", "P"): {"AP"}, ("B", "B"): set()})
-        self.assertIn("allowing changes (before policy start)", messages[0])
+        self.assert_diagnostic(messages, "A", "revert target", "changes", "before policy start")
 
     def test_policy_does_not_apply_to_branch_forked_before_start(self):
         messages = self.check_history([commit("O", ""), commit("P", "O"), commit("A", "O", correction("Z")),
                                        commit("M", "PA", "Merge A")], "OP", {("OP", "M"): {"OA", "AM", "PM"}})
-        self.assertIn("ignoring it (before policy start)", messages[0])
+        self.assert_diagnostic(messages, "A", "correction", "ignor", "before policy start")
 
     def test_malformed_target_declarations_after_policy_start_fail(self):
         for message, error in (("Revert legacy change", "invalid commit subject"),
@@ -188,9 +200,15 @@ class EventTests(unittest.TestCase):
 
     def test_pull_request_uses_other_parent_of_checkout(self):
         head = self.commit(self.before, message="docs: explain PR")
-        merge = self.commit(head, self.after, message="Merge PR")
-        self.assertEqual(select_range(self.root, "pull_request", {"pull_request": {"head": {"sha": head}}}, merge),
-                         (self.after, merge))
+        event = {"pull_request": {"head": {"sha": head}}}
+        for parents in ((head, self.after), (self.after, head)):
+            with self.subTest(parents=parents):
+                merge = self.commit(*parents, message="Merge PR")
+                self.assertEqual(select_range(self.root, "pull_request", event, merge), (self.after, merge))
+        unrelated_merge = self.commit(self.after, self.before, message="Merge without PR head")
+        with self.assertRaises(ValueError) as error:
+            select_range(self.root, "pull_request", event, unrelated_merge)
+        self.assertIn(head, str(error.exception))
 
     def test_git_history_reader_preserves_parents_and_message_body(self):
         end = self.commit(self.after, message=f"chore: correct earlier declaration\n\nChanges-search-results: {self.before}")
@@ -251,8 +269,13 @@ def mcts_output():
 class OutputTests(unittest.TestCase):
     def test_score_only_difference_fails(self):
         output = alpha_output()
-        with self.assertRaisesRegex(ValueError, "output differs.*\n.*score=-10\n.*score=-11"):
-            compare_outputs(validate_alpha(output, SHA), validate_alpha(output.replace("score=-10", "score=-11"), SHA))
+        before = validate_alpha(output, SHA)
+        after = validate_alpha(output.replace("score=-10", "score=-11"), SHA)
+        with self.assertRaises(ValueError) as error:
+            compare_outputs(before, after)
+        for score in ("score=-10", "score=-11"):
+            self.assertRegex(str(error.exception), rf"{score}\b")
+        self.assertIn("start", str(error.exception))
 
     def test_missing_field_and_wrong_totals_fail(self):
         output = alpha_output()
@@ -266,8 +289,12 @@ class OutputTests(unittest.TestCase):
         output = alpha_output(two_positions=True)
         lines = output.splitlines()
         lines[2], lines[3] = lines[3], lines[2]
-        with self.assertRaisesRegex(ValueError, "output differs.*\n.*position=start.*\n.*position=middle"):
-            compare_outputs(validate_alpha(output, SHA), validate_alpha("\n".join(lines), SHA))
+        before = validate_alpha(output, SHA)
+        after = validate_alpha("\n".join(lines), SHA)
+        with self.assertRaises(ValueError) as error:
+            compare_outputs(before, after)
+        self.assertIn("start", str(error.exception))
+        self.assertIn("middle", str(error.exception))
 
     def test_early_end_and_empty_position_set_fail(self):
         lines = alpha_output().splitlines()
@@ -277,12 +304,68 @@ class OutputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no position lines"):
             validate_alpha("\n".join(lines[:2] + lines[3:]), SHA)
 
-    def test_both_sides_with_same_engine_error_fail_validation(self):
-        output = "info string error: bench unavailable\n"
-        for validate in (lambda: validate_alpha(output, SHA), lambda: validate_mcts(output)):
-            for side in ("before", "after"):
-                with self.subTest(side=side), self.assertRaisesRegex(ValueError, "engine reported error: bench unavailable"):
-                    validate()
+    def test_engine_error_invalidates_bench_output_with_or_without_end(self):
+        error_line = "info string error: bench unavailable\n"
+        for mode, validate, output in (
+            ("alpha-beta", lambda text: validate_alpha(text, SHA), alpha_output()),
+            ("mcts", validate_mcts, mcts_output()),
+        ):
+            for case, invalid in (
+                ("error only", error_line),
+                ("error before end", output.replace("info string end", error_line + "info string end")),
+            ):
+                with self.subTest(mode=mode, case=case):
+                    with self.assertRaises(ValueError) as error:
+                        validate(invalid)
+                    self.assertIn("bench unavailable", str(error.exception))
+
+    def test_parent_comparison_rejects_engine_error_on_either_or_both_sides(self):
+        git_env = {
+            **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        with tempfile.TemporaryDirectory() as name, patch.dict(os.environ, git_env, clear=True):
+            root = Path(name) / "repo"
+            root.mkdir()
+            git(root, "init", "--quiet")
+            git(root, "config", "user.name", "Bench fixture")
+            git(root, "config", "user.email", "bench@example.test")
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/minase"]\n')
+            net = root / "crates/minase/nets/test-layer-stack.bin"
+            net.parent.mkdir(parents=True)
+            net.write_bytes(b"test net")
+            sha = hashlib.sha256(b"test net").hexdigest()
+            commits = []
+            for contents in ("before", "after"):
+                # Distinct inputs prevent the comparator from reusing a build.
+                (net.parent / "marker").write_text(contents)
+                git(root, "add", "--", "Cargo.toml", "crates")
+                tree = git(root, "write-tree").strip()
+                parents = ("-p", commits[-1]) if commits else ()
+                commits.append(git(root, "commit-tree", tree, *parents, "-m", f"test: {contents}").strip())
+            before, after = commits
+            group = Group((before,), (after,), ((before, after),))
+            original_run = subprocess.run
+
+            for failing in ({before}, {after}, {before, after}):
+                with self.subTest(failing=failing), tempfile.TemporaryDirectory(dir=name) as scratch:
+                    def run(command, **kwargs):
+                        if command[0] in ("git", "tar"):
+                            return original_run(command, **kwargs)
+                        if command[0] == "nice":
+                            return subprocess.CompletedProcess(command, 0)
+                        self.assertEqual(Path(command[0]).name, "minase")
+                        output = mcts_output() if "--search" in command else alpha_output(sha=sha)
+                        if kwargs["cwd"].name in failing:
+                            output = output.replace("info string end", "info string error: bench unavailable\ninfo string end")
+                        return subprocess.CompletedProcess(command, 0, stdout=output)
+
+                    with patch("subprocess.run", side_effect=run), redirect_stdout(io.StringIO()):
+                        with self.assertRaises(ValueError) as error:
+                            check_groups(root, Path(scratch), [group])
+                    self.assertIn("bench unavailable", str(error.exception))
+                    self.assertIn(before if before in failing else after, str(error.exception))
 
     def test_network_mismatch_on_one_side_and_between_valid_sides(self):
         with self.assertRaisesRegex(ValueError, "does not match the commit's fixed network"):

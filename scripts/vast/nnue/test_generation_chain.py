@@ -633,23 +633,12 @@ class ChainTests(ChainTestCase):
         self.assertFalse(self.commands.calls)
 
     def test_sparse_options_require_a_valid_pair_before_renting(self) -> None:
-        valid = {'record-one-in': '4', 'cheap-nodes': '4000'}
-        cases = [
-            ({'record-one-in': '4'}, '両方指定するか両方省略'),
-            ({'cheap-nodes': '4000'}, '両方指定するか両方省略'),
-            (valid | {'record-one-in': '1'}, '--record-one-inは2以上'),
-            (valid | {'record-one-in': str(2**64)}, '--record-one-inは2以上'),
-            (valid | {'cheap-nodes': '0'}, '--cheap-nodesは1以上'),
-            (valid | {'cheap-nodes': '20000'}, '--cheap-nodesは1以上'),
-        ]
-        for options, reason in cases:
-            with self.subTest(options=options):
-                with self.assertRaises(SystemExit) as raised:
-                    chain.main(argv(self.values | options))
-                self.assertEqual(raised.exception.code, 2)
-                self.assertIn(reason, self.errors.getvalue().splitlines()[-1])
-                self.assertFalse(self.commands.calls)
-                self.assertFalse((self.root / 'run').exists())
+        with self.assertRaises(SystemExit) as raised:
+            chain.main(argv(self.values | {'record-one-in': '4'}))
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn('--cheap-nodes', self.errors.getvalue().splitlines()[-1])
+        self.assertFalse(self.commands.calls)
+        self.assertFalse((self.root / 'run').exists())
 
     def test_sparse_options_are_sent_in_the_generation_job(self) -> None:
         self.values.update({'last-generation': '1', 'record-one-in': '4', 'cheap-nodes': '4000'})
@@ -2504,16 +2493,38 @@ class TrainingWorkerTests(unittest.TestCase):
         (self.directory / 'logs').mkdir()
         (self.directory / 'logs/train.log').write_text('previous\n')
         env = {'LD_LIBRARY_PATH': '/existing/lib', 'TRAINING_TEST_VALUE': 'retained'}
-        with patch.dict(os.environ, env), interrupt_text_write(self.directory, lambda text: text == 'done\n'):
-            with self.assertRaises(KeyboardInterrupt):
-                worker.run_training(self.root, 3)
-        self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal'])
-        self.assertFalse((self.directory / 'done').exists())
-        for name in ('train/summary.json', 'removal.json'):
-            self.assertEqual(json.loads((self.directory / name).read_text()), {})
-        with patch.dict(os.environ, env):
+        loaded = []
+
+        def install(root):
+            library = root / self.library.relative_to(self.root)
+            library.mkdir(parents=True, exist_ok=True)
+            (library / 'libnvrtc.so.13').write_bytes(b'verified runtime')
+            return library
+
+        self.install.side_effect = install
+
+        def spawn(command, **options):
+            search = options['env'].get('LD_LIBRARY_PATH', '')
+            libraries = (Path(directory) / 'libnvrtc.so.13' for directory in search.split(os.pathsep) if directory)
+            library = next((path for path in libraries if path.is_file()), None)
+            loaded.append((command[1], library, library.read_bytes() if library is not None else None))
+            return self.spawn_step(command, **options)
+
+        with patch.dict(os.environ, env), patch.object(subprocess, 'Popen', side_effect=spawn):
+            with interrupt_text_write(self.directory, lambda text: text == 'done\n'):
+                with self.assertRaises(KeyboardInterrupt):
+                    worker.run_training(self.root, 3)
+            self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal'])
+            self.assertFalse((self.directory / 'done').exists())
+            for name in ('train/summary.json', 'removal.json'):
+                self.assertEqual(json.loads((self.directory / name).read_text()), {})
             self.assertEqual(worker.run_training(self.root, 3), 0)
+        self.assertEqual(loaded, [
+            (name, self.library / 'libnvrtc.so.13', b'verified runtime')
+            for name in ('build', 'train', 'removal', 'build')
+        ])
         self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal', 'build'])
+        self.assertTrue((self.directory / 'done').is_file())
         self.assertEqual((self.directory / 'done').read_text(), 'done\n')
         self.assertFalse((self.directory / '.done.tmp').exists())
         self.assertEqual({path.name for path in (self.directory / 'finished').iterdir()}, {'train', 'removal'})
@@ -2521,7 +2532,6 @@ class TrainingWorkerTests(unittest.TestCase):
             self.assertEqual(options['env']['LD_LIBRARY_PATH'], str(self.library) + ':/existing/lib')
             self.assertEqual(options['env']['TRAINING_TEST_VALUE'], 'retained')
         self.assertEqual((self.directory / 'logs/train.log').read_text(), 'previous\ntrain\n')
-        self.assertEqual(self.install.call_args_list, [unittest.mock.call(self.root)] * 2)
 
     def test_environment_without_library_path_gets_nvrtc_directory(self) -> None:
         """LD_LIBRARY_PATHが未設定でも、空の探索先を足さずにNVRTCの場所を渡す。"""

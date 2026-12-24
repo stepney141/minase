@@ -5,7 +5,7 @@
 指示書の状態遷移、転送完了、時間制限、排他制御を偽コマンドで確かめる。
 """
 
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import nullcontext, redirect_stdout, redirect_stderr
 import hashlib
 import io
 import json
@@ -130,7 +130,10 @@ def assert_onstart(case, script, deadline, worker, arguments, *, publishes_pid=F
     executable('sleep', "if sys.argv[1:] == ['2']:\n"
                "    Path('waiting').touch()\n    time.sleep(0.01)\n"
                "else:\n    Path('delay').write_text(sys.argv[1])\n")
-    executable('curl', "Path('stop-request').touch()\nprint(200)\n")
+    executable('curl', "import json\n"
+               "request = Path('stop-request.tmp')\n"
+               "request.write_text(json.dumps(sys.argv[1:]))\n"
+               "request.replace('stop-request')\nprint(200)\n")
     (root / worker).write_text("import json, os, sys\nfrom pathlib import Path\n"
                                "with Path('jobs').open('a') as stream:\n"
                                "    print(json.dumps([os.getpid(), sys.argv[1:]]), file=stream)\n")
@@ -154,7 +157,15 @@ def assert_onstart(case, script, deadline, worker, arguments, *, publishes_pid=F
         pid = int((root / 'worker.pid').read_text()) if publishes_pid else None
     finally:
         marker.touch()
-    wait_for((root / 'stop-request').exists, 'self-stop request')
+    stop_request = root / 'stop-request'
+    wait_for(stop_request.exists, 'self-stop request')
+    flags = json.loads(stop_request.read_text())
+    case.assertEqual(flags[-1], 'https://console.vast.ai/api/v0/instances/17/')
+    for flag, expected in (('-X', 'PUT'), ('-d', '{"state":"stopped"}')):
+        case.assertIn(flag, flags)
+        case.assertEqual(flags[flags.index(flag) + 1], expected)
+    headers = [value for option, value in zip(flags, flags[1:]) if option == '-H']
+    case.assertIn('Authorization: Bearer offline-test-key', headers)
     case.assertEqual((root / 'delay').read_text(), '123')
     wait_for(lambda: jobs.exists() and jobs.stat().st_size, 'worker log')
     rows = [json.loads(line) for line in jobs.read_text().splitlines()]
@@ -321,17 +332,15 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(raised.exception.returncode, 23)
 
     def test_rsync_push_ignores_existing_files_and_uses_saved_ssh_address(self) -> None:
-        """生成機への送信には既存ファイルの保護、末尾のスラッシュ、サイズに応じた上限を指定する。"""
+        """生成機への送信には既存ファイルの保護、末尾のスラッシュ、保存済みの接続先を指定する。"""
         source = self.root / 'books with spaces'
         source.mkdir()
-        with (source / 'book-0.mnsd').open('wb') as book:
-            book.truncate(53_000_000)
+        (source / 'book-0.mnsd').write_bytes(b'teacher')
         for host, expected in (('192.0.2.1', '192.0.2.1'), ('2001:db8::1', '[2001:db8::1]')):
             with self.subTest(host=host):
-                self.fake.add('rsync', ['-a', '--ignore-existing', '-e'])
-                with patch.object(common, 'run_timed', wraps=common.run_timed) as timed:
-                    common.rsync_push(host, 2222, source, '/workspace/job/teacher/gen-1/',
-                                      deadline=common.time.time() + 3600)
+                self.fake.add('rsync', [])
+                with patch.object(common.time, 'time', return_value=1000):
+                    common.rsync_push(host, 2222, source, '/workspace/job/teacher/gen-1/', deadline=4600)
                 call = self.fake.calls()[-1]
                 self.assertEqual(call[:4], ['rsync', '-a', '--ignore-existing', '-e'])
                 self.assertEqual(shlex.split(call[4]),
@@ -340,32 +349,55 @@ class CommonTests(unittest.TestCase):
                                   '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30'])
                 self.assertEqual(call[-2:], [str(self.root / 'books with spaces') + '/',
                                             f'root@{expected}:/workspace/job/teacher/gen-1/'])
-                self.assertEqual(timed.call_args.args[1], 226)
         self.assertEqual([call[0] for call in self.fake.calls()], ['rsync', 'rsync'])
 
     def test_teacher_upload_budget_covers_measured_throughput_and_reserves_cleanup(self) -> None:
         source = self.root / 'teachers'
         nested = source / 'more'
         nested.mkdir(parents=True)
+        small = self.root / 'small-upload'
+        small.mkdir()
         for path, size in ((source / 'book-0.mnsd', 4_000_000_000),
-                           (nested / 'book-1.mnsd', 3_300_000_000)):
+                           (nested / 'book-1.mnsd', 3_300_000_000),
+                           (small / 'book-0.mnsd', 53_000_000)):
             with path.open('wb') as book:
                 book.truncate(size)
-        for _ in range(2):
-            self.fake.add('rsync', ['-a', '--ignore-existing', '-e'])
         today = 2_000_000_000
-        required = 7_300_000_000 / 780_000
-        for available, expected in ((18_000, 14_720), (12_600, 12_000)):
-            with self.subTest(available=available), patch.object(common.time, 'time', return_value=today), \
-                    patch.object(common, 'run_timed', wraps=common.run_timed) as timed:
-                common.rsync_push('192.0.2.1', 2222, source, '/workspace/job/teacher/gen-1',
-                                  deadline=today + available)
-                timeout = timed.call_args.args[1]
-                self.assertGreater(required, 3600)
-                self.assertGreaterEqual(timeout, required)
-                self.assertEqual(timeout, expected)
-                self.assertLessEqual(timeout + 600, available)
-        self.assertFalse(self.fake.remaining())
+        for books, available, duration, expected in (
+            (source, 18_000, 9_360, 'complete'),    # 7.3 GB at about 0.78 MB/s
+            (source, 18_000, 14_720, 'complete'),
+            (source, 18_000, 14_721, 'timeout'),
+            (source, 12_600, 12_000, 'complete'),
+            (source, 12_600, 12_001, 'timeout'),
+            (small, 3_600, 226, 'complete'),       # 53 MB at 0.5 MB/s + 120 s
+            (small, 3_600, 227, 'timeout'),
+        ):
+            with self.subTest(books=books.name, available=available, duration=duration):
+                argv = ['rsync']
+                finished = []
+
+                def communicate(*, timeout):
+                    if finished:
+                        return '', ''
+                    if duration > timeout:
+                        finished.append('timeout')
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    finished.append('complete')
+                    return '', ''
+
+                process = SimpleNamespace(pid=123, returncode=0, communicate=communicate)
+                with (
+                    patch.object(common.time, 'time', return_value=today),
+                    patch.object(subprocess, 'Popen', return_value=nullcontext(process)),
+                    patch.object(common.os, 'killpg'),
+                ):
+                    observed = 'complete'
+                    try:
+                        common.rsync_push('192.0.2.1', 2222, books, '/workspace/job/teacher/gen-1',
+                                          deadline=today + available)
+                    except subprocess.TimeoutExpired:
+                        observed = 'timeout'
+                self.assertEqual((observed, finished), (expected, [expected]))
 
     def test_nonzero_copy_exit_is_preserved(self) -> None:
         """完了行があっても外部コマンドの失敗を伝える。"""
@@ -549,11 +581,37 @@ class TeacherCommonTests(unittest.TestCase):
                 else:
                     self.assertEqual(command[command.index('--bid_price') + 1], '0.4')
 
+    def test_sparse_search_requires_a_pair_with_values_in_range(self) -> None:
+        valid = {'record_one_in': 4, 'cheap_nodes': 4000}
+        for nodes, fields in (
+            (20_000, {}),
+            (20_000, valid),
+            (20_000, {'record_one_in': 2, 'cheap_nodes': 1}),
+            (2**32 + 1, {'record_one_in': 2**64 - 1, 'cheap_nodes': 2**32 - 1}),
+        ):
+            with self.subTest(nodes=nodes, fields=fields):
+                self.assertEqual(common.sparse_search_settings({'nodes': nodes} | fields), fields)
+        for nodes, fields, reason in (
+            (20_000, {'record_one_in': 4}, '両方'),
+            (20_000, {'cheap_nodes': 4000}, '両方'),
+            (20_000, valid | {'record_one_in': 1}, '--record-one-in'),
+            (20_000, valid | {'record_one_in': 2**64}, '--record-one-in'),
+            (20_000, valid | {'cheap_nodes': 0}, '--cheap-nodes'),
+            (20_000, valid | {'cheap_nodes': 20_000}, '--cheap-nodes'),
+            (2**32 + 1, valid | {'cheap_nodes': 2**32}, '--cheap-nodes'),
+        ):
+            with self.subTest(nodes=nodes, fields=fields), self.assertRaisesRegex(common.VastError, reason):
+                common.sparse_search_settings({'nodes': nodes} | fields)
+
     def test_transfer_limit_uses_decimal_megabytes_and_reserves_ten_minutes(self) -> None:
         self.assertEqual(common.transfer_seconds(53_000_000, 3600), 173)
         self.assertEqual(common.transfer_seconds(53_000_000, 700), 100)
         self.assertEqual(common.transfer_seconds(0, 1000), 120)
         self.assertEqual(common.transfer_seconds(0, 600.25), 0.25)
+        for remaining, expected in ((18_000, 14_720), (12_600, 12_000)):
+            with self.subTest(remaining=remaining):
+                self.assertEqual(common.transfer_seconds(7_300_000_000, remaining, min_bytes_per_second=500_000),
+                                 expected)
         for remaining in (600, 599, -1):
             with self.subTest(remaining=remaining), self.assertRaises(common.VastError):
                 common.transfer_seconds(1, remaining)
@@ -571,10 +629,31 @@ class TeacherCommonTests(unittest.TestCase):
         def lines(values: dict) -> str:
             return ''.join(f'{key}: {value}\n' for key, value in values.items())
         with tempfile.TemporaryDirectory() as directory:
-            log = Path(directory) / 'book-1.log'
-            cases = [(None, None)]
+            root = Path(directory)
+            log = root / 'book-1.log'
+            binary = root / 'minase'
+            book = root / 'book-1.mnsd'
+            binary.write_text(f'#!{sys.executable}\nimport os, sys\n'
+                              f'print({lines(header)!r}, end="")\n'
+                              'print(f"priority: {os.getpriority(os.PRIO_PROCESS, 0)}")\n'
+                              'print(f"args: {sys.argv[1:]!r}")\n')
+            binary.chmod(0o755)
+            log.write_text(lines(summary | {'nodes': 1}) + lines(summary))
+            outputs = []
+
+            def run_inspection(command, **kwargs):
+                result = REAL_RUN(command, check=True, timeout=5, **kwargs)
+                outputs.append(common.output_fields(result.stdout))
+                return result
+
+            self.assertEqual(common.inspect_teacher(binary, book, log, expected, settings, run_inspection), (9, 120))
+            self.assertEqual([row['args'] for row in outputs], [repr(['data', 'selfplay', 'inspect', str(book)])])
+            self.assertEqual([row['priority'] for row in outputs], ['19'])
+
+            cases = []
             cases += [('header', key) for key in header]
             cases += [('log', key) for key in summary]
+            cases += [('negative', key) for key in ('game_count', 'discarded', 'eligible_positions')]
             for location, key in cases:
                 with self.subTest(location=location, key=key):
                     actual, reported = header.copy(), summary.copy()
@@ -582,20 +661,20 @@ class TeacherCommonTests(unittest.TestCase):
                         actual[key] = -1 if key in ('game_count', 'eligible_positions') else '違う値'
                     if location == 'log':
                         reported[key] -= 1
+                    if location == 'negative':
+                        if key == 'game_count':
+                            actual['game_count'], reported['games_discarded_max_ply'] = -1, 11
+                        elif key == 'discarded':
+                            actual['game_count'], reported['games_discarded_max_ply'] = 11, -1
+                        else:
+                            actual['eligible_positions'] = reported['recorded_positions'] = -1
                     log.write_text(lines(summary | {'nodes': 1}) + lines(reported))
+
                     def run(command: list, **kwargs: object) -> subprocess.CompletedProcess:
-                        self.assertEqual(command, ['/minase', 'data', 'selfplay', 'inspect', '/book-1.mnsd'])
-                        if location is None:
-                            with patch.object(common.os, 'nice') as nice:
-                                kwargs['preexec_fn']()
-                            nice.assert_called_once_with(19)
                         return subprocess.CompletedProcess(command, 0, lines(actual))
-                    if location is None:
-                        self.assertEqual(common.inspect_teacher(Path('/minase'), Path('/book-1.mnsd'), log,
-                                                                expected, settings, run), (9, 120))
-                    else:
-                        with self.assertRaises(common.VastError):
-                            common.inspect_teacher(Path('/minase'), Path('/book-1.mnsd'), log, expected, settings, run)
+
+                    with self.assertRaises(common.VastError):
+                        common.inspect_teacher(binary, book, log, expected, settings, run)
 
 
 if __name__ == '__main__':

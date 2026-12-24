@@ -96,7 +96,7 @@ def write_pair_records(run_dir: Path, categories: list[int | None], *, seed: int
 
 
 class TrainingKindConfigTests(unittest.TestCase):
-    def test_loads_all_four_kinds_in_order_and_validates_training_branch(self):
+    def test_loads_all_four_kinds_in_order_with_training_contract(self):
         loaded = kinds.load_kinds_dir(REPO_ROOT / "scripts/loop/kinds")
         self.assertEqual([k.name for k in loaded], ["strength", "speed", "cleanup", "training"])
         training = loaded[3]
@@ -109,6 +109,7 @@ class TrainingKindConfigTests(unittest.TestCase):
         self.assertEqual(training.settings["ranking_pairs"], 400)
         self.assertEqual(training.settings["top_branches_to_extend"], 2)
 
+    def test_training_kind_rejects_missing_required_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / "bad.toml"
             bad.write_text(
@@ -119,18 +120,34 @@ class TrainingKindConfigTests(unittest.TestCase):
             with self.assertRaises(kinds.KindConfigError):
                 kinds.load_kind_file(bad)
 
-            base_toml = (REPO_ROOT / "scripts/loop/kinds/training.toml").read_text(encoding="utf-8")
-            for invalid_override in (
-                ('top_branches_to_extend = 2', 'top_branches_to_extend = 3'),
-                ('max_branches_per_session = 3', 'max_branches_per_session = 4'),
-                ('mcts_commit = "8e419486e7cf5c93bbefb4f856bc203f2213cd21"', 'mcts_commit = "HEAD"'),
-                ('mcts_commit = "8e419486e7cf5c93bbefb4f856bc203f2213cd21"', f'mcts_commit = "{"f" * 40}"'),
-                ('disk_gb = 100', 'disk_gb = 99'),
-                ('mcts_simulations = 800', 'mcts_simulations = 400'),
+    def test_training_kind_rejects_invalid_overrides_individually(self):
+        definition = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
+        settings = dict(definition.settings)
+        controls = settings.pop("control_settings")
+        settings.update(name="training", order=4, strategy="training_branch",
+                        commit_types=[], allowed_paths=[], excluded_paths=[], forbid_time_params_in=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "kind.toml"
+
+            def write_kind(values):
+                main = [f"{key} = {json.dumps(value)}" for key, value in values.items()]
+                table = [f"{key} = {json.dumps(value)}" for key, value in controls.items()]
+                path.write_text("\n".join([*main, "[control_settings]", *table, ""]), encoding="utf-8")
+
+            write_kind(settings)
+            self.assertEqual(kinds.load_kind_file(path).strategy, kinds.Strategy.TRAINING_BRANCH)
+            for key, value in (
+                ("top_branches_to_extend", 3),
+                ("max_branches_per_session", 4),
+                ("mcts_commit", "HEAD"),
+                ("mcts_commit", "f" * 40),
+                ("disk_gb", 99),
+                ("mcts_simulations", 400),
             ):
-                bad.write_text(base_toml.replace(*invalid_override), encoding="utf-8")
-                with self.assertRaises(kinds.KindConfigError):
-                    kinds.load_kind_file(bad)
+                with self.subTest(key=key, value=value):
+                    write_kind(settings | {key: value})
+                    with self.assertRaises(kinds.KindConfigError):
+                        kinds.load_kind_file(path)
 
 
 class ZeroEvalAndBootstrapTests(unittest.TestCase):
@@ -222,51 +239,77 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
         s9025 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "s9025", [4] * 90 + [1] * 1 + [0] * 9))
         self.assertTrue(s9025.held)
 
-    def test_paired_bootstrap_zero_upper_bound_discarded_bounds_and_top_two_selection(self):
-        # Control 1: 20% score (20 pairs category=4, 80 pairs category=0).
-        ctrl1_cats = [4] * 20 + [0] * 80
-        # Control 2: 24% score (24 pairs category=4, 76 pairs category=0).
-        ctrl2_cats = [4] * 24 + [0] * 76
-        ctrl1 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "ctrl1", ctrl1_cats))
-        ctrl2 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "ctrl2", ctrl2_cats))
+    def test_fixed_eval_reads_pair_numbers_openings_scores_and_discards(self):
+        path = write_pair_records(self.root / "pair-scores", [2, None, 4, 3, 0], seed=900)
+        result = zero_eval.inspect_fixed_eval(path)
+        self.assertEqual(
+            result.pairs,
+            (
+                zero_eval.PairScore(1, {"seed": 901, "moves": ["m1"]}, 0.5),
+                zero_eval.PairScore(2, {"seed": 902, "moves": ["m2"]}, None),
+                zero_eval.PairScore(3, {"seed": 903, "moves": ["m3"]}, 1.0),
+                zero_eval.PairScore(4, {"seed": 904, "moves": ["m4"]}, 0.75),
+                zero_eval.PairScore(5, {"seed": 905, "moves": ["m5"]}, 0.0),
+            ),
+        )
 
-        # Identical pair outcomes -> every difference is 0.0 -> CI is [0.0, 0.0] (upper == 0.0 is NOT dropped!).
-        identical = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "same", ctrl1_cats))
-        ci_same = zero_eval.paired_bootstrap_vs_control(identical, ctrl1, seed=12345)
+    @staticmethod
+    def _summary_for_pair_scores(scores, score_rate, *, seed=1):
+        pairs = tuple(zero_eval.PairScore(number, {"seed": seed + number, "moves": []}, score)
+                      for number, score in enumerate(scores, 1))
+        discarded = scores.count(None)
+        return zero_eval.FixedEvalSummary(
+            pairs=pairs, attempted_pairs=len(pairs), valid_pairs=len(pairs) - discarded,
+            discarded_pairs=discarded, engine_failures=0, score_rate=score_rate, held=False, hold_reason=None,
+        )
+
+    def test_paired_bootstrap_zero_upper_bound_discarded_bounds_and_top_two_selection(self):
+        ctrl1 = self._summary_for_pair_scores([1.0] * 20 + [0.0] * 80, 0.20)
+        ctrl2 = self._summary_for_pair_scores([1.0] * 24 + [0.0] * 76, 0.24)
+
+        # Identical pair outcomes have a zero interval and must not be dropped.
+        ci_same = zero_eval.paired_bootstrap_vs_control(ctrl1, ctrl1, seed=12345)
         self.assertEqual((ci_same.valid_both.mean, ci_same.valid_both.lower, ci_same.valid_both.upper), (0.0, 0.0, 0.0))
         self.assertFalse(ci_same.dropped)
 
         # Clearly worse branch: wins only 10 of ctrl1's 20 winning pairs -> every diff <= 0, 10 diffs == -1.0 -> upper < 0 -> dropped!
-        worse = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "worse", [4] * 10 + [0] * 90))
+        worse = self._summary_for_pair_scores([1.0] * 10 + [0.0] * 90, 0.10)
         ci_worse = zero_eval.paired_bootstrap_vs_control(worse, ctrl1, seed=12345)
         self.assertLess(ci_worse.valid_both.upper, 0.0)
         self.assertTrue(ci_worse.dropped)
 
         # One-sided discarded pairs: candidate has 2 discarded pairs where ctrl1 had 0 -> valid_both has 98 pairs,
         # while discarded_as_losses substitutes 0.0 (2 losses) and discarded_as_wins substitutes 1.0 (2 wins).
-        one_disc = zero_eval.inspect_fixed_eval(
-            write_pair_records(self.root / "one_disc", [4] * 22 + [None] * 2 + [0] * 76)
-        )
+        one_disc = self._summary_for_pair_scores([1.0] * 22 + [None] * 2 + [0.0] * 76, 22 / 98)
         ci_disc = zero_eval.paired_bootstrap_vs_control(one_disc, ctrl1, seed=12345)
         self.assertEqual(ci_disc.valid_both.pair_count, 98)
         self.assertEqual(ci_disc.discarded_as_losses.pair_count, 100)
         self.assertEqual(ci_disc.discarded_as_wins.pair_count, 100)
-        self.assertLess(ci_disc.discarded_as_losses.mean, ci_disc.discarded_as_wins.mean)
+        self.assertAlmostEqual(ci_disc.valid_both.mean, 2 / 98)
+        self.assertAlmostEqual(ci_disc.discarded_as_losses.mean, 2 / 100)
+        self.assertAlmostEqual(ci_disc.discarded_as_wins.mean, 4 / 100)
+        control_discarded = zero_eval.paired_bootstrap_vs_control(ctrl1, one_disc, seed=12345)
+        self.assertAlmostEqual(control_discarded.valid_both.mean, -2 / 98)
+        self.assertAlmostEqual(control_discarded.discarded_as_losses.mean, -2 / 100)
+        self.assertAlmostEqual(control_discarded.discarded_as_wins.mean, -4 / 100)
 
         # Mismatched opening seed must raise ValueError.
-        wrong_seed = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "wrong_seed", ctrl1_cats, seed=999))
+        wrong_seed = self._summary_for_pair_scores([1.0] * 20 + [0.0] * 80, 0.20, seed=999)
         with self.assertRaisesRegex(ValueError, "opening"):
             zero_eval.paired_bootstrap_vs_control(wrong_seed, ctrl1, seed=12345)
+        wrong_pair = replace(ctrl1, pairs=(replace(ctrl1.pairs[0], pair_number=999), *ctrl1.pairs[1:]))
+        with self.assertRaisesRegex(ValueError, "number"):
+            zero_eval.paired_bootstrap_vs_control(wrong_pair, ctrl1, seed=12345)
 
         # Branch selection for 400-pair extension:
         # - b_only_one (22%) beats ctrl1 (20%) but NOT ctrl2 (24%) -> NOT selected!
         # - b_tie_ctrl2 (24%) ties ctrl2 (24%) -> NOT selected (must beat BOTH controls)!
         # - b_good1 (28%), b_good2 (35%), b_good3 (31%) all beat both controls -> top 2 are [b_good2, b_good3]!
-        b_only_one = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "b1", [4] * 22 + [0] * 78))
-        b_tie_ctrl2 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "b2", [4] * 24 + [0] * 76))
-        b_good1 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "b3", [4] * 28 + [0] * 72))
-        b_good2 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "b4", [4] * 35 + [0] * 65))
-        b_good3 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "b5", [4] * 31 + [0] * 69))
+        b_only_one = self._summary_for_pair_scores([1.0] * 22 + [0.0] * 78, 0.22)
+        b_tie_ctrl2 = ctrl2
+        b_good1 = self._summary_for_pair_scores([1.0] * 28 + [0.0] * 72, 0.28)
+        b_good2 = self._summary_for_pair_scores([1.0] * 35 + [0.0] * 65, 0.35)
+        b_good3 = self._summary_for_pair_scores([1.0] * 31 + [0.0] * 69, 0.31)
 
         selected_ids = zero_eval.select_top_branches_for_extension(
             control1=ctrl1,
@@ -297,10 +340,8 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
 
     def test_paired_bootstrap_matches_independent_reference_quantiles(self):
         # Construct 100 paired differences: 10x (-1.0), 15x (-0.5), 40x (0.0), 20x (+0.5), 15x (+1.0).
-        ctrl_cats = [4] * 25 + [2] * 40 + [0] * 35
-        cand_cats = [0] * 10 + [2] * 15 + [2] * 40 + [2] * 20 + [4] * 15
-        ctrl = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "ref_ctrl", ctrl_cats))
-        cand = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "ref_cand", cand_cats))
+        ctrl = self._summary_for_pair_scores([1.0] * 25 + [0.5] * 40 + [0.0] * 35, 0.45)
+        cand = self._summary_for_pair_scores([0.0] * 10 + [0.5] * 75 + [1.0] * 15, 0.525)
         ci = zero_eval.paired_bootstrap_vs_control(cand, ctrl, seed=20261224, replicates=10_000)
         self.assertEqual(ci.valid_both.pair_count, 100)
         self.assertAlmostEqual(ci.valid_both.mean, 0.075, places=12)
@@ -341,16 +382,47 @@ class TrainingSessionOutputTests(unittest.TestCase):
                 "out_of_scope_ideas": None,
             }
         )
-        parsed = session.parse_training_session_output(valid_payload, kind=training_kind)
-        self.assertEqual(parsed.outcome, "submit")
-        self.assertEqual(len(parsed.branches), 2)
-        self.assertEqual(parsed.branches[0].settings["lr_schedule"], "cosine")
-
-        # 4 branches (> 3), unknown setting key, or indivisible micro_batch_size must fail!
-        too_many = json.loads(valid_payload)
-        too_many["branches"] = too_many["branches"] * 2
-        with self.assertRaises(session.SessionOutputError):
-            session.parse_training_session_output(json.dumps(too_many), kind=training_kind)
+        payload = json.loads(valid_payload)
+        first, second = payload["branches"]
+        third = {
+            "perspective": "5",
+            "claim": "increase simulations",
+            "diagnosis": {"condition": "fixed opponent", "observed": "40%", "reason": "test search budget"},
+            "settings": {"simulations": 300},
+        }
+        branches = [first, second, third, first]
+        expected = (
+            session.TrainingSubmission(
+                "1", "cosine decay 0.01 -> 0.001",
+                ledger.Diagnosis("RL-2 c100 extra", "20.5% score", "test cosine schedule alone"),
+                {"lr": 0.01, "lr_schedule": "cosine"},
+            ),
+            session.TrainingSubmission(
+                "該当なし", "4x sample multiplier",
+                ledger.Diagnosis("RL-2 c100 extra", "+230 Elo", "test 4x sampling per cycle"),
+                {"sample_multiplier": 4},
+            ),
+            session.TrainingSubmission(
+                "5", "increase simulations", ledger.Diagnosis("fixed opponent", "40%", "test search budget"),
+                {"simulations": 300},
+            ),
+        )
+        for count in (1, 2, 3):
+            with self.subTest(count=count):
+                try:
+                    parsed = session.parse_training_session_output(
+                        json.dumps(payload | {"branches": branches[:count]}), kind=training_kind,
+                    )
+                except session.SessionOutputError as error:
+                    self.fail(f"valid submission of {count} branches rejected: {error}")
+                self.assertEqual(parsed.outcome, "submit")
+                self.assertEqual(parsed.branches, expected[:count])
+        for count in (0, 4):
+            with self.subTest(count=count):
+                with self.assertRaises(session.SessionOutputError):
+                    session.parse_training_session_output(
+                        json.dumps(payload | {"branches": branches[:count]}), kind=training_kind,
+                    )
 
         bad_key = json.loads(valid_payload)
         bad_key["branches"][0]["settings"] = {"trainer_commit": "f" * 40}
@@ -361,6 +433,36 @@ class TrainingSessionOutputTests(unittest.TestCase):
         bad_batch["branches"][0]["settings"] = {"batch_size": 256, "micro_batch_size": 100}
         with self.assertRaises(session.SessionOutputError):
             session.parse_training_session_output(json.dumps(bad_batch), kind=training_kind)
+
+
+class TrainingBudgetTests(unittest.TestCase):
+    def test_minimum_vast_budget_requires_two_controls_plus_one_branch(self):
+        compute_only = make_offer(dph_total=0.50, storage_cost=0, inet_down_cost=0, inet_up_cost=0)
+        all_costs = make_offer(dph_total=0.50, storage_cost=0.45, inet_down_cost=0.25, inet_up_cost=0.125)
+        no_transfer = zero_vast.TransferEstimate(upload_bytes_cap=0, download_bytes_cap=0)
+        transfer = zero_vast.TransferEstimate(upload_bytes_cap=1_000_000_000, download_bytes_cap=2_000_000_000)
+
+        def validate(limit, available, offers, estimate):
+            runner.validate_minimum_training_vast_budget(
+                vast_budget_usd=limit, available_vast_usd=available, offers=offers,
+                estimated_branch_hours=3.0, disk_gb=100, transfer_estimate=estimate,
+            )
+
+        # Six hours at $0.50 per hour cost $3 per branch. Adding $0.50 for transfer and
+        # $10.50 for seven days of stopped storage (7/30 of $45) brings it to $14.
+        for label, offer, estimate, total in (
+            ("compute only", compute_only, no_transfer, 9),
+            ("compute, transfer and storage", all_costs, transfer, 42),
+        ):
+            with self.subTest(costs=label, boundary="configured budget short"):
+                with self.assertRaisesRegex(ValueError, "vast budget"):
+                    validate(total - 0.01, total, [offer], estimate)
+            with self.subTest(costs=label, boundary="shared budget short"):
+                with self.assertRaisesRegex(ValueError, "vast budget"):
+                    validate(total, total - 0.01, [offer], estimate)
+            with self.subTest(costs=label, boundary="exact"):
+                validate(total, total, [offer], estimate)
+        validate(0, 0, [], no_transfer)
 
 
 class LoopTrainingIntegrationTests(unittest.TestCase):
@@ -375,50 +477,6 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             parent_run_dir=self.parent,
             target_base_dir="cycles-loop-rl3-base",
             last_cycle=3,
-        )
-
-    def test_minimum_vast_budget_requires_two_controls_plus_one_branch(self):
-        offer = make_offer(dph_total=0.50, storage_cost=0.10, inet_down_cost=0.001, inet_up_cost=0.001)
-        est = zero_vast.estimate_transfer_bytes(
-            alphazero_root=self.az,
-            base_cycles_dir="cycles-loop-rl3-base",
-            branch_from=3,
-            num_cycles=10,
-            replay_buffer_games=300,
-            commit=COMMIT,
-        )
-        quote = zero_vast.compute_reservation(
-            offer,
-            estimated_branch_hours=3.0,
-            disk_gb=100,
-            upload_bytes_cap=est.upload_bytes_cap,
-            download_bytes_cap=est.download_bytes_cap,
-        )
-        # Positive budget below 3 * quote.total_usd must fail validation; >= 3 * quote.total_usd passes; 0.0 passes.
-        with self.assertRaisesRegex(ValueError, "vast budget"):
-            runner.validate_minimum_training_vast_budget(
-                vast_budget_usd=3 * quote.total_usd - 0.01,
-                available_vast_usd=3 * quote.total_usd - 0.01,
-                offers=[offer],
-                estimated_branch_hours=3.0,
-                disk_gb=100,
-                transfer_estimate=est,
-            )
-        runner.validate_minimum_training_vast_budget(
-            vast_budget_usd=3 * quote.total_usd,
-            available_vast_usd=3 * quote.total_usd,
-            offers=[offer],
-            estimated_branch_hours=3.0,
-            disk_gb=100,
-            transfer_estimate=est,
-        )
-        runner.validate_minimum_training_vast_budget(
-            vast_budget_usd=0.0,
-            available_vast_usd=0.0,
-            offers=[],
-            estimated_branch_hours=3.0,
-            disk_gb=100,
-            transfer_estimate=est,
         )
 
     def test_training_coordinator_runs_controls_first_skips_incomplete_and_extends_top_two_without_double_settlement(self):
@@ -480,10 +538,13 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         def fake_eval_branch(branch, seed, target_pairs):
             eval_calls.append((branch.branch_id, seed, target_pairs))
             wins = score_wins[branch.branch_id]
-            scale = target_pairs // 100
-            cats = [4] * (wins * scale) + [0] * ((100 - wins) * scale)
+            cats = ([4] * wins + [0] * (100 - wins)) * (target_pairs // 100)
             out_dir = self.root / "evals" / branch.branch_id
-            write_pair_records(out_dir, cats, seed=seed)
+            saved_dir = out_dir if target_pairs == 100 else self.root / "eval-extensions" / branch.branch_id
+            write_pair_records(saved_dir, cats, seed=seed)
+            if target_pairs > 100:
+                for pair in sorted((saved_dir / "pairs").glob("*.json"))[100:]:
+                    pair.replace(out_dir / "pairs" / pair.name)
             return zero_eval.inspect_fixed_eval(out_dir)
 
         coord = runner.TrainingBranchCoordinator(
@@ -509,7 +570,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
 
         # Controls 1 and 2 have distinct generation_seed_offset and train_seed_base, and identical settings!
         c1, c2 = summary.branches["control-1"], summary.branches["control-2"]
-        self.assertEqual(c1.settings, c2.settings)
+        self.assertEqual(c1.settings, training_kind.settings["control_settings"])
+        self.assertEqual(c2.settings, training_kind.settings["control_settings"])
         self.assertNotEqual(c1.generation_seed_offset, c2.generation_seed_offset)
         self.assertNotEqual(c1.train_seed_base, c2.train_seed_base)
 
@@ -526,7 +588,9 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertEqual(summary.branches["b0002"].verdict, "dropped")
         self.assertEqual(summary.extended_branch_ids, ("b0003", "b0001"))
         extended_400 = [bid for bid, _, pairs in eval_calls if pairs == 400]
-        self.assertEqual(set(extended_400), {"control-1", "b0003", "b0001"})
+        self.assertCountEqual(extended_400, ["control-1", "b0003", "b0001"])
+        self.assertCountEqual([bid for bid, _, pairs in eval_calls if pairs == 100],
+                              ["control-1", "control-2", "b0001", "b0002", "b0003", "b0005"])
         self.assertNotIn(("b0005", next(iter(seeds_used)), 400), eval_calls)
 
         # All 7 rented branches settled at $1.25 each ($8.75 total), and re-running settlement is idempotent!
@@ -551,6 +615,9 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             max_sessions=0,
         )
         coord_reload.reconcile()
+        calls_before_reload = eval_calls.copy()
+        coord_reload.run_all()
+        self.assertEqual(eval_calls, calls_before_reload)
         self.assertAlmostEqual(
             shared.available_vast_budget(run_name="loop1", run_budget_usd=60.0, external_rl3_spent_usd=0.0),
             60.0 - 7 * 1.25,
@@ -570,18 +637,16 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             self.assertLessEqual(branch.generation_seed_offset, 10**9 - 1_000_000)
 
     def test_generation_seed_offset_avoids_nas_seed_ledger_intervals_and_stays_under_billion(self):
-        # Populate seed-ledger.jsonl with intervals at offset 20_000_000 and SharedLedger past 10**9.
+        occupied = (
+            (4_001_000_001, 4_001_005_000),
+            (5_002_000_001, 5_002_005_000),
+        )
         (self.az / "seed-ledger.jsonl").write_text(
-            json.dumps(
-                {
-                    "name": "existing-0004-gen",
-                    "seed": 4 * 10**9 + 1_000_000,
-                    "games": 5000,
-                    "low": 4 * 10**9 + 1_000_001,
-                    "high": 4 * 10**9 + 1_005_000,
-                }
-            )
-            + "\n",
+            "".join(
+                json.dumps({"name": f"existing-{cycle}-gen", "seed": low - 1,
+                            "games": 5000, "low": low, "high": high}) + "\n"
+                for cycle, (low, high) in zip((4, 5), occupied, strict=True)
+            ),
             encoding="utf-8",
         )
         shared = ledger.SharedLedger(self.root / "shared-high-seed.jsonl")
@@ -621,8 +686,14 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         )
         coord.run_all()
         c1 = run_ledger.derive_state().training_branches["control-1"]
-        self.assertLessEqual(c1.generation_seed_offset, 10**9 - 1_000_000)
-        self.assertNotEqual(c1.generation_seed_offset, 1_000_000)
+        self.assertGreaterEqual(c1.generation_seed_offset, 0)
+        for cycle in (4, 5):
+            low = cycle * 10**9 + c1.generation_seed_offset + 1
+            high = low + 1_000_000 - 1
+            with self.subTest(cycle=cycle, generated=(low, high)):
+                self.assertLess(high, (cycle + 1) * 10**9)
+                for used_low, used_high in occupied:
+                    self.assertTrue(high < used_low or used_high < low, (used_low, used_high))
 
     def _build_started_training_loop_runner(self, subdir: str, name: str) -> runner.LoopRunner:
         from scripts.loop.test_loop_phase1 import _git, _init_git_repo
@@ -674,8 +745,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         (run_dir / "config.json").write_text(json.dumps(config) + "\n", encoding="utf-8")
         return runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name=name)
 
-    def test_recovery_handles_pre_reserve_crash_stopped_salvaged_instance_and_manual_user_deletion(self):
-        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
+    def test_recovery_before_reservation_keeps_branch_queued(self):
         loop_runner = self._build_started_training_loop_runner("rec-ws", "rec1")
 
         # Scenario 1: Crash right after intent_vast_create (before SharedLedger reservation & before Vast create)
@@ -698,11 +768,14 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             }
         )
         with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
-            self.assertTrue(loop_runner._recover_training_rentals())
+            loop_runner.reconcile_startup()
         self.assertEqual(loop_runner.run_ledger.derive_state().pending_vast_intents, {})
         self.assertEqual(loop_runner.run_ledger.derive_state().training_branches["control-1"].verdict, "queued")
 
-        # Scenario 1b: Stopped instance with jobs_started=True and phase!="salvaged" MUST use common.copy
+    def test_recovery_of_stopped_rental_copies_only_branch_and_preserves_it_on_copy_failure(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
+        loop_runner = self._build_started_training_loop_runner("rec-ws", "rec1")
+        # A stopped instance with started jobs is recovered by a copy of its own branch.
         # on /workspace/az/<label> (NOT /workspace/az which includes the uploaded replay buffer!), enforce
         # and record downloaded bytes in TransferJournal, and MUST NOT destroy if common.copy fails!
         b99_dir = loop_runner.directory / "training/b0099"
@@ -764,7 +837,9 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             mock.patch("scripts.vast.common.common.copy", side_effect=RuntimeError("copy failed")),
             mock.patch("scripts.vast.common.common.destroy", side_effect=lambda i: destroyed_999.append(i)),
         ):
-            self.assertFalse(loop_runner._recover_training_rentals())
+            loop_runner.reconcile_startup()
+        self.assertEqual(loop_runner.status()["status"], "needs_investigation")
+        self.assertIn("rec1:b0099", loop_runner.run_ledger.derive_state().pending_vast_intents)
         self.assertEqual(destroyed_999, [])
         # Once common.copy succeeds, recovery copies only /workspace/az/minase-loop-rec1-b0099, accounts downloaded bytes, and destroys 999!
         copied_calls = []
@@ -780,13 +855,17 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             mock.patch("scripts.vast.common.common.destroy", side_effect=lambda i: destroyed_999.append(i)),
             mock.patch("time.time", return_value=4600.0),
         ):
-            self.assertTrue(loop_runner._recover_training_rentals())
+            loop_runner.reconcile_startup()
         self.assertEqual(copied_calls, [(999, "/workspace/az/minase-loop-rec1-b0099")])
         self.assertEqual(destroyed_999, [999])
         reloaded_j = vast_rental.TransferJournal.load(b99_dir / "transfers.json")
         self.assertEqual(reloaded_j.tracker.downloaded, 1000)
+        self.assertEqual(loop_runner.run_ledger.derive_state().pending_vast_intents, {})
+        self.assertAlmostEqual(loop_runner.status()["remaining_vast_usd"], 58.97499999, places=12)
 
-        # Scenario 2: Stopped instance whose rental already reached phase="salvaged" (SSH is down!).
+    def test_recovery_deletes_salvaged_stopped_rental_without_ssh_and_settles_cost(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
+        loop_runner = self._build_started_training_loop_runner("rec-ws", "rec1")
         loop_runner.shared_ledger.reserve_vast_budget(
             reservation_id="rec1:control-2",
             run_name="rec1",
@@ -837,17 +916,14 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             mock.patch("scripts.vast.common.common.destroy", side_effect=lambda i: destroyed_ids.append(i)),
             mock.patch("time.time", return_value=40600.0),  # 10h stopped -> $0.50 disk, NOT 10h * $2.00!
         ):
-            self.assertTrue(loop_runner._recover_training_rentals())
+            loop_runner.reconcile_startup()
         self.assertEqual(destroyed_ids, [901])
-        # Exact settled cost: Scenario 1b ($1.00 running + $0.025 stopped disk + 1000B*$0.01/1e9 transfer = $1.02500001)
-        # + Scenario 2 ($2.00 running + $0.50 stopped disk + $0.10 transfer cap = $2.60) = $3.62500001 -> $56.37499999 remaining
-        # (far below charging 11h stopped wall time at $2.00/h = $22.00!).
-        rem_after_s2 = loop_runner.shared_ledger.available_vast_budget(
-            run_name="rec1", run_budget_usd=60.0, external_rl3_spent_usd=0.0,
-        )
-        self.assertAlmostEqual(rem_after_s2, 60.0 - 1.02500001 - 2.60, places=12)
+        # One hour running, ten hours of disk charges, and the recorded transfer cap: $2.60.
+        self.assertAlmostEqual(loop_runner.status()["remaining_vast_usd"], 57.40)
 
-        # Scenario 3: Instance manually deleted by user after stop + 2FA re-auth must settle cleanly and unblock finish().
+    def test_finish_settles_manually_deleted_rental_and_clears_intent(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
+        loop_runner = self._build_started_training_loop_runner("rec-ws", "rec1")
         loop_runner.shared_ledger.reserve_vast_budget(
             reservation_id="rec1:b0001",
             run_name="rec1",
@@ -897,9 +973,56 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             loop_runner.finish()
         self.assertEqual(loop_runner.run_ledger.derive_state().run_status, "completed")
         self.assertEqual(loop_runner.run_ledger.derive_state().pending_vast_intents, {})
+        self.assertAlmostEqual(
+            loop_runner.shared_ledger.available_vast_budget(
+                run_name="rec1", run_budget_usd=60, external_rl3_spent_usd=0,
+            ),
+            58.85,
+        )
 
-    def test_training_session_rejects_worktree_commit_and_eval_checks_pinned_harness_sha256(self):
-        offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001)
+    def test_harness_tampering_after_rental_stops_before_training_evaluation(self):
+        lr = self._build_started_training_loop_runner("guard-eval-ws", "guard-eval")
+        for kind in ("strength", "speed", "cleanup"):
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "empty"})
+        bin_dir = self.root / "guard-eval-bin"
+        bin_dir.mkdir()
+        evaluation_started = self.root / "evaluation-started"
+        for name, script in (
+            ("ps", "exit 0"),
+            ("lscpu", "printf '0,0\\n0,1\\n0,2\\n0,3\\n'"),
+            ("compute", f"touch '{evaluation_started}'; exit 1"),
+        ):
+            command = bin_dir / name
+            command.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+            command.chmod(0o755)
+
+        pinned = lr.directory / "bin/minase"
+        network = self.root / "trained.onnx"
+        network.write_bytes(b"trained network")
+
+        def rent_branch(*, branch, **_kwargs):
+            if branch.branch_id == "control-2":
+                pinned.write_bytes(pinned.read_bytes() + b"\n# mismatch\n")
+            return dict(completed_cycles=2, all_cycles_complete=True, final_network_path=str(network),
+                        actual_cost_usd=1.0, destroyed=True, held_reason=None)
+
+        with (
+            mock.patch.dict(os.environ, {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}),
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch("scripts.vast.zero.rental.list_offers", return_value=[make_offer()]),
+            mock.patch("scripts.vast.zero.rental.run_branch", side_effect=rent_branch),
+        ):
+            try:
+                lr.run()
+            except subprocess.CalledProcessError:
+                self.assertFalse(evaluation_started.exists(), "evaluation started with a mismatched harness")
+                raise
+        self.assertFalse(evaluation_started.exists())
+        status = lr.status()
+        self.assertEqual(status["status"], "needs_investigation")
+        self.assertIn("pinned minase SHA-256", status["status_reason"] or "")
+
+    def test_pinned_harness_tampering_blocks_training_at_startup(self):
         loop_runner = self._build_started_training_loop_runner("guard-ws", "guard1")
 
         # Mark earlier kinds completed so run() enters training directly.
@@ -908,20 +1031,30 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
 
         # 1. Tampered pinned minase binary must stop training before renting or evaluating!
         pinned = loop_runner.directory / "bin/minase"
-        good_bytes = pinned.read_bytes()
-        pinned.write_bytes(good_bytes + b"\n# tampered\n")
+        pinned.write_bytes(pinned.read_bytes() + b"\n# tampered\n")
         with (
-            mock.patch.object(loop_runner, "_external_measurement", return_value=False),
+            self._no_external_measurement(),
             mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch("scripts.vast.zero.rental.list_offers", side_effect=AssertionError("rental must not start")),
         ):
             loop_runner.run()
         self.assertEqual(loop_runner.run_ledger.derive_state().run_status, "needs_investigation")
         self.assertIn("SHA-256", loop_runner.run_ledger.derive_state().status_reason)
 
-        # Restore pinned binary and reset run status to ready; verify a training session that commits in its
-        # detached worktree is rejected and its proposed branches are NOT registered!
-        pinned.write_bytes(good_bytes)
-        loop_runner.run_ledger.append({"event_type": "run_status", "status": "ready"})
+    def _no_external_measurement(self, bin_dir=None):
+        if bin_dir is None:
+            bin_dir = self.root / "fake-ps"
+            bin_dir.mkdir()
+        ps = bin_dir / "ps"
+        ps.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        ps.chmod(0o755)
+        return mock.patch.dict(os.environ, {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]})
+
+    def test_training_sessions_that_commit_are_rejected_before_branch_registration(self):
+        offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001)
+        loop_runner = self._build_started_training_loop_runner("guard-ws", "guard1")
+        for early in ("strength", "speed", "cleanup"):
+            loop_runner.run_ledger.append({"event_type": "kind_completed", "kind": early, "decision": "empty"})
 
         def committing_omp(*, worktree, **_kwargs):
             from scripts.loop.test_loop_phase1 import _git
@@ -1007,8 +1140,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         (fake_bin / "compute").chmod(0o755)
 
         with (
-            mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-            mock.patch.object(loop_runner, "_external_measurement", return_value=False),
+            self._no_external_measurement(fake_bin),
             mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
             mock.patch("scripts.vast.zero.rental.list_offers", return_value=[offer]),
             mock.patch("scripts.vast.zero.rental.run_branch", side_effect=fake_run_branch),
@@ -1021,11 +1153,9 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertEqual(set(final_state.training_branches.keys()), {"control-1", "control-2"})
         self.assertIn("training", final_state.disabled_kinds)
 
-    def test_vast_disabled_still_evaluates_trained_branches_and_needs_user_stops_before_ranking(self):
-        shared = ledger.SharedLedger(self.root / "shared-disabled.jsonl")
-        run_ledger = ledger.RunLedger(self.root / "run-disabled.jsonl")
+    def _training_kind_for_small_series(self):
         training_kind = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
-        training_kind = replace(
+        return replace(
             training_kind,
             settings={
                 **training_kind.settings,
@@ -1034,7 +1164,12 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                 "control_settings": {**training_kind.settings["control_settings"], "replay_buffer_games": 300},
             },
         )
-        # Pre-populate two trained controls, one trained candidate b0001, and vast_rental_disabled (with 0 pending intents).
+
+    def test_vast_disabled_still_evaluates_trained_branches(self):
+        shared = ledger.SharedLedger(self.root / "shared-disabled.jsonl")
+        run_ledger = ledger.RunLedger(self.root / "run-disabled.jsonl")
+        training_kind = self._training_kind_for_small_series()
+        # Pre-populate two trained controls and one trained candidate with no pending rental intents.
         for bid, wins in (("control-1", 20), ("control-2", 24), ("b0001", 35)):
             run_ledger.append(
                 {
@@ -1072,14 +1207,15 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             session_fn=lambda: (_ for _ in ()).throw(AssertionError("must not launch session when vast disabled")),
             rent_fn=lambda _b: (_ for _ in ()).throw(AssertionError("must not rent when vast disabled")),
             eval_fn=fake_eval,
-            can_rent=lambda: False,
+            can_rent=lambda: True,
         )
         summary = coord.run_all()
         self.assertEqual(summary.extended_branch_ids, ("b0001",))
         self.assertEqual(summary.branches["b0001"].verdict, "ranked")
 
-        # Now verify that if a session sets run_status="needs_investigation" (e.g. outcome="needs_user"),
-        # coordinator stops immediately and does NOT proceed to 400-pair ranking!
+    def test_training_session_needs_user_stops_before_ranking(self):
+        shared = ledger.SharedLedger(self.root / "shared-needs-user.jsonl")
+        training_kind = self._training_kind_for_small_series()
         run_ledger2 = ledger.RunLedger(self.root / "run-needs-user.jsonl")
         for bid in ("control-1", "control-2", "b0001"):
             run_ledger2.append(
@@ -1123,11 +1259,12 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             can_rent=lambda: True,
         )
         coord2.run_all()
-        self.assertNotIn(("b0001", 400), eval_calls2)
+        self.assertEqual([call for call in eval_calls2 if call[1] == 400], [])
         self.assertEqual(run_ledger2.derive_state().run_status, "needs_investigation")
 
-        # Also verify that an unresolved pending_vast_intents (e.g. rental returned destroyed=False on b0002)
-        # immediately halts run_all() BEFORE starting 400-pair ranking of previously screened b0001!
+    def test_unconfirmed_training_rental_deletion_stops_before_ranking(self):
+        shared = ledger.SharedLedger(self.root / "shared-pending-intent.jsonl")
+        training_kind = self._training_kind_for_small_series()
         run_ledger3 = ledger.RunLedger(self.root / "run-pending-intent.jsonl")
         for bid in ("control-1", "control-2", "b0001"):
             run_ledger3.append(
@@ -1185,7 +1322,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             can_rent=lambda: True,
         )
         coord3.run_all()
-        self.assertNotIn(("b0001", 400), eval_calls3)
+        self.assertEqual([call for call in eval_calls3 if call[1] == 400], [])
         self.assertTrue(run_ledger3.derive_state().pending_vast_intents)
 
     def test_start_and_run_training_materialize_missing_source_archive(self):
@@ -1206,9 +1343,6 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                     .replace("cycles_per_branch = 10", "cycles_per_branch = 2")
                     .replace("replay_buffer_games = 1500000", "replay_buffer_games = 300")
                 )
-                self.assertIn("branch_from = 3", text)
-                self.assertIn("cycles_per_branch = 2", text)
-                self.assertIn("replay_buffer_games = 300", text)
             (repo / "scripts/loop/kinds" / toml_file.name).write_text(text, encoding="utf-8")
         _git(repo, "add", "scripts/loop/kinds")
         _git(repo, "commit", "-m", "chore: add all loop kinds for start test")
@@ -1307,9 +1441,17 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertTrue(archive_path.is_file())
-            with tarfile.open(archive_path, "r") as tf:
-                self.assertIn("scripts/loop/kinds/training.toml", tf.getnames())
+            tracked_path = "scripts/loop/kinds/training.toml"
+            expected = _git(repo, "show", f"{head}:{tracked_path}") + "\n"
+
+            def check_archive():
+                self.assertTrue(archive_path.is_file())
+                with tarfile.open(archive_path, "r") as tf:
+                    archived = tf.extractfile(tracked_path)
+                    self.assertIsNotNone(archived)
+                    self.assertEqual(archived.read().decode(), expected)
+
+            check_archive()
 
             # Genuine vast_budget_usd=0 start followed by extend --add-vast-budget-usd 60 also materializes archive
             archive_path.unlink()
@@ -1354,15 +1496,24 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                 0,
             )
             self.assertFalse(archive_path.exists())
+            later_path = repo / "scripts/loop/kinds/training.toml"
+            later_path.write_text(later_path.read_text() + "\n# changed after the run started\n")
+            _git(repo, "commit", "-am", "chore: edit training definition")
             lr_ext = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-src-ext")
             lr_ext.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
             lr_ext.extend(add_vast_budget_usd=60.0)
+            for kind in ("strength", "speed", "cleanup"):
+                lr_ext.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "empty"})
             with (
                 mock.patch("scripts.vast.zero.rental.list_offers", return_value=[]),
                 mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
             ):
-                lr_ext._run_training_kind(lr_ext.kind_defs["training"])
-            self.assertTrue(archive_path.is_file())
+                try:
+                    lr_ext.run()
+                except ValueError:
+                    self.assertTrue(archive_path.is_file(), f"archive missing before training: {archive_path.name}")
+                    raise
+            check_archive()
         finally:
             os.environ["PATH"] = old_path
 

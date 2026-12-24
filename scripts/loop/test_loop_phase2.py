@@ -7,14 +7,20 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from dataclasses import replace
 import hashlib
 import json
 import os
 from pathlib import Path
+import select
+import signal
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -94,17 +100,21 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
             set(schema["properties"]["outcome"]["enum"]),
             {"submit", "exhausted", "needs_user"},
         )
-        for field in (
-            "outcome",
-            "parent_proposal_id",
-            "perspective",
-            "claim",
-            "diagnosis",
-            "reason",
-            "out_of_scope_ideas",
-        ):
-            self.assertIn(field, schema["properties"])
-            self.assertIn(field, schema["required"])
+        fields = {"outcome", "parent_proposal_id", "perspective", "claim", "diagnosis", "reason", "out_of_scope_ideas"}
+        self.assertEqual(set(schema["properties"]), fields)
+        self.assertEqual(set(schema["required"]), fields)
+        properties = schema["properties"]
+        for key in ("parent_proposal_id", "perspective", "claim", "reason", "out_of_scope_ideas"):
+            with self.subTest(key=key):
+                self.assertCountEqual(properties[key]["type"], ["string", "null"])
+        self.assertCountEqual(properties["perspective"]["enum"], ["1", "2", "3", "4", "5", "該当なし", None])
+        diagnosis = properties["diagnosis"]
+        self.assertEqual(set(diagnosis["type"]), {"object", "null"})
+        self.assertIs(diagnosis["additionalProperties"], False)
+        diagnosis_fields = {"condition", "observed", "reason"}
+        self.assertEqual(set(diagnosis["required"]), diagnosis_fields)
+        self.assertEqual({key: value.get("type") for key, value in diagnosis["properties"].items()},
+                         dict.fromkeys(diagnosis_fields, "string"))
 
     def test_parse_session_output_validates_all_three_outcomes_and_rejects_malformed(self):
         valid_submit = json.dumps(
@@ -198,6 +208,9 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
             status="rejected",
             reason="reject",
         )
+        state.proposals["p0002"] = replace(
+            state.proposals["p0001"], proposal_id="p0002", kind="speed", claim="unrelated speed idea",
+        )
         summary = session.summarize_ledger_for_prompt(state, kind_name="strength")
         self.assertIn("p0001", summary)
         self.assertIn("previous rejected idea", summary)
@@ -208,22 +221,28 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
             ledger_summary=summary,
             perspectives_text=perspectives_text,
         )
-        for expected in (
-            "strength",
-            "crates/minase/src/search/alphabeta/",
-            "crates/minase/src/search/alphabeta/time.rs",
-            "crates/minase/src/search/params.rs",
-            "feat",
-            "fix",
-            "p0001",
-            EXPECTED_PERSPECTIVES[0],
-            EXPECTED_PERSPECTIVES[4],
-            "submit",
-            "exhausted",
-            "needs_user",
-            "該当なし",
-        ):
-            self.assertIn(expected, prompt)
+        parts = [part.partition("\n") for part in prompt.split("## ") if part]
+        self.assertEqual(
+            [heading for heading, _, _ in parts],
+            ["改善の種別", "変更してよいパス", "台帳の要約", "観点一覧", "終わり方"],
+        )
+        sections = {heading: body.strip() for heading, _, body in parts}
+        self.assertIn("strength", sections["改善の種別"])
+        self.assertIn("feat", sections["改善の種別"])
+        self.assertIn("fix", sections["改善の種別"])
+        rules = dict(line.split(": ", 1) for line in sections["変更してよいパス"].splitlines())
+        self.assertEqual(set(rules["allowed_paths"].split(", ")), {
+            "crates/minase/src/search/alphabeta/", "crates/minase/src/search/params.rs",
+        })
+        self.assertEqual(rules["excluded_paths"], "crates/minase/src/search/alphabeta/time.rs")
+        self.assertIn("crates/minase/src/search/params.rs", rules["forbid_time_params_in"])
+        self.assertEqual(sections["台帳の要約"], summary)
+        self.assertNotIn("p0002", sections["台帳の要約"])
+        self.assertNotIn("unrelated speed idea", sections["台帳の要約"])
+        self.assertEqual(sections["観点一覧"].splitlines(), EXPECTED_PERSPECTIVES)
+        for expected in ("submit", "exhausted", "needs_user", "該当なし"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, sections["終わり方"])
 
 
 class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
@@ -361,9 +380,15 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
             "    lp.write_text(lp.read_text() + 'CORRUPTED_NON_JSON_PARTIAL_LINE')\n"
             "step = data['omp_queue'].pop(0)\n"
             "st_path.write_text(json.dumps(data))\n"
-            "if step.get('sleep_seconds'):\n"
-            "    import time\n"
-            "    time.sleep(step['sleep_seconds'])\n"
+            "if step.get('signal_session_when_ready'):\n"
+            "    import signal\n"
+            "    os.kill(int(os.environ['MINASE_TEST_SESSION_PID']), signal.SIGTERM)\n"
+            "    signal.pause()\n"
+            "if step.get('wait_for_session_stop'):\n"
+            "    import signal\n"
+            "    (session_dir / 'ready').touch()\n"
+            "    signal.alarm(2)\n"
+            "    signal.pause()\n"
             "if session_dir is not None and 'cost_usd' in step:\n"
             "    session_dir.mkdir(parents=True, exist_ok=True)\n"
             "    row = {'type': 'message', 'message': {'role': 'assistant', 'usage': {'cost': {'total': step['cost_usd']}}}}\n"
@@ -517,91 +542,43 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
         }
         return repo, base, root / "data-loop", meta
 
-    def test_start_requires_perspectives_md_and_session_reads_copied_perspectives(self):
+    @staticmethod
+    def _start_args(repo, data_loop, meta, name):
+        return [
+            "start", "--name", name, "--deadline", "2099-01-01T00:00:00+00:00",
+            "--workstation-budget-hours", "10", "--bench-cpu", "2", "--vast-budget-usd", "0",
+            "--external-rl3-spent-usd", "0", "--session-budget-usd", "5",
+            "--eval-file", meta["eval_file"], "--hachu-bin", meta["hachu_bin"], "--repo-root", str(repo),
+            "--data-loop-dir", str(data_loop), "--clock-python", meta["clock_python"],
+            "--sysfs-cpus-path", meta["sysfs_cpus"],
+        ]
+
+    def test_start_rejects_missing_perspectives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, _, data_loop, meta = self._setup_env(Path(tmp))
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
+                (repo / "scripts/loop/perspectives.md").unlink()
+                self.assertNotEqual(loop.main(self._start_args(repo, data_loop, meta, "r-no-persp")), 0)
+                self.assertFalse((data_loop / "r-no-persp").exists())
+            finally:
+                os.environ["PATH"] = old_path
+
+    @contextmanager
+    def _started_run_with_two_session_responses(self, *, replace_perspectives=False, spawn_sleeper=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo, _, data_loop, meta = self._setup_env(root)
             old_path = os.environ["PATH"]
             os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
             try:
-                # Removing perspectives.md causes `start` to fail fast
-                persp = repo / "scripts/loop/perspectives.md"
-                saved_text = persp.read_text()
-                persp.unlink()
-                code_missing = loop.main(
-                    [
-                        "start",
-                        "--name",
-                        "r-no-persp",
-                        "--deadline",
-                        "2099-01-01T00:00:00+00:00",
-                        "--workstation-budget-hours",
-                        "10",
-                        "--bench-cpu",
-                        "2",
-                        "--vast-budget-usd",
-                        "0",
-                        "--external-rl3-spent-usd",
-                        "0",
-                        "--session-budget-usd",
-                        "5",
-                        "--eval-file",
-                        meta["eval_file"],
-                        "--hachu-bin",
-                        meta["hachu_bin"],
-                        "--repo-root",
-                        str(repo),
-                        "--data-loop-dir",
-                        str(data_loop),
-                        "--clock-python",
-                        meta["clock_python"],
-                        "--sysfs-cpus-path",
-                        meta["sysfs_cpus"],
-                    ]
-                )
-                self.assertNotEqual(code_missing, 0)
-
-                # Restore perspectives.md -> start succeeds, and modifying repo perspectives.md afterwards
-                # does NOT affect the copied perspectives passed to omp!
-                persp.write_text(saved_text)
-                self.assertEqual(
-                    loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-copy-persp",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    ),
-                    0,
-                )
-                persp.write_text("1. 書き換えられた観点（読まれてはならない）\n")
+                self.assertEqual(loop.main(self._start_args(repo, data_loop, meta, "r-copy-persp")), 0)
+                if replace_perspectives:
+                    (repo / "scripts/loop/perspectives.md").write_text("1. 書き換えられた観点（読まれてはならない）\n")
                 st_path = Path(meta["state_file"])
                 data = json.loads(st_path.read_text())
-                data["spawn_detached_sleeper"] = True
+                data["spawn_detached_sleeper"] = spawn_sleeper
                 data["omp_queue"] = [
                     {
                         "code": 0,
@@ -647,44 +624,72 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-copy-persp")
                 lr.run()
 
-                after = json.loads(st_path.read_text())
-                # Verify EVERY detached sleeper spawned inside compute scopes was killed (not zombie/alive)
-                self.assertEqual(len(after["detached_sleeper_pids"]), 2)
-                for sleeper_pid in after["detached_sleeper_pids"]:
-                    if Path(f"/proc/{sleeper_pid}/stat").exists():
-                        self.assertIn(") Z ", Path(f"/proc/{sleeper_pid}/stat").read_text())
-                self.assertTrue(len(after["stopped_units"]) >= 2)
-
-                # Verify pinned proposal git ref exists and temporary session-* worktrees were cleaned up
-                self.assertTrue(
-                    _git(repo, "rev-parse", "--verify", "refs/loop/r-copy-persp/proposals/p0001")
-                )
-                self.assertEqual(list((data_loop / "r-copy-persp").glob("session-*")), [])
-
-                # Verify prompt passed to omp read the copied perspectives, NOT the edited repo file
-                omp_calls = [c for c in after["calls"] if c[0] == "omp"]
-                self.assertEqual(len(omp_calls), 2)
-                self.assertNotIn("書き換えられた観点", " ".join(omp_calls[0]))
-                self.assertIn(EXPECTED_PERSPECTIVES[0], " ".join(omp_calls[0]))
-
-                # Proposal p0001 was adopted onto loop/r-copy-persp, out_of_scope_ideas recorded, and exhausted completed run
-                derived = lr.run_ledger.derive_state()
-                self.assertEqual(derived.proposals["p0001"].status, "adopted")
-                self.assertIn("strength", derived.exhausted_kinds)
-                self.assertEqual(derived.run_status, "completed")
-                self.assertAlmostEqual(derived.session_cost_usd, 0.6)
-                self.assertTrue(any("future memory idea" in str(item) for item in derived.out_of_scope_ideas))
+                yield lr, repo, json.loads(st_path.read_text())
             finally:
                 os.environ["PATH"] = old_path
 
-    def test_invalid_schema_session_two_consecutive_failures_needs_user_and_ledger_tamper(self):
+    def test_session_reads_copied_perspectives_after_source_changes(self):
+        with self._started_run_with_two_session_responses(replace_perspectives=True) as (_, _, after):
+            omp_calls = [c for c in after["calls"] if c[0] == "omp"]
+            self.assertEqual(len(omp_calls), 2)
+            self.assertNotIn("書き換えられた観点", " ".join(omp_calls[0]))
+            for perspective in EXPECTED_PERSPECTIVES:
+                with self.subTest(perspective=perspective):
+                    self.assertIn(perspective, " ".join(omp_calls[0]))
+
+    def test_session_scope_stops_detached_children(self):
+        with self._started_run_with_two_session_responses(spawn_sleeper=True) as (_, _, after):
+            pids = after["detached_sleeper_pids"]
+            self.assertEqual(len(pids), 2)
+            for pid in pids:
+                with self.subTest(pid=pid):
+                    try:
+                        descriptor = os.pidfd_open(pid)
+                    except ProcessLookupError:
+                        continue  # Already reaped.
+                    try:
+                        poller = select.poll()
+                        poller.register(descriptor, select.POLLIN)
+                        exited = poller.poll(1000)
+                        if not exited:
+                            try:
+                                signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                        self.assertTrue(exited, f"session child {pid} did not exit")
+                    finally:
+                        os.close(descriptor)
+            self.assertGreaterEqual(len(after["stopped_units"]), 2)
+
+    def test_session_persists_submitted_proposal_ref_and_cleans_worktree(self):
+        with self._started_run_with_two_session_responses() as (lr, repo, _):
+            derived = lr.run_ledger.derive_state()
+            proposal = derived.proposals["p0001"]
+            self.assertEqual(
+                _git(repo, "for-each-ref", "--format=%(objectname)", "refs/loop/r-copy-persp/proposals/p0001"),
+                proposal.proposal_commit,
+            )
+            self.assertNotEqual(proposal.proposal_commit, proposal.baseline_commit)
+            self.assertEqual(list(lr.directory.glob("session-*")), [])
+            self.assertEqual(proposal.status, "adopted")
+            self.assertIn("strength", derived.exhausted_kinds)
+            self.assertEqual(derived.run_status, "completed")
+            self.assertAlmostEqual(derived.session_cost_usd, 0.6)
+            self.assertIn("future memory idea", [row["out_of_scope_ideas"] for row in derived.out_of_scope_ideas])
+
+    @contextmanager
+    def _session_test_env(self, root):
+        repo, _, data_loop, meta = self._setup_env(root)
+        old_path = os.environ["PATH"]
+        os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+        try:
+            yield repo, data_loop, meta, Path(meta["state_file"])
+        finally:
+            os.environ["PATH"] = old_path
+
+    def test_invalid_output_and_missing_commit_disable_kind_without_measurement(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            repo, _, data_loop, meta = self._setup_env(root)
-            old_path = os.environ["PATH"]
-            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
-            try:
-                # 1. Invalid schema + timeout/no-commit = 2 consecutive failures -> disables kind without starting match
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, st_path):
                 self.assertEqual(
                     loop.main(
                         [
@@ -719,7 +724,6 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                     ),
                     0,
                 )
-                st_path = Path(meta["state_file"])
                 data = json.loads(st_path.read_text())
                 data["omp_queue"] = [
                     # Exit 0 with malformed non-schema stdout ("検証": 型に合わない終わり方をしたセッション)
@@ -750,8 +754,17 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 self.assertIn("strength", st_fail.disabled_kinds)
                 self.assertEqual(st_fail.proposals, {})
                 self.assertEqual(st_fail.run_status, "completed")
+                failures = [event for event in lr_fail.run_ledger.read_events()
+                            if event["event_type"] == "session_finished" and event["outcome"] == "failed"]
+                self.assertEqual(len(failures), 2)
+                self.assertTrue(failures[0].get("reason"), failures[0])
+                self.assertIn("commit", failures[1].get("reason") or "")
+                self.assertEqual(st_fail.pending_match_intents, {})
+                self.assertEqual(list((lr_fail.directory / "matches").glob("*")), [])
 
-                # 2. `needs_user` outcome transitions run to `needs_investigation`
+    def test_needs_user_session_transitions_run_to_needs_investigation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, st_path):
                 self.assertEqual(
                     loop.main(
                         [
@@ -810,7 +823,9 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 lr_nu.run()
                 self.assertEqual(lr_nu.run_ledger.derive_state().run_status, "needs_investigation")
 
-                # 3. Session tampering with ledger.jsonl is caught and transitions to `needs_investigation`
+    def test_session_tampering_with_ledger_preserves_evidence_and_stops_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, st_path):
                 self.assertEqual(
                     loop.main(
                         [
@@ -876,9 +891,9 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 self.assertTrue((data_loop / "r-tamper" / "ledger.jsonl.tampered").is_file())
                 self.assertEqual(lr_tamper.status()["status"], "needs_investigation")
 
-                # 4. `--max-cost` clamped to remaining session budget, `extend --add-session-budget-usd`,
-                #    session time NOT deducted from measurement workstation_budget_hours,
-                #    and unfinished `intent_session_start` crash reconciliation (charges incurred cost & stops scope)
+    def test_session_recovery_charges_incurred_cost_and_caps_next_session_without_spending_measurement_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, st_path):
                 self.assertEqual(
                     loop.main(
                         [
@@ -965,7 +980,9 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 # Session time does NOT consume measurement workstation_budget_hours!
                 self.assertAlmostEqual(lr_sb.status()["remaining_workstation_hours"], 10.0)
 
-                # 4b. Unverified session cost (exit 0 without cost record, or truncated JSONL line) triggers needs_investigation
+    def test_unverified_session_cost_stops_run_and_finish_reconciles_pending_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, st_path):
                 self.assertEqual(
                     loop.main(
                         [
@@ -1047,7 +1064,9 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 self.assertAlmostEqual(lr_nc.run_ledger.derive_state().session_cost_usd, 0.12)
                 self.assertIn("minase-loop-crashedfin.scope", json.loads(st_path.read_text())["stopped_units"])
 
-                # Stop via STOP on a fresh run to verify `extend --add-session-budget-usd`
+    def test_extend_adds_session_budget_to_interrupted_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, _):
                 self.assertEqual(
                     loop.main(
                         [
@@ -1103,8 +1122,11 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 lr_sext = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-sext")
                 self.assertAlmostEqual(lr_sext.status()["remaining_session_usd"], 3.5)
 
-                # 5. Session moving loop/<name> branch ref directly is caught as needs_investigation
-                (data_loop / "r-sext" / "STOP").unlink()
+    def test_session_moving_loop_branch_stops_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._session_test_env(Path(tmp)) as (repo, data_loop, meta, st_path):
+                self.assertEqual(loop.main(self._start_args(repo, data_loop, meta, "r-sext")), 0)
+                lr_sext = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-sext")
                 data = json.loads(st_path.read_text())
                 data["omp_queue"] = [
                     {
@@ -1130,47 +1152,59 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 ]
                 st_path.write_text(json.dumps(data))
                 lr_sext.run()
-                self.assertEqual(lr_sext.run_ledger.derive_state().run_status, "needs_investigation")
-                # Restore loop/r-sext back and verify direct run_omp_session hard_timeout & SIGTERM paths!
+                status = lr_sext.status()
+                self.assertEqual(status["status"], "needs_investigation")
+                self.assertIn("loop branch changed", status["status_reason"] or "")
+
+    def test_omp_hard_timeout_stops_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self._session_test_env(root) as (repo, _, _, st_path):
                 data = json.loads(st_path.read_text())
-                data["omp_queue"] = [{"sleep_seconds": 10, "code": 0, "stdout": "{}"}]
+                data["omp_queue"] = [{"wait_for_session_stop": True}]
                 st_path.write_text(json.dumps(data))
-                to_res = session.run_omp_session(
-                    worktree=repo,
-                    session_dir=root / "timeout-sdir",
-                    prompt="test timeout",
-                    max_time=1,
-                    max_cost=0.5,
-                    scope="minase-loop-timeouttest.scope",
-                    hard_timeout=0.3,
-                )
+                session_dir = root / "timeout-sdir"
+                ready = session_dir / "ready"
+                with mock.patch.object(session, "time", SimpleNamespace(
+                    monotonic=lambda: 2.0 if ready.is_file() else 0.0,
+                )):
+                    to_res = session.run_omp_session(
+                        worktree=repo,
+                        session_dir=session_dir,
+                        prompt="test timeout",
+                        max_time=1,
+                        max_cost=0.5,
+                        scope="minase-loop-timeouttest.scope",
+                        hard_timeout=1.0,
+                    )
+                self.assertTrue(ready.is_file(), "session must start before reaching the timeout")
                 self.assertIsInstance(to_res.failure, TimeoutError)
                 self.assertIn("minase-loop-timeouttest.scope", json.loads(st_path.read_text())["stopped_units"])
 
-                import signal
-                import threading
-
+    def test_omp_sigterm_stops_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self._session_test_env(root) as (repo, _, _, st_path):
                 data = json.loads(st_path.read_text())
-                data["omp_queue"] = [{"sleep_seconds": 10, "code": 0, "stdout": "{}"}]
+                data["omp_queue"] = [{"signal_session_when_ready": True}]
                 st_path.write_text(json.dumps(data))
-                timer = threading.Timer(0.25, lambda: os.kill(os.getpid(), signal.SIGTERM))
-                timer.start()
-                try:
-                    sig_res = session.run_omp_session(
-                        worktree=repo,
-                        session_dir=root / "sigterm-sdir",
-                        prompt="test sigterm",
-                        max_time=10,
-                        max_cost=0.5,
-                        scope="minase-loop-sigtermtest.scope",
-                        hard_timeout=10.0,
-                    )
-                finally:
-                    timer.cancel()
-                self.assertIsInstance(sig_res.failure, session.SessionInterrupted)
+                script = (
+                    "import os, sys\n"
+                    "from pathlib import Path\n"
+                    "from scripts.loop.session import run_omp_session\n"
+                    "os.environ['MINASE_TEST_SESSION_PID'] = str(os.getpid())\n"
+                    "result = run_omp_session(worktree=Path(sys.argv[1]), session_dir=Path(sys.argv[2]),\n"
+                    "    prompt='test sigterm', max_time=10, max_cost=0.5, scope='minase-loop-sigtermtest.scope',\n"
+                    "    hard_timeout=3.0)\n"
+                    "print(type(result.failure).__name__)\n"
+                )
+                result = subprocess.run(
+                    [sys.executable, "-c", script, str(repo), str(root / "sigterm-sdir")],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "SessionInterrupted")
                 self.assertIn("minase-loop-sigtermtest.scope", json.loads(st_path.read_text())["stopped_units"])
-            finally:
-                os.environ["PATH"] = old_path
 
 
 if __name__ == "__main__":

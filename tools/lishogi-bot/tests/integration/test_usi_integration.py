@@ -59,6 +59,22 @@ class TestUsiIntegration(unittest.TestCase):
 
         q: queue.Queue[UsiEvent] = queue.Queue()
         proc = UsiProcess(str(minase_bin), q.put)
+
+        def receive_move(search_id: int, *, played: tuple[str, ...] | None = None) -> None:
+            _, response = wait_for_line(q, lambda line: line.split()[:1] == ["bestmove"])
+            self.assertEqual(response.search_id, search_id)
+            words = response.line.split()
+            self.assertIn(len(words), (2, 4), response.line)
+            self.assertEqual(words[2:3], ["ponder"] if len(words) == 4 else [])
+            move = words[1]
+            moves = () if played is None and words == ["bestmove", "resign"] else tuple(words[1::2])
+            self.assertEqual(parse_moves(" ".join(moves)), moves)
+            if played is not None:
+                # The synchronous ready response follows the position validation.
+                proc.send_line("position startpos moves " + " ".join((*played, move)))
+                proc.send_line("isready")
+                wait_for_line(q, lambda line: line == "readyok")
+
         try:
             proc.send_line("usi")
             wait_for_line(q, lambda line: line == "usiok")
@@ -87,36 +103,26 @@ class TestUsiIntegration(unittest.TestCase):
             # 1. Normal search returns a syntactically valid and engine-accepted legal chu-shogi bestmove:
             proc.send_line("position startpos")
             proc.send_line("go movetime 40", search_id=1)
-            _, bm1 = wait_for_line(q, lambda line: line.startswith("bestmove "))
-            self.assertEqual(bm1.search_id, 1)
-            first_move = bm1.line.split()[1]
-            self.assertEqual(parse_moves(first_move), (first_move,))
-            # Verify real minase accepts first_move as a legal move on startpos without info string error:
-            proc.send_line(f"position startpos moves {first_move}")
-            proc.send_line("isready")
-            wait_for_line(q, lambda line: line == "readyok")
+            receive_move(1, played=())
 
             # 2. Ponder search + ponderhit returns a legal bestmove:
             # 8i8h and 5d5e are standard legal opening pawn moves in chu shogi.
-            proc.send_line("position startpos moves 8i8h 5d5e")
+            ponder_position = ("8i8h", "5d5e")
+            proc.send_line("position startpos moves " + " ".join(ponder_position))
             proc.send_line("go ponder btime 5000 wtime 5000 byoyomi 150", search_id=2)
             proc.send_line("ponderhit", search_id=2)
-            _, bm2 = wait_for_line(q, lambda line: line.startswith("bestmove "))
-            self.assertEqual(bm2.search_id, 2)
-            second_move = bm2.line.split()[1]
-            self.assertEqual(parse_moves(second_move), (second_move,))
+            receive_move(2, played=ponder_position)
 
             # 3. Ponder miss: go ponder -> stop -> discard bestmove -> next normal search succeeds:
             proc.send_line("position startpos moves 8i8h 5d5e 7j6h 2c2b")
             proc.send_line("go ponder btime 5000 wtime 5000 byoyomi 150", search_id=3)
             proc.send_line("stop", search_id=3)
-            _, bm3 = wait_for_line(q, lambda line: line.startswith("bestmove "))
-            self.assertEqual(bm3.search_id, 3)
+            receive_move(3)
 
-            proc.send_line("position startpos moves 8i8h 5d5e 7j6h 8d8e")
+            actual_position = ("8i8h", "5d5e", "7j6h", "8d8e")
+            proc.send_line("position startpos moves " + " ".join(actual_position))
             proc.send_line("go movetime 40", search_id=4)
-            _, bm4 = wait_for_line(q, lambda line: line.startswith("bestmove "))
-            self.assertEqual(bm4.search_id, 4)
+            receive_move(4, played=actual_position)
 
             rc = proc.close(force=False, quit_timeout_seconds=5.0)
             self.assertEqual(rc, 0)
@@ -156,20 +162,26 @@ class TestUsiIntegration(unittest.TestCase):
                     ]
                 )
                 self.assertEqual(rc, 0)
-
-                # Wrong expected SHA-256 MUST fail self-check with non-zero exit code:
-                rc_bad = cli_main(
-                    [
-                        "--config",
-                        str(cfg_path),
-                        "--log-dir",
-                        str(log_dir),
-                        "--self-check",
-                        "--expected-net-sha256",
-                        "0" * 64,
-                    ]
-                )
-                self.assertNotEqual(rc_bad, 0)
+                self.assertIn("Self-check passed", (log_dir / "lishogi-bot.log").read_text(encoding="utf-8"))
+                transcript = (log_dir / "games" / "self-check.log").read_text(encoding="utf-8")
+                exchanges = [line.split("monotonic_ms=", 1)[1].split(" ", 1)[1]
+                             for line in transcript.splitlines() if " USI " in line]
+                milestones = [
+                    "search_id=None USI > usi",
+                    "search_id=None USI < usiok",
+                    "search_id=None USI > isready",
+                    f"search_id=None USI < info string network_sha256 {expected_sha}",
+                    "search_id=None USI < readyok",
+                    "search_id=None USI > usinewgame",
+                    "search_id=1 USI > go movetime ",
+                    "search_id=1 USI < bestmove ",
+                    "search_id=2 USI > go ponder ",
+                    "search_id=2 USI > stop",
+                    "search_id=2 USI < bestmove ",
+                ]
+                observed = [prefix for event in exchanges for prefix in milestones
+                            if (event.startswith(prefix) if prefix.endswith(" ") else event == prefix)]
+                self.assertEqual(observed, milestones)
             finally:
                 if saved_token is not None:
                     os.environ["LISHOGI_BOT_TOKEN"] = saved_token

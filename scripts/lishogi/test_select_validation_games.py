@@ -42,6 +42,7 @@ class SelectionDecisionTests(unittest.TestCase):
             row["players"][side].update(fields)
 
         cases = (
+            (None, None),  # 1600点かつ40手は両下限に一致し、採用候補に残る。
             ("variant", lambda row: row.update(variant="standard")),
             ("initial_sfen", lambda row: row.update(initialSfen=None)),
             ("ai", lambda row: patch_side(row, "sente", aiLevel=1)),
@@ -55,17 +56,10 @@ class SelectionDecisionTests(unittest.TestCase):
         )
         for reason, change in cases:
             with self.subTest(reason=reason):
-                row = game(reason)
-                change(row)
-                self.assertEqual(exclusion(row, read_players(row, set()), {"known-bot"}), reason)
-
-    def test_exclusion_uses_inclusive_minimum_rating_and_plies(self):
-        for rating, plies, reason in ((1600, 40, None), (1599, 40, "rating"), (1600, 39, "short")):
-            with self.subTest(rating=rating, plies=plies):
                 row = game("boundary")
-                row["players"]["gote"]["rating"] = rating
-                row["moves"] = " ".join(["1i1h"] * plies)
-                self.assertEqual(exclusion(row, read_players(row, set()), set()), reason)
+                if change is not None:
+                    change(row)
+                self.assertEqual(exclusion(row, read_players(row, set()), {"known-bot"}), reason)
 
     def test_exclusion_preserves_first_reason_and_null_precedence(self):
         for field in ("players", "sente", "gote", "user"):
@@ -332,13 +326,21 @@ class SelectionTests(unittest.TestCase):
         result = self.command(report=self.root / "missing" / "report.json")
         self.assert_error(result)
 
-    def test_invalid_json_and_missing_arguments_report_one_line(self):
-        for raw, reason in ((b"{\n", "Expecting property name"),
-                            (b"null\n", "each line must be a JSON object"),
-                            (b"\xff\n", "'utf-8' codec can't decode"),
-                            (b"\n", "Expecting value")):
+    def test_rejects_malformed_ndjson_without_creating_outputs(self):
+        for raw, reason in ((b"{\n", "property name"),
+                            (b"\xff\n", "utf-8"),
+                            (b"\n", "value"),
+                            (b"null\n", "JSON object")):
             with self.subTest(raw=raw):
-                self.assert_input_error(raw, 1, reason)
+                self.source.write_bytes(encode([game("valid")]) + raw)
+                with self.assertRaises(SelectionError) as error:
+                    select_games(self.source, self.output, self.report)
+                self.assertIn("NDJSON line 2:", str(error.exception))
+                self.assertIn(reason, str(error.exception))
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.report.exists())
+
+    def test_invalid_json_and_missing_arguments_report_one_line(self):
         self.source.write_bytes(b"{\n")
         malformed = self.command()
         self.assert_error(malformed)

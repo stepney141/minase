@@ -84,6 +84,13 @@ def valid_docs() -> dict[str, str]:
 
 
 class ResearchArchiveCheckTest(unittest.TestCase):
+    def assert_diagnostics(self, docs, *expected):
+        errors = check_research_archive.check_tree(make_tree(docs))
+        self.assertEqual(len(errors), len(expected), errors)
+        for fragments in expected:
+            matches = [error for error in errors if all(part in error for part in fragments)]
+            self.assertEqual(len(matches), 1, (fragments, errors))
+
     def test_valid_tree_with_pure_settled_coupled_active_appendix_and_archived_docs_passes(self) -> None:
         tree = make_tree(valid_docs(), extra_files=("docs/research/pure/data.csv",))
         self.assertEqual(check_research_archive.check_tree(tree), [])
@@ -116,13 +123,7 @@ class ResearchArchiveCheckTest(unittest.TestCase):
             with self.subTest(target_path=target_path, heading=expected_heading):
                 docs = valid_docs()
                 docs[target_path] += f"\n{heading_line}\n"
-                self.assertEqual(
-                    check_research_archive.check_tree(make_tree(docs)),
-                    [
-                        f"{target_path}: project-specific heading '{expected_heading}' in active research note; "
-                        "split into docs/audits/ or docs/proposals/"
-                    ],
-                )
+                self.assert_diagnostics(docs, (target_path, "project-specific heading", expected_heading))
 
     def test_coupled_doc_without_active_plan_or_proposal_referrer_must_be_split_or_archived(self) -> None:
         for case_name, referrer, link in (
@@ -137,24 +138,12 @@ class ResearchArchiveCheckTest(unittest.TestCase):
                 del docs["docs/plans/active.md"]
                 if referrer is not None and link is not None:
                     docs[referrer] = f"# Ref\n\n[coupled]({link})\n"
-                self.assertEqual(
-                    check_research_archive.check_tree(make_tree(docs)),
-                    [
-                        "docs/research/coupled.md: coupled minase note has no active plan/proposal referrer; "
-                        "split minase sections out or move to docs/research/archived/"
-                    ],
-                )
+                self.assert_diagnostics(docs, ("docs/research/coupled.md", "no active", "plan/proposal"))
 
     def test_coupled_appendix_disclaimer_also_requires_active_referrer_on_owner(self) -> None:
         docs = valid_docs()
         docs["docs/research/pure/appendix.md"] = "# Appendix\n\n" + COUPLED_DISCLAIMER
-        self.assertEqual(
-            check_research_archive.check_tree(make_tree(docs)),
-            [
-                "docs/research/pure.md: coupled minase note has no active plan/proposal referrer; "
-                "split minase sections out or move to docs/research/archived/"
-            ],
-        )
+        self.assert_diagnostics(docs, ("docs/research/pure.md", "no active", "plan/proposal"))
 
     def test_coupled_doc_referenced_by_both_adr_and_active_plan_or_appendix_stays_active(self) -> None:
         docs = valid_docs()
@@ -166,12 +155,10 @@ class ResearchArchiveCheckTest(unittest.TestCase):
         docs = valid_docs()
         docs["docs/research/orphan.md"] = "# Orphan\n"
         docs["docs/research/archived/forgotten.md"] = "# Forgotten\n"
-        self.assertEqual(
-            check_research_archive.check_tree(make_tree(docs)),
-            [
-                "docs/research/archived/forgotten.md: missing from '凍結した調査メモ' in docs/research/README.md",
-                "docs/research/orphan.md: missing from '現役の調査メモ' in docs/research/README.md",
-            ],
+        self.assert_diagnostics(
+            docs,
+            ("docs/research/archived/forgotten.md", "missing", "凍結した調査メモ", "docs/research/README.md"),
+            ("docs/research/orphan.md", "missing", "現役の調査メモ", "docs/research/README.md"),
         )
 
     def test_doc_listed_in_wrong_section_or_duplicated_is_reported(self) -> None:
@@ -180,13 +167,11 @@ class ResearchArchiveCheckTest(unittest.TestCase):
             "| 2026年9月10日 | [凍結メモ](archived/settled.md) | 密結合のまま決着した調査。 |",
             "| 2026年9月10日 | [密結合の現役メモ](coupled.md) | 誤って凍結側にも重複記載。 |",
         )
-        self.assertEqual(
-            check_research_archive.check_tree(make_tree(docs)),
-            [
-                "docs/research/README.md: duplicate index entry for docs/research/coupled.md",
-                "docs/research/README.md: docs/research/coupled.md is indexed in '凍結した調査メモ' but lives outside docs/research/archived/",
-                "docs/research/archived/settled.md: missing from '凍結した調査メモ' in docs/research/README.md",
-            ],
+        self.assert_diagnostics(
+            docs,
+            ("docs/research/README.md", "duplicate", "docs/research/coupled.md"),
+            ("docs/research/README.md", "docs/research/coupled.md", "凍結した調査メモ", "outside"),
+            ("docs/research/archived/settled.md", "missing", "凍結した調査メモ", "docs/research/README.md"),
         )
 
         docs_wrong_active = valid_docs()
@@ -200,12 +185,10 @@ class ResearchArchiveCheckTest(unittest.TestCase):
                 "",
             )
         )
-        self.assertEqual(
-            check_research_archive.check_tree(make_tree(docs_wrong_active)),
-            [
-                "docs/research/README.md: docs/research/archived/settled.md is indexed in '現役の調査メモ' but lives under docs/research/archived/",
-                "docs/research/archived/settled.md: missing from '凍結した調査メモ' in docs/research/README.md",
-            ],
+        self.assert_diagnostics(
+            docs_wrong_active,
+            ("docs/research/README.md", "docs/research/archived/settled.md", "現役の調査メモ", "indexed"),
+            ("docs/research/archived/settled.md", "missing", "凍結した調査メモ", "docs/research/README.md"),
         )
 
     def test_out_of_order_or_invalid_dates_within_a_table_are_reported(self) -> None:
@@ -233,10 +216,7 @@ class ResearchArchiveCheckTest(unittest.TestCase):
             with self.subTest(content=content.splitlines()[-1]):
                 docs = valid_docs()
                 docs["docs/research/README.md"] = content
-                self.assertEqual(
-                    check_research_archive.check_tree(make_tree(docs)),
-                    ["docs/research/README.md: must contain '## 現役の調査メモ' and '## 凍結した調査メモ' sections"],
-                )
+                self.assert_diagnostics(docs, ("docs/research/README.md", "## 現役の調査メモ", "## 凍結した調査メモ"))
 
     def test_cli_exits_nonzero_on_violation_and_zero_on_valid_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

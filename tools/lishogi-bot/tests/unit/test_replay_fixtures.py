@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
 
 from lishogi_bot.config import parse_config_toml
@@ -81,13 +82,25 @@ def find_next_moves_in_fixture(
     return None, None, False
 
 
+@dataclass(frozen=True)
+class RecordedCommand:
+    connection: int | None
+    ply: int
+    command: str
+
+
+def go_clock(command: str) -> dict[str, int]:
+    words = command.split()
+    return {key: int(value) for key, value in zip(words[1::2], words[2::2], strict=True)}
+
+
 def drive_realtime_fixture(
     records: list[dict[str, object]],
     *,
     predict_ponder_every: int = 2,
-) -> tuple[list[str], list[SendPostAction], list[FinishSessionAction]]:
+) -> tuple[list[RecordedCommand], list[SendPostAction], list[FinishSessionAction]]:
     sess = GameSession(CFG, ACCOUNT, "fixture", WorkerLaunchMode.INITIAL)
-    all_usi: list[str] = []
+    all_usi: list[RecordedCommand] = []
     all_posts: list[SendPostAction] = []
     finishes: list[FinishSessionAction] = []
     connected_cid: int | None = None
@@ -102,7 +115,7 @@ def drive_realtime_fixture(
             if isinstance(act, StartEngineAction):
                 continue
             if isinstance(act, SendUsiAction):
-                all_usi.append(act.command)
+                all_usi.append(RecordedCommand(connected_cid, latest_moves_len, act.command))
                 if act.command == "usi":
                     q.extend(sess.on_usi_line("usiok", now_ms=now_ms + 1))
                 elif act.command == "isready":
@@ -183,27 +196,35 @@ def drive_realtime_fixture(
 class TestReplayRealFixtures(unittest.TestCase):
     def test_atUyB0E8_fischer_and_byoyomi_full_game_with_ponder_hits_and_misses(self) -> None:
         records = load_fixture("atUyB0E8.ndjson")
-        usi_log, posts, finishes = drive_realtime_fixture(records)
+        trace, posts, finishes = drive_realtime_fixture(records)
+        usi_log = [entry.command for entry in trace]
         go_cmds = [c for c in usi_log if c.startswith("go") and not c.startswith("go ponder")]
         self.assertGreater(len(go_cmds), 30)
         # First bot move at ply 1 uses movetime 1000:
         self.assertEqual(go_cmds[0], "go movetime 1000")
-        # Both ponderhit and ponder-miss stop occurred cleanly:
-        self.assertIn("ponderhit", usi_log)
-        self.assertIn("stop", usi_log)
+        # The first prediction is deliberately wrong; the second is the recorded reply.
+        self.assertEqual(
+            [(entry.connection, entry.ply, entry.command) for entry in trace
+             if entry.ply in (3, 5) and entry.command in ("stop", "ponderhit")],
+            [(1, 3, "stop"), (1, 5, "ponderhit")],
+        )
         # Increments 45000 are preserved on every post-opening go:
         for cmd in go_cmds[1:]:
             self.assertIn("binc 45000 winc 45000", cmd)
-        # No duplicate move POST at the same ply:
-        move_plies = [p.ply for p in posts if p.kind is PostKind.MOVE]
-        self.assertEqual(len(move_plies), len(set(move_plies)))
-        self.assertEqual(len(finishes), 1)
-        self.assertEqual(finishes[0].outcome, WorkerOutcome.GAME_FINISHED)
+        # The opening gameFull identifies the bot as gote; the terminal record
+        # carries the complete game from startpos. Gote plays after odd plies.
+        final_moves = records[-1]["payload"]["moves"].split()
+        self.assertEqual(len(final_moves), 132)
+        self.assertEqual(
+            [(post.ply, post.move) for post in posts if post.kind is PostKind.MOVE],
+            [(ply, final_moves[ply]) for ply in range(1, 132, 2)],
+        )
+        self.assertEqual([f.outcome for f in finishes], [WorkerOutcome.GAME_FINISHED])
 
     def test_50YypZq3_regression_never_crushes_low_main_time_to_1ms_byoyomi(self) -> None:
         records = load_fixture("50YypZq3.ndjson")
-        usi_log, posts, finishes = drive_realtime_fixture(records, predict_ponder_every=999)
-        go_cmds = [c for c in usi_log if c.startswith("go btime")]
+        trace, posts, finishes = drive_realtime_fixture(records, predict_ponder_every=999)
+        go_cmds = [entry.command for entry in trace if entry.command.startswith("go btime")]
         self.assertGreater(len(go_cmds), 60)
         # In 50YypZq3 (byo=40,000 ms), total time (wtime + byoyomi) on bot turns MUST NEVER collapse below 35,000 ms!
         for cmd in go_cmds:
@@ -215,19 +236,23 @@ class TestReplayRealFixtures(unittest.TestCase):
                 35_000,
                 f"50YypZq3 regression: clock collapsed in {cmd}",
             )
+        # Records 69–70: the stopped clock proves 2,930 ms of main time remains.
+        # The simulated stop response takes 2 ms before the replacement search.
+        clocks = [go_clock(entry.command) for entry in trace
+                  if (entry.connection, entry.ply) == (1, 65) and entry.command.startswith("go btime")]
+        self.assertEqual([(c["wtime"], c["byoyomi"]) for c in clocks], [(2928, 40000)])
         move_plies = [p.ply for p in posts if p.kind is PostKind.MOVE]
         self.assertEqual(len(move_plies), len(set(move_plies)))
-        self.assertEqual(finishes[-1].outcome, WorkerOutcome.GAME_FINISHED)
+        self.assertEqual([f.outcome for f in finishes], [WorkerOutcome.GAME_FINISHED])
 
     def test_cvhZnb5v_mid_byoyomi_reconnect_uses_snapshot_remaining_byoyomi(self) -> None:
         records = load_fixture("cvhZnb5v.ndjson")
-        usi_log, _posts, finishes = drive_realtime_fixture(records, predict_ponder_every=3)
-        # Right after the reconnect in cvhZnb5v (wtime=64500, byo=180000), bot must search with wtime 0 byoyomi 64500!
-        self.assertTrue(
-            any("wtime 0" in c and "byoyomi 64500" in c for c in usi_log),
-            f"expected mid-byoyomi reconnect go in {usi_log[-10:]}",
-        )
-        self.assertEqual(finishes[-1].outcome, WorkerOutcome.GAME_FINISHED)
+        trace, _posts, finishes = drive_realtime_fixture(records, predict_ponder_every=3)
+        # Record 131: reconnect with 64,500 ms on a running byoyomi clock.
+        clocks = [go_clock(entry.command) for entry in trace
+                  if (entry.connection, entry.ply) == (2, 125) and entry.command.startswith("go btime")]
+        self.assertEqual([(c["wtime"], c["byoyomi"]) for c in clocks], [(0, 64500)])
+        self.assertEqual([f.outcome for f in finishes], [WorkerOutcome.GAME_FINISHED])
 
     def test_correspondence_fixtures_0Ohthg7U_and_Y1Eow088_checkin_cycles(self) -> None:
         for fname in ("0Ohthg7U.ndjson", "Y1Eow088.ndjson"):
@@ -246,15 +271,21 @@ class TestReplayRealFixtures(unittest.TestCase):
                 if cur:
                     segments.append(cur)
 
-                yield_count = 0
-                unstarted_yield_count = 0
+                expected_opponent_checkins = []
+                immediate_yields = []
+                engine_starts = []
+                ponder_commands = []
                 move_count = 0
                 for seg_idx, seg in enumerate(segments):
                     mode = WorkerLaunchMode.INITIAL if seg_idx == 0 else WorkerLaunchMode.CHECKIN
                     sess = GameSession(CFG, ACCOUNT, fname.split(".")[0], mode)
-                    started_engine = False
-                    seg_finishes: list[FinishSessionAction] = []
                     cid = int(seg[0]["connection_id"])  # type: ignore[arg-type]
+                    first_full = next(r["payload"] for r in seg
+                                      if r["kind"] == "event" and r["payload"]["type"] == "gameFull")
+                    # Both fixtures begin at startpos (sente before any moves).
+                    first_turn = ("sente", "gote")[len(first_full["state"]["moves"].split()) % 2]
+                    if mode is WorkerLaunchMode.CHECKIN and first_full[first_turn]["id"] != ACCOUNT.user_id:
+                        expected_opponent_checkins.append(cid)
                     t0 = int(seg[0]["at_ms"])  # type: ignore[arg-type]
                     sess.on_stream_connected(cid, now_ms=t0)
                     for rec_i, rec in enumerate(seg):
@@ -268,9 +299,10 @@ class TestReplayRealFixtures(unittest.TestCase):
                         while actions:
                             act = actions.pop(0)
                             if isinstance(act, StartEngineAction):
-                                started_engine = True
+                                engine_starts.append(cid)
                             elif isinstance(act, SendUsiAction):
-                                self.assertFalse(act.command.startswith("go ponder"))
+                                if act.command.startswith("go ponder"):
+                                    ponder_commands.append((cid, act.command))
                                 if act.command == "usi":
                                     actions.extend(sess.on_usi_line("usiok", now_ms=at_ms + 1))
                                 elif act.command == "isready":
@@ -295,16 +327,13 @@ class TestReplayRealFixtures(unittest.TestCase):
                                     move_count += 1
                                 actions.extend(sess.on_post_result(act.request_id, PostStatus.OK, now_ms=at_ms + 15))
                             elif isinstance(act, FinishSessionAction):
-                                seg_finishes.append(act)
-                                if act.outcome is WorkerOutcome.CORRESPONDENCE_YIELD:
-                                    yield_count += 1
-                                    if not started_engine:
-                                        unstarted_yield_count += 1
-                    if mode is WorkerLaunchMode.CHECKIN and seg_finishes:
-                        if seg_finishes[0].outcome is WorkerOutcome.CORRESPONDENCE_YIELD:
-                            self.assertFalse(started_engine)
-                self.assertGreaterEqual(yield_count, 1)
-                self.assertGreaterEqual(unstarted_yield_count, 1)
+                                if (rec["payload"] is first_full and mode is WorkerLaunchMode.CHECKIN
+                                        and act.outcome is WorkerOutcome.CORRESPONDENCE_YIELD):
+                                    immediate_yields.append(cid)
+                self.assertTrue(expected_opponent_checkins, "fixture has no opponent-turn check-ins")
+                self.assertEqual(immediate_yields, expected_opponent_checkins)
+                self.assertEqual([cid for cid in engine_starts if cid in expected_opponent_checkins], [])
+                self.assertEqual(ponder_commands, [])
                 self.assertGreaterEqual(move_count, 1)
 
 

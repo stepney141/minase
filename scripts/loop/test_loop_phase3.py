@@ -14,7 +14,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -22,7 +24,18 @@ import kinds
 import ledger
 import loop
 import runner
-from test_loop_phase1 import SAMPLE_PARAMS_RS, SAMPLE_SEARCH_RS, _git
+from test_loop_phase1 import SAMPLE_PARAMS_RS, SAMPLE_SEARCH_RS, _git, exhausted_omp_step, fake_hachu_match_branch
+
+
+def _omp_proposal(path, content, subject, claim, *, perspective="3", observed="100"):
+    return {
+        "make_commit": True, "file": path, "content": content, "subject": subject,
+        "stdout": json.dumps({
+            "outcome": "submit", "parent_proposal_id": None, "perspective": perspective,
+            "claim": claim, "diagnosis": {"condition": "bench", "observed": observed, "reason": "verify change"},
+            "reason": None, "out_of_scope_ideas": None,
+        }),
+    }
 
 
 def _commit_file(repo: Path, parent: str, rel_path: str, content: str, subject: str) -> str:
@@ -109,7 +122,7 @@ class Phase3KindsAndBenchDecisionUnitTests(unittest.TestCase):
         speed = by_name["speed"]
         self.assertEqual(speed.strategy, kinds.Strategy.STACKED_GATE)
         self.assertEqual(speed.commit_types, ("perf",))
-        for required_path in (
+        allowed_paths = {
             "crates/minase/src/search/alphabeta/",
             "crates/minase/src/search/params.rs",
             "crates/minase-core/src/movegen/",
@@ -117,10 +130,12 @@ class Phase3KindsAndBenchDecisionUnitTests(unittest.TestCase):
             "crates/minase-core/src/board/",
             "crates/minase-core/src/piece/",
             "crates/minase-core/src/position/",
-        ):
-            self.assertIn(required_path, speed.allowed_paths)
-        self.assertIn("crates/minase/src/search/alphabeta/time.rs", speed.excluded_paths)
-        self.assertIn("crates/minase/src/search/params.rs", speed.forbid_time_params_in)
+        }
+        excluded_paths = {"crates/minase/src/search/alphabeta/time.rs"}
+        protected_paths = {"crates/minase/src/search/params.rs"}
+        self.assertEqual(set(speed.allowed_paths), allowed_paths)
+        self.assertEqual(set(speed.excluded_paths), excluded_paths)
+        self.assertEqual(set(speed.forbid_time_params_in), protected_paths)
         self.assertEqual(speed.settings["bench_rounds"], 5)
         self.assertAlmostEqual(float(speed.settings["max_parent_nps_width"]), 0.01)
         self.assertAlmostEqual(float(speed.settings["min_cumulative_nps_gain"]), 0.035)
@@ -129,13 +144,47 @@ class Phase3KindsAndBenchDecisionUnitTests(unittest.TestCase):
         cleanup = by_name["cleanup"]
         self.assertEqual(cleanup.strategy, kinds.Strategy.STACKED_REVIEW)
         self.assertEqual(cleanup.commit_types, ("refactor",))
-        self.assertEqual(cleanup.allowed_paths, speed.allowed_paths)
-        self.assertEqual(cleanup.excluded_paths, speed.excluded_paths)
-        self.assertEqual(cleanup.forbid_time_params_in, speed.forbid_time_params_in)
+        self.assertEqual(set(cleanup.allowed_paths), allowed_paths)
+        self.assertEqual(set(cleanup.excluded_paths), excluded_paths)
+        self.assertEqual(set(cleanup.forbid_time_params_in), protected_paths)
         self.assertEqual(cleanup.settings["bench_rounds"], 5)
         self.assertAlmostEqual(float(cleanup.settings["max_parent_nps_width"]), 0.01)
         self.assertAlmostEqual(float(cleanup.settings["min_baseline_nps_ratio"]), 0.99)
         self.assertEqual(cleanup.settings["max_kept_commits"], 5)
+
+    def test_bench_retry_allows_one_retry_per_transient_reason_but_not_mismatch(self):
+        for decisions, expected in (
+            ((), True),
+            (("measurement_failed",), True),
+            (("measurement_failed", "measurement_failed"), False),
+            (("invalid_width",), True),
+            (("measurement_failed", "invalid_width"), True),
+            (("measurement_failed", "invalid_width", "invalid_width"), False),
+            (("invalid_width", "mismatch"), False),
+        ):
+            with self.subTest(decisions=decisions):
+                self.assertEqual(ledger.bench_should_retry([{"decision": reason} for reason in decisions]), expected)
+
+    def test_mismatched_bench_result_resets_invalid_width_streak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_ledger = ledger.RunLedger(Path(tmp) / "ledger.jsonl")
+            for pid, outcomes, streak in (
+                ("p0001", ("invalid_width", "invalid_width"), 1),
+                ("p0002", ("mismatch",), 0),
+                ("p0003", ("invalid_width", "invalid_width"), 1),
+                ("p0004", ("invalid_width", "invalid_width"), 2),
+            ):
+                with self.subTest(proposal=pid):
+                    run_ledger.append({
+                        "event_type": "proposal_registered", "proposal_id": pid, "kind": "speed",
+                        "parent_proposal_id": None,
+                        "perspective": "3", "claim": "speed", "baseline_commit": "0" * 40,
+                        "proposal_commit": "1" * 40,
+                        "diagnosis": {"condition": "bench", "observed": "1%", "reason": "fast"},
+                    })
+                    for decision in outcomes:
+                        run_ledger.append({"event_type": "bench_attempt", "proposal_id": pid, "decision": decision})
+                    self.assertEqual(run_ledger.derive_state().invalid_width_streaks["speed"], streak)
 
     def test_read_bench_compare_json_parses_valid_and_rejects_malformed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,158 +220,54 @@ class Phase3KindsAndBenchDecisionUnitTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.read_bench_compare_json(p)
 
-    def test_speed_and_cleanup_selection_boundaries(self):
-        valid_at_1pct = runner.BenchCompareReport(
-            mismatches=(),
-            parent_nps_width=0.01,
-            candidate_nps_increment_vs_parent=0.0101,
-            candidate_vs_baseline_nps=1.0101,
-        )
-        self.assertEqual(
-            runner.decide_speed_bench(valid_at_1pct, max_parent_nps_width=0.01),
-            "keep",
-        )
+    def test_speed_bench_keeps_only_matching_candidates_above_parent_width(self):
+        mismatch = {"position": "start", "field": "nodes", "reference": 100, "candidate": 101}
+        for label, mismatches, width, increment, ratio, expected in (
+            ("width at 1%", (), 0.01, 0.0101, 1.0101, "keep"),
+            ("width above 1%", (), 0.010001, 0.05, 1.05, "invalid_width"),
+            ("increment equals width", (), 0.005, 0.005, 1.005, "reject"),
+            ("mismatching nodes", (mismatch,), 0.004, 0.05, 1.05, "mismatch"),
+        ):
+            with self.subTest(label=label):
+                report = runner.BenchCompareReport(mismatches, width, increment, ratio)
+                self.assertEqual(runner.decide_speed_bench(report, max_parent_nps_width=0.01), expected)
 
-        invalid_above_1pct = runner.BenchCompareReport(
-            mismatches=(),
-            parent_nps_width=0.010001,
-            candidate_nps_increment_vs_parent=0.05,
-            candidate_vs_baseline_nps=1.05,
-        )
-        self.assertEqual(
-            runner.decide_speed_bench(invalid_above_1pct, max_parent_nps_width=0.01),
-            "invalid_width",
-        )
+    def test_speed_staged_gate_requires_gain_and_both_time_budgets(self):
+        for label, ratio, workstation, deadline, expected in (
+            ("at all three limits", 1.035, 38.0, 38.0, True),
+            ("gain below 3.5%", 1.0349999999999, 50.0, 50.0, False),
+            ("workstation below 38h", 1.05, 37.99, 50.0, False),
+            ("deadline below 38h", 1.05, 50.0, 37.99, False),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(
+                    runner.should_run_speed_staged_gate(
+                        candidate_vs_baseline_nps=ratio,
+                        remaining_workstation_hours=workstation,
+                        remaining_deadline_hours=deadline,
+                        min_cumulative_nps_gain=0.035,
+                        min_remaining_gate_hours=38.0,
+                    ),
+                    expected,
+                )
 
-        equal_to_width = runner.BenchCompareReport(
-            mismatches=(),
-            parent_nps_width=0.005,
-            candidate_nps_increment_vs_parent=0.005,
-            candidate_vs_baseline_nps=1.005,
-        )
-        self.assertEqual(
-            runner.decide_speed_bench(equal_to_width, max_parent_nps_width=0.01),
-            "reject",
-        )
-
-        with_mismatch = runner.BenchCompareReport(
-            mismatches=({"position": "start", "field": "nodes", "reference": 100, "candidate": 101},),
-            parent_nps_width=0.004,
-            candidate_nps_increment_vs_parent=0.05,
-            candidate_vs_baseline_nps=1.05,
-        )
-        self.assertEqual(
-            runner.decide_speed_bench(with_mismatch, max_parent_nps_width=0.01),
-            "mismatch",
-        )
-
-        # Cumulative staged-gate boundaries (including exact IEEE-754 1.035 == +3.5% boundary!)
-        self.assertTrue(
-            runner.should_run_speed_staged_gate(
-                candidate_vs_baseline_nps=1.035,
-                remaining_workstation_hours=38.0,
-                remaining_deadline_hours=38.0,
-                min_cumulative_nps_gain=0.035,
-                min_remaining_gate_hours=38.0,
-            )
-        )
-        self.assertFalse(
-            runner.should_run_speed_staged_gate(
-                candidate_vs_baseline_nps=1.0349999999999,
-                remaining_workstation_hours=50.0,
-                remaining_deadline_hours=50.0,
-                min_cumulative_nps_gain=0.035,
-                min_remaining_gate_hours=38.0,
-            )
-        )
-        self.assertFalse(
-            runner.should_run_speed_staged_gate(
-                candidate_vs_baseline_nps=1.05,
-                remaining_workstation_hours=37.99,
-                remaining_deadline_hours=50.0,
-                min_cumulative_nps_gain=0.035,
-                min_remaining_gate_hours=38.0,
-            )
-        )
-        self.assertFalse(
-            runner.should_run_speed_staged_gate(
-                candidate_vs_baseline_nps=1.05,
-                remaining_workstation_hours=50.0,
-                remaining_deadline_hours=37.99,
-                min_cumulative_nps_gain=0.035,
-                min_remaining_gate_hours=38.0,
-            )
-        )
-
-        # Cleanup boundaries (including exact 0.99 == -1% baseline boundary and 5th vs 6th commit!)
-        self.assertEqual(
-            runner.decide_cleanup_bench(
-                invalid_above_1pct,
-                kept_commits_so_far=0,
-                max_parent_nps_width=0.01,
-                min_baseline_nps_ratio=0.99,
-                max_kept_commits=5,
-            ),
-            "invalid_width",
-        )
-        cleanup_exact_boundary = runner.BenchCompareReport(
-            mismatches=(),
-            parent_nps_width=0.005,
-            candidate_nps_increment_vs_parent=-0.005,
-            candidate_vs_baseline_nps=0.99,
-        )
-        self.assertEqual(
-            runner.decide_cleanup_bench(
-                cleanup_exact_boundary,
-                kept_commits_so_far=4,
-                max_parent_nps_width=0.01,
-                min_baseline_nps_ratio=0.99,
-                max_kept_commits=5,
-            ),
-            "keep",
-        )
-        self.assertEqual(
-            runner.decide_cleanup_bench(
-                cleanup_exact_boundary,
-                kept_commits_so_far=5,
-                max_parent_nps_width=0.01,
-                min_baseline_nps_ratio=0.99,
-                max_kept_commits=5,
-            ),
-            "cap_reached",
-        )
-        cleanup_parent_drop = runner.BenchCompareReport(
-            mismatches=(),
-            parent_nps_width=0.005,
-            candidate_nps_increment_vs_parent=-0.005001,
-            candidate_vs_baseline_nps=0.995,
-        )
-        self.assertEqual(
-            runner.decide_cleanup_bench(
-                cleanup_parent_drop,
-                kept_commits_so_far=0,
-                max_parent_nps_width=0.01,
-                min_baseline_nps_ratio=0.99,
-                max_kept_commits=5,
-            ),
-            "reject",
-        )
-        cleanup_baseline_drop = runner.BenchCompareReport(
-            mismatches=(),
-            parent_nps_width=0.008,
-            candidate_nps_increment_vs_parent=-0.002,
-            candidate_vs_baseline_nps=0.989999,
-        )
-        self.assertEqual(
-            runner.decide_cleanup_bench(
-                cleanup_baseline_drop,
-                kept_commits_so_far=0,
-                max_parent_nps_width=0.01,
-                min_baseline_nps_ratio=0.99,
-                max_kept_commits=5,
-            ),
-            "reject",
-        )
+    def test_cleanup_bench_keeps_within_drop_limits_until_five_commits(self):
+        for label, width, increment, ratio, kept, expected in (
+            ("width above 1%", 0.010001, 0.05, 1.05, 0, "invalid_width"),
+            ("fifth at both drop limits", 0.005, -0.005, 0.99, 4, "keep"),
+            ("sixth", 0.005, -0.005, 0.99, 5, "cap_reached"),
+            ("parent drop too large", 0.005, -0.005001, 0.995, 0, "reject"),
+            ("baseline drop too large", 0.008, -0.002, 0.989999, 0, "reject"),
+        ):
+            with self.subTest(label=label):
+                report = runner.BenchCompareReport((), width, increment, ratio)
+                self.assertEqual(
+                    runner.decide_cleanup_bench(
+                        report, kept_commits_so_far=kept, max_parent_nps_width=0.01,
+                        min_baseline_nps_ratio=0.99, max_kept_commits=5,
+                    ),
+                    expected,
+                )
 
 
 def _init_repo_for_phase3(root: Path) -> tuple[Path, str]:
@@ -500,7 +445,8 @@ class Phase3StackedSpeedAndCleanupIntegrationTests(unittest.TestCase):
             "    print('option name USI_Hash type spin default 256 min 1 max 131072')\n"
             "    print('usiok')\n"
             "    sys.exit(0)\n"
-            "data = json.loads(st_path.read_text())\n"
+            + fake_hachu_match_branch()
+            + "data = json.loads(st_path.read_text())\n"
             "data['match_calls'].append(args)\n"
             "decision = data['match_decisions'].pop(0) if data['match_decisions'] else 'H1'\n"
             "st_path.write_text(json.dumps(data))\n"
@@ -650,80 +596,48 @@ class Phase3StackedSpeedAndCleanupIntegrationTests(unittest.TestCase):
                     {"code": 0, "json": _bench_json(baseline=base, parent=base, parent_width=0.004, inc_vs_parent=0.020, vs_baseline_nps=1.041)},
                 ]
                 data["match_decisions"] = ["H1", "H1"]
+                data["omp_queue"] = [
+                    _omp_proposal("crates/minase-core/src/movegen/mod.rs", "pub fn movegen_fast() -> u64 { 2 }\n",
+                                  "perf(movegen): speed step 1", "speed step 1"),
+                    _omp_proposal("crates/minase-core/src/attacks/mod.rs", "pub fn attacks_fast() -> u64 { 2 }\n",
+                                  "perf(attacks): noisy small speedup", "speed step 2"),
+                    _omp_proposal("crates/minase-core/src/board/mod.rs", "pub fn board_fast() -> u64 { 2 }\n",
+                                  "perf(board): speed step 3", "speed step 3"),
+                    exhausted_omp_step(),
+                ]
                 st_path.write_text(json.dumps(data))
 
-                created_commits: list[str] = []
-                step_counter = 0
-
-                def fake_session(lr_inst: runner.LoopRunner, kind_name: str):
-                    nonlocal step_counter
-                    if kind_name != "speed":
-                        return None
-                    step_counter += 1
-                    parent = _git(repo, "rev-parse", "refs/heads/loop/r-speed-speed")
-                    if step_counter == 1:
-                        c = _commit_file(
-                            repo,
-                            parent,
-                            "crates/minase-core/src/movegen/mod.rs",
-                            "pub fn movegen_fast() -> u64 { 2 }\n",
-                            "perf(movegen): speed step 1",
-                        )
-                        created_commits.append(c)
-                        return {
-                            "proposal_commit": c,
-                            "perspective": "3",
-                            "claim": "speed step 1",
-                            "diagnosis": ledger.Diagnosis(condition="bench", observed="100", reason="fast"),
-                        }
-                    if step_counter == 2:
-                        self.assertEqual(parent, created_commits[0])
-                        c = _commit_file(
-                            repo,
-                            parent,
-                            "crates/minase-core/src/attacks/mod.rs",
-                            "pub fn attacks_fast() -> u64 { 2 }\n",
-                            "perf(attacks): noisy small speedup",
-                        )
-                        created_commits.append(c)
-                        return {
-                            "proposal_commit": c,
-                            "perspective": "3",
-                            "claim": "speed step 2",
-                            "diagnosis": ledger.Diagnosis(condition="bench", observed="100", reason="fast"),
-                        }
-                    if step_counter == 3:
-                        self.assertEqual(parent, created_commits[0])
-                        c = _commit_file(
-                            repo,
-                            parent,
-                            "crates/minase-core/src/board/mod.rs",
-                            "pub fn board_fast() -> u64 { 2 }\n",
-                            "perf(board): speed step 3",
-                        )
-                        created_commits.append(c)
-                        return {
-                            "proposal_commit": c,
-                            "perspective": "3",
-                            "claim": "speed step 3",
-                            "diagnosis": ledger.Diagnosis(condition="bench", observed="100", reason="fast"),
-                        }
-                    return None
-
                 lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-speed")
-                lr.run(session_runner=fake_session)
-
+                lr.run()
+                state = lr.run_ledger.derive_state()
+                self.assertEqual(state.run_status, "completed", state.status_reason)
                 after = json.loads(st_path.read_text())
                 self.assertEqual(len(after["bench_calls"]), 5)
-                for call in after["bench_calls"]:
-                    self.assertIn("--rounds", call["args"])
-                    self.assertEqual(call["args"][call["args"].index("--rounds") + 1], "5")
-                    self.assertIn("--cpu", call["args"])
-                    self.assertEqual(call["args"][call["args"].index("--cpu") + 1], "4")
-                    self.assertNotEqual(Path(call["cwd"]).resolve(), repo.resolve())
+                by_claim = {proposal.claim: proposal.proposal_commit for proposal in state.proposals.values()}
+                created_commits = [by_claim[f"speed step {index}"] for index in (1, 2, 3)]
+                first, second, third = created_commits
+                self.assertEqual(after["omp_heads"], [base, first, first, third])
+                for call, (candidate, parent) in zip(
+                    after["bench_calls"],
+                    ((first, base), (first, base), (second, first), (third, first), (third, first)),
+                    strict=True,
+                ):
+                    with self.subTest(candidate=candidate, parent=parent):
+                        args = call["args"]
+                        self.assertEqual(call["head"], candidate)
+                        for option, value in (
+                            ("--rounds", "5"), ("--cpu", "4"), ("--reference", base),
+                            ("--baseline", base), ("--parent", parent), ("--eval-file", meta["eval_file"]),
+                        ):
+                            self.assertIn(option, args)
+                            self.assertEqual(args[args.index(option) + 1], value, option)
+                        self.assertNotEqual(Path(call["cwd"]).resolve(), repo.resolve())
 
-                self.assertTrue(any("--direct" in c for c in after["unchanged_calls"]))
+                self.assertEqual([c[c.index("--direct") + 1:] for c in after["unchanged_calls"]],
+                                 [[base, created_commits[2]]])
                 self.assertEqual(len(after["match_calls"]), 2)
+                self.assertEqual([c[c.index("--each") + 1] for c in after["match_calls"]],
+                                 ["time=10000+100", "time=60000+200"])
                 self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/r-speed"), created_commits[2])
 
                 events = lr.run_ledger.read_events()
@@ -828,11 +742,14 @@ class Phase3StackedSpeedAndCleanupIntegrationTests(unittest.TestCase):
                 after = json.loads(st_path.read_text())
                 speed_head = _git(repo, "rev-parse", "refs/heads/loop/r-sub35-speed")
                 self.assertNotEqual(speed_head, base)
+                self.assertEqual(len(after["bench_calls"]), 1)
+                self.assert_bench_inputs(after["bench_calls"][0], speed_head, base, base, meta["eval_file"])
                 # Second omp session was launched from speed_head, while loop/r-sub35 remained at base!
                 self.assertEqual(after["omp_heads"], [base, speed_head])
                 self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/r-sub35"), base)
                 self.assertEqual(after["match_calls"], [])
-                self.assertTrue(any("--direct" in c for c in after["unchanged_calls"]))
+                self.assertEqual([c[c.index("--direct") + 1:] for c in after["unchanged_calls"]],
+                                 [[base, speed_head]])
             finally:
                 os.environ["PATH"] = old_path
 
@@ -896,43 +813,54 @@ class Phase3StackedSpeedAndCleanupIntegrationTests(unittest.TestCase):
                 ]
                 st_path.write_text(json.dumps(data))
 
-                calls = 0
-                kept_commits: list[str] = []
-
-                def fake_cleanup_session(lr_inst: runner.LoopRunner, kind_name: str):
-                    nonlocal calls
-                    if kind_name != "cleanup":
-                        return None
-                    calls += 1
-                    parent = _git(repo, "rev-parse", "refs/heads/loop/r-cleanup-cleanup")
-                    c = _commit_file(
-                        repo,
-                        parent,
-                        "crates/minase-core/src/piece/mod.rs",
-                        f"pub fn piece_fast() -> u64 {{ {calls + 10} }}\n",
-                        f"refactor(piece): cleanup {calls}",
-                    )
-                    if calls >= 2:
-                        kept_commits.append(c)
-                    return {
-                        "proposal_commit": c,
-                        "perspective": "該当なし",
-                        "claim": f"cleanup {calls}",
-                        "diagnosis": ledger.Diagnosis(condition="bench", observed="0", reason="refactor"),
-                    }
+                data["omp_queue"] = [
+                    _omp_proposal("crates/minase-core/src/piece/mod.rs", f"pub fn piece_fast() -> u64 {{ {n + 10} }}\n",
+                                  f"refactor(piece): cleanup {n}", f"cleanup {n}", perspective="該当なし", observed="0")
+                    for n in range(1, 7)
+                ]
+                st_path.write_text(json.dumps(data))
 
                 lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-cleanup")
-                lr.run(session_runner=fake_cleanup_session)
-
-                self.assertEqual(calls, 6)
+                lr.run()
+                state = lr.run_ledger.derive_state()
+                self.assertEqual(state.run_status, "completed", state.status_reason)
+                by_claim = {proposal.claim: proposal.proposal_commit for proposal in state.proposals.values()}
+                proposed_commits = [by_claim[f"cleanup {n}"] for n in range(1, 7)]
+                kept_commits = proposed_commits[1:]
+                self.assertEqual(len(json.loads(st_path.read_text())["omp_heads"]), 6)
                 self.assertEqual(len(kept_commits), 5)
                 self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/r-cleanup-cleanup"), kept_commits[-1])
                 self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/r-cleanup"), base)
                 after = json.loads(st_path.read_text())
                 self.assertEqual(after["match_calls"], [])
-                self.assertTrue(any("--direct" in c for c in after["unchanged_calls"]))
+                self.assertEqual([c[c.index("--direct") + 1:] for c in after["unchanged_calls"]],
+                                 [[base, kept_commits[-1]]])
+                self.assertEqual(len(after["bench_calls"]), 6)
+                parents = [base, base, *kept_commits[:-1]]
+                for call, candidate, parent in zip(after["bench_calls"], proposed_commits, parents, strict=True):
+                    with self.subTest(candidate=candidate):
+                        self.assert_bench_inputs(call, candidate, base, parent, meta["eval_file"])
+                derived = lr.run_ledger.derive_state()
+                self.assertEqual(
+                    [(proposal.proposal_commit, proposal.reason) for proposal in derived.proposals.values()
+                     if proposal.status == "rejected"],
+                    [(proposed_commits[0], "mismatch")],
+                )
+                self.assertEqual(
+                    [derived.proposals[pid].proposal_commit for pid in derived.kept_proposals["cleanup"]],
+                    kept_commits,
+                )
             finally:
                 os.environ["PATH"] = old_path
+
+    def assert_bench_inputs(self, call, candidate, baseline, parent, eval_file):
+        self.assertEqual(call["head"], candidate)
+        args = call["args"]
+        for option, value in (
+            ("--reference", baseline), ("--baseline", baseline), ("--parent", parent), ("--eval-file", eval_file),
+        ):
+            self.assertIn(option, args)
+            self.assertEqual(args[args.index(option) + 1], value, option)
 
     def test_two_consecutive_invalid_parent_widths_after_retry_trigger_needs_investigation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1001,37 +929,39 @@ class Phase3StackedSpeedAndCleanupIntegrationTests(unittest.TestCase):
                 ]
                 st_path.write_text(json.dumps(data))
 
-                idx = 0
-
-                def fake_wide_session(lr_inst: runner.LoopRunner, kind_name: str):
-                    nonlocal idx
-                    if kind_name != "speed":
-                        return None
-                    idx += 1
-                    parent = _git(repo, "rev-parse", "refs/heads/loop/r-wide-speed")
-                    c = _commit_file(
-                        repo,
-                        parent,
-                        "crates/minase-core/src/position/mod.rs",
-                        f"pub fn position_fast() -> u64 {{ {idx + 10} }}\n",
-                        f"perf(position): wide {idx}",
-                    )
-                    return {
-                        "proposal_commit": c,
-                        "perspective": "3",
-                        "claim": f"wide {idx}",
-                        "diagnosis": ledger.Diagnosis(condition="bench", observed="10", reason="fast"),
-                    }
+                data["omp_queue"] = [
+                    _omp_proposal("crates/minase-core/src/position/mod.rs",
+                                  f"pub fn position_fast() -> u64 {{ {n + 10} }}\n",
+                                  f"perf(position): wide {n}", f"wide {n}", observed="10")
+                    for n in range(1, 5)
+                ]
+                st_path.write_text(json.dumps(data))
 
                 lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-wide")
-                lr.run(session_runner=fake_wide_session)
-                self.assertEqual(idx, 4)
-                self.assertEqual(lr.run_ledger.derive_state().run_status, "needs_investigation")
+                lr.run()
+                self.assertEqual(len(json.loads(st_path.read_text())["omp_heads"]), 4)
+                derived = lr.run_ledger.derive_state()
+                self.assertEqual(derived.run_status, "needs_investigation")
                 self.assertEqual(len(json.loads(st_path.read_text())["bench_calls"]), 8)
+                self.assertEqual(
+                    sorted((proposal.claim, proposal.reason) for proposal in derived.proposals.values()),
+                    [("wide 1", "invalid_width"), ("wide 2", "mismatch"),
+                     ("wide 3", "invalid_width"), ("wide 4", "invalid_width")],
+                )
+                self.assertEqual(
+                    {derived.proposals[pid].claim: [attempt["decision"] for attempt in attempts]
+                     for pid, attempts in derived.bench_attempts.items()},
+                    {
+                        "wide 1": ["measurement_failed", "invalid_width", "invalid_width"],
+                        "wide 2": ["mismatch"],
+                        "wide 3": ["invalid_width", "invalid_width"],
+                        "wide 4": ["invalid_width", "invalid_width"],
+                    },
+                )
             finally:
                 os.environ["PATH"] = old_path
 
-    def test_duplicate_bench_patch_rejected_single_commit_speed_gate_allowed_and_budget_end_runs_final_unchanged_check(self):
+    def test_duplicate_bench_patch_rejected_and_single_commit_speed_gate_adopts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo, base, data_loop, meta = self._setup_env(root)
@@ -1089,157 +1019,177 @@ class Phase3StackedSpeedAndCleanupIntegrationTests(unittest.TestCase):
                 data["match_decisions"] = ["H1", "H1"]
                 st_path.write_text(json.dumps(data))
 
-                step = 0
-                kept_single = None
-
-                def fake_dup_session(lr_inst: runner.LoopRunner, kind_name: str):
-                    nonlocal step, kept_single
-                    if kind_name != "speed":
-                        return None
-                    step += 1
-                    parent = _git(repo, "rev-parse", "refs/heads/loop/r-dup1-speed")
-                    if step in (1, 2):
-                        c = _commit_file(
-                            repo,
-                            parent,
-                            "crates/minase-core/src/movegen/mod.rs",
-                            "pub fn movegen_fast() -> u64 { 77 }\n",
-                            f"perf(movegen): identical diff attempt {step}",
-                        )
-                        return {
-                            "proposal_commit": c,
-                            "perspective": "3",
-                            "claim": f"attempt {step}",
-                            "diagnosis": ledger.Diagnosis(condition="bench", observed="10", reason="fast"),
-                        }
-                    if step == 3:
-                        c = _commit_file(
-                            repo,
-                            parent,
-                            "crates/minase-core/src/movegen/mod.rs",
-                            "pub fn movegen_fast() -> u64 { 888 }\n",
-                            "perf(movegen): single commit +4% stack",
-                        )
-                        kept_single = c
-                        return {
-                            "proposal_commit": c,
-                            "perspective": "3",
-                            "claim": "single +4%",
-                            "diagnosis": ledger.Diagnosis(condition="bench", observed="4%", reason="fast"),
-                        }
-                    return None
-
-                lr_dup = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-dup1")
-                lr_dup.run(session_runner=fake_dup_session)
-                after_dup = json.loads(st_path.read_text())
-                # Only 2 bench calls (p1 and p3; duplicate p2 was blocked before bench)!
-                self.assertEqual(len(after_dup["bench_calls"]), 2)
-                self.assertEqual(lr_dup.run_ledger.derive_state().proposals["p0002"].status, "rejected")
-                self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/r-dup1"), kept_single)
-
-                # 2. Cleanup exhausting total workstation_budget_hours right after keeping 1 commit interrupts (does NOT complete without check_bench_unchanged!),
-                #    and extending workstation budget runs check_bench_unchanged.py and completes!
-                #    Also place data_loop INSIDE repo/data/loop with a rogue .git-less bench-worktree dir and an uncommitted file in repo to prove parent repo is never clobbered!
-                in_repo_loop = repo / "data/loop"
-                dirty_marker = repo / "UNTRACKED_PARENT_FILE.txt"
-                dirty_marker.write_text("must survive\n")
-                self.assertEqual(
-                    loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-endchk",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "0.0005",
-                            "--kind-limit",
-                            "strength=0",
-                            "--kind-limit",
-                            "speed=0",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(in_repo_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    ),
-                    0,
-                )
-                rogue_wt = in_repo_loop / "r-endchk" / "bench-worktree"
-                rogue_wt.mkdir(parents=True)
-                (rogue_wt / "rogue.txt").write_text("no .git file here\n")
-
-                data = json.loads(st_path.read_text())
-                data["unchanged_calls"] = []
-                data["bench_queue"] = [
-                    {"code": 0, "json": _bench_json(baseline=base, parent=base, parent_width=0.004, inc_vs_parent=0.0, vs_baseline_nps=1.0)},
+                data["omp_queue"] = [
+                    _omp_proposal("crates/minase-core/src/movegen/mod.rs", "pub fn movegen_fast() -> u64 { 77 }\n",
+                                  f"perf(movegen): identical diff attempt {n}", f"attempt {n}", observed="10")
+                    for n in (1, 2)
+                ] + [
+                    _omp_proposal("crates/minase-core/src/movegen/mod.rs", "pub fn movegen_fast() -> u64 { 888 }\n",
+                                  "perf(movegen): single commit +4% stack", "single +4%", observed="4%"),
+                    exhausted_omp_step(),
                 ]
                 st_path.write_text(json.dumps(data))
 
-                # Make bench take ~0.1s while budget is 0.0005h (1.8s), then adjust budget or consume >0.05s with 0.00003h (0.108s)?
-                # Better: let bench finish within 1.8s, and have bench_compare sleep 0.05s while setting config budget after or using 0.0001h (0.36s) with 0.4s? No, mid-bench check would stop bench if sleep > budget!
-                # Instead, use budget 0.0001h (0.36s) where bench finishes in 0.05s, and check_bench_unchanged sleeps 0.5s -> interrupted mid-check, OR set budget=0.05/3600? Wait: if bench sleeps 0.05s and budget is 0.04s, mid-bench check interrupts bench!
-                # To finish bench cleanly and exhaust budget right as bench finishes, have fake bench record 0.01s and have ledger already hold 1.799s of kind_time_recorded!
-                lr_ec = runner.LoopRunner.load(repo_root=repo, data_loop_dir=in_repo_loop, name="r-endchk")
-                lr_ec.run_ledger.append({"event_type": "kind_time_recorded", "kind": "strength", "workstation_seconds": 1.76})
-                orig_bc = (in_repo_loop / "r-endchk" / "bench/bench_compare.py").read_text()
-                (in_repo_loop / "r-endchk" / "bench/bench_compare.py").write_text(
-                    orig_bc.replace("import json,", "import time; time.sleep(0.05); import json,")
+                lr_dup = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-dup1")
+                lr_dup.run()
+                state = lr_dup.run_ledger.derive_state()
+                self.assertEqual(state.run_status, "completed", state.status_reason)
+                kept_single = state.proposals["p0003"].proposal_commit
+                after_dup = json.loads(st_path.read_text())
+                # Only 2 bench calls (p1 and p3; duplicate p2 was blocked before bench)!
+                self.assertEqual(len(after_dup["bench_calls"]), 2)
+                duplicate = lr_dup.run_ledger.derive_state().proposals["p0002"]
+                self.assertEqual(duplicate.status, "rejected")
+                self.assertIn("patch already measured", duplicate.reason or "")
+                self.assertEqual(len(after_dup["match_calls"]), 2)
+                self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/r-dup1"), kept_single)
+            finally:
+                os.environ["PATH"] = old_path
+
+    def _start_cleanup_run(self, repo, data_loop, meta, *, budget):
+        name = "r-endchk"
+        self.assertEqual(loop.main([
+            "start", "--name", name, "--deadline", "2099-01-01T00:00:00+00:00",
+            "--workstation-budget-hours", budget, "--kind-limit", "strength=0", "--kind-limit", "speed=0",
+            "--bench-cpu", "2", "--vast-budget-usd", "0", "--external-rl3-spent-usd", "0",
+            "--session-budget-usd", "5", "--eval-file", meta["eval_file"], "--hachu-bin", meta["hachu_bin"],
+            "--repo-root", str(repo), "--data-loop-dir", str(data_loop), "--clock-python", meta["clock_python"],
+            "--sysfs-cpus-path", meta["sysfs_cpus"],
+        ]), 0)
+        lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name=name)
+        for kind in ("strength", "speed"):
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "empty"})
+        state_file = Path(meta["state_file"])
+        data = json.loads(state_file.read_text())
+        data["omp_queue"] = [exhausted_omp_step()]
+        state_file.write_text(json.dumps(data))
+        return lr
+
+    def test_exhausted_budget_leaves_kept_cleanup_unverified_until_extend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base, data_loop, meta = self._setup_env(Path(tmp))
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
+                lr = self._start_cleanup_run(repo, data_loop, meta, budget="0.1")
+                candidate = _commit_file(
+                    repo, base, "crates/minase-core/src/board/mod.rs",
+                    "pub fn board_fast() -> u64 { 555 }\n", "refactor(board): kept cleanup",
                 )
+                _git(repo, "update-ref", f"refs/heads/{lr.branch}-cleanup", candidate)
+                lr.run_ledger.append({"event_type": "stack_started", "kind": "cleanup", "baseline_commit": base})
+                lr.run_ledger.append({
+                    "event_type": "proposal_registered", "proposal_id": "p0001", "parent_proposal_id": None,
+                    "kind": "cleanup", "perspective": "該当なし", "claim": "kept cleanup",
+                    "diagnosis": {"condition": "bench", "observed": "0", "reason": "clean"},
+                    "baseline_commit": base, "proposal_commit": candidate,
+                })
+                lr.run_ledger.append({"event_type": "bench_attempt", "proposal_id": "p0001", "decision": "keep"})
+                lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": True})
+                lr.run_ledger.append({"event_type": "kind_time_recorded", "kind": "cleanup", "workstation_seconds": 360})
+                lr.run()
+                state = lr.run_ledger.derive_state()
+                self.assertEqual(state.run_status, "interrupted")
+                self.assertNotIn("cleanup", state.completed_kinds)
+                state_file = Path(meta["state_file"])
+                self.assertEqual(json.loads(state_file.read_text())["unchanged_calls"], [])
 
-                called_endchk = 0
+                lr.extend(add_workstation_budget_hours=1)
+                lr.run()
+                calls = json.loads(state_file.read_text())["unchanged_calls"]
+                self.assertEqual([call[call.index("--direct") + 1:] for call in calls], [[base, candidate]])
+                state = lr.run_ledger.derive_state()
+                self.assertIn("cleanup", state.completed_kinds)
+                self.assertEqual(state.run_status, "completed", state.status_reason)
+            finally:
+                os.environ["PATH"] = old_path
 
-                def fake_endchk_session(lr_inst: runner.LoopRunner, kind_name: str):
-                    nonlocal called_endchk
-                    if kind_name != "cleanup" or called_endchk >= 1:
-                        return None
-                    called_endchk += 1
-                    parent = _git(repo, "rev-parse", "refs/heads/loop/r-endchk-cleanup")
-                    c = _commit_file(
-                        repo,
-                        parent,
-                        "crates/minase-core/src/board/mod.rs",
-                        "pub fn board_fast() -> u64 { 555 }\n",
-                        "refactor(board): cleanup before budget exhaustion",
-                    )
-                    return {
-                        "proposal_commit": c,
-                        "perspective": "該当なし",
-                        "claim": "cleanup 1",
-                        "diagnosis": ledger.Diagnosis(condition="bench", observed="0", reason="clean"),
-                    }
+    def test_bench_exhausting_shared_workstation_budget_defers_stack_review_until_extend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base, data_loop, meta = self._setup_env(Path(tmp))
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
+                lr = self._start_cleanup_run(repo, data_loop, meta, budget="0.1")
+                lr.run_ledger.append({
+                    "event_type": "kind_time_recorded", "kind": "strength", "workstation_seconds": 353,
+                })
+                state_file = Path(meta["state_file"])
+                data = json.loads(state_file.read_text())
+                data["bench_queue"] = [{"code": 0, "json": _bench_json(
+                    baseline=base, parent=base, parent_width=0.004, inc_vs_parent=0.0, vs_baseline_nps=1.0,
+                )}]
+                state_file.write_text(json.dumps(data))
+                candidate = _commit_file(
+                    repo, base, "crates/minase-core/src/board/mod.rs",
+                    "pub fn board_fast() -> u64 { 555 }\n", "refactor(board): budget account",
+                )
+                _git(repo, "update-ref", f"refs/heads/{lr.branch}-cleanup", base)
+                lr.run_ledger.append({"event_type": "stack_started", "kind": "cleanup", "baseline_commit": base})
+                pid = lr.enqueue_prepared_proposal(
+                    kind="cleanup", proposal_commit=candidate, perspective="該当なし",
+                    claim="cleanup", diagnosis=ledger.Diagnosis("bench", "0", "clean"),
+                )
+                bench_output = lr.directory / f"{pid}-bench-1.json"
+                with mock.patch.object(runner, "time", SimpleNamespace(
+                    monotonic=lambda: 7.0 if bench_output.is_file() else 0.0,
+                )):
+                    lr.run()
+                state = lr.run_ledger.derive_state()
+                self.assertEqual(state.proposals[pid].status, "kept")
+                self.assertEqual(state.proposals[pid].workstation_seconds, 7.0)
+                self.assertEqual(state.kind_seconds["cleanup"], 7.0)
+                self.assertEqual(state.run_status, "interrupted", state.status_reason)
+                self.assertNotIn("cleanup", state.completed_kinds)
+                self.assertEqual(json.loads(state_file.read_text())["unchanged_calls"], [])
 
-                lr_ec.run(session_runner=fake_endchk_session)
-                # Parent repo's branch HEAD and untracked file MUST survive even though rogue .git-less bench-worktree existed inside repo/data/loop!
+                lr.extend(add_workstation_budget_hours=1)
+                lr.run()
+                calls = json.loads(state_file.read_text())["unchanged_calls"]
+                self.assertEqual([call[call.index("--direct") + 1:] for call in calls], [[base, candidate]])
+                state = lr.run_ledger.derive_state()
+                self.assertIn("cleanup", state.completed_kinds)
+                self.assertEqual(state.run_status, "completed", state.status_reason)
+            finally:
+                os.environ["PATH"] = old_path
+
+    def test_invalid_nested_bench_worktree_does_not_clean_parent_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base, _, meta = self._setup_env(Path(tmp))
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
+                lr = self._start_cleanup_run(repo, repo / "data/loop", meta, budget="20")
+                dirty_marker = repo / "UNTRACKED_PARENT_FILE.txt"
+                dirty_marker.write_text("must survive\n")
+                rogue = lr.directory / "bench-worktree"
+                rogue.mkdir()
+                (rogue / "rogue.txt").write_text("not a git worktree\n")
+                state_file = Path(meta["state_file"])
+                data = json.loads(state_file.read_text())
+                data["bench_queue"] = [{"code": 0, "json": _bench_json(
+                    baseline=base, parent=base, parent_width=0.004, inc_vs_parent=0.0, vs_baseline_nps=1.0,
+                )}]
+                state_file.write_text(json.dumps(data))
+                candidate = _commit_file(
+                    repo, base, "crates/minase-core/src/board/mod.rs",
+                    "pub fn board_fast() -> u64 { 555 }\n", "refactor(board): test worktree boundary",
+                )
+                lr.run_ledger.append({"event_type": "stack_started", "kind": "cleanup", "baseline_commit": base})
+                _git(repo, "update-ref", f"refs/heads/{lr.branch}-cleanup", base)
+                lr.enqueue_prepared_proposal(
+                    kind="cleanup", proposal_commit=candidate, perspective="該当なし",
+                    claim="cleanup", diagnosis=ledger.Diagnosis("bench", "0", "clean"),
+                )
+                lr.run()
+                calls = json.loads(state_file.read_text())["bench_calls"]
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(Path(calls[0]["cwd"]), rogue)
+                self.assertEqual(calls[0]["head"], candidate)
                 self.assertEqual(_git(repo, "symbolic-ref", "HEAD"), "refs/heads/master")
-                self.assertTrue(dirty_marker.is_file())
-                # Budget (1.80s) was exhausted right after keeping 1 commit (1.76 + >=0.05 >= 1.80), so run MUST interrupt (not complete unverified)!
-                self.assertEqual(lr_ec.run_ledger.derive_state().run_status, "interrupted")
-                self.assertEqual(json.loads(st_path.read_text())["unchanged_calls"], [])
-
-                # Extending workstation budget and re-running executes check_bench_unchanged.py and completes cleanup!
-                lr_ec.extend(add_workstation_budget_hours=1.0)
-                lr_ec.run(session_runner=fake_endchk_session)
-                after_ec = json.loads(st_path.read_text())
-                self.assertEqual(len(after_ec["unchanged_calls"]), 1)
-                self.assertIn("cleanup", lr_ec.run_ledger.derive_state().completed_kinds)
-                dirty_marker.unlink()
+                self.assertEqual(_git(repo, "rev-parse", "HEAD"), base)
+                self.assertEqual(dirty_marker.read_text(), "must survive\n")
+                self.assertEqual(lr.status()["status"], "completed")
             finally:
                 os.environ["PATH"] = old_path
 

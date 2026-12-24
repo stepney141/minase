@@ -713,54 +713,39 @@ class WorkflowTests(unittest.TestCase):
         complete = ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--max-price', '1',
                     '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
                     '--cpu', 'EPYC', '--wait', '1']
+        fixed = complete[:5] + ['--offer', '42']
+
+        def replace_option(arguments, option, value):
+            index = arguments.index(option)
+            replacement = [] if value is None else [option, value]
+            return arguments[:index] + replacement + arguments[index + 2:]
+
         cases = [
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--offer', '42', '--max-price', '1',
-             '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
-             '--cpu', 'EPYC', '--wait', '1'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--offer', '42', '--min-cpu-ram', '260000'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '42', '60'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--offer', '42', '--unknown'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '0', '--offer', '42'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--offer', '0'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--max-price', '0',
-             '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
-             '--cpu', 'EPYC', '--wait', '1'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--max-price', 'inf',
-             '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
-             '--cpu', 'EPYC', '--wait', '1'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--max-price', '1',
-             '--min-cpu-cores', '0', '--min-cpu-ram', '260000',
-             '--cpu', 'EPYC', '--wait', '1'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--max-price', '1',
-             '--min-cpu-cores', '192', '--min-cpu-ram', '0',
-             '--cpu', 'EPYC', '--wait', '1'],
-            ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--max-price', '1',
-             '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
-             '--cpu', 'EPYC', '--wait', '0'],
+            ('two rental modes', complete + ['--offer', '42'], ('--offer', '--max-price')),
+            ('automatic option with fixed offer', fixed + ['--min-cpu-ram', '260000'], ('--offer', '同時')),
+            ('old position for offer ID', complete[:4] + ['42', '60'], ('--offer',)),
+            ('unknown option', fixed + ['--unknown'], ('--unknown',)),
+            ('zero minutes', fixed[:4] + ['0'] + fixed[5:], ('期限までの分数', '正')),
+            ('zero offer ID', replace_option(fixed, '--offer', '0'), ('--offer', '正')),
         ]
-        required = [
-            ('--eval-file', 'required: --eval-file'),
-            ('--max-price', '--offer --max-price is required'),
-            *((option, '自動選択には--min-cpu-cores、--min-cpu-ram、--cpu、--waitが必要です')
-              for option in ('--min-cpu-cores', '--min-cpu-ram', '--cpu', '--wait')),
-        ]
-        for option, reason in required:
-            index = complete.index(option)
+        for flag, value in (('--max-price', '0'), ('--max-price', 'inf'),
+                            ('--min-cpu-cores', '0'), ('--min-cpu-ram', '0'), ('--wait', '0')):
+            cases.append((f'{flag}={value}', replace_option(complete, flag, value), (flag, '正')))
+        for flag in ('--eval-file', '--max-price', '--min-cpu-cores', '--min-cpu-ram', '--cpu', '--wait'):
+            cases.append((f'missing {flag}', replace_option(complete, flag, None), (flag,)))
+        for index, name in ((3, 'session'), (4, 'minutes')):
+            # Without a session, the minutes token is parsed as the session.
+            cases.append((f'missing {name}', complete[:index] + complete[index + 1:], ('期限までの分数',)))
+
+        for name, arguments, expected in cases:
             errors = io.StringIO()
-            with self.subTest(missing=option), redirect_stderr(errors), \
-                    patch.object(sys, 'argv', complete[:index] + complete[index + 2:]):
+            with self.subTest(case=name), redirect_stderr(errors), patch.object(sys, 'argv', arguments), \
+                    patch.object(launch, 'launch') as start:
                 self.assertEqual(launch.main(), 1)
-                self.assertIn(reason, errors.getvalue())
-        for position in ('trial', '60'):
-            errors = io.StringIO()
-            # When "trial" alone is absent, "60" is parsed as the session by argparse.
-            with self.subTest(missing=position), redirect_stderr(errors), \
-                    patch.object(sys, 'argv', [arg for arg in complete if arg != position]):
-                self.assertEqual(launch.main(), 1)
-                self.assertIn('required: 期限までの分数', errors.getvalue())
-        for arguments in cases:
-            with self.subTest(arguments=arguments), patch.object(sys, 'argv', arguments):
-                self.assertEqual(launch.main(), 1)
+                start.assert_not_called()
+                diagnostics = errors.getvalue().splitlines()
+                self.assertTrue(diagnostics)
+                self.assertEqual([token for token in expected if token not in diagnostics[-1]], [], diagnostics[-1])
         self.assertFalse(self.fake.calls())
 
     def test_remote_execution_and_failure_codes(self) -> None:

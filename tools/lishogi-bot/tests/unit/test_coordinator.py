@@ -238,6 +238,15 @@ class TestCoordinator(unittest.TestCase):
             coord.handle_worker_exit("c1", WorkerOutcome.CORRESPONDENCE_YIELD, now_ms=200),
             (SpawnWorkerAction("c4_mine", WorkerLaunchMode.CHECKIN),),
         )
+        # The waiting opponent-turn game is not lost and starts only once.
+        self.assertEqual(
+            coord.handle_worker_exit("c2", WorkerOutcome.CORRESPONDENCE_YIELD, now_ms=201),
+            (SpawnWorkerAction("c3_opp", WorkerLaunchMode.CHECKIN),),
+        )
+        self.assertEqual(
+            coord.handle_worker_exit("c4_mine", WorkerOutcome.GAME_FINISHED, now_ms=202),
+            (),
+        )
 
     def test_delayed_realtime_gamestart_after_reservation_expiry_spawns_immediately(self) -> None:
         coord = Coordinator(make_cfg(concurrency=1), "minase-bot")

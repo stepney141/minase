@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
 from lishogi_bot.config import (
     BotConfig,
@@ -12,6 +15,7 @@ from lishogi_bot.config import (
     parse_config_toml,
 )
 from lishogi_bot.types import (
+    AccountInfo,
     ChallengeCanceledEvent,
     ChallengeEvent,
     ChatLineEvent,
@@ -111,21 +115,18 @@ class TestConfigParsing(unittest.TestCase):
         with self.assertRaises(AttributeError):
             cfg.url = "https://example.invalid/"  # type: ignore[misc]
 
-    def test_load_config_reads_path_object_and_wraps_os_error_without_filesystem_io(self) -> None:
-        class MemoryPath:
-            def __init__(self, content: str | None) -> None:
-                self._content = content
-
-            def read_text(self, encoding: str = "utf-8") -> str:
-                assert encoding == "utf-8"
-                if self._content is None:
-                    raise OSError("missing")
-                return self._content
-
-        cfg = load_config(MemoryPath(VALID_TOML))  # type: ignore[arg-type]
-        self.assertEqual(cfg.engine.threads, 6)
-        with self.assertRaises(ConfigError):
-            load_config(MemoryPath(None))  # type: ignore[arg-type]
+    def test_load_config_reads_utf8_toml_and_reports_unreadable_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            with self.assertRaises(ConfigError):
+                load_config(path)
+            path.write_text(replace_line('goodbye = "Good game!"', 'goodbye = "対局ありがとう！"'), encoding="utf-8")
+            cfg = load_config(path)
+            self.assertEqual(cfg.engine.threads, 6)
+            self.assertEqual(cfg.greeting.goodbye, "対局ありがとう！")
+            path.write_bytes(VALID_TOML.encode("utf-8") + b"\n# \xff\n")
+            with self.assertRaises(ConfigError):
+                load_config(path)
 
     def test_rejects_unknown_keys_and_missing_keys(self) -> None:
         with self.assertRaises(ConfigError):
@@ -162,27 +163,21 @@ class TestConfigParsing(unittest.TestCase):
                     parse_config_toml(replace_line(line, bad))
 
     def test_enforces_usi_and_numeric_boundaries(self) -> None:
-        valid_cases = [
-            ("threads = 6", "threads = 1"),
-            ("threads = 6", "threads = 256"),
-            ("usi_hash_mib = 2048", "usi_hash_mib = 1"),
-            ("usi_hash_mib = 2048", "usi_hash_mib = 65536"),
-            ("byoyomi_margin_ms = 3000", "byoyomi_margin_ms = 0"),
-            ("byoyomi_margin_ms = 3000", "byoyomi_margin_ms = 60000"),
-            ("draw_value_black = -1", "draw_value_black = -28999"),
-            ("draw_value_black = -1", "draw_value_black = 28999"),
-            ("draw_value_white = -1", "draw_value_white = -28999"),
-            ("draw_value_white = -1", "draw_value_white = 28999"),
-            ("move_overhead_ms = 1900", "move_overhead_ms = 0"),
-            ("min_base_seconds = 180", "min_base_seconds = 1"),
-            ("min_base_seconds = 180", "min_base_seconds = 10800"),
-            ("max_increment_seconds = 60", "max_increment_seconds = 0"),
-            ("max_byoyomi_seconds = 180", "max_byoyomi_seconds = 0"),
-        ]
-        for line, replacement in valid_cases:
-            with self.subTest(valid=replacement):
-                cfg = parse_config_toml(replace_line(line, replacement))
-                self.assertIsInstance(cfg, BotConfig)
+        for section, field, original, bounds in (
+            ("engine", "threads", 6, (1, 256)),
+            ("engine", "usi_hash_mib", 2048, (1, 65536)),
+            ("engine", "byoyomi_margin_ms", 3000, (0, 60000)),
+            ("engine", "draw_value_black", -1, (-28999, 28999)),
+            ("engine", "draw_value_white", -1, (-28999, 28999)),
+            ("realtime", "move_overhead_ms", 1900, (0,)),
+            ("challenge", "min_base_seconds", 180, (1, 10800)),
+            ("challenge", "max_increment_seconds", 60, (0,)),
+            ("challenge", "max_byoyomi_seconds", 180, (0,)),
+        ):
+            for value in bounds:
+                with self.subTest(field=field, value=value):
+                    cfg = parse_config_toml(replace_line(f"{field} = {original}", f"{field} = {value}"))
+                    self.assertEqual(getattr(getattr(cfg, section), field), value)
 
         invalid_cases = [
             ("threads = 6", "threads = 0"),
@@ -300,6 +295,11 @@ class TestTypesParsing(unittest.TestCase):
             f"position sfen {sfen_w} moves 5d5e",
         )
 
+        for number in (1, 9999):
+            with self.subTest(number=number):
+                sfen = f"12/12/12/12/12/12/12/12/12/12/12/12 b - {number}"
+                self.assertEqual(parse_initial_position(sfen).format_usi_position(), f"position sfen {sfen}")
+
         for invalid in (
             "",
             "only_two b",
@@ -307,7 +307,6 @@ class TestTypesParsing(unittest.TestCase):
             "12/12/12/12/12/12/12/12/12/12/12 b - 1",
             "12/12/12/12/12/12/12/12/12/12/12/12 b - 0",
             "12/12/12/12/12/12/12/12/12/12/12/12 b - 10000",
-            "+K11/12/12/12/12/12/12/12/12/12/12/12 b - 1",
             "J11/12/12/12/12/12/12/12/12/12/12/12 b - 1",
             "ſ11/12/12/12/12/12/12/12/12/12/12/12 b - 1",
             "12/12/12/12/12/12/12/12/12/12/12/12 b - 1 extra",
@@ -316,9 +315,22 @@ class TestTypesParsing(unittest.TestCase):
                 with self.assertRaises(ProtocolValueError):
                     parse_initial_position(invalid)
 
-    def test_parse_moves(self) -> None:
+    def test_article_17_1_sfen_rejects_promotion_for_royal_lion_and_queen(self) -> None:
+        for piece in ("K", "N", "Q"):
+            with self.subTest(piece=piece):
+                with self.assertRaises(ProtocolValueError):
+                    parse_initial_position(f"+{piece}11/12/12/12/12/12/12/12/12/12/12/12 b - 1")
+
+    def test_parse_moves_accepts_usi_moves_and_rejects_malformed_tokens(self) -> None:
         self.assertEqual(parse_moves(""), ())
-        self.assertEqual(parse_moves("8i8h 6f5e6f 3g1i+"), ("8i8h", "6f5e6f", "3g1i+"))
+        self.assertEqual(
+            parse_moves("8i8h 6f5e6f 3g1i+ 5d5e= 6d6e? 12l11k"),
+            ("8i8h", "6f5e6f", "3g1i+", "5d5e=", "6d6e?", "12l11k"),
+        )
+        for invalid in (None, 123, "13a12a", "1m1l", "P*3d", "8i", "8i8h8i8h", "8i8h!", "8i8h 0a1a"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ProtocolValueError):
+                    parse_moves(invalid)
 
     def test_game_full_uses_sente_and_gote_and_ignores_reversed_white_black(self) -> None:
         raw = {
@@ -390,52 +402,83 @@ class TestTypesParsing(unittest.TestCase):
             },
         }
         parsed = parse_game_stream_event(corr_raw, "minase-bot")
+        self.assertIsInstance(parsed, GameFullEvent)
         assert isinstance(parsed, GameFullEvent)
         self.assertIsNone(parsed.clock)
         self.assertEqual(parsed.speed, "correspondence")
-
-        state_ev = parse_game_stream_event(corr_raw["state"], "minase-bot")
-        self.assertIsInstance(state_ev, GameStateEvent)
+        self.assertEqual((parsed.game_id, parsed.variant_key, parsed.rated), ("0Ohthg7U", "chushogi", False))
+        expected_state = GameStateEvent(("7j7h", "6c6e"), 171877000, 172800000, 0, 0, 0, "started")
+        self.assertEqual(parsed.state, expected_state)
+        self.assertEqual(parse_game_stream_event(corr_raw["state"], "minase-bot"), expected_state)
+        resigned = dict(corr_raw["state"], binc=3000, winc=5000, byo=30000, status="resign", winner="sente")
+        self.assertEqual(
+            parse_game_stream_event(resigned, "minase-bot"),
+            replace(expected_state, binc_ms=3000, winc_ms=5000, byo_ms=30000, status="resign", winner=Color.SENTE),
+        )
 
         chat_ev = parse_game_stream_event(
             {"type": "chatLine", "room": "player", "username": "fxzfz", "text": "hi"},
             "minase-bot",
         )
-        self.assertIsInstance(chat_ev, ChatLineEvent)
+        self.assertEqual(chat_ev, ChatLineEvent("player", "fxzfz", "hi"))
+
+    def test_game_state_rejects_invalid_clock_values_and_winner(self) -> None:
+        state = {
+            "type": "gameState", "moves": "", "btime": 61_000, "wtime": 55_000,
+            "binc": 0, "winc": 0, "byo": 0, "status": "resign", "winner": "sente",
+        }
+        for field, value in (("binc", True), ("wtime", -1), ("winner", "black")):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(ProtocolValueError):
+                    parse_game_stream_event({**state, field: value}, "minase-bot")
+
+    def test_challenge_rejects_unknown_time_control_type(self) -> None:
+        with self.assertRaises(ProtocolValueError):
+            parse_stream_event({
+                "type": "challenge",
+                "challenge": {
+                    "id": "c1",
+                    "challenger": {"id": "opp", "name": "Opponent", "rating": 1500},
+                    "variant": {"key": "chushogi"},
+                    "rated": False,
+                    "timeControl": {"type": "unknown"},
+                },
+            })
 
     def test_parses_account_and_event_stream_messages(self) -> None:
-        acc = parse_account({"id": "minase-bot", "username": "minase-bot"})
-        self.assertEqual(acc.user_id, "minase-bot")
-        self.assertEqual(acc.username, "minase-bot")
+        acc = parse_account({"id": "minase-bot", "username": "Minase Bot"})
+        self.assertEqual(acc, AccountInfo("minase-bot", "Minase Bot"))
 
         clock_ch = parse_stream_event(
             {
                 "type": "challenge",
                 "challenge": {
                     "id": "eGEeNhw5",
-                    "challenger": {"id": "do_moo", "name": "do_moo", "title": None, "rating": 1327},
+                    "challenger": {"id": "do_moo", "name": "Do Moo", "title": None, "rating": 1327},
                     "destUser": {"id": "minase-bot", "name": "minase-bot"},
                     "variant": {"key": "chushogi"},
                     "rated": False,
                     "timeControl": {
                         "type": "clock",
                         "limit": 1800,
-                        "increment": 0,
+                        "increment": 3,
                         "byoyomi": 10,
                         "periods": 1,
                     },
                 },
             }
         )
-        assert isinstance(clock_ch, ChallengeEvent)
-        self.assertIsInstance(clock_ch.time_control, ClockTimeControl)
+        self.assertEqual(clock_ch, ChallengeEvent(
+            "eGEeNhw5", "do_moo", "Do Moo", 1327, None, "minase-bot",
+            "chushogi", False, ClockTimeControl(1800, 3, 10, 1),
+        ))
 
         corr_ch = parse_stream_event(
             {
                 "type": "challenge",
                 "challenge": {
                     "id": "xSHYPfhl",
-                    "challenger": {"id": "a14481", "name": "a14481", "title": "LM", "rating": 2610},
+                    "challenger": {"id": "a14481", "name": "A14481", "title": "LM", "rating": 2610},
                     "destUser": {"id": "minase-bot", "name": "minase-bot"},
                     "variant": {"key": "chushogi"},
                     "rated": True,
@@ -443,15 +486,17 @@ class TestTypesParsing(unittest.TestCase):
                 },
             }
         )
-        assert isinstance(corr_ch, ChallengeEvent)
-        self.assertIsInstance(corr_ch.time_control, CorrespondenceTimeControl)
+        self.assertEqual(corr_ch, ChallengeEvent(
+            "xSHYPfhl", "a14481", "A14481", 2610, "LM", "minase-bot",
+            "chushogi", True, CorrespondenceTimeControl(5),
+        ))
 
         unlim_ch = parse_stream_event(
             {
                 "type": "challenge",
                 "challenge": {
                     "id": "aG0zGV4U",
-                    "challenger": {"id": "u1", "name": "u1", "title": None, "rating": 1500},
+                    "challenger": {"id": "u1", "name": "User 1", "title": None, "rating": 1500},
                     "destUser": {"id": "minase-bot", "name": "minase-bot"},
                     "variant": {"key": "annanshogi"},
                     "rated": False,
@@ -459,16 +504,18 @@ class TestTypesParsing(unittest.TestCase):
                 },
             }
         )
-        assert isinstance(unlim_ch, ChallengeEvent)
-        self.assertIsInstance(unlim_ch.time_control, UnlimitedTimeControl)
+        self.assertEqual(unlim_ch, ChallengeEvent(
+            "aG0zGV4U", "u1", "User 1", 1500, None, "minase-bot",
+            "annanshogi", False, UnlimitedTimeControl(),
+        ))
 
-        self.assertIsInstance(
+        self.assertEqual(
             parse_stream_event({"type": "challengeCanceled", "challenge": {"id": "c1"}}),
-            ChallengeCanceledEvent,
+            ChallengeCanceledEvent("c1"),
         )
-        self.assertIsInstance(
-            parse_stream_event({"type": "challengeDeclined", "challenge": {"id": "c1"}}),
-            ChallengeCanceledEvent,
+        self.assertEqual(
+            parse_stream_event({"type": "challengeDeclined", "challenge": {"id": "c2"}}),
+            ChallengeCanceledEvent("c2"),
         )
         gs = parse_stream_event(
             {
@@ -489,7 +536,7 @@ class TestTypesParsing(unittest.TestCase):
         self.assertEqual(gs.seconds_left, 432000)
 
         gf = parse_stream_event({"type": "gameFinish", "game": {"id": "hIsF3vl1"}})
-        self.assertIsInstance(gf, GameFinishEvent)
+        self.assertEqual(gf, GameFinishEvent("hIsF3vl1"))
         self.assertIsInstance(parse_stream_event({"type": "ping"}), PingEvent)
 
 

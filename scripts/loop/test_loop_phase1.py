@@ -8,16 +8,20 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import select
+import socket
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -75,6 +79,28 @@ def _git(repo: Path, *args: str) -> str:
         env=env,
     )
     return completed.stdout.strip()
+
+
+def exhausted_omp_step():
+    return {"stdout": json.dumps({
+        "outcome": "exhausted", "reason": "no further candidates",
+        "parent_proposal_id": None, "perspective": None, "claim": None, "diagnosis": None,
+        "out_of_scope_ideas": None,
+    })}
+
+
+def fake_hachu_match_branch() -> str:
+    return (
+        "if 'elo' in args:\n"
+        f"    sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})\n"
+        "    from scripts.loop.test_loop_phase6 import write_elo_match_dir\n"
+        "    def arg(key): return args[args.index(key) + 1]\n"
+        "    write_elo_match_dir(pathlib.Path(arg('--run-dir')), seed=int(arg('--seed')),\n"
+        "        cand_commit=arg('--candidate').removeprefix('commit:'), eval_sha=eval_sha,\n"
+        "        eval_file=arg('--candidate-option').removeprefix('EvalFile='),\n"
+        "        hachu_bin=arg('--baseline').removeprefix('cecp:'))\n"
+        "    sys.exit(0)\n"
+    )
 
 
 def _init_git_repo(root: Path) -> tuple[Path, str]:
@@ -201,81 +227,88 @@ class KindLoaderTests(unittest.TestCase):
         self.assertEqual(definition.strategy, "single_gate")
         self.assertEqual(definition.order, 1)
         self.assertEqual(set(definition.commit_types), {"feat", "fix"})
-        self.assertIn("crates/minase/src/search/alphabeta/", definition.allowed_paths)
-        self.assertIn("crates/minase/src/search/params.rs", definition.allowed_paths)
-        self.assertIn("crates/minase/src/search/alphabeta/time.rs", definition.excluded_paths)
-        self.assertIn("crates/minase/src/search/params.rs", definition.forbid_time_params_in)
+        self.assertEqual(set(definition.allowed_paths), {
+            "crates/minase/src/search/alphabeta/",
+            "crates/minase/src/search/params.rs",
+        })
+        self.assertEqual(set(definition.excluded_paths), {"crates/minase/src/search/alphabeta/time.rs"})
+        self.assertEqual(set(definition.forbid_time_params_in), {"crates/minase/src/search/params.rs"})
         self.assertEqual(definition.settings["stc_max_pairs"], 3000)
+        self.assertEqual(definition.settings["ltc_initial_max_pairs"], 100_000)
         self.assertEqual(definition.settings["max_resource_ratio"], 1.25)
 
     def test_load_kind_file_rejects_unknown_strategy_and_missing_required_fields(self):
+        common = {
+            "name": '"x"', "order": "1",
+            "allowed_paths": '["crates/minase/src/search/alphabeta/"]',
+            "excluded_paths": "[]", "forbid_time_params_in": "[]", "commit_types": '["feat"]',
+        }
+        gate = {
+            "stc_max_pairs": "3000", "ltc_initial_max_pairs": "100000",
+            "ltc_extend_step_pairs": "20000", "max_resource_ratio": "1.25",
+        }
+        bench = {"bench_rounds": "5", "max_parent_nps_width": "0.01"}
+
+        def toml(values):
+            return "\n".join(f"{key} = {value}" for key, value in values.items()) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "kind.toml"
+            path.write_text(toml(common | gate | {"strategy": '"unknown_gate"'}), encoding="utf-8")
+            with self.assertRaises(kinds.KindConfigError):
+                kinds.load_kind_file(path)
+
+            for strategy, settings in (
+                ("single_gate", gate),
+                ("stacked_gate", gate | bench | {
+                    "min_cumulative_nps_gain": "0.035", "min_remaining_gate_hours": "38",
+                }),
+                ("stacked_review", bench | {"max_kept_commits": "5", "min_baseline_nps_ratio": "0.99"}),
+            ):
+                fields = common | settings | {"strategy": json.dumps(strategy)}
+                with self.subTest(strategy=strategy, missing=None):
+                    path.write_text(toml(fields), encoding="utf-8")
+                    self.assertEqual(kinds.load_kind_file(path).strategy, strategy)
+                for key in fields:
+                    with self.subTest(strategy=strategy, missing=key):
+                        path.write_text(toml({k: v for k, v in fields.items() if k != key}), encoding="utf-8")
+                        with self.assertRaises(kinds.KindConfigError):
+                            kinds.load_kind_file(path)
+
+    @staticmethod
+    def single_gate_toml(name, order):
+        return (
+            f'name = "{name}"\norder = {order}\nstrategy = "single_gate"\n'
+            'allowed_paths = ["crates/minase/src/search/alphabeta/"]\n'
+            'excluded_paths = []\nforbid_time_params_in = []\n'
+            'commit_types = ["feat"]\nstc_max_pairs = 3000\n'
+            'ltc_initial_max_pairs = 100000\nltc_extend_step_pairs = 20000\nmax_resource_ratio = 1.25\n'
+        )
+
+    def test_load_kinds_dir_sorts_by_order_instead_of_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            bad_strategy = root / "bad_strategy.toml"
-            bad_strategy.write_text(
-                'name = "x"\norder = 1\nstrategy = "unknown_gate"\n'
-                'allowed_paths = ["crates/minase/src/search/alphabeta/"]\n'
-                'commit_types = ["feat"]\nstc_max_pairs = 3000\n'
-                'ltc_initial_max_pairs = 100000\nltc_extend_step_pairs = 20000\nmax_resource_ratio = 1.25\n'
-            )
-            with self.assertRaises(kinds.KindConfigError):
-                kinds.load_kind_file(bad_strategy)
+            (root / "a.toml").write_text(self.single_gate_toml("a", 2), encoding="utf-8")
+            (root / "b.toml").write_text(self.single_gate_toml("b", 1), encoding="utf-8")
+            self.assertEqual([k.name for k in kinds.load_kinds_dir(root)], ["b", "a"])
 
-            missing_paths = root / "missing_paths.toml"
-            missing_paths.write_text(
-                'name = "x"\norder = 1\nstrategy = "single_gate"\n'
-                'commit_types = ["feat"]\nstc_max_pairs = 3000\n'
-                'ltc_initial_max_pairs = 100000\nltc_extend_step_pairs = 20000\nmax_resource_ratio = 1.25\n'
-            )
-            with self.assertRaises(kinds.KindConfigError):
-                kinds.load_kind_file(missing_paths)
-
-            missing_threshold = root / "missing_threshold.toml"
-            missing_threshold.write_text(
-                'name = "x"\norder = 1\nstrategy = "single_gate"\n'
-                'allowed_paths = ["crates/minase/src/search/alphabeta/"]\n'
-                'excluded_paths = []\nforbid_time_params_in = []\n'
-                'commit_types = ["feat"]\n'
-            )
-            with self.assertRaises(kinds.KindConfigError):
-                kinds.load_kind_file(missing_threshold)
-
-            missing_protection = root / "missing_protection.toml"
-            missing_protection.write_text(
-                'name = "x"\norder = 1\nstrategy = "single_gate"\n'
-                'allowed_paths = ["crates/minase/src/search/alphabeta/"]\n'
-                'commit_types = ["feat"]\nstc_max_pairs = 3000\n'
-                'ltc_initial_max_pairs = 100000\nltc_extend_step_pairs = 20000\nmax_resource_ratio = 1.25\n'
-            )
-            with self.assertRaises(kinds.KindConfigError):
-                kinds.load_kind_file(missing_protection)
-
-    def test_load_kinds_dir_rejects_duplicate_order_and_sorts_by_order(self):
+    def test_load_kinds_dir_rejects_duplicate_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            template = (
-                'name = "{name}"\norder = {order}\nstrategy = "single_gate"\n'
-                'allowed_paths = ["crates/minase/src/search/alphabeta/"]\n'
-                'excluded_paths = []\nforbid_time_params_in = []\n'
-                'commit_types = ["feat"]\nstc_max_pairs = 3000\n'
-                'ltc_initial_max_pairs = 100000\nltc_extend_step_pairs = 20000\nmax_resource_ratio = 1.25\n'
-            )
-            (root / "b.toml").write_text(template.format(name="b", order=2))
-            (root / "a.toml").write_text(template.format(name="a", order=1))
-            loaded = kinds.load_kinds_dir(root)
-            self.assertEqual([k.name for k in loaded], ["a", "b"])
-
-            (root / "dup.toml").write_text(template.format(name="dup", order=2))
+            (root / "a.toml").write_text(self.single_gate_toml("a", 2), encoding="utf-8")
+            (root / "dup.toml").write_text(self.single_gate_toml("dup", 2), encoding="utf-8")
             with self.assertRaises(kinds.KindConfigError):
                 kinds.load_kinds_dir(root)
 
-            # Misspelled/unknown protection key must raise KindConfigError instead of silently landing in settings
-            typo_file = root / "typo.toml"
-            typo_file.write_text(
-                template.format(name="typo", order=9) + 'exclude_paths = ["crates/minase/src/search/alphabeta/time.rs"]\n'
+    def test_load_kind_file_rejects_misspelled_protection_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "typo.toml"
+            path.write_text(
+                self.single_gate_toml("typo", 9) + 'exclude_paths = ["crates/minase/src/search/alphabeta/time.rs"]\n',
+                encoding="utf-8",
             )
             with self.assertRaises(kinds.KindConfigError):
-                kinds.load_kind_file(typo_file)
+                kinds.load_kind_file(path)
 
 
 class DiffAndContentGuardUnitTests(unittest.TestCase):
@@ -326,6 +359,14 @@ class DiffAndContentGuardUnitTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 verdict = guards.check_allowed_paths(bad, allowed, excluded)
                 self.assertFalse(verdict.ok)
+
+        permitted = "crates/minase/src/search/params.rs"
+        for rejected in ("crates/minase/src/search/alphabeta/time.rs", "Cargo.toml"):
+            for paths in ([permitted, rejected], [rejected, permitted]):
+                with self.subTest(paths=paths):
+                    verdict = guards.check_allowed_paths(paths, allowed, excluded)
+                    self.assertFalse(verdict.ok, paths)
+                    self.assertIn(rejected, verdict.reason or "")
 
     def test_check_time_params_untouched_allows_search_params_and_rejects_time_params(self):
         edited_search = SAMPLE_PARAMS_RS.replace("201, 100, 400", "215, 100, 400")
@@ -837,34 +878,44 @@ class MatchParsingAndStagedGateUnitTests(unittest.TestCase):
         self.assertEqual(extended.action, match_exec.GateAction.EXTEND_LTC_PAIRS)
         self.assertEqual(extended.next_target_pairs, 120_000)
 
-    def test_concurrency_external_measurement_detection_and_markdown_rendering(self):
+    def test_concurrency_reserves_three_cores_and_rejects_no_capacity(self):
         self.assertEqual(match_exec.compute_loop_concurrency(physical_cores=20), 17)
         with self.assertRaises(ValueError):
             match_exec.compute_loop_concurrency(physical_cores=3)
 
-        entries = [
-            (101, "/repo/data/loop/r1/bin/minase match run --run-dir /repo/data/loop/r1/matches/p0001-stc"),
-            (202, "/repo/target/release/minase match run --run-dir /repo/data/matches/other-stc"),
-        ]
-        self.assertTrue(
-            match_exec.has_external_measurement_running(
-                entries,
-                own_pids={101},
-                own_run_dir=Path("/repo/data/loop/r1/matches/p0001-stc"),
-            )
-        )
-        self.assertFalse(
-            match_exec.has_external_measurement_running(
-                [entries[0]],
-                own_pids={101},
-                own_run_dir=Path("/repo/data/loop/r1/matches/p0001-stc"),
-            )
-        )
+    def test_external_measurement_ignores_own_pid_or_run_directory(self):
+        own_dir = Path("/repo/data/loop/r1/matches/p0001-stc")
+        own_command = f"/repo/data/loop/r1/bin/minase match run --run-dir {own_dir}"
+        other_command = "/repo/target/release/minase match run --run-dir /repo/data/matches/other-stc"
+        for label, entries, expected in (
+            ("own measurement", [(101, own_command)], False),
+            ("owned PID only", [(101, other_command)], False),
+            ("owned directory only", [(202, own_command)], False),
+            ("own and external", [(101, own_command), (202, other_command)], True),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(
+                    match_exec.has_external_measurement_running(entries, own_pids={101}, own_run_dir=own_dir),
+                    expected,
+                )
 
+    def test_measurement_markdown_records_engines_and_sprt_results_in_separate_sections(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "m"
-            (run_dir / "pairs").mkdir(parents=True)
-            (run_dir / "manifest.json").write_text(json.dumps(_sample_manifest()))
+            pair_dir = run_dir / "pairs"
+            pair_dir.mkdir(parents=True)
+            for number, category, games in (
+                (1, 2, [_make_game(), _make_game(candidate_color="white")]),
+                (2, None, [_make_game(failure_side="black"), _make_game(
+                    candidate_color="white", failure_side="black", failure_reason="rejected_move",
+                )]),
+                (3, None, [_make_game(failure_side="white", failure_reason="rejected_move"),
+                          _make_game(candidate_color="white")]),
+            ):
+                (pair_dir / f"{number:020d}.json").write_text(
+                    json.dumps({"pair_number": number, "category": category, "games": games}),
+                )
+            (run_dir / "manifest.json").write_text(json.dumps(_sample_manifest(cand_sha="b" * 64)))
             (run_dir / "summary.json").write_text(
                 json.dumps({"active_wall_time_ns": 1_500_000_000, "interrupted": False, "invocation_active": False})
             )
@@ -887,14 +938,14 @@ class MatchParsingAndStagedGateUnitTests(unittest.TestCase):
             inspection = match_exec.inspect_match_records(run_dir)
             gsprt = match_exec.GsprtSummary(
                 seed=20261223_000_000,
-                pairs=500,
-                valid_pairs=498,
+                pairs=3,
+                valid_pairs=1,
                 discarded_pairs=2,
-                pentanomial=(40, 100, 198, 110, 50),
+                pentanomial=(0, 0, 1, 0, 0),
                 llr=2.95,
                 decision="H1",
-                failures=match_exec.FailureBreakdown(),
-                elapsed_seconds=1.5,
+                failures=match_exec.FailureBreakdown(time_forfeits=1, rejected_moves=2),
+                elapsed_seconds=1.0,
             )
             md = match_exec.render_measurement_markdown(
                 title="p0001 STC",
@@ -904,21 +955,30 @@ class MatchParsingAndStagedGateUnitTests(unittest.TestCase):
                 inspection=inspection,
                 conclusion="STCをH1で通過した。",
             )
-            for required in (
-                "## 目的",
-                "## コマンドライン",
-                "## エンジン",
-                "## 環境",
-                "## 結果",
-                "## 結論",
-                "seed: 20261223000000",
-                "1" * 40,
-                "0" * 40,
-                "a" * 64,
-                "time_forfeits",
-                "[40, 100, 198, 110, 50]",
-            ):
-                self.assertIn(required, md)
+            sections = {}
+            for section in md.split("\n## ")[1:]:
+                heading, _, body = section.partition("\n")
+                sections[heading] = body.strip()
+            self.assertEqual(set(sections), {"目的", "コマンドライン", "エンジン", "環境", "結果", "結論"})
+            self.assertIn("--seed 20261223000000", sections["コマンドライン"])
+            engines = json.loads(sections["エンジン"].split("\n", 1)[1].rsplit("\n", 1)[0])
+            self.assertEqual(
+                {role: (engine["identity"]["hash"], engine["network_sha256"]) for role, engine in engines.items()},
+                {"candidate": ("1" * 40, "b" * 64), "baseline": ("0" * 40, "a" * 64)},
+            )
+            result = dict(line.split(": ", 1) for line in sections["結果"].splitlines()[1:-1])
+            self.assertEqual(
+                {key: result.get(key) for key in ("seed", "pentanomial", "llr", "decision", "active wall time")},
+                {
+                    "seed": "20261223000000", "pentanomial": "[0, 0, 1, 0, 0]",
+                    "llr": "2.95", "decision": "H1", "active wall time": "1.5 s",
+                },
+            )
+            self.assertEqual(result.get("pairs"), "3, valid_pairs: 1, discarded_pairs: 2")
+            self.assertEqual(
+                dict(item.split("=") for item in result["engine_failures"].split(", ")),
+                {"illegal_moves": "0", "crashes": "0", "timeouts": "0", "time_forfeits": "1", "rejected_moves": "2"},
+            )
 
 
 class LedgerAndSharedLedgerTests(unittest.TestCase):
@@ -962,7 +1022,15 @@ class LedgerAndSharedLedgerTests(unittest.TestCase):
             with self.assertRaises(ledger.LedgerTamperedError):
                 rl.verify_unchanged(digest)
 
-    def test_shared_ledger_seed_intervals_resubmission_rules_and_ltc_h0_streak(self):
+    def test_two_consecutive_session_failures_disable_kind_after_success_resets_streak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_ledger = ledger.RunLedger(Path(tmp) / "ledger.jsonl")
+            for outcome, disabled in (("failed", False), ("submit", False), ("failed", False), ("failed", True)):
+                with self.subTest(outcome=outcome, disabled=disabled):
+                    run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": outcome})
+                    self.assertEqual("strength" in run_ledger.derive_state().disabled_kinds, disabled)
+
+    def test_shared_ledger_allocates_disjoint_seed_intervals_after_reload(self):
         with tempfile.TemporaryDirectory() as tmp:
             shared = ledger.SharedLedger(Path(tmp) / "shared-ledger.jsonl")
             s1 = shared.allocate_seed("run1", "p0001-stc", span=1_000_000, initial_base=10_000_000)
@@ -975,9 +1043,19 @@ class LedgerAndSharedLedgerTests(unittest.TestCase):
             s3 = shared2.allocate_seed("run2", "p0001-stc", span=1_000_000, initial_base=10_000_000)
             self.assertEqual(s3, 12_000_000)
 
-            # Pre-STC proposal (not recorded as measurement_started) does not consume patch_id
+    def test_shared_ledger_allows_unmeasured_resubmissions_but_limits_measured_lineages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shared2 = ledger.SharedLedger(Path(tmp) / "shared-ledger.jsonl")
             self.assertTrue(
                 shared2.check_submission_allowed(patch_id="patch_precheck", parent_proposal_id=None, diagnosis=None).ok
+            )
+            self.assertTrue(
+                shared2.check_submission_allowed(
+                    patch_id="patch_precheck",
+                    parent_proposal_id="run1:p0001",
+                    diagnosis=None,
+                    registered_parents={"run1:p0001": None},
+                ).ok
             )
 
             # Start STC on run1:p0001 -> duplicate patch_id is now rejected
@@ -1096,11 +1174,17 @@ class LedgerAndSharedLedgerTests(unittest.TestCase):
                 ).ok
             )
 
-            # Consecutive LTC H0 counter: H0 -> 2, overall audit H0 ignored -> still 2, H1 -> 0, 3x H0 -> 3
-            self.assertEqual(
-                shared2.record_proposal_outcome(run_name="run1", proposal_id="p0011", stage="ltc", outcome="H0"),
-                2,
-            )
+    def test_shared_ledger_counts_consecutive_ltc_rejections_across_runs_but_ignores_audits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shared-ledger.jsonl"
+            shared2 = ledger.SharedLedger(path)
+            for count, proposal_id in enumerate(("p0010", "p0011"), start=1):
+                self.assertEqual(
+                    shared2.record_proposal_outcome(
+                        run_name="run1", proposal_id=proposal_id, stage="ltc", outcome="H0",
+                    ),
+                    count,
+                )
             self.assertEqual(
                 shared2.record_proposal_outcome(
                     run_name="run1",
@@ -1121,6 +1205,24 @@ class LedgerAndSharedLedgerTests(unittest.TestCase):
                     idx,
                 )
             self.assertEqual(shared2.consecutive_ltc_h0(), 3)
+
+            self.assertEqual(
+                shared2.record_proposal_outcome(run_name="run2", proposal_id="p0016", stage="ltc", outcome="H1"),
+                0,
+            )
+            for count, proposal_id in enumerate(("p0017", "p0018"), start=1):
+                self.assertEqual(
+                    shared2.record_proposal_outcome(
+                        run_name="run2", proposal_id=proposal_id, stage="ltc", outcome="H0",
+                    ),
+                    count,
+                )
+            self.assertEqual(
+                ledger.SharedLedger(path).record_proposal_outcome(
+                    run_name="run3", proposal_id="p0001", stage="ltc", outcome="H0",
+                ),
+                3,
+            )
 
     def test_shared_ledger_vast_budget_cap_exact_boundary_and_idempotent_settlement(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1305,7 +1407,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
             "    print('usiok')\n"
             "    sys.exit(0)\n"
             "assert args[:2] == ['match', 'run'], args\n"
-            "is_resume = '--resume' in args\n"
+            + fake_hachu_match_branch()
+            + "is_resume = '--resume' in args\n"
             "run_dir = pathlib.Path(args[args.index('--resume' if is_resume else '--run-dir') + 1])\n"
             "pairs_dir = run_dir / 'pairs'\n"
             "pairs_dir.mkdir(parents=True, exist_ok=True)\n"
@@ -1344,7 +1447,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
             "        'candidate_cpu_time_ns': 1000000, 'baseline_cpu_time_ns': 1000000,\n"
             "        'candidate_peak_rss_bytes': 10000000, 'baseline_peak_rss_bytes': 10000000,\n"
             "        'turns': [], 'termination': {'kind': 'adjudicated_win', 'winner': 'black', 'reason': 'RoyalExtinction'}}\n"
-            "if not pair_file.exists():\n"
+            "fault_during_match = data.get('wait_for_runner_stop') and data.get('write_fault_pair_mid_run') and not is_resume\n"
+            "if not pair_file.exists() and not fault_during_match:\n"
             "    pair_file.write_text(json.dumps({'pair_number': 1, 'pair_seed': 1, 'opening': {'seed': 1, 'moves': []}, 'category': 4, 'games': [game, {**game, 'candidate_color': 'white'}]}))\n"
             "# Also save a non-contiguous trailing pair 3 (gap at 2, as real concurrent GSPRT workers produce!)\n"
             "trailing_pair = pairs_dir / '00000000000000000003.json'\n"
@@ -1384,24 +1488,43 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
             "    print('elapsed: 2.000000 s')\n"
             "    sys.exit(0)\n"
             "if data.get('wait_for_runner_stop') and not is_resume:\n"
-            "    import time\n"
+            "    import signal, subprocess\n"
             "    data['wait_for_runner_stop'] = False\n"
-            "    (run_dir / 'child.pid').write_text(str(os.getpid()))\n"
             "    st_path.write_text(json.dumps(data))\n"
             "    (run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 100000000, 'interrupted': False, 'invocation_active': True}))\n"
             "    if data.get('trigger_stop_marker_from_child'):\n"
             "        (run_dir.parent.parent / 'STOP').write_text('stop\\n')\n"
-            "    if data.get('write_fault_pair_mid_run'):\n"
+            "    signal.alarm(10)\n"
+            "    if data.get('record_budget_stop') or fault_during_match:\n"
+            "        def interrupted(sig, _frame):\n"
+            "            (run_dir / 'received-signal').write_text(signal.Signals(sig).name)\n"
+            "            sys.exit(130)\n"
+            "        signal.signal(signal.SIGINT, interrupted)\n"
+            "    if fault_during_match:\n"
             "        bad_game = {**game, 'termination': {'kind': 'forfeit', 'loser': 'black', 'reason': 'time_forfeit'}}\n"
-            "        pair_file.write_text(json.dumps({'pair_number': 1, 'pair_seed': 1, 'opening': {'seed': 1, 'moves': []}, 'category': 2, 'games': [bad_game, {**game, 'candidate_color': 'white'}]}))\n"
+            "        pending = pair_file.with_suffix('.tmp')\n"
+            "        pending.write_text(json.dumps({'pair_number': 1, 'pair_seed': 1, 'opening': {'seed': 1, 'moves': []}, 'category': 2, 'games': [bad_game, {**game, 'candidate_color': 'white'}]}))\n"
+            "        pending.replace(pair_file)\n"
+            "    if data.get('spawn_match_child'):\n"
+            "        descendant = subprocess.Popen([sys.executable, '-c', 'import signal; signal.alarm(15); signal.pause()'],\n"
+            "                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "        (run_dir / 'grandchild.pid').write_text(str(descendant.pid))\n"
+            "    ready = run_dir / 'child.pid.tmp'\n"
+            "    ready.write_text(str(os.getpid()))\n"
+            "    ready.replace(run_dir / 'child.pid')\n"
+            "    if 'match_ready_socket' in data:\n"
+            "        import socket\n"
+            "        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as ready_socket:\n"
+            "            ready_socket.sendto(b'ready', data['match_ready_socket'])\n"
             "    print(f'seed: {seed}', flush=True)\n"
-            "    time.sleep(30)\n"
+            "    signal.pause()\n"
             "print(f'seed: {seed}')\n"
             "print('summary: mode=gsprt pairs=1 valid_pairs=1 discarded_pairs=0')\n"
             "print('pentanomial: [0, 0, 0, 0, 1]')\n"
             "print('llr: 2.9800000000')\n"
             "print('decision: H1')\n"
-            "print('engine_failures: illegal_moves=0 crashes=0 timeouts=0 time_forfeits=0 rejected_moves=0')\n"
+            "rejected_moves = int(bool(data.get('mismatch_stdout_failures')))\n"
+            "print(f'engine_failures: illegal_moves=0 crashes=0 timeouts=0 time_forfeits=0 rejected_moves={rejected_moves}')\n"
             "print('elapsed: 2.000000 s')\n"
         )
         fake_minase_template.chmod(0o755)
@@ -1430,10 +1553,36 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
         )
         cargo_bin.chmod(0o755)
 
-        for simple_tool in ("cargo-nextest", "omp", "hachu", "clock-python"):
+        for simple_tool in ("cargo-nextest", "hachu", "clock-python", "systemctl", "taskset"):
             p = bin_dir / simple_tool
             p.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(0)\n")
             p.chmod(0o755)
+
+        scope = bin_dir / "systemd-run"
+        scope.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "argv = sys.argv[sys.argv.index('--') + 1:]\n"
+            "os.execvp(argv[0], argv)\n"
+        )
+        scope.chmod(0o755)
+        omp = bin_dir / "omp"
+        omp.write_text(
+            f"#!{sys.executable}\n"
+            "import json, pathlib, sys\n"
+            f"state = pathlib.Path({str(state_file)!r})\n"
+            "data = json.loads(state.read_text())\n"
+            "data['calls'].append(['omp', *sys.argv[1:]])\n"
+            "queue = data.get('omp_queue', [])\n"
+            "step = queue.pop(0) if queue else None\n"
+            "state.write_text(json.dumps(data))\n"
+            "assert step is not None, 'unexpected omp session'\n"
+            "sdir = pathlib.Path(sys.argv[sys.argv.index('--session-dir') + 1])\n"
+            "(sdir / 'session.jsonl').write_text(json.dumps({'type': 'message',"
+            " 'message': {'role': 'assistant', 'usage': {'cost': {'total': 0.1}}}}) + '\\n')\n"
+            "print(step['stdout'])\n"
+        )
+        omp.chmod(0o755)
 
         ps_bin = bin_dir / "ps"
         ps_bin.write_text(
@@ -1481,6 +1630,24 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
         }
         return repo, base, root / "data-loop", meta
 
+    @contextmanager
+    def _started_strength_run(self, root, name, *, session_budget="5"):
+        repo, base, data_loop, meta = self._setup_fake_env(root)
+        old_path = os.environ["PATH"]
+        os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+        try:
+            self.assertEqual(loop.main([
+                "start", "--name", name, "--deadline", "2099-01-01T00:00:00+00:00",
+                "--workstation-budget-hours", "10", "--kind-limit", "strength=5", "--bench-cpu", "2",
+                "--vast-budget-usd", "0", "--external-rl3-spent-usd", "0", "--session-budget-usd", session_budget,
+                "--eval-file", meta["eval_file"], "--hachu-bin", meta["hachu_bin"],
+                "--repo-root", str(repo), "--data-loop-dir", str(data_loop),
+                "--clock-python", meta["clock_python"], "--sysfs-cpus-path", meta["sysfs_cpus"],
+            ]), 0)
+            yield runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name=name), repo, base, meta
+        finally:
+            os.environ["PATH"] = old_path
+
     def test_exclusive_lock_blocks_second_holder(self):
         with tempfile.TemporaryDirectory() as tmp:
             data_loop = Path(tmp) / "data-loop"
@@ -1501,83 +1668,47 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.validate_performance_cpu(e_core, sysfs_cpus_path=cpus)
 
-    def test_start_rejects_missing_notify_on_vast_budget_and_dirty_cargo_dir(self):
+    def test_start_with_positive_vast_budget_requires_notify_command(self):
+        self.check_start_rejection(vast_budget="20", dirty_cargo=False, diagnostic="--notify-cmd")
+
+    def test_start_rejects_uncommitted_cargo_changes(self):
+        self.check_start_rejection(vast_budget="0", dirty_cargo=True, diagnostic=".cargo/")
+
+    def check_start_rejection(self, *, vast_budget, dirty_cargo, diagnostic):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            repo, _, data_loop, meta = self._setup_fake_env(root)
+            repo, _, data_loop, meta = self._setup_fake_env(Path(tmp))
             old_path = os.environ["PATH"]
             os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
             try:
-                # vast_budget_usd > 0 without --notify-cmd must fail
-                with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-                    code = loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-vast",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "20",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    )
-                self.assertNotEqual(code, 0)
-
-                # Dirty .cargo/ must fail
-                (repo / ".cargo/config.toml").write_text("[build]\nrustflags = []\n")
-                with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-                    code_dirty = loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-dirty",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    )
-                self.assertNotEqual(code_dirty, 0)
+                args = [
+                    "start", "--name", "rejected", "--deadline", "2099-01-01T00:00:00+00:00",
+                    "--workstation-budget-hours", "10", "--bench-cpu", "2",
+                    "--vast-budget-usd", vast_budget, "--external-rl3-spent-usd", "0",
+                    "--session-budget-usd", "5", "--eval-file", meta["eval_file"],
+                    "--hachu-bin", meta["hachu_bin"], "--repo-root", str(repo),
+                    "--data-loop-dir", str(data_loop), "--clock-python", meta["clock_python"],
+                    "--sysfs-cpus-path", meta["sysfs_cpus"],
+                ]
+                branches = _git(repo, "branch", "--list")
+                cargo_config = repo / ".cargo/config.toml"
+                clean_config = cargo_config.read_bytes()
+                if dirty_cargo:
+                    cargo_config.write_text("[build]\nrustflags = []\n")
+                with redirect_stderr(io.StringIO()) as stderr, redirect_stdout(io.StringIO()):
+                    code = loop.main(args)
+                self.assertNotEqual(code, 0, stderr.getvalue())
+                self.assertIn(diagnostic, stderr.getvalue())
+                self.assertFalse((data_loop / "rejected").exists())
+                self.assertEqual(_git(repo, "branch", "--list"), branches)
+                if dirty_cargo:
+                    cargo_config.write_bytes(clean_config)
+                else:
+                    args += ["--notify-cmd", meta["hachu_bin"]]
+                with redirect_stderr(io.StringIO()) as stderr, redirect_stdout(io.StringIO()):
+                    code = loop.main(args)
+                self.assertEqual(code, 0, stderr.getvalue())
+                self.assertTrue((data_loop / "rejected" / "config.json").is_file())
+                self.assertEqual(_git(repo, "rev-parse", "refs/heads/loop/rejected"), _git(repo, "rev-parse", "HEAD"))
             finally:
                 os.environ["PATH"] = old_path
 
@@ -1644,7 +1775,7 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 lr.run(max_proposals=1)
                 st = lr.run_ledger.derive_state()
                 self.assertEqual(st.proposals[pid_bad].status, "rejected")
-                self.assertIsNotNone(st.proposals[pid_bad].reason)
+                self.assertIn("crates/minase/src/eval/nnue.rs", st.proposals[pid_bad].reason or "")
                 calls = json.loads(Path(meta["state_file"]).read_text())["calls"]
                 self.assertIn(["minase", "--protocol", "usi"], calls)
                 self.assertFalse(any(c[:3] == ["minase", "match", "run"] for c in calls))
@@ -1672,12 +1803,19 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 lr.run(max_proposals=1)
                 st2 = lr.run_ledger.derive_state()
                 self.assertEqual(st2.run_status, "needs_investigation")
+                events = lr.run_ledger.read_events()
+                stop = [event for event in events if event["event_type"] == "run_status"][-1]
+                self.assertEqual(stop["status"], "needs_investigation")
+                self.assertIn("pinned minase SHA-256", stop.get("reason", ""))
+                self.assertEqual(st2.pending_match_intents, {})
+                self.assertNotIn("intent_match_start", [event["event_type"] for event in events])
+                self.assertEqual(list((pinned_bin.parent.parent / "matches").glob("*")), [])
                 calls_after = json.loads(Path(meta["state_file"]).read_text())["calls"]
                 self.assertFalse(any(c[:3] == ["minase", "match", "run"] for c in calls_after))
             finally:
                 os.environ["PATH"] = old_path
 
-    def test_stop_marker_resumes_same_dir_and_seed_then_adopts_and_supports_extend_finish(self):
+    def test_stop_marker_resumes_same_dir_and_seed_then_adopts_after_extend(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo, base, data_loop, meta = self._setup_fake_env(root)
@@ -1752,6 +1890,12 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 stc_seed = st_mid.proposals[pid].stc_seed
                 self.assertIsNotNone(stc_dir)
                 self.assertIsNotNone(stc_seed)
+                match_dir = Path(stc_dir)
+                manifest_before = json.loads((match_dir / "manifest.json").read_text())
+                # Valid JSON whitespace distinguishes a saved pair from a freshly generated copy.
+                first_pair = match_dir / "pairs/00000000000000000001.json"
+                first_pair.write_bytes(first_pair.read_bytes() + b"\n\n")
+                pairs_before = {path.name: path.read_bytes() for path in (match_dir / "pairs").glob("*.json")}
 
                 # Status CLI works and reports interrupted state
                 buf = io.StringIO()
@@ -1770,7 +1914,10 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                         ),
                         0,
                     )
-                self.assertIn("p0001", buf.getvalue())
+                status_before = json.loads(buf.getvalue())
+                self.assertEqual(status_before["status"], "interrupted")
+                self.assertEqual(status_before["proposals"][pid]["stc_seed"], stc_seed)
+                self.assertEqual(status_before["proposals"][pid]["match_run_dir"], stc_dir)
 
                 # Extend CLI works while interrupted
                 self.assertEqual(
@@ -1793,6 +1940,9 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 # Remove STOP and run again -> must `--resume` same STC dir & seed, then run LTC, adopt, advance branch
                 (data_loop / "r-flow" / "STOP").unlink()
                 lr2 = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-flow")
+                self.assertAlmostEqual(
+                    lr2.status()["remaining_workstation_hours"] - status_before["remaining_workstation_hours"], 5,
+                )
                 lr2.run(max_proposals=1)
                 st_done = lr2.run_ledger.derive_state()
                 self.assertEqual(st_done.proposals[pid].status, "adopted")
@@ -1808,100 +1958,61 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                     minase_calls[0][minase_calls[0].index("--run-dir") + 1],
                     minase_calls[1][minase_calls[1].index("--resume") + 1],
                 )
+                self.assertEqual(json.loads((match_dir / "manifest.json").read_text()), manifest_before)
+                self.assertEqual({name: (match_dir / "pairs" / name).read_bytes() for name in pairs_before}, pairs_before)
+                self.assertEqual(st_done.proposals[pid].stc_seed, stc_seed)
+                self.assertEqual(minase_calls[0][minase_calls[0].index("--each") + 1], "time=10000+100")
+                self.assertEqual(minase_calls[2][minase_calls[2].index("--each") + 1], "time=60000+200")
                 md_files = list((data_loop / "r-flow" / "measurements").glob("*.md"))
                 self.assertEqual(len(md_files), 2)
 
-                # Queue a 2nd proposal, place STOP before running so it stays undecided, then call `finish`
-                _git(repo, "checkout", "-b", "cand-2", cand1)
-                (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
-                    SAMPLE_SEARCH_RS.replace("80", "92")
-                )
-                _git(repo, "add", "crates/minase/src/search/alphabeta/search.rs")
-                _git(repo, "commit", "-m", "feat(search): second candidate")
-                cand2 = _git(repo, "rev-parse", "HEAD")
-                _git(repo, "checkout", "master")
-
-                pid2 = lr2.enqueue_prepared_proposal(
-                    kind="strength",
-                    proposal_commit=cand2,
-                    perspective="2",
-                    claim="second candidate",
-                    diagnosis=ledger.Diagnosis(condition="bench", observed="610", reason="active"),
-                )
-                (data_loop / "r-flow" / "STOP").write_text("stop\n")
-                lr2.run()
-                self.assertEqual(
-                    loop.main(
-                        [
-                            "finish",
-                            "--name",
-                            "r-flow",
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                        ]
-                    ),
-                    0,
-                )
-                st_fin = lr2.run_ledger.derive_state()
-                self.assertEqual(st_fin.run_status, "completed")
-                self.assertEqual(st_fin.proposals[pid2].status, "unadopted_on_finish")
-                self.assertEqual(_git(repo, "rev-parse", "loop/r-flow"), cand1)
             finally:
                 os.environ["PATH"] = old_path
 
-    def test_startup_reconciliation_prevents_double_submission_and_double_branch_advance(self):
+    def test_finish_after_stop_leaves_pending_proposal_unadopted(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            repo, base, data_loop, meta = self._setup_fake_env(root)
-            old_path = os.environ["PATH"]
-            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
-            try:
-                self.assertEqual(
-                    loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-crash",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    ),
-                    0,
-                )
-                _git(repo, "checkout", "-b", "cand-crash", base)
-                (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
-                    SAMPLE_SEARCH_RS.replace("80", "84")
-                )
-                _git(repo, "add", "crates/minase/src/search/alphabeta/search.rs")
-                _git(repo, "commit", "-m", "feat(search): crash recovery candidate")
-                cand = _git(repo, "rev-parse", "HEAD")
-                _git(repo, "checkout", "master")
+            with self._started_strength_run(Path(tmp), "r-finish") as (lr, repo, base, meta):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "91"))
+                _git(repo, "commit", "-am", "feat(search): adopted candidate")
+                adopted = _git(repo, "rev-parse", "HEAD")
+                lr.run_ledger.append({
+                    "event_type": "proposal_registered", "proposal_id": "p0001", "parent_proposal_id": None,
+                    "kind": "strength", "perspective": "1", "claim": "adopted candidate",
+                    "baseline_commit": base, "proposal_commit": adopted,
+                    "diagnosis": {"condition": "bench", "observed": "600", "reason": "active"},
+                })
+                lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
+                _git(repo, "update-ref", f"refs/heads/{lr.branch}", adopted)
 
-                lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-crash")
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "92"))
+                _git(repo, "commit", "-am", "feat(search): pending candidate")
+                candidate = _git(repo, "rev-parse", "HEAD")
+                pid = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=candidate, perspective="2", claim="pending candidate",
+                    diagnosis=ledger.Diagnosis(condition="bench", observed="610", reason="active"),
+                )
+                (lr.directory / "STOP").write_text("stop\n")
+                lr.run()
+                self.assertEqual(lr.status()["status"], "interrupted")
+                self.assertEqual(loop.main([
+                    "finish", "--name", "r-finish", "--repo-root", str(repo),
+                    "--data-loop-dir", str(lr.directory.parent),
+                ]), 0)
+                status = lr.status()
+                self.assertEqual(status["status"], "completed")
+                self.assertEqual(status["proposals"][pid]["status"], "unadopted_on_finish")
+                self.assertEqual(_git(repo, "rev-parse", "loop/r-finish"), adopted)
+                calls = json.loads(Path(meta["state_file"]).read_text())["calls"]
+                self.assertFalse(any(call[:3] == ["minase", "match", "run"] for call in calls))
+
+    def test_startup_reconciliation_applies_branch_advance_only_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-crash") as (lr, repo, _, _):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "84"))
+                _git(repo, "commit", "-am", "feat(search): crash recovery candidate")
+                cand = _git(repo, "rev-parse", "HEAD")
                 pid = lr.enqueue_prepared_proposal(
                     kind="strength",
                     proposal_commit=cand,
@@ -1925,36 +2036,64 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 # Calling reconcile_startup again is idempotent
                 lr.reconcile_startup()
                 self.assertEqual(_git(repo, "rev-parse", "loop/r-crash"), cand)
+                self.assertEqual(
+                    [event["proposal_id"] for event in lr.run_ledger.read_events()
+                     if event["event_type"] == "branch_advanced"],
+                    [pid],
+                )
 
-                # Simulate crash right after intent_match_start: must reuse pre-allocated seed & dir without re-allocating
-                seeds_before = [
-                    e for e in lr.shared_ledger.read_events() if e.get("event_type") == "seed_allocated"
-                ]
-                pre_seed = lr.shared_ledger.allocate_seed("r-crash", "p0002-stc")
-                match_dir = str(data_loop / "r-crash" / "matches" / "p0002-stc")
-                pid2 = lr.enqueue_prepared_proposal(
-                    kind="strength",
-                    proposal_commit=cand,
-                    perspective="2",
-                    claim="match crash recovery",
-                    diagnosis=ledger.Diagnosis(condition="bench", observed="305", reason="active"),
+    def test_startup_reconciliation_checks_match_intent_and_reuses_seed_and_directory(self):
+        from scripts.loop.ledger import LedgerError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-match-crash") as (lr, repo, _, meta):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "89"))
+                _git(repo, "commit", "-am", "feat(search): next candidate after recovery")
+                pid = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=_git(repo, "rev-parse", "HEAD"), perspective="2",
+                    claim="match crash recovery", diagnosis=ledger.Diagnosis("bench", "305", "active"),
                 )
-                lr.run_ledger.append(
-                    {
-                        "event_type": "intent_match_start",
-                        "proposal_id": pid2,
-                        "stage": "stc",
-                        "match_run_dir": match_dir,
-                        "seed": pre_seed,
-                    }
-                )
+                measurement = f"{pid}-stc"
+                pre_seed = lr.shared_ledger.allocate_seed(lr.name, measurement)
+                match_dir = str(lr.directory / "matches" / measurement)
+                intent = {
+                    "event_type": "intent_match_start",
+                    "proposal_id": pid,
+                    "stage": "stc",
+                    "match_run_dir": match_dir,
+                    "seed": pre_seed,
+                }
+                lr.run_ledger.append(intent | {"match_run_dir": match_dir + "-wrong"})
+                with self.assertRaises(LedgerError):
+                    lr.reconcile_startup()
+                lr.run_ledger.append(intent | {"seed": pre_seed + 1})
+                with self.assertRaises(LedgerError):
+                    lr.reconcile_startup()
+                lr.run_ledger.append(intent)
                 lr.reconcile_startup()
                 seeds_after = [
                     e for e in lr.shared_ledger.read_events() if e.get("event_type") == "seed_allocated"
                 ]
-                self.assertEqual(len(seeds_after), len(seeds_before) + 1)
+                self.assertEqual(len(seeds_after), 1)
+                lr.run(max_proposals=1)
+                matches = [
+                    call for call in json.loads(Path(meta["state_file"]).read_text())["calls"]
+                    if call[:3] == ["minase", "match", "run"]
+                ]
+                stc_calls = [call for call in matches if "--run-dir" in call
+                             and call[call.index("--run-dir") + 1] == match_dir]
+                self.assertEqual(len(stc_calls), 1)
+                self.assertEqual(stc_calls[0][stc_calls[0].index("--seed") + 1], str(pre_seed))
+                allocated_stc = [
+                    event["seed"] for event in lr.shared_ledger.read_events()
+                    if event["event_type"] == "seed_allocated" and event["measurement_id"] == measurement
+                ]
+                self.assertEqual(allocated_stc, [pre_seed])
 
-                # Simulate crash right after intent_vast_create + reservation before settlement
+    def test_startup_reconciliation_holds_unresolved_rental_reservation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-crash") as (lr, _, _, _):
                 lr.shared_ledger.reserve_vast_budget(
                     reservation_id="r-crash:b01",
                     run_name="r-crash",
@@ -1980,65 +2119,17 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                     ),
                     15.0,
                 )
-            finally:
-                os.environ["PATH"] = old_path
+                status = lr.status()
+                self.assertEqual(status["status"], "needs_investigation")
+                self.assertIn("vast creation intent", status["status_reason"] or "")
 
-    def test_session_two_consecutive_failures_and_kind_limit_allows_undecided_to_finish(self):
+    def test_kind_limit_blocks_new_sessions_but_allows_undecided_proposal_to_finish(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo, base, data_loop, meta = self._setup_fake_env(root)
             old_path = os.environ["PATH"]
             os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
             try:
-                self.assertEqual(
-                    loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-limits",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--kind-limit",
-                            "strength=0.001",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    ),
-                    0,
-                )
-                lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-limits")
-
-                # 1 failure + 1 valid session resets streak; 2 consecutive failures disables the kind
-                lr.run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": "failed"})
-                self.assertNotIn("strength", lr.run_ledger.derive_state().disabled_kinds)
-                lr.run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": "submit"})
-                lr.run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": "failed"})
-                self.assertNotIn("strength", lr.run_ledger.derive_state().disabled_kinds)
-                lr.run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": "failed"})
-                self.assertIn("strength", lr.run_ledger.derive_state().disabled_kinds)
-
-                # Separate run: kind_limit exceeded after proposal started -> undecided proposal still finishes to adoption,
-                # while session_callback is NOT invoked to create a 2nd proposal!
                 self.assertEqual(
                     loop.main(
                         [
@@ -2100,15 +2191,26 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                         "workstation_seconds": 100.0,
                     }
                 )
-                session_invocations = []
-                lr_over.run(session_runner=lambda *a, **kw: session_invocations.append(1))
+                lr_over.run()
                 st_over = lr_over.run_ledger.derive_state()
                 self.assertEqual(st_over.proposals[pid_over].status, "adopted")
-                self.assertEqual(session_invocations, [])
+                self.assertEqual(st_over.run_status, "completed")
+                state_file = Path(meta["state_file"])
+                calls = json.loads(state_file.read_text())["calls"]
+                self.assertEqual([call for call in calls if call[0] == "omp"], [])
             finally:
                 os.environ["PATH"] = old_path
 
-    def test_runner_signals_process_group_on_stop_budget_and_midrun_fault_and_verifies_records(self):
+    def test_zero_session_budget_completes_without_starting_omp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-no-session-budget", session_budget="0") as (lr, _, _, meta):
+                lr.run()
+                self.assertEqual(lr.status()["status"], "completed")
+                state = json.loads(Path(meta["state_file"]).read_text())
+                self.assertEqual([call for call in state["calls"] if call[0] == "omp"], [])
+                self.assertEqual(list((lr.directory / "sessions").glob("*")), [])
+
+    def test_runner_stops_active_match_for_stop_marker_and_resumes_with_premerge_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo, base, data_loop, meta = self._setup_fake_env(root)
@@ -2197,60 +2299,16 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                     cargo_calls,
                 )
 
-                # 2. Mismatched stdout (100 pairs) vs pairs/ (1 pair) must NOT adopt -> needs_investigation
-                _git(repo, "checkout", "-b", "cand-mismatch", cand_sig)
-                (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
-                    SAMPLE_SEARCH_RS.replace("80", "89")
-                )
-                _git(repo, "add", "crates/minase/src/search/alphabeta/search.rs")
-                _git(repo, "commit", "-m", "feat(search): test stdout mismatch")
-                cand_mis = _git(repo, "rev-parse", "HEAD")
-                _git(repo, "checkout", "master")
+            finally:
+                os.environ["PATH"] = old_path
 
-                data = json.loads(state_path.read_text())
-                data["mismatch_stdout_pairs"] = True
-                state_path.write_text(json.dumps(data))
-
-                pid2 = lr.enqueue_prepared_proposal(
-                    kind="strength",
-                    proposal_commit=cand_mis,
-                    perspective="2",
-                    claim="mismatch",
-                    diagnosis=ledger.Diagnosis(condition="bench", observed="200", reason="active"),
-                )
-                lr.run(max_proposals=1)
-                st2 = lr.run_ledger.derive_state()
-                self.assertEqual(st2.run_status, "needs_investigation")
-                self.assertNotEqual(st2.proposals[pid2].status, "adopted")
-                self.assertEqual(_git(repo, "rev-parse", "loop/r-sig"), cand_sig)
-
-                # `python3 -m scripts.loop status` works as package entrypoint, and `finish` cleanly closes needs_investigation
-                mod_status = subprocess.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "scripts.loop",
-                        "status",
-                        "--name",
-                        "r-sig",
-                        "--repo-root",
-                        str(repo),
-                        "--data-loop-dir",
-                        str(data_loop),
-                    ],
-                    cwd=Path(__file__).resolve().parents[2],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(json.loads(mod_status.stdout)["status"], "needs_investigation")
-
-                lr.finish()
-                st2_fin = lr.run_ledger.derive_state()
-                self.assertEqual(st2_fin.run_status, "completed")
-                self.assertEqual(st2_fin.proposals[pid2].status, "unadopted_on_finish")
-
-                # 3. Mid-match workstation budget exhaustion interrupts sleeping match without waiting 30s
+    def test_workstation_budget_expiring_during_match_interrupts_and_signals_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, base, data_loop, meta = self._setup_fake_env(Path(tmp))
+            state_path = Path(meta["state_file"])
+            old_path = os.environ["PATH"]
+            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
+            try:
                 self.assertEqual(
                     loop.main(
                         [
@@ -2298,67 +2356,67 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 data["mismatch_stdout_pairs"] = False
                 data["wait_for_runner_stop"] = True
                 data["trigger_stop_marker_from_child"] = False
+                data["record_budget_stop"] = True
                 state_path.write_text(json.dumps(data))
 
                 lr_bmid = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-budget-mid")
-                lr_bmid.enqueue_prepared_proposal(
+                budget_pid = lr_bmid.enqueue_prepared_proposal(
                     kind="strength",
                     proposal_commit=cand_bmid,
                     perspective="3",
                     claim="budget stop",
                     diagnosis=ledger.Diagnosis(condition="bench", observed="120", reason="active"),
                 )
-                lr_bmid.run()
+                budget_match = lr_bmid.directory / "matches" / f"{budget_pid}-stc"
+                ready = budget_match / "child.pid"
+                with mock.patch.object(runner, "time", SimpleNamespace(
+                    monotonic=lambda: 1.0 if ready.is_file() else 0.0,
+                )):
+                    lr_bmid.run()
                 self.assertEqual(lr_bmid.run_ledger.derive_state().run_status, "interrupted")
+                received = budget_match / "received-signal"
+                self.assertTrue(received.is_file(), "the active match did not receive the budget stop")
+                self.assertEqual(received.read_text(), "SIGINT")
+                patch = guards.inspect_proposal_commit(repo, base, cand_bmid).patch_id
+                self.assertIsNotNone(patch)
+                shared = ledger.SharedLedger(data_loop / "shared-ledger.jsonl")
+                verdict = shared.check_submission_allowed(
+                    patch_id=patch, parent_proposal_id=None, diagnosis=None, run_name="next-run",
+                )
+                self.assertFalse(verdict.ok)
+                self.assertEqual(verdict.reason, "patch already measured")
 
-                # 4. Mid-match fault in 1st match stops sleeping match immediately and enters needs_investigation;
-                #    re-submitting an already-measured patch_id (cand_bmid) is rejected, NOT needs_investigation!
-                self.assertEqual(
-                    loop.main(
-                        [
-                            "start",
-                            "--name",
-                            "r-fault-mid",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
-                            "--repo-root",
-                            str(repo),
-                            "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    ),
-                    0,
+            finally:
+                os.environ["PATH"] = old_path
+
+    def test_previously_measured_patch_is_rejected_before_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-duplicate") as (lr, repo, base, meta):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "91"))
+                _git(repo, "commit", "-am", "feat(search): already measured candidate")
+                commit = _git(repo, "rev-parse", "HEAD")
+                patch = guards.inspect_proposal_commit(repo, base, commit).patch_id
+                self.assertIsNotNone(patch)
+                lr.shared_ledger.record_measurement_started(
+                    run_name="previous-run", proposal_id="p0001", parent_proposal_id=None, patch_id=patch, stage="stc",
                 )
-                lr_fmid = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-fault-mid")
-                pid_dup = lr_fmid.enqueue_prepared_proposal(
-                    kind="strength",
-                    proposal_commit=cand_bmid,
-                    perspective="4a",
-                    claim="duplicate of interrupted patch",
-                    diagnosis=ledger.Diagnosis(condition="bench", observed="120", reason="active"),
+                pid = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=commit, perspective="4", claim="previously measured patch",
+                    diagnosis=ledger.Diagnosis("bench", "120", "active"),
                 )
-                lr_fmid.run(max_proposals=1)
-                st_dup = lr_fmid.run_ledger.derive_state()
-                self.assertEqual(st_dup.proposals[pid_dup].status, "rejected")
-                self.assertNotEqual(st_dup.run_status, "needs_investigation")
+                lr.run(max_proposals=1)
+                status = lr.status()
+                self.assertEqual(status["proposals"][pid]["status"], "rejected")
+                self.assertIn("patch already measured", status["proposals"][pid]["reason"] or "")
+                self.assertNotEqual(status["status"], "needs_investigation")
+                calls = json.loads(Path(meta["state_file"]).read_text())["calls"]
+                self.assertFalse(any(call[:3] == ["minase", "match", "run"] for call in calls))
+
+    def test_midmatch_fault_stops_run_and_extend_allows_distinct_proposal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-fault-mid") as (lr_fmid, repo, base, meta):
+                state_path = Path(meta["state_file"])
 
                 _git(repo, "checkout", "-b", "cand-fmid", base)
                 (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
@@ -2372,9 +2430,10 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 data = json.loads(state_path.read_text())
                 data["wait_for_runner_stop"] = True
                 data["write_fault_pair_mid_run"] = True
+                data["record_budget_stop"] = False
                 state_path.write_text(json.dumps(data))
 
-                lr_fmid.enqueue_prepared_proposal(
+                pid_fault = lr_fmid.enqueue_prepared_proposal(
                     kind="strength",
                     proposal_commit=cand_fmid,
                     perspective="4b",
@@ -2382,6 +2441,9 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                     diagnosis=ledger.Diagnosis(condition="bench", observed="125", reason="active"),
                 )
                 lr_fmid.run()
+                received = lr_fmid.directory / "matches" / f"{pid_fault}-stc" / "received-signal"
+                self.assertTrue(received.is_file(), "the active match did not receive the fault stop")
+                self.assertEqual(received.read_text(), "SIGINT")
                 st_fmid = lr_fmid.run_ledger.derive_state()
                 self.assertEqual(st_fmid.run_status, "needs_investigation")
                 self.assertIn("failure", st_fmid.status_reason or "")
@@ -2411,155 +2473,169 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 )
                 lr_fmid.run(max_proposals=1)
                 st_after_ext = lr_fmid.run_ledger.derive_state()
-                self.assertEqual(st_after_ext.proposals["p0002"].status, "held")
+                self.assertEqual(st_after_ext.proposals[pid_fault].status, "held")
                 self.assertEqual(st_after_ext.proposals[pid_clean].status, "adopted")
 
-                # 5. STC cap pending with negative LLR (stc_max_pairs=1) rejects AND allows lineage resubmission
-                strength_copy = data_loop / "r-fault-mid" / "kinds" / "strength.toml"
-                strength_copy.write_text(strength_copy.read_text().replace("stc_max_pairs = 3000", "stc_max_pairs = 1"))
-                lr_cap = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-fault-mid")
-
-                _git(repo, "checkout", "-b", "cand-cap1", cand_after_ext)
-                (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
-                    SAMPLE_SEARCH_RS.replace("80", "96")
-                )
-                _git(repo, "add", "crates/minase/src/search/alphabeta/search.rs")
-                _git(repo, "commit", "-m", "feat(search): stc cap negative llr")
-                cand_cap1 = _git(repo, "rev-parse", "HEAD")
-
-                _git(repo, "checkout", "-b", "cand-cap1-retry", cand_after_ext)
-                (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
-                    SAMPLE_SEARCH_RS.replace("80", "97")
-                )
-                _git(repo, "add", "crates/minase/src/search/alphabeta/search.rs")
-                _git(repo, "commit", "-m", "feat(search): retry after stc cap negative llr")
-                cand_cap1_retry = _git(repo, "rev-parse", "HEAD")
-                _git(repo, "checkout", "master")
-
-                data = json.loads(state_path.read_text())
-                data["stc_cap_negative_llr"] = True
-                state_path.write_text(json.dumps(data))
-
-                pid_cap = lr_cap.enqueue_prepared_proposal(
-                    kind="strength",
-                    proposal_commit=cand_cap1,
-                    perspective="5a",
-                    claim="cap neg llr",
-                    diagnosis=ledger.Diagnosis(condition="bench", observed="150", reason="active"),
-                )
-                lr_cap.run(max_proposals=1)
-                self.assertEqual(lr_cap.run_ledger.derive_state().proposals[pid_cap].status, "rejected")
-
-                pid_cap_retry = lr_cap.enqueue_prepared_proposal(
-                    kind="strength",
-                    proposal_commit=cand_cap1_retry,
-                    parent_proposal_id=pid_cap,
-                    perspective="5b",
-                    claim="retry cap neg llr",
-                    diagnosis=ledger.Diagnosis(condition="bench", observed="excluded 80% -> 20%", reason="fix guard"),
-                )
-                lr_cap.run(max_proposals=1)
-                self.assertEqual(lr_cap.run_ledger.derive_state().proposals[pid_cap_retry].status, "adopted")
-
-                # 6. Sending SIGTERM directly to `python3 -m scripts.loop run` kills the grandchild match process
-                _git(repo, "checkout", "-b", "cand-sigterm", cand_cap1_retry)
-                (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
-                    SAMPLE_SEARCH_RS.replace("80", "98")
-                )
-                _git(repo, "add", "crates/minase/src/search/alphabeta/search.rs")
-                _git(repo, "commit", "-m", "feat(search): parent sigterm test")
+    def test_run_cli_sigterm_ends_match_process_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-sigterm") as (lr, repo, _, meta):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "98"))
+                _git(repo, "commit", "-am", "feat(search): parent sigterm test")
                 cand_term = _git(repo, "rev-parse", "HEAD")
-                _git(repo, "checkout", "master")
-
+                state_path = Path(meta["state_file"])
                 data = json.loads(state_path.read_text())
                 data["wait_for_runner_stop"] = True
+                data["spawn_match_child"] = True
+                ready_path = Path(tmp) / "match-ready.sock"
+                data["match_ready_socket"] = str(ready_path)
                 state_path.write_text(json.dumps(data))
 
-                pid_term = lr_cap.enqueue_prepared_proposal(
+                pid_term = lr.enqueue_prepared_proposal(
                     kind="strength",
                     proposal_commit=cand_term,
                     perspective="6",
                     claim="sigterm cleanup",
                     diagnosis=ledger.Diagnosis(condition="bench", observed="160", reason="active"),
                 )
-                child_pid_file = data_loop / "r-fault-mid" / "matches" / f"{pid_term}-stc" / "child.pid"
-                proc = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-m",
-                        "scripts.loop",
-                        "run",
-                        "--name",
-                        "r-fault-mid",
-                        "--repo-root",
-                        str(repo),
-                        "--data-loop-dir",
-                        str(data_loop),
-                    ],
-                    cwd=Path(__file__).resolve().parents[2],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                )
+                child_pid_file = lr.directory / "matches" / f"{pid_term}-stc" / "child.pid"
                 import signal as _signal
-                import time as _time
 
-                deadline_wait = _time.monotonic() + 10.0
-                while not child_pid_file.exists() and _time.monotonic() < deadline_wait:
-                    _time.sleep(0.05)
-                self.assertTrue(child_pid_file.exists())
-                grandchild_pid = int(child_pid_file.read_text().strip())
-                proc.send_signal(_signal.SIGTERM)
-                proc.communicate(timeout=10)
-                with self.assertRaises(ProcessLookupError):
-                    os.kill(grandchild_pid, 0)
-            finally:
-                os.environ["PATH"] = old_path
-
-    def test_held_proposal_does_not_block_next_session_and_premerge_failure_is_recorded(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            repo, base, data_loop, meta = self._setup_fake_env(root)
-            old_path = os.environ["PATH"]
-            os.environ["PATH"] = meta["bin_dir"] + os.pathsep + old_path
-            try:
-                self.assertEqual(
-                    loop.main(
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as ready:
+                    ready.bind(str(ready_path))
+                    ready.settimeout(10)
+                    proc = subprocess.Popen(
                         [
-                            "start",
+                            sys.executable,
+                            "-m",
+                            "scripts.loop",
+                            "run",
                             "--name",
-                            "r-held",
-                            "--deadline",
-                            "2099-01-01T00:00:00+00:00",
-                            "--workstation-budget-hours",
-                            "10",
-                            "--kind-limit",
-                            "strength=5",
-                            "--bench-cpu",
-                            "2",
-                            "--vast-budget-usd",
-                            "0",
-                            "--external-rl3-spent-usd",
-                            "0",
-                            "--session-budget-usd",
-                            "5",
-                            "--eval-file",
-                            meta["eval_file"],
-                            "--hachu-bin",
-                            meta["hachu_bin"],
+                            lr.name,
                             "--repo-root",
                             str(repo),
                             "--data-loop-dir",
-                            str(data_loop),
-                            "--clock-python",
-                            meta["clock_python"],
-                            "--sysfs-cpus-path",
-                            meta["sysfs_cpus"],
-                        ]
-                    ),
-                    0,
+                            str(lr.directory.parent),
+                        ],
+                        cwd=Path(__file__).resolve().parents[2],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    try:
+                        self.assertEqual(ready.recv(16), b"ready")
+                        child_pid = int(child_pid_file.read_text().strip())
+                        descendant = int(child_pid_file.with_name("grandchild.pid").read_text())
+                        descriptor = os.pidfd_open(descendant)
+                        try:
+                            proc.send_signal(_signal.SIGTERM)
+                            proc.communicate(timeout=10)
+                            self.assertEqual(lr.status()["status"], "interrupted")
+                            with self.assertRaises(ProcessLookupError):
+                                os.kill(child_pid, 0)
+                            poller = select.poll()
+                            poller.register(descriptor, select.POLLIN)
+                            self.assertTrue(poller.poll(1000), "match descendant survived runner SIGTERM")
+                        finally:
+                            try:
+                                _signal.pidfd_send_signal(descriptor, _signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            os.close(descriptor)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+                            proc.communicate()
+
+    def test_inconsistent_match_stdout_stops_before_adoption_and_can_be_finished(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-sig") as (lr, repo, base, meta):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "89"))
+                _git(repo, "commit", "-am", "feat(search): test stdout mismatch")
+                state_path = Path(meta["state_file"])
+                data = json.loads(state_path.read_text())
+                data["mismatch_stdout_pairs"] = True
+                state_path.write_text(json.dumps(data))
+                pid = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=_git(repo, "rev-parse", "HEAD"), perspective="2",
+                    claim="mismatch", diagnosis=ledger.Diagnosis("bench", "200", "active"),
                 )
-                # Proposal 1 edits existing #[cfg(test)] -> reaches LTC H1 -> held for user decision
+                lr.run(max_proposals=1)
+                state = lr.run_ledger.derive_state()
+                self.assertEqual(state.run_status, "needs_investigation")
+                self.assertIn("stdout does not agree with saved records", state.proposals[pid].reason or "")
+                self.assertNotEqual(state.proposals[pid].status, "adopted")
+                self.assertEqual(_git(repo, "rev-parse", lr.branch), base)
+                output = subprocess.run(
+                    [sys.executable, "-m", "scripts.loop", "status", "--name", lr.name,
+                     "--repo-root", str(repo), "--data-loop-dir", str(lr.directory.parent)],
+                    cwd=Path(__file__).resolve().parents[2], check=True, capture_output=True, text=True,
+                )
+                self.assertEqual(json.loads(output.stdout)["status"], "needs_investigation")
+                lr.finish()
+                finished = lr.run_ledger.derive_state()
+                self.assertEqual(finished.run_status, "completed")
+                self.assertEqual(finished.proposals[pid].status, "unadopted_on_finish")
+
+    def test_match_stdout_failure_counts_must_agree_with_saved_pairs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-failure-count") as (lr, repo, base, meta):
+                source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                source.write_text(SAMPLE_SEARCH_RS.replace("80", "89"))
+                _git(repo, "commit", "-am", "feat(search): mismatch in reported failure counts")
+                state_path = Path(meta["state_file"])
+                data = json.loads(state_path.read_text())
+                data["mismatch_stdout_failures"] = True
+                state_path.write_text(json.dumps(data))
+                pid = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=_git(repo, "rev-parse", "HEAD"), perspective="2",
+                    claim="failure count mismatch", diagnosis=ledger.Diagnosis("bench", "200", "active"),
+                )
+
+                lr.run(max_proposals=1)
+
+                state = lr.run_ledger.derive_state()
+                self.assertEqual(state.run_status, "needs_investigation")
+                self.assertIn("stdout does not agree with saved records", state.proposals[pid].reason or "")
+                self.assertEqual(_git(repo, "rev-parse", lr.branch), base)
+                self.assertFalse((lr.directory / "measurements" / f"{pid}-stc.md").exists())
+
+    def test_negative_llr_at_stc_cap_rejects_but_allows_diagnosed_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-cap") as (lr, repo, base, meta):
+                strength_copy = lr.directory / "kinds/strength.toml"
+                strength_copy.write_text(strength_copy.read_text().replace("stc_max_pairs = 3000", "stc_max_pairs = 1"))
+                lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=lr.directory.parent, name=lr.name)
+                candidates = []
+                for margin in ("96", "97"):
+                    _git(repo, "checkout", "--detach", base)
+                    source = repo / "crates/minase/src/search/alphabeta/search.rs"
+                    source.write_text(SAMPLE_SEARCH_RS.replace("80", margin))
+                    _git(repo, "commit", "-am", f"feat(search): margin {margin}")
+                    candidates.append(_git(repo, "rev-parse", "HEAD"))
+                _git(repo, "checkout", "master")
+                state_path = Path(meta["state_file"])
+                data = json.loads(state_path.read_text())
+                data["stc_cap_negative_llr"] = True
+                state_path.write_text(json.dumps(data))
+                rejected = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=candidates[0], perspective="5",
+                    claim="negative llr", diagnosis=ledger.Diagnosis("bench", "150", "active"),
+                )
+                lr.run(max_proposals=1)
+                self.assertEqual(lr.run_ledger.derive_state().proposals[rejected].status, "rejected")
+                retry = lr.enqueue_prepared_proposal(
+                    kind="strength", proposal_commit=candidates[1], parent_proposal_id=rejected, perspective="5",
+                    claim="retry cap neg llr", diagnosis=ledger.Diagnosis("bench", "excluded 80% -> 20%", "fix guard"),
+                )
+                lr.run(max_proposals=1)
+                self.assertEqual(lr.run_ledger.derive_state().proposals[retry].status, "adopted")
+
+    def test_held_proposal_does_not_block_next_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-held") as (lr, repo, base, meta):
+                # An edit to an existing test remains held after LTC H1.
                 _git(repo, "checkout", "-b", "cand-testedit", base)
                 (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
                     SAMPLE_SEARCH_RS.replace("futility_margin(2) > 0", "futility_margin(2) >= 0")
@@ -2569,7 +2645,6 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 cand_held = _git(repo, "rev-parse", "HEAD")
                 _git(repo, "checkout", "master")
 
-                lr = runner.LoopRunner.load(repo_root=repo, data_loop_dir=data_loop, name="r-held")
                 pid_held = lr.enqueue_prepared_proposal(
                     kind="strength",
                     proposal_commit=cand_held,
@@ -2577,14 +2652,22 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                     claim="held candidate",
                     diagnosis=ledger.Diagnosis(condition="bench", observed="100", reason="active"),
                 )
-                session_calls = []
-                lr.run(session_runner=lambda *a, **kw: (session_calls.append(1), None)[1])
+                state_file = Path(meta["state_file"])
+                data = json.loads(state_file.read_text())
+                data["omp_queue"] = [exhausted_omp_step()]
+                state_file.write_text(json.dumps(data))
+                lr.run()
                 st = lr.run_ledger.derive_state()
                 self.assertEqual(st.proposals[pid_held].status, "held")
-                self.assertEqual(len(session_calls), 1)
-                self.assertNotEqual(st.run_status, "interrupted")
+                self.assertIn("strength", st.exhausted_kinds)
+                self.assertEqual(st.run_status, "completed")
+                calls = json.loads(state_file.read_text())["calls"]
+                self.assertEqual(len([call for call in calls if call[:1] == ["omp"]]), 1)
 
-                # Proposal 2 fails post-LTC-H1 pre-merge check (`cargo doc` exits 1) -> rejected with preflight reason
+    def test_failed_premerge_check_rejects_candidate_without_advancing_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._started_strength_run(Path(tmp), "r-doc-fail") as (lr, repo, base, meta):
+                # The candidate fails cargo doc after passing LTC.
                 _git(repo, "checkout", "-b", "cand-doc-fail", base)
                 (repo / "crates/minase/src/search/alphabeta/search.rs").write_text(
                     SAMPLE_SEARCH_RS.replace("80", "93")
@@ -2612,9 +2695,7 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 st_doc = lr.run_ledger.derive_state()
                 self.assertEqual(st_doc.proposals[pid_doc].status, "rejected")
                 self.assertIn("broken rustdoc link", st_doc.proposals[pid_doc].reason or "")
-                self.assertEqual(_git(repo, "rev-parse", "loop/r-held"), base)
-            finally:
-                os.environ["PATH"] = old_path
+                self.assertEqual(_git(repo, "rev-parse", "loop/r-doc-fail"), base)
 
 
 if __name__ == "__main__":

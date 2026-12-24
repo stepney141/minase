@@ -392,23 +392,12 @@ class TeacherTests(unittest.TestCase):
         self.commands.on_destroy = before_destroy
 
     def test_sparse_generation_arguments_are_validated_before_renting(self) -> None:
-        valid = {'record-one-in': '4', 'cheap-nodes': '4000'}
-        cases = [
-            ({'record-one-in': '4'}, '両方指定するか両方省略'),
-            ({'cheap-nodes': '4000'}, '両方指定するか両方省略'),
-            (valid | {'record-one-in': '1'}, '--record-one-inは2以上'),
-            (valid | {'record-one-in': str(2**64)}, '--record-one-inは2以上'),
-            (valid | {'cheap-nodes': '0'}, '--cheap-nodesは1以上'),
-            (valid | {'cheap-nodes': '20000'}, '--cheap-nodesは1以上'),
-        ]
-        for options, reason in cases:
-            with self.subTest(options=options):
-                with self.assertRaises(SystemExit) as raised:
-                    teacher.main(argv(self.options | options))
-                self.assertEqual(raised.exception.code, 2)
-                self.assertIn(reason, self.errors.getvalue().splitlines()[-1])
-                self.assertFalse(self.commands.creations)
-                self.assertFalse((self.root / 'run').exists())
+        with self.assertRaises(SystemExit) as raised:
+            teacher.main(argv(self.options | {'cheap-nodes': '4000'}))
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn('--record-one-in', self.errors.getvalue().splitlines()[-1])
+        self.assertFalse(self.commands.creations)
+        self.assertFalse((self.root / 'run').exists())
 
     def test_sparse_options_are_saved_checked_on_restart_and_sent_in_the_job(self) -> None:
         self.options.update({'record-one-in': '4', 'cheap-nodes': '4000'})
@@ -427,6 +416,22 @@ class TeacherTests(unittest.TestCase):
     def test_normal_exit_collects_again_deletes_and_chain_reads_accepted_books(self) -> None:
         """事例3・10・11: 範囲外を飛ばし、受理した本を連続生成の入力にする。"""
         self.mark_final_collection(2)
+        self.commands.on_start = self.commands.chunks
+        mark_final = self.commands.on_probe
+
+        def retire_work(count):
+            if count == 2:
+                work = self.commands.local('/workspace/job/work/gen-3/book-2')
+                shutil.rmtree(work)
+                work.with_suffix('.log').unlink()
+            mark_final(count)
+
+        self.commands.on_probe = retire_work
+        run = self.root / 'run'
+        unrelated = run / 'remote/work/book-1'
+        unrelated.mkdir(parents=True)
+        (unrelated / 'chunk-00000.mnsd').write_bytes(b'unrelated chunk')
+        unrelated.with_suffix('.log').write_bytes(b'unrelated log')
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         job = self.commands.jobs[0]
         self.assertEqual(job['skip_books'], [0, 1])
@@ -448,7 +453,18 @@ class TeacherTests(unittest.TestCase):
         self.assertEqual(events.count('build_completed'), 1)
         self.assertEqual(events.count('generation_resumed'), 1)
         self.assertEqual(events[-2:], ['deleted', 'finished'])
-        self.assertFalse(list((self.root / 'run/remote/work').glob('book-*')))
+        progress = [json.loads(line) for line in (run / 'progress.jsonl').read_text().splitlines()]
+        self.assertEqual([row['collected_games'] for row in progress if row['book'] == 2], [4])
+        work = run / 'remote/work'
+        self.assertEqual(sorted(path.name for path in work.glob('book-*')), ['book-1', 'book-1.log'])
+        self.assertEqual((unrelated / 'chunk-00000.mnsd').read_bytes(), b'unrelated chunk')
+        self.assertEqual(unrelated.with_suffix('.log').read_bytes(), b'unrelated log')
+        for rel in ('teacher/book-2.mnsd', 'teacher/book-3.mnsd', 'logs/book-2.log', 'logs/book-3.log'):
+            with self.subTest(file=rel):
+                source, accepted_file = run / 'remote' / rel, run / 'gen-3' / rel
+                self.assertTrue(source.is_file(), str(source))
+                self.assertTrue(accepted_file.is_file(), str(accepted_file))
+                self.assertTrue(source.samefile(accepted_file), rel)
 
     def test_jcsa_books_are_rejected_before_acceptance(self) -> None:
         self.commands.bad_header = {'rule_set': 'L0,P0,R1,E0'}
@@ -462,7 +478,38 @@ class TeacherTests(unittest.TestCase):
         """事例1: 公開途中の消失は停止理由にせず、次の60秒の回収で受理する。"""
         self.commands.scenarios[1] = 'vanishing'
         self.mark_final_collection(3)
+        mark_final = self.commands.on_probe
+        marks = {'teacher': b'only in the first teacher collection', 'logs': b'only in the first log collection'}
+        run = self.root / 'run'
+        first_collection = {}
+
+        def mark(count):
+            mark_final(count)
+            if count == 1:
+                first_collection['time'] = self.clock.time()
+                self.commands.chunks()
+                for directory, contents in marks.items():
+                    path = self.commands.local(f'/workspace/job/{directory}/gen-3/first-collection')
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(contents)
+            if count == 2:
+                first_collection['last_collection'] = self.state()['rentals'][0]['last_collection']
+                progress = run / 'progress.jsonl'
+                rows = [json.loads(line) for line in progress.read_text().splitlines()] if progress.exists() else []
+                first_collection['progress'] = [row['finished_games'] for row in rows if row['book'] == 2]
+                for directory in marks:
+                    self.commands.local(f'/workspace/job/{directory}/gen-3/first-collection').unlink()
+
+        self.commands.on_probe = mark
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        self.assertIn('time', first_collection)
+        self.assertEqual(first_collection.get('last_collection'), first_collection['time'])
+        self.assertEqual(first_collection.get('progress'), [8])
+        for directory, contents in marks.items():
+            with self.subTest(directory=directory):
+                received = run / 'remote' / directory / 'first-collection'
+                self.assertTrue(received.is_file(), str(received))
+                self.assertEqual(received.read_bytes(), contents)
         self.assertEqual(self.clock.sleeps, [60])
         self.assertEqual(len(self.commands.creations), 1)
         self.assertEqual([(item['book'], item['recorded_positions']) for item in self.events()

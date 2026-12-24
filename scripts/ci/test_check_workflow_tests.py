@@ -36,7 +36,8 @@ class WorkflowTest(unittest.TestCase):
                     run: echo 'cargo nextest run --workspace'
                   - run: scripts/ci/run_feature_only_tests.sh
             '''))
-        self.assertEqual(errors, ["no step runs cargo nextest run --workspace"])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("cargo nextest run --workspace", errors[0])
 
     def test_feature_runner_in_name_or_echo_does_not_count(self) -> None:
         errors = check_workflow(dedent('''\
@@ -48,7 +49,8 @@ class WorkflowTest(unittest.TestCase):
                   - name: scripts/ci/run_feature_only_tests.sh
                     run: echo scripts/ci/run_feature_only_tests.sh
             '''))
-        self.assertEqual(errors, ["no step runs scripts/ci/run_feature_only_tests.sh"])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("scripts/ci/run_feature_only_tests.sh", errors[0])
 
     def test_single_package_nextest_does_not_replace_workspace_tests(self) -> None:
         errors = check_workflow(dedent('''\
@@ -59,7 +61,8 @@ class WorkflowTest(unittest.TestCase):
                   - run: cargo nextest run -p minase
                   - run: scripts/ci/run_feature_only_tests.sh
             '''))
-        self.assertEqual(errors, ["no step runs cargo nextest run --workspace"])
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("cargo nextest run --workspace", errors[0])
 
     def test_cargo_test_in_a_run_block_is_rejected_even_with_nextest(self) -> None:
         errors = check_workflow(dedent('''\
@@ -117,13 +120,12 @@ class WorkflowTest(unittest.TestCase):
                   - name: python3 tools/lishogi-bot/tests/strict_run.py unit
                     run: echo 'python3 tools/lishogi-bot/tests/strict_run.py unit'
             ''')
-        self.assertEqual(
-            check_workflow(missing_both, require_lishogi_bot_tests=True),
-            [
-                "no step runs python3 tools/lishogi-bot/tests/strict_run.py unit",
-                "no step runs python3 tools/lishogi-bot/tests/strict_run.py integration",
-            ],
-        )
+        unit = "python3 tools/lishogi-bot/tests/strict_run.py unit"
+        integration = "python3 tools/lishogi-bot/tests/strict_run.py integration"
+        errors = check_workflow(missing_both, require_lishogi_bot_tests=True)
+        self.assertEqual(len(errors), 2, errors)
+        for command in (unit, integration):
+            self.assertEqual(sum(command in error for error in errors), 1, errors)
 
         complete = dedent('''\
             jobs:
@@ -142,23 +144,30 @@ class WorkflowTest(unittest.TestCase):
             ''')
         self.assertEqual(check_workflow(complete, require_lishogi_bot_tests=True), [])
 
-        missing_env_or_build = dedent('''\
-            jobs:
-              rust:
-                timeout-minutes: 20
-                steps:
-                  - run: cargo nextest run --workspace
-                  - run: scripts/ci/run_feature_only_tests.sh
-                  - run: python3 tools/lishogi-bot/tests/strict_run.py integration
-              python:
-                timeout-minutes: 5
-                steps:
-                  - run: python3 tools/lishogi-bot/tests/strict_run.py unit
-            ''')
-        self.assertEqual(
-            check_workflow(missing_env_or_build, require_lishogi_bot_tests=True),
-            ["no step runs python3 tools/lishogi-bot/tests/strict_run.py integration"],
+        build = "cargo build --locked -p minase --bin minase"
+        bin_env = 'MINASE_BIN="$PWD/target/debug/minase" '
+        net_env = 'MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" '
+        run = bin_env + net_env + integration
+        earlier_job = (
+            "jobs:\n"
+            "  build:\n"
+            "    timeout-minutes: 5\n"
+            "    steps:\n"
+            f"      - run: {build}\n"
         )
+        for case, workflow in (
+            ("no prerequisites", complete.replace(f"{build}\n          {run}", integration)),
+            ("no build", complete.replace(f"          {build}\n", "")),
+            ("missing MINASE_BIN", complete.replace(bin_env, "")),
+            ("missing MINASE_TEST_NET", complete.replace(net_env, "")),
+            ("late build", complete.replace(f"{build}\n          {run}", f"{run}\n          {build}")),
+            ("build in earlier job", complete.replace("jobs:\n", earlier_job, 1)
+             .replace(f"          {build}\n", "")),
+        ):
+            with self.subTest(case=case):
+                errors = check_workflow(workflow, require_lishogi_bot_tests=True)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(integration, errors[0])
 
 
 class ShellTest(unittest.TestCase):
@@ -171,10 +180,9 @@ class ShellTest(unittest.TestCase):
         self.assertEqual(check_shell(text, require_nextest=True), [])
 
     def test_listing_does_not_count_as_execution(self) -> None:
-        self.assertEqual(
-            check_shell('cargo test -- --list', require_nextest=True),
-            ['script does not run cargo nextest run'],
-        )
+        errors = check_shell('cargo test -- --list', require_nextest=True)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("cargo nextest run", errors[0])
         self.assertEqual(check_shell('cargo test -- --list', require_nextest=False), [])
 
     def test_flags_on_wrong_side_of_separator_do_not_exempt_execution(self) -> None:

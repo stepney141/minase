@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """benchの準備命令と、ネット全体のSHA-256によるキャッシュの区別を検証する。"""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import bench_compare as bench
+from bench_usi import run_usi
 
 
 OUTPUT = ("info string position=start depth=5 nodes=100 best=7g7f score=10 elapsed=1.0s\n"
@@ -90,88 +92,117 @@ class BenchTests(unittest.TestCase):
                 self.assertEqual({path.name for path in (root / "reference").glob("*.txt")},
                                  {f"bench-depth5-threads2-{digest}.txt" for digest in digests})
 
-    def test_cpu_pinning_wraps_only_search_launch_with_taskset_and_rejects_negative_cpu(self):
+    def comparison_args(self, root, cpu_args):
+        network = root / "network.bin"
+        network.write_bytes(b"weights")
+        return [
+            "bench_compare.py", "--reference", "reference", "--baseline", "baseline",
+            "--parent", "parent", "--eval-file", str(network), "--rounds", "1",
+            "--repetitions", "3", "--json", str(root / "report.json"), *cpu_args,
+        ]
+
+    def comparison(self, root, cpu_args, speed_nps):
+        arguments = self.comparison_args(root, cpu_args)
+        cargo = []
+        searches = []
+
+        def run(cmd, **kwargs):
+            args = cmd[3:] if cmd[0] == "taskset" else cmd
+            if args == ["git", "rev-parse", "--show-toplevel"]:
+                output = str(root)
+            elif args[:3] == ["git", "rev-parse", "--verify"]:
+                output = args[3].removesuffix("^{commit}")
+            elif args[0] in ("git", "tar"):
+                output = b""
+            elif args[0] == "cargo":
+                self.assertEqual(args[:2], ["cargo", "build"])
+                self.assertIn("--release", args)
+                self.assertIn(("--bin", "minase"), list(zip(args, args[1:])))
+                cargo.append((cmd, kwargs["cwd"]))
+                output = b""
+            else:
+                binary = Path(args[0])
+                label = "candidate" if binary == root / "target/release/minase" else binary.parents[3].name
+                bench_line, = [line for line in kwargs["input"].splitlines() if line.startswith("bench ")]
+                repetitions = int(bench_line.split()[-1])
+                searches.append((label, repetitions, tuple(cmd)))
+                output = OUTPUT.replace("nps=100", f"nps={speed_nps[label]}") if repetitions == 3 else OUTPUT
+            return subprocess.CompletedProcess(cmd, 0, stdout=output)
+
+        with patch.object(sys, "argv", arguments), patch("subprocess.run", side_effect=run):
+            result = bench.main()
+        return result, cargo, searches, json.loads((root / "report.json").read_text())
+
+    def test_cpu_option_pins_searches_but_not_builds(self):
+        # bench_compareのCPU固定は局面照合と速度測定に適用し、ビルドには適用しない。
+        speed_nps = {"baseline": 101, "reference": 202, "parent": 303, "candidate": 404}
+        for cpu_args, prefix in (([], []), (["--cpu", "6"], ["taskset", "-c", "6"])):
+            with self.subTest(cpu_args=cpu_args), tempfile.TemporaryDirectory() as name, redirect_stdout(io.StringIO()):
+                root = Path(name)
+                result, cargo, searches, report = self.comparison(root, cpu_args, speed_nps)
+                self.assertEqual(result, 0)
+                roots = {label: root / "target" / "bench-cache" / label / "src"
+                         for label in ("baseline", "reference", "parent")}
+                roots["candidate"] = root
+                self.assertEqual({cwd for _, cwd in cargo}, set(roots.values()))
+                self.assertEqual({cmd[0] for cmd, _ in cargo}, {"cargo"})
+                self.assertEqual(set(searches), {
+                    (label, sample_size, (*prefix, str(roots[label] / "target/release/minase"), "--protocol", "usi"))
+                    for sample_size, labels in ((1, ("reference", "candidate")), (3, tuple(speed_nps)))
+                    for label in labels
+                })
+                self.assertEqual(
+                    {label: [sample["nps"] for sample in samples]
+                     for label, samples in report["rounds_by_label"].items()},
+                    {label: [nps] for label, nps in speed_nps.items()},
+                )
+
+    def test_negative_cpu_is_rejected_as_invalid_argument(self):
+        with tempfile.TemporaryDirectory() as name, redirect_stderr(io.StringIO()) as stderr:
+            arguments = self.comparison_args(Path(name), ["--cpu", "-1"])
+            with (
+                patch.object(sys, "argv", arguments),
+                patch("subprocess.run", side_effect=lambda *args, **kwargs: self.fail(f"unexpected command: {args}")),
+                self.assertRaises(SystemExit) as error,
+            ):
+                bench.main()
+            self.assertEqual(error.exception.code, 2)
+            diagnostic = stderr.getvalue().splitlines()[-1:]
+            self.assertEqual(len(diagnostic), 1, stderr.getvalue())
+            self.assertIn(": error:", diagnostic[0])
+            self.assertIn("--cpu", diagnostic[0])
+
+    def test_run_usi_launches_child_with_requested_affinity(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             engine = root / "engine"
-            engine.write_text(f"#!{sys.executable}\nprint({OUTPUT!r}, end='')\n")
-            engine.chmod(0o755)
-            observed_commands: list[list[str]] = []
-
-            def fake_run(cmd, **kwargs):
-                observed_commands.append(list(cmd))
-                return subprocess.CompletedProcess(cmd, 0, stdout=OUTPUT, stderr="")
-
-            with patch("bench_usi.subprocess.run", side_effect=fake_run):
-                bench.run_bench(engine, 5, 1, 3, Path("/net.bin"))
-                bench.run_bench(engine, 5, 1, 3, Path("/net.bin"), cpu=4)
-
-            self.assertEqual(observed_commands[0], [str(engine), "--protocol", "usi"])
-            self.assertEqual(observed_commands[1], ["taskset", "-c", "4", str(engine), "--protocol", "usi"])
-
-            network = root / "network.bin"
-            network.write_bytes(b"weights")
-            for commit in ("reference", "baseline", "parent"):
-                (root / commit).mkdir()
-            build_calls: list[str] = []
-            bench_cpus: list[int | None] = []
-
-            def record_build_commit(_root, commit):
-                build_calls.append(f"commit:{commit}")
-                return root / commit / "target/release/minase"
-
-            def record_build_worktree(_root):
-                build_calls.append("worktree")
-                return root / "target/release/minase"
-
-            def record_run_bench(binary, depth, threads, repetitions, eval_file, *, cpu=None):
-                bench_cpus.append(cpu)
-                return OUTPUT
-
-            arguments = [
-                "bench_compare.py",
-                "--reference",
-                "reference",
-                "--baseline",
-                "baseline",
-                "--parent",
-                "parent",
-                "--eval-file",
-                str(network),
-                "--rounds",
-                "1",
-                "--cpu",
-                "6",
-            ]
-            with (
-                patch.object(sys, "argv", arguments),
-                patch.object(bench, "run", return_value=str(root)),
-                patch.object(bench, "resolve_commit", side_effect=lambda _r, spec: spec),
-                patch.object(bench, "build_commit", side_effect=record_build_commit),
-                patch.object(bench, "build_worktree", side_effect=record_build_worktree),
-                patch.object(bench, "run_bench", side_effect=record_run_bench),
-                redirect_stdout(io.StringIO()),
-            ):
-                self.assertEqual(bench.main(), 0)
-            self.assertEqual(len(build_calls), 4)
-            self.assertTrue(bench_cpus and all(c == 6 for c in bench_cpus))
-
-            with patch("bench_compare.subprocess.run") as cargo_run:
-                cargo_run.return_value = subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
-                bench.build_worktree(root)
-            self.assertEqual(
-                cargo_run.call_args_list[0].args[0],
-                ["cargo", "build", "--release", "--bin", "minase"],
+            engine.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, sys\n"
+                "print(json.dumps([os.environ.get('TEST_CPU'), sys.argv[1:], sys.stdin.read()]))\n"
             )
+            engine.chmod(0o755)
+            taskset = root / "taskset"
+            taskset.write_text(
+                f"#!{sys.executable}\n"
+                "import os, sys\n"
+                "flag, cpu, engine, *args = sys.argv[1:]\n"
+                "os.environ['TEST_CPU'] = cpu if flag == '-c' else flag\n"
+                "os.execv(engine, [engine, *args])\n"
+            )
+            taskset.chmod(0o755)
+            with patch.dict(os.environ, {"PATH": str(root), "TEST_CPU": ""}):
+                for cpu, observed in ((None, ""), (4, "4")):
+                    with self.subTest(cpu=cpu):
+                        output = run_usi(engine, ["isready"], cpu=cpu)
+                        self.assertEqual(json.loads(output), [observed, ["--protocol", "usi"], "isready\nquit\n"])
 
-            bad_args = [*arguments[:-1], "-1"]
-            with (
-                patch.object(sys, "argv", bad_args),
-                redirect_stdout(io.StringIO()),
-            ):
-                with self.assertRaises(SystemExit) as bad_exit:
-                    bench.main()
-                self.assertNotEqual(bad_exit.exception.code, 0)
+    def test_run_usi_rejects_negative_cpu_before_launch(self):
+        with (
+            patch("subprocess.run", side_effect=lambda *args, **kwargs: self.fail(f"unexpected command: {args}")),
+            self.assertRaises(ValueError),
+        ):
+            run_usi(Path("engine"), [], cpu=-1)
 
 
 if __name__ == "__main__":
