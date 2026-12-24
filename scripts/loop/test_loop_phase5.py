@@ -167,6 +167,8 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
                 "NnModel=/nets/c0110.onnx",
                 "--candidate-option",
                 "NnBatchSize=16",
+                "--candidate-option",
+                "NnCacheDir=/data/trt-cache",
                 "--candidate-limit",
                 "nodes=800",
                 "--baseline",

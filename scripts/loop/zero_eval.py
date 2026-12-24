@@ -16,11 +16,13 @@ ALPHABETA_COMMIT = "45d5db5498e1739b2307b3719891a1eec24f7fbd"
 def build_alphabeta_match_command(*, harness, run_dir, net_path, seed, pairs, concurrency=4,
                                  mcts_commit=MCTS_COMMIT, alphabeta_commit=ALPHABETA_COMMIT,
                                  mcts_simulations=800, nn_batch_size=16, alphabeta_nodes=500,
-                                 max_ply=4096):
+                                 max_ply=4096, nn_cache_dir=None):
+    cache_dir = Path(run_dir).parent / "trt-cache" if nn_cache_dir is None else Path(nn_cache_dir)
     return [
         "compute", str(harness), "match", "run", "--run-dir", str(run_dir), "--seed", str(seed),
         "--candidate", f"commit:{mcts_commit}", "--candidate-args", "--search mcts",
         "--candidate-option", f"NnModel={net_path}", "--candidate-option", f"NnBatchSize={nn_batch_size}",
+        "--candidate-option", f"NnCacheDir={cache_dir}",
         "--candidate-limit", f"nodes={mcts_simulations}", "--baseline", f"commit:{alphabeta_commit}",
         "--baseline-args", "--rules lishogi", "--baseline-limit", f"nodes={alphabeta_nodes}",
         "--rules", "lishogi", "--max-ply", str(max_ply), "--concurrency", str(concurrency),

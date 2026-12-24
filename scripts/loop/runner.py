@@ -1431,12 +1431,15 @@ class LoopRunner:
                     if summary["invocation_active"] is False and completed_so_far == pairs:
                         command = None
             else:
+                cache_dir = path.parent / "trt-cache"
+                cache_dir.mkdir(parents=True, exist_ok=True)
                 command = zero_eval.build_alphabeta_match_command(
                     harness=harness, run_dir=path, net_path=Path(branch.final_network_path),
                     seed=seed, pairs=pairs, concurrency=config["mcts_eval_concurrency"],
                     mcts_commit=config["mcts_commit"], alphabeta_commit=config["alphabeta_commit"],
                     mcts_simulations=config["mcts_simulations"], nn_batch_size=config["mcts_nn_batch_size"],
                     alphabeta_nodes=config["alphabeta_nodes"], max_ply=config["eval_max_ply"],
+                    nn_cache_dir=cache_dir,
                 )
             if command is not None:
                 while self._external_measurement():
