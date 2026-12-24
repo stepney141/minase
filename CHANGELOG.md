@@ -1,3 +1,31 @@
+## v3.8.0 (2026-12-24)
+
+minase 3.8.0 lets `go mate` and `MateSolver` solve more of the long mate problems and finish shortest-mate determination and cook inspection sooner, and it stops PV-MCTS from treating two-occurrence repetition cutoffs as proofs.
+In mate search, the transposition table now shares one working estimate per position across remaining plies, df-pn attack nodes generate only checking moves through `minase-core` 0.6.1's `MoveGenerator::generate_checking_moves`, the subtree reuse table grows from 1/16 to 3/16 of the transposition table while the lower-bound table shrinks from 1/4 to 1/8 (so the three tables still total at most 21/16 of `USI_Hash`), and the verifier closes back edges and shares verified lower bounds while restoring lines and checking cooks.
+On the 121-problem set (1,024 MiB), the verifier changes cut total visits from 203,491,829 to 87,817,289 and the median time from request to answer from 617.44 to 277.07 seconds; among the long problems, the 109-ply problem 30 now has its shortest mate confirmed, the 1,341-ply problem 60 now returns a verified mate with a 256 MiB table within 20 million visits, and the 1,601-ply tail of "Matenro" now has its mating line restored.
+In PV-MCTS, `Proof::approximate` is removed, `NodeState::ApproximateRepetition(Outcome)` and `Child::ApproximateRepetition(Outcome)` are added, scores that are not proofs are clamped to ±28,999, and the `VerboseMoveStats` output reports approximate repetition wins and losses without ply distances and only on direct root children; under the `JCSA` rule set at 10+0.1 s with the same network, this change scored 49.29% over 989 valid pairs against the engine before it with no crashes or illegal moves, and the non-inferiority GSPRT (-10 Elo against 0 Elo) was stopped undecided at a log-likelihood ratio of +0.018.
+Alpha-beta search, evaluation, USI options, and startup arguments are unchanged, and the alpha-beta `bench` gives the same search results as 3.7.0.
+
+### Features
+
+- **mate:** Share one working estimate per position across remaining plies
+- **search:** Do not treat MCTS repetition approximations as proofs (**breaking**)
+
+### Performance
+
+- **mate:** Check cooks by advancing and unplaying one game
+- **mate:** Initialize the reuse table index on the first insertion
+- **mate:** Generate captures first when the defender may take every attacking royal
+- **mate:** Reuse the royal capture witness across defender replies
+- **mate:** Probe advice by making and unmaking moves on one position
+- **mate:** Expand subtree reuse table to 3H/16 and shrink lower-bound table to H/8
+- **mate:** Generate check-only moves in df-pn attack nodes
+- **mate:** Close back edges and share verified lower bounds while restoring lines and checking cooks
+- **mate:** Take restored attacking moves from the latest proof verification
+- **mate:** Leave immediate royal captures out of the subtree reuse table
+- **mate:** Skip transposition probes for replies that leave the royal in check
+- **mate:** Classify only the first royal capture in immediate-capture proof frames
+
 ## v3.7.0 (2026-12-19)
 
 minase 3.7.0 adds inference support for A-type direct squared clipped ReLU (SCReLU) networks in the `DSA1` format with piece-count-interpolated midgame and endgame linear scores, restores the 83 alpha-beta search coefficients and 17 time-allocation coefficients from v2.6.0 for the new standard network `nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`, and adds `DirectNetwork::with_midgame_deltas` and `LayerStackNetwork::with_psqt_deltas`.
