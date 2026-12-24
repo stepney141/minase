@@ -337,16 +337,19 @@ mod tests {
 
         for (invalid, expected) in [
             ("", UsiError::InvalidFieldCount { found: 0 }),
+            ("7g", UsiError::InvalidFieldCount { found: 1 }),
             ("7g7d7e7f", UsiError::InvalidFieldCount { found: 4 }),
             ("7m7d", UsiError::InvalidSquare { field: 1 }),
             ("13a1a", UsiError::InvalidSquare { field: 1 }),
             ("0a1a", UsiError::InvalidSquare { field: 1 }),
             ("7g7m", UsiError::InvalidSquare { field: 2 }),
+            ("7gf9", UsiError::InvalidSquare { field: 2 }),
+            ("7g7d#", UsiError::InvalidSuffix),
         ] {
             assert_eq!(parse(&empty, invalid), Err(expected), "{invalid}");
         }
         // 駒打ち形式、区切り文字、USIコマンドなどは指し手として受理しない。
-        for invalid in ["P*3d", "7g 7d", "7g-7d", "resign", "@@@@", "7g7d#"] {
+        for invalid in ["P*3d", "7g 7d", "7g-7d", "resign", "@@@@"] {
             assert!(parse(&empty, invalid).is_err(), "{invalid}");
         }
     }
@@ -530,7 +533,7 @@ mod tests {
     /// じっとには、chu-shogi.md第11・12条が認める空の第1段階の升のうち
     /// [`Square::dense_index`]が最小の升を補う。
     #[test]
-    fn jitto_text_supplies_a_deterministic_legal_first_step_square() {
+    fn articles_11_and_12_jitto_text_supplies_a_deterministic_legal_first_step_square() {
         let from = sq(5, 5);
         let lion = single_piece_position(Color::Black, PieceKind::Lion, from);
         assert_eq!(text_generated(&lion, canonical_jitto(from)), "7g8h7g");
@@ -556,29 +559,40 @@ mod tests {
         }
 
         // 飛鷲は前斜め2方向のうち片方だけが空なら、その方向が代表升になる（第11条第2・8項）。
-        let blocked = position_from_codes(
-            Color::Black,
-            &[
-                (
-                    from,
-                    PieceCode::new_promoted(Color::Black, PieceKind::SoaringEagle).unwrap(),
-                ),
-                (
-                    sq(4, 6),
-                    PieceCode::new(Color::Black, PieceKind::Pawn).unwrap(),
-                ),
-            ],
-        );
-        assert_eq!(text_generated(&blocked, canonical_jitto(from)), "7g6f7g");
-
-        let open = single_promoted_piece_position(Color::Black, PieceKind::SoaringEagle, from);
-        assert_eq!(text_generated(&open, canonical_jitto(from)), "7g8f7g");
+        for (color, blocked_square, expected_open, expected_blocked) in [
+            (Color::Black, sq(4, 6), "7g8f7g", "7g6f7g"),
+            (Color::White, sq(4, 4), "7g8h7g", "7g6h7g"),
+        ] {
+            let open = single_promoted_piece_position(color, PieceKind::SoaringEagle, from);
+            assert_eq!(
+                text_generated(&open, canonical_jitto(from)),
+                expected_open,
+                "{color:?}: both first steps are empty"
+            );
+            let blocked = position_from_codes(
+                color,
+                &[
+                    (
+                        from,
+                        PieceCode::new_promoted(color, PieceKind::SoaringEagle).unwrap(),
+                    ),
+                    (
+                        blocked_square,
+                        PieceCode::new(color, PieceKind::Pawn).unwrap(),
+                    ),
+                ],
+            );
+            assert_eq!(
+                text_generated(&blocked, canonical_jitto(from)),
+                expected_blocked,
+                "{color:?}: preferred first step is occupied"
+            );
+        }
     }
 
-    // 監査「未検証着手と合法手の混在」: 公開文字列化APIは生成器の合法手集合を
-    // 境界とし、空升を移動元とする値を文字列化しない。
+    // 公開文字列化APIは生成器の合法手集合を境界とする。
     #[test]
-    fn public_text_rejects_an_unvalidated_move() {
+    fn articles_9_and_18_public_text_rejects_moves_outside_the_legal_set() {
         let position = Position::initial();
         let generator = MoveGenerator::standard();
         let legal = Move {
@@ -589,16 +603,37 @@ mod tests {
         };
         assert_eq!(text(&position, legal, &generator).as_deref(), Ok("7i7h"));
 
-        let invalid = Move {
-            from: sq(5, 5),
-            mid: None,
-            to: sq(5, 6),
-            promote: false,
-        };
-        assert_eq!(
-            text(&position, invalid, &generator),
-            Err(IllegalMove(invalid))
-        );
+        for (case, invalid) in [
+            (
+                "empty origin",
+                Move {
+                    from: sq(5, 5),
+                    mid: None,
+                    to: sq(5, 6),
+                    promote: false,
+                },
+            ),
+            (
+                "pawn moves two squares",
+                Move {
+                    to: sq(5, 5),
+                    ..legal
+                },
+            ),
+            (
+                "pawn promotes outside the enemy camp",
+                Move {
+                    promote: true,
+                    ..legal
+                },
+            ),
+        ] {
+            assert_eq!(
+                text(&position, invalid, &generator),
+                Err(IllegalMove(invalid)),
+                "{case}"
+            );
+        }
     }
 
     /// [`text_generated`]と[`cecp::legs`]の出力から同じ合法手を復元できる。

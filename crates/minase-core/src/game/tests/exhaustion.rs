@@ -338,32 +338,6 @@ fn article_22_4_pawn_becoming_immobile_allows_royal_capture_grace() {
 }
 
 #[test]
-fn article_22_5_to_7_grace_capture_draws_and_declining_loses() {
-    // 第5項・第6項・第8項。余分な駒を取れば、互いに王駒を取れないため引き分ける。
-    let (position, establishes_condition) = grace_predecessor();
-    let mut game = game_with_codes(position, &[RuleCode::R1]);
-    assert_eq!(
-        game.play(establishes_condition),
-        Ok(GameStatus::Ongoing),
-        "22_5_establishes_condition: {establishes_condition:?}"
-    );
-    let mut declined = game.clone();
-    let capture = step(sq(4, 7), sq(5, 6));
-    assert_eq!(
-        game.play(capture),
-        draw(DrawReason::PieceExhaustion),
-        "22_6_capture: {capture:?}"
-    );
-    // 第7項。猶予の1手で取らなければ、保留を再付与せず敗北する。
-    let decline = step(sq(4, 7), sq(3, 7));
-    assert_eq!(
-        declined.play(decline),
-        win(Color::Black, WinReason::PieceExhaustion),
-        "22_7_decline: {decline:?}"
-    );
-}
-
-#[test]
 fn article_22_5_capturing_the_last_royal_wins_during_grace() {
     // 余分な金将には届かなくても最後の王駒を取れるなら第5項の猶予がある。
     // 捕獲すれば第21条第1項で勝ち、見送れば第22条第7項で負けとなる。

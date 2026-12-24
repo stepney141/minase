@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn piece_code_tables_match_decoded_movements() {
+    fn articles_9_and_10_piece_code_tables_match_decoded_movements() {
         let tables = attack_tables();
         let pieces = Color::ALL.into_iter().flat_map(|color| {
             PieceKind::ALL.into_iter().flat_map(move |kind| {

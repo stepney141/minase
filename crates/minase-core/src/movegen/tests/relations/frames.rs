@@ -38,7 +38,7 @@ fn article_18_30_promotion_preserves_move_shapes() {
         witnesses::positions(&[&WP_F1, &WP_F1_CONTROL]).chain(samples()),
         check_f1,
     );
-    witnesses::assert_absolute("F1");
+    witnesses::assert_absolute_count("F1", 2);
 }
 
 fn check_f2((sample, clear): (&PositionMoves, bool), pair: (usize, usize)) -> u32 {

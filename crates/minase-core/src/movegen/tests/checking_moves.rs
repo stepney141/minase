@@ -1,6 +1,6 @@
 use super::{generated_with, mv};
 use crate::piece::{
-    Color::{self, Black, White},
+    Color::{Black, White},
     PieceCode,
     PieceKind::{self, *},
 };
@@ -166,31 +166,28 @@ fn article_8_ordinary_slider_can_enter_the_royals_dependencies() {
     );
 }
 
-fn assert_lance_promotion_check(mover: Color, from: Square, to: Square, royal: Square) {
+#[test]
+fn articles_8_and_9_lance_can_enter_the_dependencies_by_promoting() {
     // The origin is outside both the royal's rays and its 5-by-5 neighborhood.
     // Only the lance's forward ray crosses those dependencies.
-    let board = position(
-        mover,
-        &[(from, mover, Lance), (royal, mover.opposite(), King)],
-    );
-    assert_checking_moves(
-        &MoveGenerator::standard(),
-        &board,
-        &[
-            (mv(from, None, to, true), true),
-            (mv(from, None, to, false), false),
-        ],
-    );
-}
-
-#[test]
-fn articles_8_and_9_black_lance_can_enter_the_dependencies_by_promoting() {
-    assert_lance_promotion_check(Black, sq(2, 7), sq(2, 8), sq(5, 11));
-}
-
-#[test]
-fn articles_8_and_9_white_lance_can_enter_the_dependencies_by_promoting() {
-    assert_lance_promotion_check(White, sq(2, 4), sq(2, 3), sq(5, 0));
+    let generator = MoveGenerator::standard();
+    for (mover, from, to, royal) in [
+        (Black, sq(2, 7), sq(2, 8), sq(5, 11)),
+        (White, sq(2, 4), sq(2, 3), sq(5, 0)),
+    ] {
+        let board = position(
+            mover,
+            &[(from, mover, Lance), (royal, mover.opposite(), King)],
+        );
+        assert_checking_moves(
+            &generator,
+            &board,
+            &[
+                (mv(from, None, to, true), true),
+                (mv(from, None, to, false), false),
+            ],
+        );
+    }
 }
 
 #[test]

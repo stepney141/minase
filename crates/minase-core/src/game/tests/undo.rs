@@ -1,7 +1,8 @@
 use std::num::{NonZeroU64, NonZeroUsize};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::*;
-use crate::{PositionBuilder, RepetitionRule, rng::XorShift64};
+use crate::{GameUndo, PositionBuilder, RepetitionRule, rng::XorShift64};
 
 fn assert_undo_restores(mut game: Game, mv: Move) {
     let before = game.clone();
@@ -203,14 +204,25 @@ fn article_22_5_to_8_grace_allows_a_reply_to_piece_exhaustion() {
 fn article_22_5_to_7_undo_restores_state_on_both_sides_of_grace() {
     let (start, mv) = grace_predecessor();
     let mut game = game(start);
+    assert!(
+        !game.exhaustion_grace_for_test(),
+        "no grace before the capture"
+    );
     let before = game.clone();
+
     let (_, grant) = game.play_with_undo(mv).unwrap();
+    assert!(game.exhaustion_grace_for_test(), "grace after the capture");
     let after_grant = game.clone();
+
     let (_, decline) = game.play_with_undo(step(sq(4, 7), sq(3, 7))).unwrap();
+    assert!(
+        !game.exhaustion_grace_for_test(),
+        "no grace after the reply"
+    );
     game.unplay(decline);
-    assert!(game.same_state(&after_grant));
+    assert!(game.same_state(&after_grant), "restore grace");
     game.unplay(grant);
-    assert!(game.same_state(&before));
+    assert!(game.same_state(&before), "restore the state before grace");
 }
 
 #[test]
@@ -286,8 +298,12 @@ fn article_31_r1_undo_allows_diverging_then_replaying_the_fourth_occurrence() {
     let alternative = step(sq(8, 7), sq(8, 6));
     let (status, undo) = game.play_with_undo(alternative).unwrap();
     assert_eq!(status, GameStatus::Ongoing);
-    assert!(game.position().piece_at(alternative.to).is_some());
+    assert_eq!(
+        game.position().piece_at(alternative.to),
+        Some(piece(Color::White, PieceKind::Rook))
+    );
     game.unplay(undo);
+    assert!(game.same_state(&before), "restore after the divergent move");
     let (status, _) = game.play_with_undo(cycle[3]).unwrap();
     assert_eq!(Ok(status), draw(DrawReason::Repetition));
 }
@@ -356,6 +372,10 @@ fn assert_repetition_prohibition_after_undo(repetition: RepetitionRule, prefix: 
     assert_eq!(status, GameStatus::Ongoing);
     assert!(game.legal_moves().contains(&cycle[3]));
     game.unplay(alternate);
+    assert!(
+        game.same_state(&before),
+        "{repetition:?}: restore after the divergent move"
+    );
     let (status, _) = game.play_with_undo(cycle[2]).unwrap();
     assert_eq!(status, GameStatus::Ongoing);
     assert_prohibited(&mut game);
@@ -396,28 +416,89 @@ fn article_26_12_undo_api_rejects_moves_after_game_end_without_changes() {
 }
 
 #[test]
-#[should_panic(expected = "undo ply mismatch")]
 fn out_of_order_undo_panics_on_ply_mismatch() {
-    let mut game = quiet_game();
-    let (_, first) = game.play_with_undo(step(sq(0, 0), sq(1, 0))).unwrap();
-    game.play(step(sq(11, 11), sq(10, 11))).unwrap();
-    game.unplay(first);
+    let black_lion = sq(3, 3);
+    let white_lion = sq(8, 8);
+    let mut game = game_with_codes(
+        position(
+            Color::Black,
+            &[
+                (sq(0, 0), piece(Color::Black, PieceKind::King)),
+                (black_lion, piece(Color::Black, PieceKind::Lion)),
+                (white_lion, piece(Color::White, PieceKind::Lion)),
+                (sq(11, 11), piece(Color::White, PieceKind::King)),
+            ],
+        ),
+        &[RuleCode::E2],
+    );
+    let black_pass = step(black_lion, black_lion);
+    let (status, first) = game.play_with_undo(black_pass).unwrap();
+    assert_eq!(status, GameStatus::Ongoing);
+    let first_ply = game.ply_count();
+    let first_key = *game.repetition_key_history().last().unwrap();
+
+    assert_eq!(
+        game.play(step(white_lion, white_lion)),
+        Ok(GameStatus::Ongoing)
+    );
+    assert_eq!(game.play(black_pass), Ok(GameStatus::Ongoing));
+    assert_ne!(game.ply_count(), first_ply);
+    assert_eq!(game.repetition_key_history().last(), Some(&first_key));
+
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| game.unplay(first))).is_err(),
+        "undo must reject a token for another ply even when the key matches"
+    );
 }
 
 #[test]
-#[should_panic(expected = "undo repetition key mismatch")]
 fn wrong_game_undo_panics_on_key_mismatch_at_the_same_ply() {
-    let mut first = quiet_game();
-    let mut second = quiet_game();
-    let (_, undo) = first.play_with_undo(step(sq(0, 0), sq(1, 0))).unwrap();
-    second.play(step(sq(0, 0), sq(0, 1))).unwrap();
+    let captured_lion = sq(4, 4);
+    let black_lion = sq(2, 2);
+    let white_lion = sq(8, 8);
+    let start = position(
+        Color::White,
+        &[
+            (sq(0, 0), piece(Color::Black, PieceKind::King)),
+            (black_lion, piece(Color::Black, PieceKind::Lion)),
+            (sq(4, 2), piece(Color::Black, PieceKind::Rook)),
+            (captured_lion, piece(Color::White, PieceKind::Lion)),
+            (
+                white_lion,
+                PieceCode::new_promoted(Color::White, PieceKind::Lion).unwrap(),
+            ),
+            (sq(11, 11), piece(Color::White, PieceKind::King)),
+        ],
+    );
+    let mut first = game_with_codes(start, &[RuleCode::E2]);
+    let white_pass = step(white_lion, white_lion);
+    assert_eq!(first.play(white_pass), Ok(GameStatus::Ongoing));
+    let (status, undo) = first.play_with_undo(step(sq(4, 2), captured_lion)).unwrap();
+    assert_eq!(status, GameStatus::Ongoing);
+    assert_eq!(first.position().lion_capture_square(), Some(captured_lion));
 
+    // Keep the token's key in the second game's history. Two passes clear
+    // only the lion capture record, so neither the board nor history masks
+    // a missing key check by panicking during restoration.
+    let mut second = Game::from_position(first.rules(), first.position().clone());
+    assert_eq!(second.play(white_pass), Ok(GameStatus::Ongoing));
+    assert_eq!(
+        second.play(step(black_lion, black_lion)),
+        Ok(GameStatus::Ongoing)
+    );
+
+    let mut expected = first.position().clone();
+    expected.set_lion_capture(None).unwrap();
+    assert_eq!(second.position(), &expected);
     assert_eq!(first.ply_count(), second.ply_count());
     assert_ne!(
-        first.repetition_key_history().last(),
-        second.repetition_key_history().last()
+        first.repetition_key_history().last().unwrap(),
+        second.repetition_key_history().last().unwrap()
     );
-    second.unplay(undo);
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| second.unplay(undo))).is_err(),
+        "undo must reject a token for another key even when the ply matches"
+    );
 }
 
 #[test]
@@ -431,10 +512,13 @@ fn undo_restores_each_state_in_seeded_legal_games() {
         });
         let mut history = Vec::new();
         for _ in 0..240 {
-            // Keep both royals in play so the walk exercises hundreds of rollback steps.
+            // Prefer longer walks, but allow a royal capture when it is the only way to move.
             let position = game.position();
             let royals = position.royal_pieces(position.side_to_move().opposite());
             let mut legal = game.legal_moves();
+            let capture = *legal.first().unwrap_or_else(|| {
+                panic!("{repetition:?}: no legal move at ply {}", game.ply_count())
+            });
             legal.retain(|&mv| {
                 !position
                     .captured_squares(mv)
@@ -442,9 +526,7 @@ fn undo_restores_each_state_in_seeded_legal_games() {
                     .flatten()
                     .any(|sq| royals.contains(sq))
             });
-            let len = NonZeroUsize::new(legal.len())
-                .unwrap_or_else(|| panic!("{repetition:?} at ply {}", game.ply_count()));
-            let mv = legal[rng.index(len)];
+            let mv = NonZeroUsize::new(legal.len()).map_or(capture, |len| legal[rng.index(len)]);
             let before = game.clone();
             let (status, undo) = game.play_with_undo(mv).unwrap();
             history.push((before, undo));
@@ -452,11 +534,71 @@ fn undo_restores_each_state_in_seeded_legal_games() {
                 break;
             }
         }
-        let plies = history.len();
-        for (ply, (before, undo)) in history.into_iter().enumerate().rev() {
-            game.unplay(undo);
-            assert!(game.same_state(&before), "{repetition:?} at ply {ply}");
+        assert_each_undo_restores(game, history);
+    }
+}
+
+#[test]
+fn article_31_undo_restores_each_state_on_a_long_nonrepeating_path() {
+    for repetition in [RuleCode::R1, RuleCode::R2, RuleCode::R3] {
+        let mut rook = sq(0, 0);
+        let mut king = sq(0, 11);
+        let mut game = game_with_codes(
+            position(
+                Color::Black,
+                &[
+                    (rook, piece(Color::Black, PieceKind::Rook)),
+                    (sq(11, 0), piece(Color::Black, PieceKind::King)),
+                    (king, piece(Color::White, PieceKind::King)),
+                ],
+            ),
+            &[repetition, RuleCode::E1, RuleCode::E2],
+        );
+        let mut history = Vec::with_capacity(240);
+        // The rook visits each square on ranks 1 through 10 (zero-based) once.
+        // The white king alternates between two squares on rank 11.
+        for rank in 1..=10 {
+            for offset in 0..12 {
+                let file = if rank % 2 == 1 { offset } else { 11 - offset };
+                let next_rook = sq(file, rank);
+                let next_king = if king == sq(0, 11) {
+                    sq(1, 11)
+                } else {
+                    sq(0, 11)
+                };
+                for mv in [step(rook, next_rook), step(king, next_king)] {
+                    let before = game.clone();
+                    let (status, undo) = game.play_with_undo(mv).unwrap_or_else(|err| {
+                        panic!(
+                            "{repetition:?}: move {mv:?} at ply {}: {err:?}",
+                            game.ply_count()
+                        )
+                    });
+                    assert_eq!(
+                        status,
+                        GameStatus::Ongoing,
+                        "{repetition:?}: move {mv:?} at ply {}",
+                        game.ply_count()
+                    );
+                    history.push((before, undo));
+                }
+                rook = next_rook;
+                king = next_king;
+            }
         }
-        assert_eq!(plies, 240, "{repetition:?} did not exercise a long path");
+        assert_eq!(game.ply_count(), 240, "{repetition:?}");
+        assert_each_undo_restores(game, history);
+    }
+}
+
+fn assert_each_undo_restores(mut game: Game, history: Vec<(Game, GameUndo)>) {
+    let repetition = game.rules().repetition;
+    assert!(!history.is_empty(), "{repetition:?}: no moves to undo");
+    for (ply, (before, undo)) in history.into_iter().enumerate().rev() {
+        game.unplay(undo);
+        assert!(
+            game.same_state(&before),
+            "{repetition:?}: restore ply {ply}"
+        );
     }
 }

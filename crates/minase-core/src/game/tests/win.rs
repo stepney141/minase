@@ -3,16 +3,6 @@
 use super::*;
 
 #[test]
-fn article_21_2_mate_ends_the_game_at_move_completion() {
-    // 3項aからdまでのいずれの合法手もない局面を作る着手の完了時に、
-    // 詰みを理由として終局する。
-    let (position, mv) = mate_predecessor();
-    let mut game = game(position);
-
-    assert_eq!(game.play(mv), win(Color::White, WinReason::Mate));
-}
-
-#[test]
 fn article_21_3_a_any_escape_prevents_mate() {
     // 捕獲を回避する着手が1つでもあれば詰みは成立しない。
     // mate_predecessorから(0,11)の飛車を除くと(0,1)への逃げが残る。

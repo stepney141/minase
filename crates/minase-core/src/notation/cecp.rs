@@ -247,8 +247,6 @@ mod tests {
     /// [`parse`]の升名の契約を全144升で検査する。
     #[test]
     fn cecp_squares_cover_all_144_squares_and_correspond_to_usi_names() {
-        use std::collections::HashSet;
-
         let empty = Position::empty(Color::Black);
         // 終点を内部(1,1)=b2に固定し、四隅と内部升の文字表記を確かめる。
         for (square, expected) in [
@@ -268,27 +266,41 @@ mod tests {
             assert_eq!(legs(mv), [expected]);
             assert_eq!(parse(&empty, expected), Ok(mv));
         }
-        let mut names = HashSet::new();
-        for square in Square::all() {
-            // じっと表記を避けるため、b2からだけは別の終点を使う。
-            let to = if square == sq(1, 1) {
-                sq(2, 2)
-            } else {
-                sq(1, 1)
-            };
-            let mv = Move {
-                from: square,
-                mid: None,
-                to,
-                promote: false,
-            };
-            let text = legs(mv);
-            assert_eq!(text.len(), 1);
-            assert_eq!(parse(&empty, &text[0]), Ok(mv));
-            // 終点はいずれも2文字なので、その前が始点の升名である。
-            assert!(names.insert(text[0][..text[0].len() - 2].to_owned()));
+        // 先手の左下から見た両表記の座標順（D5-CECP-01）。
+        let cecp_files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'];
+        let cecp_ranks = [
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+        ];
+        let usi_files = [
+            "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1",
+        ];
+        let usi_ranks = ['l', 'k', 'j', 'i', 'h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
+        for rank in 0..12 {
+            for file in 0..12 {
+                let square = sq(file, rank);
+                let (file, rank) = (usize::from(file), usize::from(rank));
+                // じっと表記を避けるため、b2からだけは別の終点を使う。
+                let (to, to_name) = if square == sq(1, 1) {
+                    (sq(2, 2), "c3")
+                } else {
+                    (sq(1, 1), "b2")
+                };
+                let mv = Move {
+                    from: square,
+                    mid: None,
+                    to,
+                    promote: false,
+                };
+                let expected_cecp = format!("{}{}{to_name}", cecp_files[file], cecp_ranks[rank]);
+                assert_eq!(legs(mv), [expected_cecp.as_str()], "{square:?}");
+                assert_eq!(parse(&empty, &expected_cecp), Ok(mv), "{expected_cecp}");
+                assert_eq!(
+                    super::super::sfen::square_to_text(square),
+                    format!("{}{}", usi_files[file], usi_ranks[rank]),
+                    "{expected_cecp}"
+                );
+            }
         }
-        assert_eq!(names.len(), 144);
 
         // USI 7g7dとCECP f6f9は同じMoveを表す。
         // docs/research/cecp.md第5章「筋aの左右の向き」にある
@@ -469,6 +481,7 @@ mod tests {
             parse(&empty, "@@@@,f6e6"),
             Err(CecpError::MalformedJittoInput)
         );
+        assert_eq!(parse(&empty, "e6d6,@"), Err(CecpError::MalformedJittoInput));
         // じっとに単一レグの綴りはない（HaChuも`@@@@`で符号化する。docs/research/hachu.md第8節）。
         assert_eq!(parse(&empty, "e6e6"), Err(CecpError::InvalidJittoForm));
     }

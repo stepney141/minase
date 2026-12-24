@@ -56,7 +56,8 @@ fn article_17_18_two_stage_moves_never_promote() {
         checked.insert(case.codes);
     }
     assert_coverage("P-A", &checked, &declared_codes(false));
-    witnesses::assert_absolute("P-A");
+    assert!(promoted > 0, "P-A: no promoting moves checked");
+    witnesses::assert_absolute_count("P-A", 3);
     println!(
         "P-A (legal moves): positions={} sets={} promoted_moves={promoted} changed_moves=0",
         positions.len(),
@@ -141,7 +142,7 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
 #[test]
 fn article_18_30_p6_removes_only_eligible_unpromoted_versions() {
     // D0/D2 の標本、WP1 と最奥段の対照。D1 の保留歩兵は使わない。
-    witnesses::assert_absolute("P-B");
+    witnesses::assert_absolute_count("P-B", 2);
     let extra = [&WP_F1, &WP_F1_CONTROL, &WP_LANCE_WAIT, &WP_SILVER];
     compare_position_pairs(
         "P-B (legal moves)",
@@ -597,14 +598,6 @@ fn assert_promotion_versions(
     }
 }
 
-fn with_expected_promotion(actual: Versions, can_promote: bool) -> Versions {
-    if can_promote {
-        Versions(actual.0 | Versions::PROMOTED.0)
-    } else {
-        actual.difference(Versions::PROMOTED)
-    }
-}
-
 #[test]
 fn article_19_30_last_rank_relief_reaches_both_colors() {
     // D0/D2。本番の成り判定を直接呼ばず、合法手の全体にある2版を比べる。
@@ -648,12 +641,13 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
                     }
                     let before = versions_at(sample.moves(base), shape);
                     let after = versions_at(sample.moves(modifier), shape);
-                    let expected_version = if piece.is_promoted() {
+                    // 第18条第5項と第30条P3/P4/P6。救済対象外の着手は両版とも変わらない。
+                    let expected_version = if !relief {
                         before
-                    } else if relief && relief_kind == GoBetween {
-                        Versions::BOTH
+                    } else if relief_kind == Lance && rules[modifier].rules.p6 {
+                        Versions::PROMOTED
                     } else {
-                        with_expected_promotion(after, before.can_promote() || relief)
+                        Versions::BOTH
                     };
                     assert_promotion_versions(
                         "P-C: last-rank relief (expected vs. actual)",
@@ -682,7 +676,7 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
             P_C.len() * COLORS.len()
         );
     }
-    witnesses::assert_absolute("P-C");
+    witnesses::assert_absolute_count("P-C", 10);
 }
 
 #[test]
@@ -723,7 +717,12 @@ fn article_30_recovered_p2_allows_quiet_zone_exit() {
                         position,
                         &[rules[standard].codes, rules[variant].codes],
                         shape,
-                        with_expected_promotion(after, before.can_promote() || extended),
+                        // 最奥段に着かないので第18条第5項の不成を必ず残す。
+                        if before.can_promote() || extended {
+                            Versions::BOTH
+                        } else {
+                            Versions::PLAIN
+                        },
                         after,
                     );
                     changed += before.changed_count(after);
@@ -745,7 +744,7 @@ fn article_30_recovered_p2_allows_quiet_zone_exit() {
             P_D.len() * COLORS.len()
         );
     }
-    witnesses::assert_absolute("P-D");
+    witnesses::assert_absolute_count("P-D", 4);
 }
 
 #[test]
@@ -836,7 +835,7 @@ fn article_30_p5_preserves_waiting_non_pawn_and_limits_marked_pawn_moves() {
             comparisons += checked.len();
         }
     }
-    witnesses::assert_absolute("P-E");
+    witnesses::assert_absolute_count("P-E", 4);
     println!(
         "P-E deferred pawn (legal moves): positions={} checks={comparisons} changed_moves=0",
         pawns.len() * COLORS.len()

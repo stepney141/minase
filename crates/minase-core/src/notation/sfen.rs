@@ -723,8 +723,6 @@ mod tests {
     // docs/research/usi-lishogi.md「座標系」の変換式に従う。
     #[test]
     fn square_names_follow_lishogi_coordinates_and_round_trip_all_144_squares() {
-        use std::collections::HashSet;
-
         let empty = Position::empty(Color::Black);
         for (square, name) in [
             (sq(0, 0), "12l"),
@@ -744,14 +742,26 @@ mod tests {
             );
         }
 
-        let mut names = HashSet::new();
-        for square in Square::all() {
-            let setup = SetupPosition::new(empty.clone(), Some(square), 1).unwrap();
-            let text = to_extended_sfen(&setup);
-            assert_eq!(parse_extended_sfen(&text, MoveRules::standard()), Ok(setup));
-            assert!(names.insert(text.split_whitespace().nth(2).unwrap().to_owned()));
+        // 先手の左下から右、上へ進む順にlishogiの筋名と段名を照合する。
+        let files = [
+            "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1",
+        ];
+        let ranks = ['l', 'k', 'j', 'i', 'h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
+        for rank in 0..12 {
+            for file in 0..12 {
+                let square = sq(file, rank);
+                let setup = SetupPosition::new(empty.clone(), Some(square), 1).unwrap();
+                let file_name = files[usize::from(file)];
+                let rank_name = ranks[usize::from(rank)];
+                let expected = format!("{EMPTY_BOARD} b {file_name}{rank_name} 1 -");
+                assert_eq!(to_extended_sfen(&setup), expected, "{square:?}");
+                assert_eq!(
+                    parse_extended_sfen(&expected, MoveRules::standard()),
+                    Ok(setup),
+                    "{expected}"
+                );
+            }
         }
-        assert_eq!(names.len(), 144);
 
         // 筋0・筋13以上・段m以降などは升名として不正。
         for invalid in ["0a", "13a", "7m", "a1", "7", "01a", "--"] {
@@ -1068,12 +1078,12 @@ mod tests {
         assert_eq!(
             parse_extended_sfen(&format!("{occupied_board} b - 1"), rules)
                 .unwrap()
-                .lion_capture,
+                .lion_capture(),
             None
         );
         // 非手番側の駒がいる升（通常の到達升捕獲）。
         let occupied = parse_extended_sfen(&format!("{occupied_board} b 7f 1"), rules).unwrap();
-        assert_eq!(occupied.lion_capture, Some(capture_square));
+        assert_eq!(occupied.lion_capture(), Some(capture_square));
         for (row, expected) in [
             (
                 "5+o6",
@@ -1088,7 +1098,7 @@ mod tests {
         }
         // 飛鷲・角鷹の経由升で獅子を取るとその升が空になるため、空升も受理する。
         let empty = parse_extended_sfen(&format!("{EMPTY_BOARD} b 7f 1"), rules).unwrap();
-        assert_eq!(empty.lion_capture, Some(capture_square));
+        assert_eq!(empty.lion_capture(), Some(capture_square));
 
         // 書き出し⇒解析の往復で捕獲升が保存される。
         assert_eq!(
@@ -1098,10 +1108,12 @@ mod tests {
 
         // 手番側の駒がある升は、直前の着手の結果として成立しないため拒否する。
         let own_board = board_with_row(5, "5P6");
-        assert!(matches!(
+        assert_eq!(
             parse_extended_sfen(&format!("{own_board} b 7f 1"), rules),
-            Err(SfenError::LionCaptureOccupiedBySideToMove { .. })
-        ));
+            Err(SfenError::LionCaptureOccupiedBySideToMove {
+                square: capture_square,
+            })
+        );
     }
 
     /// [`parse_extended_sfen`]の手数欄の範囲と数字列の契約を検査する。
@@ -1191,6 +1203,23 @@ mod tests {
                 "{invalid}"
             );
         }
+
+        // 同じ段でも 8c (112) が 7c (113) より先に来る。
+        let board = board_with_row(2, "4SS6");
+        let text = format!("{board} b - 1 8c,7c");
+        let accepted = parse_extended_sfen(&text, p1).unwrap();
+        assert_eq!(
+            accepted.position().promotion_deferred(),
+            Bitboard::from_squares([sq(4, 9), sq(5, 9)])
+        );
+        assert_eq!(to_extended_sfen(&accepted), text);
+        assert_eq!(
+            parse_extended_sfen(&format!("{board} b - 1 7c,8c"), p1),
+            Err(SfenError::PromotionDeferredNotStrictlyAscending {
+                previous: sq(5, 9),
+                current: sq(4, 9),
+            })
+        );
     }
 
     // 第30条P1・P2・P5: 第5欄は3規則のいずれかを採用するときだけ受理する。

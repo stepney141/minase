@@ -67,6 +67,11 @@ fn article_33_4_from_codes_reports_duplicate_conflict_and_missing_in_contract_or
             RulesError::Duplicate(R1),
         ),
         (
+            "第33条4項: 入力中で先に再出現するコードを報告",
+            &[L0, P0, R1, E0, R1, L0],
+            RulesError::Duplicate(R1),
+        ),
+        (
             "第33条4・9項: L1とL4",
             &[L1, L4, P0, R1, E0],
             RulesError::Conflicting {
@@ -107,6 +112,16 @@ fn article_33_4_from_codes_reports_duplicate_conflict_and_missing_in_contract_or
             "第33条4項: 空入力では獅子規則を先に報告",
             &[],
             RulesError::Missing(RuleGroup::Lion),
+        ),
+        (
+            "第33条4項: 成りの不足は反復や駒枯れより先",
+            &[L0],
+            RulesError::Missing(RuleGroup::Promotion),
+        ),
+        (
+            "第33条4項: 反復の不足は駒枯れより先",
+            &[L0, P0],
+            RulesError::Missing(RuleGroup::Repetition),
         ),
         (
             "第33条4項: 成り規則は必須",

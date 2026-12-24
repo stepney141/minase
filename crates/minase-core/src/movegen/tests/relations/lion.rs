@@ -78,7 +78,7 @@ fn article_15_29_l4_combines_l0_non_lion_and_l1_lion_moves() {
         positions.len(),
         checked.len()
     );
-    witnesses::assert_absolute("L-A");
+    witnesses::assert_absolute_count("L-A", 3);
 }
 
 fn check_ld(sample: &PositionMoves, index: usize) -> u32 {
@@ -124,6 +124,7 @@ fn article_15_senjishi_only_removes_lion_captures() {
     }
     assert_coverage("L-D", &checked, &declared_codes(false));
     assert_eq!(checked.len(), 576);
+    witnesses::assert_ld_witnesses();
     println!(
         "L-D: positions={} sets={} changed_moves={changed}",
         positions.len(),
@@ -198,7 +199,7 @@ fn article_29_l1_filters_all_non_lion_recaptures() {
         .collect();
     assert_coverage("L-B", &checked, &expected);
     assert_eq!(checked.len(), 192);
-    witnesses::assert_absolute("L-B");
+    witnesses::assert_absolute_count("L-B", 12);
     println!(
         "L-B: positions={} sets={} changed_moves={changed}",
         positions.len(),
@@ -258,6 +259,7 @@ fn article_14_15_lion_recaptures_added_by_senjishi_rules_are_adjacent() {
     }
     assert_coverage("L-C", &checked, &declared_lion_triples());
     assert_eq!(checked.len(), 192);
+    witnesses::assert_lc_witnesses();
     println!(
         "L-C: positions={} triples={} changed_moves={changed}",
         positions.len(),
@@ -315,12 +317,33 @@ fn article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi() {
             changed
         },
     );
-    witnesses::assert_absolute("L-E");
+    witnesses::assert_absolute_count("L-E", 10);
 }
 
 #[test]
 fn article_16_29_l3_only_adds_two_stage_pawn_or_go_between_recaptures() {
     // WL1/WL3 (D0/D2)。U2 は足の断定だけを除き、この集合の包含は除かない。
+    // witnesses.md 28/30/32/34/36/38: 記録ありを含め、増分と対照を名指しする。
+    for side in COLORS {
+        let mut rows = 0;
+        for row in L_G {
+            let take = witnesses::named_move(row.take, side);
+            let sample = row.fixture.at(side);
+            for (index, case) in all_rules().iter().enumerate() {
+                assert_named(
+                    "L-F: named capture (expected vs. actual)",
+                    sample.position(index),
+                    case.codes,
+                    take,
+                    if case.rules.l3 { row.on } else { row.off },
+                    versions_at(sample.moves(index), take.into()),
+                );
+            }
+            rows += 1;
+        }
+        assert_eq!(rows, 6, "L-F {side:?}: absolute rows");
+    }
+
     let fixtures: Vec<_> = WL1
         .iter()
         .copied()

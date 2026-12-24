@@ -2,43 +2,83 @@
 use super::*;
 use crate::Bitboard;
 use crate::movegen::{CaptureCache, CaptureCandidate};
-use crate::test_util::{capture_test_positions, capture_test_rules};
+use crate::test_util::{capture_test_positions, capture_test_rules, position_from_codes};
+
+fn special_capture_order_position() -> Position {
+    use crate::PieceCode;
+    use Color::{Black, White};
+    use PieceKind::{HornedFalcon, Lion, Pawn, SoaringEagle};
+
+    // 2枚の獅子と角鷹・飛鷲の各起点から、相手の歩兵を取れる。
+    let pawn = PieceCode::new(White, Pawn).unwrap();
+    let lion = PieceCode::new(Black, Lion).unwrap();
+    position_from_codes(
+        Black,
+        &[
+            (msq(3, 4), lion),
+            (msq(3, 3), pawn),
+            (msq(3, 9), lion),
+            (msq(3, 8), pawn),
+            (
+                msq(7, 4),
+                PieceCode::new_promoted(Black, HornedFalcon).unwrap(),
+            ),
+            (msq(7, 3), pawn),
+            (
+                msq(8, 9),
+                PieceCode::new_promoted(Black, SoaringEagle).unwrap(),
+            ),
+            (msq(9, 8), pawn),
+        ],
+    )
+}
 
 // 公開捕獲の集合・順序・捕獲升を保存する。期待値は公開APIの契約による。
 #[test]
 fn split_captures_preserve_public_order_and_captured_squares() {
     for rules in capture_test_rules() {
         let generator = MoveGenerator::new(rules);
-        for position in capture_test_positions() {
-            let mut split = Vec::new();
+        for position in capture_test_positions()
+            .into_iter()
+            .chain([special_capture_order_position()])
+        {
             let enemy = position.pieces_of(position.side_to_move().opposite());
             let mut capturers = Vec::new();
             let _ = generator.collect_ordinary_capturers(&position, enemy, &mut capturers);
-            generator.emit_ordinary_captures(&position, &capturers, enemy, &mut |c| split.push(c));
-            generator.generate_special_captures(&position, &mut |c| split.push(c));
-            // 安定整列は公開生成順を表すキーによる、テスト専用の独立したマージ。
-            split.sort_by_key(|c| {
+            let mut ordinary = Vec::new();
+            generator
+                .emit_ordinary_captures(&position, &capturers, enemy, &mut |c| ordinary.push(c));
+            let mut special = Vec::new();
+            generator.generate_special_captures(&position, &mut |c| special.push(c));
+
+            let public = generated_captures_with(&generator, &position);
+            let order_key = |mv: &Move| {
                 (
-                    position
-                        .piece_at(c.mv.from)
-                        .unwrap()
-                        .kind()
-                        .unwrap()
-                        .index(),
-                    c.mv.from.raw_index(),
+                    position.piece_at(mv.from).unwrap().kind().unwrap().index(),
+                    mv.from.raw_index(),
                 )
-            });
-            let mut reference = Vec::new();
-            generator.generate_captures(&position, &mut reference);
-            let reference: Vec<_> = reference
+            };
+            let inversion = public
+                .windows(2)
+                .find(|pair| order_key(&pair[0]) > order_key(&pair[1]));
+            assert_eq!(inversion, None, "public order: {rules:?}, {position:?}");
+
+            let (expected_special, expected_ordinary): (Vec<_>, Vec<_>) = public
                 .into_iter()
                 .map(|mv| CaptureCandidate {
                     mv,
                     piece: position.piece_at(mv.from).unwrap(),
                     captured: position.captured_squares(mv),
                 })
-                .collect();
-            assert_eq!(split, reference, "rules={rules:?}");
+                .partition(|c| TWO_STAGE_KINDS.contains(&c.piece.kind().unwrap()));
+            assert_eq!(
+                ordinary, expected_ordinary,
+                "ordinary: {rules:?}, {position:?}"
+            );
+            assert_eq!(
+                special, expected_special,
+                "special: {rules:?}, {position:?}"
+            );
         }
     }
 }

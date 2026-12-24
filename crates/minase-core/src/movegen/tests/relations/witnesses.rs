@@ -472,7 +472,47 @@ fn explicit_codes(text: &str) -> Codes {
 }
 
 pub(super) fn assert_absolute(relation: &str) {
-    let mut rows = ABSOLUTE.iter().filter(|row| row.0 == relation).peekable();
+    check_absolute_rows(relation, ABSOLUTE.iter().filter(|row| row.0 == relation));
+}
+
+pub(super) fn assert_absolute_count(relation: &str, expected: usize) {
+    let counts = check_absolute_rows(relation, ABSOLUTE.iter().filter(|row| row.0 == relation));
+    assert_eq!(
+        counts, [expected; 2],
+        "{relation}: absolute rows (Black, White)"
+    );
+}
+
+// witnesses.md 03–04, 16–17: 隣接と非隣接を記録の有無で比べる。
+pub(super) fn assert_lc_witnesses() {
+    let rows = ABSOLUTE.iter().filter(|&&(owner, _, _, text, _)| {
+        (owner == "L-A" && text == "6g6f") || (matches!(owner, "L-A" | "F3") && text == "6h6f")
+    });
+    assert_eq!(
+        check_absolute_rows("L-C", rows),
+        [4; 2],
+        "L-C: absolute rows"
+    );
+}
+
+// witnesses.md 01–04: 非獅子と隣接獅子の取り返しを記録の有無で比べる。
+pub(super) fn assert_ld_witnesses() {
+    let rows = ABSOLUTE.iter().filter(|&&(owner, _, _, text, _)| {
+        (owner == "L-B" && text == "5h9h") || (owner == "L-A" && text == "6g6f")
+    });
+    assert_eq!(
+        check_absolute_rows("L-D", rows),
+        [4; 2],
+        "L-D: absolute rows"
+    );
+}
+
+fn check_absolute_rows(
+    relation: &str,
+    rows: impl Iterator<Item = &'static AbsoluteRow>,
+) -> [usize; 2] {
+    let mut rows = rows.peekable();
+    let mut counts = [0; 2];
     assert!(
         rows.peek().is_some(),
         "{relation}: no absolute witness rows"
@@ -483,7 +523,7 @@ pub(super) fn assert_absolute(relation: &str) {
             "{relation} {} {text}: no absolute expectations",
             fixture.name
         );
-        for side in COLORS {
+        for (side_index, side) in COLORS.into_iter().enumerate() {
             let position = fixture.at(side);
             let shape = Shape::from(named_move(text, side));
             for expectation in expectations.split_whitespace() {
@@ -519,8 +559,10 @@ pub(super) fn assert_absolute(relation: &str) {
                 }
                 assert!(checked, "{}: no rule set matches {codes}", fixture.name);
             }
+            counts[side_index] += 1;
         }
     }
+    counts
 }
 
 // witnesses.md 28–40. 経由駒が利くかと、各版の絶対の期待を独立に宣言する。

@@ -127,7 +127,7 @@ fn check_trajectory<const N: usize>(
     change: Change,
     expected_count: usize,
     checkpoints: [Checkpoint; N],
-) {
+) -> [usize; 2] {
     assert!(N > 0, "{relation}: no checkpoints");
     let rules = all_rules();
     let base_bit = bit(promotion_code(base));
@@ -136,17 +136,16 @@ fn check_trajectory<const N: usize>(
         .filter(|(left, _)| left.0 & base_bit != 0)
         .collect();
     let counts = COLORS.map(|side| {
-        let checkpoints = checkpoints.map(|(fixture, text, expected)| {
-            let shape = Shape::from(witnesses::named_move(text, side));
-            (fixture.at(side), shape, expected)
-        });
-        let mut checked = BTreeSet::new();
+        let mut rows = 0;
         let mut changed_moves = 0;
-        for (left, right) in
-            rule_pairs(change, rules).filter(|&(left, _)| rules[left].rules.promotion == base)
-        {
-            let codes = [rules[left].codes, rules[right].codes];
-            for (sample, shape, expected) in checkpoints {
+        for (fixture, text, expected) in checkpoints {
+            let sample = fixture.at(side);
+            let shape = Shape::from(witnesses::named_move(text, side));
+            let mut checked = BTreeSet::new();
+            for (left, right) in
+                rule_pairs(change, rules).filter(|&(left, _)| rules[left].rules.promotion == base)
+            {
+                let codes = [rules[left].codes, rules[right].codes];
                 let actual = [left, right].map(|index| versions_at(sample.moves(index), shape));
                 if actual != expected {
                     let prep = sample.preparation.as_ref().unwrap();
@@ -159,33 +158,43 @@ fn check_trajectory<const N: usize>(
                     );
                 }
                 changed_moves += usize::from(actual[0] != actual[1]);
+                checked.insert((codes[0], codes[1]));
             }
-            checked.insert((codes[0], codes[1]));
+            assert_coverage(
+                format_args!("{relation} {} {side:?} {shape}", fixture.name),
+                &checked,
+                &declared,
+            );
+            assert_eq!(checked.len(), expected_count, "{relation} {side:?} {shape}: pair count");
+            rows += 1;
         }
-        assert_coverage(relation, &checked, &declared);
-        assert_eq!(checked.len(), expected_count, "{relation} {side:?}: pair count");
-        (checked.len(), changed_moves)
+        (rows, changed_moves)
     });
     println!(
-        "{relation}: pairs={} colors={} positions={} changed_moves={}",
-        counts[0].0,
+        "{relation}: pairs={expected_count} colors={} positions={} changed_moves={}",
         counts.len(),
-        N * counts.len(),
+        counts.iter().map(|&(rows, _)| rows).sum::<usize>(),
         counts.iter().map(|&(_, changed)| changed).sum::<usize>()
     );
+    counts.map(|(rows, _)| rows)
 }
 
 #[test]
 fn article_18_30_p5_deferral_survives_moves_and_p2_expiration() {
     // D2: 入陣を不成で指した歩兵で、最奥段以外の捕獲を検査する。
     let expected = [Versions::BOTH, Versions::PLAIN];
+    let mut rows = [0; 2];
     for (relation, base, fixture, mv) in [
         ("T-B TB1", P0, &TB1, "6d6c"),
         ("T-B TB2", P0, &TB2, "6c6b"),
         ("T-B TB3", P2, &TB3, "6d6c"),
     ] {
-        check_trajectory(relation, base, Change::P5, 96, [(fixture, mv, expected)]);
+        let [black, white] =
+            check_trajectory(relation, base, Change::P5, 96, [(fixture, mv, expected)]);
+        rows[0] += black;
+        rows[1] += white;
     }
+    assert_eq!(rows, [3; 2], "T-B: witness rows 74–76 (Black, White)");
 }
 
 #[test]
@@ -195,21 +204,28 @@ fn article_18_30_p1_p2_waiting_expires_and_p1_restarts() {
     let plain = [Versions::PLAIN; 2];
     let both = [Versions::BOTH; 2];
     let p2_recovers = [Versions::PLAIN, Versions::BOTH];
-    check_trajectory("T-C TC1", P1, change, 192, [(&TC1, "6d6c", plain)]);
-    check_trajectory("T-C TC2", P1, change, 192, [(&TC2, "6d6c", p2_recovers)]);
-    check_trajectory(
-        "T-C TC3",
-        P1,
-        change,
-        192,
-        [(&TC3_TAKE, "6d6c", both), (&TC3_NEXT, "6c6b", p2_recovers)],
-    );
-    // 6c6b で回復してから救済を断るため、待機中の救済を断る U6 には当たらない。
-    check_trajectory(
-        "T-C TC4",
-        P1,
-        Change::P4,
-        96,
-        [(&TC4_RELIEF, "6b6a", both), (&TC4_BACK, "6a6b", plain)],
-    );
+    let mut rows = [0; 2];
+    for [black, white] in [
+        check_trajectory("T-C TC1", P1, change, 192, [(&TC1, "6d6c", plain)]),
+        check_trajectory("T-C TC2", P1, change, 192, [(&TC2, "6d6c", p2_recovers)]),
+        check_trajectory(
+            "T-C TC3",
+            P1,
+            change,
+            192,
+            [(&TC3_TAKE, "6d6c", both), (&TC3_NEXT, "6c6b", p2_recovers)],
+        ),
+        // 6c6b で回復してから救済を断るため、待機中の救済を断る U6 には当たらない。
+        check_trajectory(
+            "T-C TC4",
+            P1,
+            Change::P4,
+            96,
+            [(&TC4_RELIEF, "6b6a", both), (&TC4_BACK, "6a6b", plain)],
+        ),
+    ] {
+        rows[0] += black;
+        rows[1] += white;
+    }
+    assert_eq!(rows, [6; 2], "T-C: witness rows 77–82 (Black, White)");
 }

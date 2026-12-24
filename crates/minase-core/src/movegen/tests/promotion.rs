@@ -69,9 +69,9 @@ fn article_17_1_king_lion_and_free_king_never_promote() {
     }
 }
 
-// 再成の禁止（第17条4項）。
+// 再成の禁止（第17条4項）と敵陣内の捕獲による成り（第18条2項a・5項）。
 #[test]
-fn article_17_4_promoted_pieces_never_promote_again() {
+fn articles_17_4_and_18_2a_in_zone_capture_offers_promotion_only_to_unpromoted_pieces() {
     // 仲人の成駒の醉象は、敵陣内の捕獲でも太子へ成れない。
     let promoted_elephant = position_from_codes(
         Color::Black,
@@ -89,15 +89,23 @@ fn article_17_4_promoted_pieces_never_promote_again() {
     let moves = generated(&promoted_elephant);
     assert_no_promotion(&moves, msq(6, 3), msq(6, 2));
 
-    // 対照: 初期駒の醉象なら同じ捕獲で成り（太子）を選べる（第18条2項a）。
-    let raw_elephant = position(
-        Color::Black,
-        &[
-            (msq(6, 3), Color::Black, PieceKind::DrunkElephant),
-            (msq(6, 2), Color::White, PieceKind::Pawn),
-        ],
-    );
-    assert_both_choices(&generated(&raw_elephant), msq(6, 3), msq(6, 2));
+    // 対照: 初期駒の醉象と猛豹には、同じ捕獲で成りと不成がある。
+    let from = msq(6, 3);
+    let to = msq(6, 2);
+    for kind in [PieceKind::DrunkElephant, PieceKind::FerociousLeopard] {
+        let board = position(
+            Color::Black,
+            &[
+                (from, Color::Black, kind),
+                (to, Color::White, PieceKind::Pawn),
+            ],
+        );
+        assert_eq!(
+            promotion_choices(&generated(&board), from, to),
+            (1, 1),
+            "{kind:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -123,21 +131,6 @@ fn article_9_and_18_1_generation_and_application_promote_an_entering_silver() {
         board.piece_at(entry.to),
         PieceCode::new_promoted(Color::Black, PieceKind::VerticalMover)
     );
-}
-
-// 敵陣内の捕獲による再度の成り（第18条2項a）。
-#[test]
-fn article_18_2a_generation_offers_promotion_for_a_capture_inside_the_zone() {
-    let board = position(
-        Color::Black,
-        &[
-            (msq(6, 3), Color::Black, PieceKind::FerociousLeopard),
-            (msq(6, 2), Color::White, PieceKind::Pawn),
-        ],
-    );
-    let moves = generated(&board);
-    // 捕獲なら成り（角行）と不成の2手。
-    assert_both_choices(&moves, msq(6, 3), msq(6, 2));
 }
 
 // 第18条2項a・b、3項、4項: 捕獲では敵陣内と敵陣からの退出が対象になる。
@@ -503,8 +496,10 @@ fn articles_19_and_30_p4_unpromoted_go_between_can_leave_the_last_rank() {
         Color::Black,
         &[(msq(6, 1), Color::Black, PieceKind::GoBetween)],
     );
-    let moves = moves_from(&generated_with(&generator, &unpromoted), msq(6, 1));
-    assert!(moves.contains(&mv(msq(6, 1), None, msq(6, 2), false)));
+    assert_eq!(
+        generated_with(&generator, &unpromoted),
+        [mv(msq(6, 1), None, msq(6, 2), false)]
+    );
 }
 
 #[test]

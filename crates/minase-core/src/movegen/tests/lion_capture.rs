@@ -519,6 +519,7 @@ fn article_14_1_an_adjacent_lion_can_be_captured_unconditionally() {
     // 獅子が獅子を取ったので先獅子は成立せず(第15条6項)、金7gで取り返せる。
     let mut position = f7;
     play(base(), &mut position, stop);
+    assert_eq!(position.lion_capture_square(), None);
     assert_legality_and_generation(base(), &position, mv(msq(7, 'g'), msq(6, 'f')), true);
 }
 
@@ -674,9 +675,11 @@ fn articles_15_5_and_3_13_jitto_is_a_move_that_expires_senjishi() {
     // させる。じっとを着手なしと扱い禁止を持続させる実装を検出する。
     let mut position = f16();
     play(base(), &mut position, mv(msq(9, 'a'), msq(9, 'f')));
+    assert_eq!(position.lion_capture_square(), Some(msq(9, 'f')));
     assert!(!is_legal(base(), &position, mv(msq(2, 'c'), msq(6, 'c'))));
 
     play(base(), &mut position, jitto(msq(3, 'f')));
+    assert_eq!(position.lion_capture_square(), None);
     play(base(), &mut position, mv(msq(1, 'a'), msq(1, 'b')));
 
     assert!(is_legal(base(), &position, mv(msq(2, 'c'), msq(6, 'c'))));
@@ -730,6 +733,7 @@ fn articles_16_1_and_16_4_tsukegui_captures_a_footed_lion() {
     // 成立しない。第16条6項)。
     let mut after = position;
     play(base(), &mut after, tsukegui);
+    assert_eq!(after.lion_capture_square(), None);
     assert!(is_legal(base(), &after, mv(msq(7, 'e'), msq(6, 'f'))));
 }
 
@@ -776,6 +780,7 @@ fn articles_16_4_and_16_5_tsukegui_stands_even_if_a_sliding_foot_opens() {
     );
 
     // 獅子が取ったので先獅子は不成立(第16条6項)、角の取り返しが含まれる。
+    assert_eq!(position.lion_capture_square(), None);
     assert_legality_and_generation(base(), &position, mv(msq(3, 'i'), msq(6, 'f')), true);
 }
 
@@ -794,6 +799,7 @@ fn articles_16_7_and_15_8_tsukegui_overrides_an_established_senjishi() {
     play(base(), &mut position, tsukegui);
     // 付け喰いでは先獅子が成立しない(第16条6項)ため、足の銅5cによる
     // 取り返しが含まれる(第16条5項)。
+    assert_eq!(position.lion_capture_square(), None);
     assert!(is_legal(base(), &position, mv(msq(5, 'c'), msq(6, 'd'))));
 }
 
@@ -876,6 +882,7 @@ fn articles_16_1_and_16_11_a_lion_captured_in_the_mid_square_is_a_valuable_piece
     );
 
     // 直後の「金7e×獅子6f」は含まれる(第16条5項。先獅子は不成立。第15条6項)。
+    assert_eq!(position.lion_capture_square(), None);
     assert!(is_legal(base(), &position, mv(msq(7, 'e'), msq(6, 'f'))));
 }
 

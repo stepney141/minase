@@ -366,6 +366,12 @@ mod tests {
     use crate::rules::{ExhaustionRule, RepetitionRule};
     use crate::test_util::{position, sq};
 
+    impl Game {
+        pub(in crate::game) fn exhaustion_grace_for_test(&self) -> bool {
+            self.adjudication.piece_exhaustion_grace()
+        }
+    }
+
     #[test]
     fn same_state_compares_the_complete_referee_state() {
         for repetition in [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3] {

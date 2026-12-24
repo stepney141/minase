@@ -21,7 +21,8 @@ fn validate_rejects_corrupted_zobrist_values() {
 #[cfg(feature = "invariants")]
 mod invariants {
     use super::*;
-    use crate::{Move, MoveGenerator, PieceCode, Square};
+    use crate::test_util::{position, sq};
+    use crate::{Color, Move, PieceCode, PieceKind, Square};
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     fn assert_diagnostic(
@@ -118,13 +119,27 @@ mod invariants {
         assert_eq!(rows.next(), None, "{operation}: extra board rows");
     }
 
-    /// [`Position::assert_invariants`]の契約に従い、着手と取消しの各操作がキー破損を診断する。
+    /// 着手と取消しの各操作が、不整合の理由と局面の詳細を報告する。
     #[test]
-    fn move_and_unmake_invariants_report_corrupted_keys() {
-        let generator = MoveGenerator::standard();
-        let mut moves = Vec::new();
-        generator.generate_moves(&Position::initial(), &mut moves);
-        let mv = moves[0];
+    fn move_and_unmake_invariants_report_inconsistent_positions() {
+        let mv = Move {
+            from: sq(0, 0),
+            to: sq(0, 1),
+            mid: None,
+            promote: false,
+        };
+        let untouched = sq(11, 11);
+        let start = position(
+            Color::Black,
+            &[
+                (mv.from, Color::Black, PieceKind::Rook),
+                (untouched, Color::White, PieceKind::King),
+            ],
+        );
+        // 着手と無関係な升の盤面だけを壊す。キーを再計算しても占有の不一致は残る。
+        let corrupt_untouched_square = move |position: &mut Position| {
+            position.board[untouched.raw_index()] = PieceCode::EMPTY;
+        };
         type CorruptingOperation = Box<dyn Fn(&mut Position)>;
         let cases: [(&str, CorruptingOperation, Option<Move>, PositionError); 6] = [
             (
@@ -166,29 +181,31 @@ mod invariants {
             (
                 "unmake move",
                 Box::new(move |position| {
-                    let mut undo = position.make_move_unchecked(mv, MoveRules::standard());
-                    undo.previous_zobrist ^= 1;
+                    let undo = position.make_move_unchecked(mv, MoveRules::standard());
+                    corrupt_untouched_square(position);
                     position.unmake_move(undo);
                 }),
                 Some(mv),
-                PositionError::ZobristMismatch,
+                PositionError::OccupancyMismatch { square: untouched },
             ),
             (
                 "unmake null move",
-                Box::new(|position| {
+                Box::new(move |position| {
                     let undo = position.make_null_move();
-                    position.zobrist ^= 1;
+                    corrupt_untouched_square(position);
                     position.unmake_null_move(undo);
                 }),
                 None,
-                PositionError::ZobristMismatch,
+                PositionError::OccupancyMismatch { square: untouched },
             ),
         ];
         for (operation, apply, mv, reason) in cases {
-            let mut position = Position::initial();
-            let panic = catch_unwind(AssertUnwindSafe(|| apply(&mut position))).expect_err(
-                &format!("{operation}, move={mv:?}, reason={reason:?}: corrupted key must panic"),
-            );
+            let mut position = start.clone();
+            let outcome = catch_unwind(AssertUnwindSafe(|| apply(&mut position)));
+            assert_eq!(position.validate(), Err(reason), "{operation}: {mv:?}");
+            let panic = outcome.expect_err(&format!(
+                "{operation}, move={mv:?}, reason={reason:?}: inconsistent position must panic"
+            ));
             assert_diagnostic(&position, panic, operation, mv, reason);
         }
     }
