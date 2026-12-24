@@ -1579,11 +1579,17 @@ mod tests {
             let start = 152 + 161 + index * 7;
             assert_eq!(&bytes[start + 2..start + 7], &[0, 0, flags, 0, 0]);
         }
-        let mut expected_header = no_search_header();
-        expected_header.game_count = 1;
-        expected_header.entry_count = 3;
         let mut reader = Reader::new(bytes.as_slice()).unwrap();
-        assert_eq!(reader.header(), &expected_header);
+        let header = reader.header();
+        assert_eq!(header.game_count(), 1);
+        assert_eq!(header.entry_count(), 3);
+        assert_eq!(header.rule_set(), Rules::LISHOGI.to_string());
+        assert_eq!(header.rules(), Rules::LISHOGI);
+        assert_eq!(header.generation_commit(), "a".repeat(40));
+        assert_eq!(header.network_checksum(), &[0; 32]);
+        assert_eq!(header.teacher_kind(), TeacherKind::NoSearch);
+        assert_eq!(header.teacher_search_budget(), 0);
+        assert_eq!(header.seed(), 20261113);
         assert_eq!(
             reader.read_game().unwrap().unwrap().record(),
             &no_search_game()
@@ -1684,13 +1690,22 @@ mod tests {
                 Error::NoSearchPolicy,
             ),
         ] {
-            let mut record = valid.clone();
-            record.entries[index] = Entry::new(
-                record.entries[index].played_move(),
+            let mut entries = valid.entries().to_vec();
+            entries[index] = Entry::new(
+                entries[index].played_move(),
                 value,
                 exclusion,
                 policy,
                 visits,
+            )
+            .unwrap();
+            let record = GameRecord::new(
+                valid.game_number(),
+                valid.origin(),
+                valid.outcome(),
+                valid.start_ply(),
+                valid.start_position().clone(),
+                entries,
             )
             .unwrap();
             let mut writer = Writer::new(Cursor::new(Vec::new()), no_search_header()).unwrap();
@@ -1700,6 +1715,11 @@ mod tests {
                 std::mem::discriminant(&expected),
                 "{error}"
             );
+            let bytes = writer.finish().unwrap().into_inner();
+            assert_eq!(bytes.len(), 152);
+            let reader = Reader::new(bytes.as_slice()).unwrap();
+            assert_eq!(reader.header().game_count(), 0);
+            assert_eq!(reader.header().entry_count(), 0);
         }
     }
 
@@ -1728,15 +1748,38 @@ mod tests {
     #[test]
     fn no_search_rejects_candidate_policies_on_read_including_the_last_entry() {
         for index in [0, 2] {
-            let mut record = no_search_game();
+            let valid = no_search_game();
+            let mut entries = valid.entries().to_vec();
             let mut game = Game::new(Rules::LISHOGI);
-            for entry in &record.entries[..index] {
+            for entry in &entries[..index] {
                 game.play(entry.played_move().unwrap()).unwrap();
             }
-            record.entries[index].policy =
-                Policy::Candidates(vec![(game.legal_moves()[0], 65_535)]);
-            let mut header = no_search_header();
-            header.teacher_kind = TeacherKind::AlphaBeta;
+            entries[index] = Entry::new(
+                entries[index].played_move(),
+                Value::None,
+                Exclusion::None,
+                Policy::Candidates(vec![(game.legal_moves()[0], 65_535)]),
+                None,
+            )
+            .unwrap();
+            let record = GameRecord::new(
+                valid.game_number(),
+                valid.origin(),
+                valid.outcome(),
+                valid.start_ply(),
+                valid.start_position().clone(),
+                entries,
+            )
+            .unwrap();
+            let header = Header::new(
+                Rules::LISHOGI.to_string(),
+                "a".repeat(40),
+                [0; 32],
+                TeacherKind::AlphaBeta,
+                0,
+                20261113,
+            )
+            .unwrap();
             let mut writer = Writer::new(Cursor::new(Vec::new()), header).unwrap();
             writer.write_game(&record).unwrap();
             let mut bytes = writer.finish().unwrap().into_inner();

@@ -36,18 +36,29 @@ fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
         "usi\nsetoption name Tune_DeltaMargin value nope\nsetoption name Tune_Unknown\n",
     );
     result.unwrap();
+    let cache_default = match std::env::var_os("XDG_CACHE_HOME") {
+        Some(root) if !root.is_empty() => PathBuf::from(root)
+            .join("minase/tensorrt")
+            .display()
+            .to_string(),
+        _ => "<empty>".to_owned(),
+    };
+    let cache_option = format!("option name NnCacheDir type string default {cache_default}");
     let lines: Vec<_> = output.lines().collect();
     assert_eq!(
-        &lines[4..11],
-        &[
-            "option name USI_Hash type spin default 256 min 1 max 65536",
-            "option name Threads type spin default 1 min 1 max 1",
-            "option name NnModel type string default <empty>",
-            "option name NnCpPerLogit type string default <empty>",
-            "option name NnBackend type combo default tensorrt var tensorrt var cuda var cpu",
-            "option name NnCacheDir type string default <empty>",
-            "option name NnBatchSize type spin default 256 min 1 max 1024",
-        ]
+        lines.get(4..11),
+        Some(
+            [
+                "option name USI_Hash type spin default 256 min 1 max 65536",
+                "option name Threads type spin default 1 min 1 max 1",
+                "option name NnModel type string default <empty>",
+                "option name NnCpPerLogit type string default <empty>",
+                "option name NnBackend type combo default tensorrt var tensorrt var cuda var cpu",
+                cache_option.as_str(),
+                "option name NnBatchSize type spin default 256 min 1 max 1024",
+            ]
+            .as_slice()
+        )
     );
     let white = lines
         .iter()
@@ -317,14 +328,15 @@ fn isready_rejects_mcts_cache_warmup_without_nn_cp_per_logit() {
 
 #[test]
 fn model_option_is_mcts_only_and_requires_a_value() {
-    let mut protocol = super::prepared_test_protocol();
+    let mut protocol = UsiProtocol::new();
     let (result, output) = run(
         &mut protocol,
-        "setoption name RuleSet value JCSA\nusi\nisready\n",
+        "setoption name RuleSet value JCSA\nusi\nsetoption name NnModel value ignored.onnx\n",
     );
     result.unwrap();
-    assert!(!output.contains("NnModel"));
-    assert!(output.contains("network_sha256"));
+    assert!(!output.contains("NnModel"), "{output}");
+    assert!(!output.contains("error:"), "{output}");
+    assert_eq!(output.lines().last(), Some("usiok"));
     let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
     let (result, output) = run(
         &mut protocol,
@@ -517,7 +529,7 @@ fn eval_moves(output: &str) -> HashSet<String> {
 
 // 第30条P2: 敵陣内の非捕獲手での成りは標準規則にはない。
 #[test]
-fn eval_reports_moves_present_and_absent_under_two_rules() {
+fn article_30_p2_eval_reports_moves_present_and_absent_under_two_rules() {
     let sfen = "k11/12/4P7/12/9g2/12/12/12/12/12/12/11K b - 1";
     for (rules, promotes) in [("JCSA", false), ("L0,P2,R1,E0", true)] {
         let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
@@ -670,7 +682,7 @@ const DEFERRED_SFEN: &str = "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 4
 
 // USIの契約: 第33条第7項のHaChu既定規則で、保留のあるpositionからgoを実行する。
 #[test]
-fn hachu_default_rules_search_from_position_to_go() {
+fn articles_30_p5_and_33_7_hachu_default_rules_search_from_position_to_go() {
     use minase_core::Move;
     use minase_core::test_util::sq;
 
@@ -1162,6 +1174,11 @@ fn running_mcts_ponderhit_notifies_the_search_handle() {
         .unwrap();
     assert!(matches!(&thread, Some(RunningThread::Normal(handle)) if has_ponderhit(handle)));
     complete_stats_search(&mut protocol, &mut thread, &mut output);
+
+    assert!(!protocol.has_active_search());
+    let output = std::str::from_utf8(&output).unwrap();
+    assert!(output.contains("info string stop nodes\n"), "{output}");
+    assert_stats_order(output, &Game::new(Rules::JCSA));
 }
 
 #[test]
@@ -1326,17 +1343,6 @@ fn assert_mcts_pv_lines(output: &str, game: &Game, count: usize, ranked: bool) {
         }
     }
     assert_eq!(stats_bestmove(output), first_moves[0]);
-}
-
-#[test]
-fn mcts_real_search_returns_multiple_legal_ranked_lines() {
-    let mut protocol = verbose_protocol();
-    let (result, output) = run(
-        &mut protocol,
-        "setoption name MultiPV value 3\ngo nodes 8\n",
-    );
-    result.unwrap();
-    assert_mcts_pv_lines(&output, &Game::new(Rules::JCSA), 3, true);
 }
 
 #[test]

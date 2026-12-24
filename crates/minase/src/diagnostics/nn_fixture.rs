@@ -274,6 +274,7 @@ mod tests {
         let mut families = [0; 6];
         let mut both_sides_promoted = false;
         let mut long_move = false;
+        let mut initial = None;
         for (index, line) in lines.into_iter().enumerate() {
             let keys = [
                 "sfen",
@@ -288,12 +289,21 @@ mod tests {
             let value: serde_json::Value = serde_json::from_str(line).unwrap();
             let board = value["board"].as_array().unwrap();
             assert_eq!(board.len(), 144);
-            let restored = parse_extended_sfen(value["sfen"].as_str().unwrap(), Rules::JCSA.moves)
-                .unwrap()
-                .restore_position()
-                .unwrap();
-            if index == 0 {
-                assert_eq!(restored, Position::initial());
+            let setup =
+                parse_extended_sfen(value["sfen"].as_str().unwrap(), Rules::JCSA.moves).unwrap();
+            assert_eq!(setup.next_move_number(), 1, "fixture row {index}");
+            let restored = setup.restore_position().unwrap();
+            for square in Square::all() {
+                let expected: Option<(usize, usize, bool)> =
+                    serde::Deserialize::deserialize(&board[square.dense_index()]).unwrap();
+                let actual = restored.piece_at(square).map(|piece| {
+                    (
+                        piece.color().unwrap().index(),
+                        piece.kind().unwrap().index(),
+                        piece.is_promoted(),
+                    )
+                });
+                assert_eq!(actual, expected, "fixture row {index}, square {square:?}");
             }
             assert!(restored.promotion_deferred().is_empty());
             let side = restored.side_to_move().index();
@@ -330,7 +340,11 @@ mod tests {
                 long_move |=
                     (from % 12).abs_diff(to % 12) >= 6 || (from / 12).abs_diff(to / 12) >= 6;
             }
+            if index == 0 {
+                initial = Some(restored);
+            }
         }
+        assert_eq!(initial, Some(Position::initial()));
         assert!(sides.iter().all(|&count| count >= 100), "{sides:?}");
         assert!(lion_captures.iter().all(|&count| count >= 1));
         assert!(families.iter().all(|&count| count >= 1), "{families:?}");

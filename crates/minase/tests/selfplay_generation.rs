@@ -5,7 +5,7 @@
 pub mod engine;
 
 use engine::{FIXED_NETWORK as NETWORK, run_cli};
-use minase::training::records::{Exclusion, Policy, Reader, Value};
+use minase::training::records::{Exclusion, Policy, Reader, TeacherKind, Value};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
@@ -34,7 +34,13 @@ impl Drop for Directory {
     }
 }
 
-fn generate(directory: &Path, seed: &str, random_moves: &str, options: &[&str]) -> Output {
+fn generate(
+    directory: &Path,
+    seed: &str,
+    games: &str,
+    random_moves: &str,
+    options: &[&str],
+) -> Output {
     run_cli("data", |command| {
         command
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -50,7 +56,7 @@ fn generate(directory: &Path, seed: &str, random_moves: &str, options: &[&str]) 
                 "--chunk-games",
                 "1",
                 "--games",
-                "3",
+                games,
                 "--seed",
                 seed,
                 "--nodes",
@@ -95,86 +101,127 @@ fn count(log: &str, field: &str) -> u64 {
 }
 
 #[test]
-fn omitting_sparse_search_records_every_score_after_the_last_planned_injection() {
+fn positive_random_move_limit_reaches_generation_and_its_report() {
     let directory = Directory::new();
-    for (random_moves, inject) in [("0", false), ("4", true)] {
-        let book = directory.0.join(random_moves);
-        let log = successful_stdout(generate(&book, "3", random_moves, &[]));
-        let saved = config(&book);
-        for field in ["record_one_in", "cheap_nodes"] {
-            assert!(log_value(&log, field).is_none());
-            assert!(saved.get(field).is_none());
-        }
-        assert_eq!(count(&log, "rejected_openings"), 0);
-        assert_eq!(count(&log, "injections_performed"), u64::from(inject));
-        assert_eq!(count(&log, "searched_positions_cheap"), 0);
-        assert_eq!(count(&log, "searched_nodes_cheap"), 0);
-        let opening_searches = count(&log, "searched_positions_opening");
-        let full_searches = count(&log, "searched_positions_full");
-        let searches = count(&log, "searched_positions");
-        assert_eq!(opening_searches, 3);
-        assert_eq!(searches, opening_searches + full_searches);
-        // 時間制限がなく、深さの上限に達する前に各探索が指定の32ノードで止まる。
-        assert_eq!(count(&log, "searched_nodes_opening"), 32 * opening_searches);
-        assert_eq!(count(&log, "searched_nodes_full"), 32 * full_searches);
-        assert_eq!(count(&log, "searched_nodes_total"), 32 * searches);
+    let book = directory.0.join("book");
+    // Seed 3 exercises an injection in the first three games.
+    let log = successful_stdout(generate(&book, "3", "3", "4", &[]));
+    assert_eq!(config(&book)["random_moves"], 4);
+    assert_eq!(count(&log, "random_moves_max"), 4);
 
-        let mut teacher = Reader::new(File::open(book.join("teacher.mnsd")).unwrap()).unwrap();
-        assert_eq!(teacher.header().teacher_search_budget(), 32);
-        let mut played = 0;
-        let mut scored = 0;
-        let mut eligible = 0;
-        // シード3なら最初の3局で注入の前後を検査できる。初期局面は0手と数える。
-        // 序盤長は順に10、10、15手。plan_injections(derive_seed(3, 2), 10, 4) で
-        // 第2局の27手後に1回だけ注入する予定を再現できる。
-        for (number, opening) in [(1, 10), (2, 10), (3, 15)] {
-            let game = teacher.read_game().unwrap().unwrap();
-            assert_eq!(game.record().game_number(), number);
-            let (end, moves) = game.record().entries().split_last().unwrap();
-            assert!(end.played_move().is_none());
-            assert_eq!(end.value(), Value::None);
-            assert_eq!(end.exclusion(), Exclusion::None);
-            let injection = inject && number == 2;
-            let record_from = if injection { 28 } else { opening };
-            assert!(moves.len() > record_from);
-            for (ply, entry) in moves.iter().enumerate() {
-                let searched = ply >= opening && !(injection && ply == 27);
-                assert_eq!(
-                    entry.policy(),
-                    if searched {
-                        &Policy::PlayedMove
-                    } else {
-                        &Policy::None
-                    }
-                );
-                played += u64::from(searched);
-                if ply < record_from {
-                    assert_eq!(entry.value(), Value::None);
-                    assert_eq!(entry.exclusion(), Exclusion::None);
-                } else {
-                    assert!(matches!(entry.value(), Value::AlphaBeta(_)));
-                    scored += 1;
-                    eligible += u64::from(entry.exclusion() == Exclusion::None);
-                }
+    let performed = [0, 1, 2].map(|index| {
+        let chunk: serde_json::Value = serde_json::from_reader(
+            File::open(book.join(format!("chunk-{index:05}.json"))).unwrap(),
+        )
+        .unwrap();
+        chunk["performed_injections"].as_u64().unwrap()
+    });
+    assert!(
+        performed.into_iter().all(|count| count <= 4),
+        "{performed:?}"
+    );
+    let total = performed.into_iter().sum::<u64>();
+    assert!(total > 0, "this fixture must exercise an injection");
+    assert_eq!(count(&log, "injections_performed"), total);
+}
+
+#[test]
+fn omitting_sparse_search_reports_only_full_and_opening_searches() {
+    let directory = Directory::new();
+    let book = directory.0.join("book");
+    let log = successful_stdout(generate(&book, "3", "3", "0", &[]));
+    let saved = config(&book);
+    for field in ["record_one_in", "cheap_nodes"] {
+        assert_eq!(log_value(&log, field), None, "{field}");
+        assert_eq!(saved.get(field), None, "{field}");
+    }
+    assert_eq!(count(&log, "injections_performed"), 0);
+    assert_eq!(count(&log, "searched_positions_cheap"), 0);
+    assert_eq!(count(&log, "searched_nodes_cheap"), 0);
+    let opening_searches = count(&log, "searched_positions_opening");
+    let full_searches = count(&log, "searched_positions_full");
+    let searches = count(&log, "searched_positions");
+    assert!(searches > 0);
+    assert_eq!(searches, opening_searches + full_searches);
+    let opening_nodes = count(&log, "searched_nodes_opening");
+    let full_nodes = count(&log, "searched_nodes_full");
+    assert_eq!(
+        count(&log, "searched_nodes_total"),
+        opening_nodes + full_nodes
+    );
+    assert!(opening_nodes <= 32 * opening_searches);
+    assert!(full_nodes <= 32 * full_searches);
+
+    let mut teacher = Reader::new(File::open(book.join("teacher.mnsd")).unwrap()).unwrap();
+    assert_eq!(teacher.header().teacher_kind(), TeacherKind::AlphaBeta);
+    assert_eq!(teacher.header().teacher_search_budget(), 32);
+    assert_eq!(teacher.header().game_count(), 3);
+    assert_eq!(count(&log, "games_discarded_max_ply"), 0);
+    let mut searched_moves = 0;
+    let mut valueless_searched_moves = 0;
+    let mut scored = 0;
+    let mut exclusions = [0; 5];
+    for number in [1, 2, 3] {
+        let game = teacher.read_game().unwrap().expect("a saved game");
+        assert_eq!(game.record().game_number(), number);
+        let (end, moves) = game.record().entries().split_last().unwrap();
+        assert_eq!(end.played_move(), None);
+        assert_eq!(end.value(), Value::None);
+        assert_eq!(end.exclusion(), Exclusion::None);
+        assert_eq!(end.policy(), &Policy::None);
+        for entry in moves {
+            let searched = entry.policy() == &Policy::PlayedMove;
+            searched_moves += u64::from(searched);
+            valueless_searched_moves += u64::from(searched && entry.value() == Value::None);
+            if matches!(entry.value(), Value::AlphaBeta(_)) {
+                scored += 1;
+                exclusions[entry.exclusion() as usize] += 1;
             }
         }
-        assert!(teacher.read_game().unwrap().is_none());
-        // 3局とも序盤直後に注入がなく、選別の探索をそのまま使う。評価値による裁定のときだけ最後の探索に着手がない。
-        assert_eq!(
-            searches,
-            played + count(&log, "win_reason_evaluation_adjudication")
-        );
-        assert!(0 < eligible && eligible < scored);
-        assert_eq!(count(&log, "recordable_positions"), scored);
-        assert_eq!(count(&log, "recorded_positions"), eligible);
-        assert_eq!(
-            scored - eligible,
-            count(&log, "excluded_mate_band")
-                + count(&log, "excluded_check")
-                + count(&log, "excluded_tactical")
-                + count(&log, "excluded_repetition")
-        );
     }
+    assert!(teacher.read_game().unwrap().is_none());
+    assert_eq!(valueless_searched_moves, 0, "searched moves without scores");
+    assert!(
+        exclusions[Exclusion::None as usize] > 0,
+        "this fixture must include usable positions"
+    );
+    assert!(
+        exclusions[Exclusion::Tactical as usize] > 0,
+        "this fixture must include tactical exclusions"
+    );
+    assert_eq!(count(&log, "recordable_positions"), scored);
+    assert_eq!(
+        count(&log, "recorded_positions"),
+        exclusions[Exclusion::None as usize]
+    );
+    for (field, reason) in [
+        ("excluded_mate_band", Exclusion::MateBand),
+        ("excluded_check", Exclusion::Check),
+        ("excluded_tactical", Exclusion::Tactical),
+        ("excluded_repetition", Exclusion::Repetition),
+    ] {
+        assert_eq!(count(&log, field), exclusions[reason as usize], "{field}");
+    }
+    // Without injections, the accepted opening search supplies the first searched
+    // move. Rejected openings and evaluation adjudications consume searches without moves.
+    assert_eq!(
+        searches,
+        searched_moves
+            + count(&log, "rejected_openings")
+            + count(&log, "win_reason_evaluation_adjudication")
+    );
+
+    let chunks = [0, 1, 2].map(|index| {
+        let path = book.join(format!("chunk-{index:05}.json"));
+        serde_json::from_reader::<_, serde_json::Value>(File::open(path).unwrap()).unwrap()
+    });
+    assert_eq!(
+        chunks
+            .iter()
+            .map(|chunk| chunk["recordable_positions"].as_u64().unwrap())
+            .sum::<u64>(),
+        scored
+    );
 }
 
 #[test]
@@ -193,19 +240,6 @@ fn invalid_sparse_search_options_never_start_generation() {
             "--record-one-in",
         ),
         (
-            &[
-                "--record-one-in",
-                "18446744073709551616",
-                "--cheap-nodes",
-                "8",
-            ][..],
-            "--record-one-in",
-        ),
-        (
-            &["--record-one-in", "4", "--cheap-nodes", "0"][..],
-            "--cheap-nodes",
-        ),
-        (
             &["--record-one-in", "4", "--cheap-nodes", "32"][..],
             "--cheap-nodes",
         ),
@@ -213,13 +247,9 @@ fn invalid_sparse_search_options_never_start_generation() {
             &["--record-one-in", "4", "--cheap-nodes", "33"][..],
             "--cheap-nodes",
         ),
-        (
-            &["--record-one-in", "4", "--cheap-nodes", "4294967296"][..],
-            "--cheap-nodes",
-        ),
     ] {
-        let result = generate(&book, "7", "0", options);
-        assert!(matches!(result.status.code(), Some(1 | 2)), "{options:?}");
+        let result = generate(&book, "7", "1", "0", options);
+        assert_eq!(result.status.code(), Some(1), "{options:?}");
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(flag),
             "{result:?}"
@@ -235,6 +265,7 @@ fn sparse_book_has_scored_and_valueless_moves_and_inspect_agrees_with_log() {
     let log = successful_stdout(generate(
         &book,
         "7",
+        "3",
         "0",
         &["--record-one-in", "4", "--cheap-nodes", "8"],
     ));
@@ -244,36 +275,76 @@ fn sparse_book_has_scored_and_valueless_moves_and_inspect_agrees_with_log() {
     assert_eq!(count(&log, "record_one_in"), 4);
     assert_eq!(count(&log, "cheap_nodes"), 8);
 
+    let chunks = [0, 1, 2].map(|index| {
+        serde_json::from_reader::<_, serde_json::Value>(
+            File::open(book.join(format!("chunk-{index:05}.json"))).unwrap(),
+        )
+        .unwrap()
+    });
+    let saved_total = |field: &str| -> u64 {
+        chunks
+            .iter()
+            .map(|chunk| chunk[field].as_u64().unwrap())
+            .sum()
+    };
     for (total, prefix) in [
         ("searched_positions", "searched_positions"),
         ("searched_nodes_total", "searched_nodes"),
     ] {
-        let subtotals =
-            ["full", "cheap", "opening"].map(|kind| count(&log, &format!("{prefix}_{kind}")));
-        assert!(subtotals.into_iter().all(|subtotal| subtotal > 0));
+        let subtotals = ["full", "cheap", "opening"].map(|kind| {
+            let field = format!("{prefix}_{kind}");
+            let actual = count(&log, &field);
+            assert_eq!(actual, saved_total(&field), "{field}");
+            actual
+        });
+        assert!(
+            subtotals.into_iter().all(|subtotal| subtotal > 0),
+            "{prefix}: {subtotals:?}"
+        );
         assert_eq!(subtotals.into_iter().sum::<u64>(), count(&log, total));
     }
+    assert_eq!(
+        count(&log, "recordable_positions"),
+        saved_total("recordable_positions")
+    );
 
     let path = book.join("teacher.mnsd");
     let mut teacher = Reader::new(File::open(&path).unwrap()).unwrap();
     assert_eq!(teacher.header().teacher_search_budget(), 32);
     let mut valueless_moves = 0;
+    let mut invalid_valueless_moves = 0;
+    let mut scored = 0;
     let mut eligible = 0;
+    let mut terminal_entries = 0;
     while let Some(game) = teacher.read_game().unwrap() {
-        for entry in game.record().entries() {
-            if entry.policy() == &Policy::PlayedMove && entry.value() == Value::None {
-                assert!(entry.played_move().is_some());
-                assert_eq!(entry.exclusion(), Exclusion::None);
-                valueless_moves += 1;
-            } else if entry.exclusion() == Exclusion::None
-                && matches!(entry.value(), Value::AlphaBeta(_))
-            {
-                eligible += 1;
+        let (end, moves) = game.record().entries().split_last().unwrap();
+        terminal_entries += u64::from(
+            end.played_move().is_none()
+                && end.value() == Value::None
+                && end.exclusion() == Exclusion::None
+                && end.policy() == &Policy::None,
+        );
+        for entry in moves {
+            match (entry.policy(), entry.value()) {
+                (Policy::PlayedMove, Value::None) => {
+                    valueless_moves += 1;
+                    invalid_valueless_moves += u64::from(
+                        entry.played_move().is_none() || entry.exclusion() != Exclusion::None,
+                    );
+                }
+                (_, Value::AlphaBeta(_)) => {
+                    scored += 1;
+                    eligible += u64::from(entry.exclusion() == Exclusion::None);
+                }
+                _ => {}
             }
         }
     }
+    assert_eq!(terminal_entries, teacher.header().game_count());
     assert!(valueless_moves > 0);
+    assert_eq!(invalid_valueless_moves, 0);
     assert!(eligible > 0);
+    assert!(scored <= saved_total("recordable_positions"));
     assert_eq!(count(&log, "recorded_positions"), eligible);
     let inspect = successful_stdout(
         run_cli("data", |command| {

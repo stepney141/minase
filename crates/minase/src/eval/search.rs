@@ -269,7 +269,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     #[test]
-    fn move_shape_accumulator_updates_match_full_evaluation_across_rules() {
+    fn move_shape_accumulator_updates_match_full_evaluation_including_article_15_lion_capture() {
         use minase_core::{
             PieceKind, Rules,
             test_util::{position, sq},
@@ -297,6 +297,7 @@ mod tests {
                     to: sq(10, 5),
                     promote: false,
                 },
+                None,
             ),
             (
                 "defer",
@@ -306,6 +307,7 @@ mod tests {
                     to: sq(6, 8),
                     promote: false,
                 },
+                None,
             ),
             (
                 "promote",
@@ -315,6 +317,7 @@ mod tests {
                     to: sq(6, 8),
                     promote: true,
                 },
+                None,
             ),
             (
                 "senjishi",
@@ -324,6 +327,7 @@ mod tests {
                     to: sq(9, 8),
                     promote: false,
                 },
+                Some(sq(9, 8)),
             ),
             (
                 "two captures",
@@ -333,6 +337,7 @@ mod tests {
                     to: sq(3, 5),
                     promote: false,
                 },
+                None,
             ),
             (
                 "igui",
@@ -342,6 +347,7 @@ mod tests {
                     to: sq(3, 3),
                     promote: false,
                 },
+                None,
             ),
             (
                 "jitto",
@@ -351,6 +357,7 @@ mod tests {
                     to: sq(3, 3),
                     promote: false,
                 },
+                None,
             ),
         ];
         for network in [
@@ -372,12 +379,15 @@ mod tests {
                     .unwrap()
                     .moves;
                 let generator = MoveGenerator::new(rules);
-                for (shape, mv) in moves {
+                let mut checked_lion_nulls = 0;
+                for (shape, mv, expected_lion) in moves {
                     assert!(
                         generator.is_legal_move(&root, mv, &mut moves_at_origin, &mut scratch),
                         "{name}: {shape}"
                     );
                     let undo = child.make_move_unchecked(mv, rules);
+                    let lion = child.lion_capture_square();
+                    assert_eq!(lion, expected_lion, "{name}: {shape}");
                     evaluator.update_after_move(1, &child, &undo);
                     for side in Color::ALL {
                         assert_eq!(
@@ -388,23 +398,24 @@ mod tests {
                     }
                     #[cfg(feature = "invariants")]
                     evaluator.assert_accumulator(&child, 1);
-                    if let Some(square) = child.lion_capture_square() {
-                        let pass = child.make_null_move();
-                        evaluator.update_after_null(2, Some(square));
-                        assert_eq!(
-                            evaluator.evaluate(2, child.side_to_move()),
-                            network.evaluate(&child).unwrap()
-                        );
-                        #[cfg(feature = "invariants")]
-                        evaluator.assert_accumulator(&child, 2);
-                        child.unmake_null_move(pass);
-                    }
+                    let pass = child.make_null_move();
+                    evaluator.update_after_null(2, lion);
+                    assert_eq!(
+                        evaluator.evaluate(2, child.side_to_move()),
+                        network.evaluate(&child).unwrap(),
+                        "{name}: {shape} after null"
+                    );
+                    #[cfg(feature = "invariants")]
+                    evaluator.assert_accumulator(&child, 2);
+                    checked_lion_nulls += usize::from(lion.is_some());
+                    child.unmake_null_move(pass);
                     child.unmake_move(undo);
                     assert_eq!(
                         evaluator.evaluate(0, Color::Black),
                         network.evaluate(&root).unwrap()
                     );
                 }
+                assert_eq!(checked_lion_nulls, 1, "{name}");
             }
         }
     }
@@ -425,8 +436,10 @@ mod tests {
                     evaluator.evaluate(0, position.side_to_move()),
                     network.evaluate(&position).unwrap()
                 );
+                let mut checked = [0; 2];
                 for ply in 1..=128.min(MAX_PLY) {
-                    if ply % 7 == 0 {
+                    let is_null = ply % 7 == 0;
+                    if is_null {
                         let lion = position.lion_capture_square();
                         position.make_null_move();
                         evaluator.update_after_null(ply, lion);
@@ -456,7 +469,10 @@ mod tests {
                     );
                     #[cfg(feature = "invariants")]
                     evaluator.assert_accumulator(&position, ply);
+                    checked[usize::from(is_null)] += 1;
                 }
+                assert!(checked[0] > 0, "seed={seed}: no move was checked");
+                assert!(checked[1] > 0, "seed={seed}: no null update was checked");
             }
         }
     }

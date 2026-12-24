@@ -169,13 +169,13 @@ fn second_game_checksum_mismatch_aborts_the_pair() {
     struct Directory(std::path::PathBuf);
     impl Drop for Directory {
         fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.0).unwrap();
+            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    let path = std::env::temp_dir().join(format!("minase-pair-network-{}", std::process::id()));
-    std::fs::create_dir(&path).unwrap();
-    let directory = Directory(path);
+    let directory = Directory(crate::test_util::create_temp_dir("minase-pair-network"));
     let played = directory.0.join("first-game-played");
+    let recorded = NetworkSha256::try_from(HASH.to_owned()).unwrap();
+    let received = NetworkSha256::try_from("f".repeat(64)).unwrap();
     let mut config = player(
         r#"
 while IFS= read -r line; do
@@ -194,9 +194,9 @@ done
         "pair-test".into(),
         played.to_str().unwrap().into(),
         HASH.into(),
-        "f".repeat(64),
+        received.to_string(),
     ]);
-    config.network_sha256 = Some(HASH.to_owned().try_into().unwrap());
+    config.network_sha256 = Some(recorded.clone());
     let mut baseline = reporting("");
     // 先手は開始手順で変わるので、どちらが投了しても第1局のgoを観測する。
     baseline.args[1] = baseline.args[1].replace(
@@ -221,13 +221,14 @@ done
             .unwrap()
             .starts_with("go nodes 1")
     );
-    assert!(matches!(
-        result,
-        Err(MatchEngineError {
+    assert_eq!(
+        result.err(),
+        Some(MatchEngineError {
             side: EngineSide::Candidate,
-            source: crate::harness::MatchInitializationError::Network(
-                NetworkError::Mismatch { .. }
-            )
+            source: MatchInitializationError::Network(NetworkError::Mismatch {
+                recorded: Some(recorded),
+                received: Some(received),
+            }),
         })
-    ));
+    );
 }

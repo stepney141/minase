@@ -1,6 +1,5 @@
 use super::*;
 use clap::{Parser, error::ErrorKind};
-use minase::training::records::Reader;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -149,20 +148,17 @@ fn failed_report_creation_removes_the_new_mnsd() {
 
 #[test]
 fn seed_is_required_and_must_be_a_nonzero_u64() {
-    let dir = Directory::new();
-    let args = dir.arguments(VALID);
     let base = [
         "minase",
         "data",
         "lishogi",
         "validation",
         "--input",
-        args.input.to_str().unwrap(),
+        "input.ndjson",
         "--output",
-        args.output.to_str().unwrap(),
+        "output.mnsd",
         "--report",
-        args.report.to_str().unwrap(),
-        "--allow-dirty",
+        "report.json",
     ];
     for (seed, expected) in [
         (None, ErrorKind::MissingRequiredArgument),
@@ -170,22 +166,24 @@ fn seed_is_required_and_must_be_a_nonzero_u64() {
         (Some("18446744073709551616"), ErrorKind::ValueValidation),
     ] {
         let suffix = seed.into_iter().flat_map(|seed| ["--seed", seed]);
-        let error = crate::Arguments::try_parse_from(base.into_iter().chain(suffix))
-            .err()
-            .unwrap();
-        assert_eq!(error.kind(), expected, "{seed:?}: {error}");
+        let result = crate::Arguments::try_parse_from(base.into_iter().chain(suffix));
+        assert_eq!(
+            result.as_ref().err().map(|error| error.kind()),
+            Some(expected),
+            "{seed:?}"
+        );
+        let error = result.err().unwrap();
         assert!(error.to_string().contains("--seed"), "{error}");
     }
-    let parsed = crate::Arguments::try_parse_from(base.into_iter().chain(["--seed", "1"])).unwrap();
-    let Some(crate::Command::Data(crate::DataCommand::Lishogi(outer))) = parsed.command else {
-        panic!("expected lishogi command")
-    };
-    let super::super::cli::Operation::Validation(args) = outer.command else {
-        panic!("expected validation command")
-    };
-    assert_eq!(args.seed.get(), 1);
-    let path = args.output.clone();
-    run(args).unwrap();
-    let reader = Reader::new(File::open(path).unwrap()).unwrap();
-    assert_eq!(reader.header().seed(), 1);
+    for (seed, expected) in [("1", 1), ("18446744073709551615", u64::MAX)] {
+        let parsed =
+            crate::Arguments::try_parse_from(base.into_iter().chain(["--seed", seed])).unwrap();
+        let Some(crate::Command::Data(crate::DataCommand::Lishogi(outer))) = parsed.command else {
+            panic!("expected lishogi command")
+        };
+        let super::super::cli::Operation::Validation(args) = outer.command else {
+            panic!("expected validation command")
+        };
+        assert_eq!(args.seed.get(), expected, "--seed {seed}");
+    }
 }

@@ -230,7 +230,7 @@ fn run_worker_loop(
 pub(super) mod tests {
     use super::*;
     use minase::harness::*;
-    use minase::test_util::receive;
+    use minase::test_util::{receive, wait_until};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -426,9 +426,11 @@ pub(super) mod tests {
                     &worker_stop,
                     |number, stop| {
                         started_sender.send(number).unwrap();
-                        while !stop.load(Ordering::Acquire) {
-                            thread::yield_now();
-                        }
+                        wait_until(
+                            Duration::from_secs(2),
+                            "worker did not receive stop",
+                            || stop.load(Ordering::Acquire),
+                        );
                         Ok(None)
                     },
                 );
@@ -445,6 +447,7 @@ pub(super) mod tests {
                 GsprtDecision::AcceptH1,
                 &stop
             ));
+            assert!(stop.load(Ordering::Acquire), "decision must notify workers");
             drop(job_sender);
             worker.join().unwrap();
             assert!(matches!(

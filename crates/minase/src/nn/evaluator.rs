@@ -123,21 +123,61 @@ pub(super) fn validate_encoded_input_len(queries: usize, bytes: usize) -> Result
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_util::UniformEvaluator;
     use super::*;
-    use minase_core::MoveGenerator;
+    use minase_core::test_util::{position, sq};
+    use minase_core::{Color, PieceKind};
+
+    struct RankEvaluator;
+
+    impl Evaluator for RankEvaluator {
+        fn evaluate(
+            &mut self,
+            queries: &[Query<'_>],
+            logits: &mut Vec<f32>,
+            values: &mut Vec<f32>,
+        ) -> Result<(), NnError> {
+            logits.clear();
+            values.clear();
+            for query in queries {
+                logits.extend(query.moves.iter().map(|mv| f32::from(mv.to.rank())));
+                values.push(match query.position.side_to_move() {
+                    Color::Black => 0.25,
+                    Color::White => 0.75,
+                });
+            }
+            Ok(())
+        }
+    }
 
     #[test]
-    fn default_evaluate_encoded_rejects_wrong_lengths_and_accepts_complete_rows() {
-        let position = Position::initial();
-        let mut moves = Vec::new();
-        MoveGenerator::standard().generate_moves(&position, &mut moves);
-        let queries = [&moves[..3], &[], &moves[..5]].map(|moves| Query {
-            position: &position,
-            moves,
-        });
+    fn default_evaluate_encoded_rejects_wrong_lengths_and_keeps_query_and_move_order() {
+        let from = sq(5, 5);
+        let black = position(Color::Black, &[(from, Color::Black, PieceKind::Rook)]);
+        let white = position(Color::White, &[(from, Color::White, PieceKind::Rook)]);
+        let to_rank = |rank| Move {
+            from,
+            mid: None,
+            to: sq(5, rank),
+            promote: false,
+        };
+        let black_moves = [6, 2, 4].map(to_rank);
+        let white_moves = [8, 1, 3, 7, 10].map(to_rank);
+        let queries = [
+            Query {
+                position: &black,
+                moves: &black_moves,
+            },
+            Query {
+                position: &black,
+                moves: &[],
+            },
+            Query {
+                position: &white,
+                moves: &white_moves,
+            },
+        ];
         let input = vec![0; 3 * INPUT_SIZE + 1];
-        let mut evaluator = UniformEvaluator;
+        let mut evaluator = RankEvaluator;
         let mut logits = vec![7.0; 20];
         let mut values = vec![9.0; 10];
         for bytes in [
@@ -155,8 +195,8 @@ mod tests {
         evaluator
             .evaluate_encoded(&queries, &input[..3 * INPUT_SIZE], &mut logits, &mut values)
             .unwrap();
-        assert_eq!(logits, [0.0; 8]);
-        assert_eq!(values, [0.5; 3]);
+        assert_eq!(logits, [6.0, 2.0, 4.0, 8.0, 1.0, 3.0, 7.0, 10.0]);
+        assert_eq!(values, [0.25, 0.25, 0.75]);
         assert!(matches!(
             evaluator.evaluate_encoded(&[], &input[..1], &mut logits, &mut values),
             Err(NnError::EncodedInputLength {

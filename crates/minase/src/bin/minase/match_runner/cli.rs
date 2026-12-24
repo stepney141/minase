@@ -640,19 +640,12 @@ mod tests {
             clap::error::ErrorKind::MissingRequiredArgument
         );
         assert!(missing.to_string().contains("--run-dir"));
-        assert!(
-            Arguments::try_parse_from([
-                "match_runner",
-                "--rules",
-                "JCSA",
-                "--run-dir",
-                "new",
-                "--resume",
-                "old",
-                "gsprt",
-            ])
-            .is_err()
-        );
+        let conflict =
+            Arguments::try_parse_from(["match_runner", "--run-dir", "new", "--resume", "old"])
+                .err()
+                .expect("new and resumed run directories are mutually exclusive");
+        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+        assert_eq!(conflict.exit_code(), 2);
         assert!(Arguments::try_parse_from(["match_runner", "--resume", "old"]).is_ok());
     }
 

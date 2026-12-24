@@ -192,7 +192,25 @@ fn multipv_changes_preserve_tables_and_take_effect_after_the_current_search() {
         30,
         None,
     );
-    assert!(!std::str::from_utf8(&output).unwrap().contains(" multipv "));
+    let text = std::str::from_utf8(&output).unwrap();
+    let info: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("info depth "))
+        .collect();
+    assert_eq!(info.len(), 1, "{text}");
+    assert!(info[0].starts_with("info depth 1 "), "{text}");
+    assert!(!info[0].contains(" multipv "), "{text}");
+    let (_, pv) = info[0].split_once(" pv ").unwrap();
+    let bestmove = text
+        .lines()
+        .find_map(|line| line.strip_prefix("bestmove "))
+        .unwrap();
+    assert_eq!(pv.split_whitespace().next(), Some("6i6h"), "{text}");
+    assert_eq!(
+        pv.split_whitespace().next(),
+        bestmove.split_whitespace().next(),
+        "{text}"
+    );
     let command = protocol.take_deferred_line().unwrap();
     assert_eq!(run(&mut protocol, &command), "");
     let searcher = protocol.searcher.as_ref().unwrap();

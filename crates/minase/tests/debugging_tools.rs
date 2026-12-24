@@ -18,7 +18,7 @@ fn usi_session(preparation: Preparation, input: &str) -> Output {
 
 /// debugging-tools.md「perftの規則と拡張SFEN」: dから渡した局面を元の合法手と照合する。
 #[test]
-fn perft_accepts_d_output_with_lion_and_deferred_promotion() {
+fn article_29_30_perft_accepts_d_output_with_lion_and_deferred_promotion() {
     let rules = "L1,L2,P1,R1,E2";
     let mut protocol = UsiProtocol::new();
     let mut output = Vec::new();
@@ -63,7 +63,7 @@ fn perft_accepts_d_output_with_lion_and_deferred_promotion() {
             .collect::<std::collections::HashSet<_>>()
     };
     let expected = move_texts(&restored);
-    // 第15条の先獅子と第30条P1の待機がそれぞれ独立に合法手を変える。
+    // 第29条L1は先獅子による非獅子の捕獲を禁じ、第30条P1は成りを待機させる。
     assert!(!expected.contains("3h3f"));
     assert!(expected.contains("8c8b"));
     assert!(!expected.contains("8c8b+"));

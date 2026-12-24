@@ -7,13 +7,14 @@ use crate::harness::engine::{
     EngineResourceUsage, EngineResponse, EngineScore, Link, ThinkRequest, ThinkResult,
 };
 use crate::harness::failure::EngineFailure;
-use crate::harness::game::play_started_game;
+use crate::harness::game::{play_game, play_started_game};
 use crate::harness::limit::parse_search_limit;
 use crate::harness::player::{PlayerConfig, Protocol, parse_player_spec, resolve_player};
 use crate::harness::records::{
     EngineIdentity, FailureKind, ScoreRecord, StopReasonRecord, StoredColor, TerminationRecord,
     TurnResponse,
 };
+use crate::harness::{EngineSide, MatchEngineError, MatchInitializationError};
 use crate::test_util::{instant_anchor, receive};
 use minase_core::notation::usi;
 use minase_core::test_util::{position as test_position, sq};
@@ -166,7 +167,7 @@ fn movetime_sends_go_to_the_engine_process() {
     let config = fake(
         vec![
             step("position startpos", ""),
-            step("go movetime 1", "bestmove resign"),
+            step("go movetime 1", "bestmove resign\n$INPUT"),
         ],
         "movetime=1,timemargin=0",
     );
@@ -174,8 +175,12 @@ fn movetime_sends_go_to_the_engine_process() {
     let clocks = GameClocks::new(Color::Black, config.limit, config.limit);
     let result = process
         .bestmove(&[], &[], &clocks, Color::Black, config.limit)
-        .unwrap();
-    assert_eq!(result.response, EngineResponse::Resigned);
+        .map(|result| result.response);
+    assert_eq!(result, Ok(EngineResponse::Resigned));
+    assert_eq!(
+        process.receive_until(|_| true).as_deref(),
+        Ok("go movetime 1")
+    );
 }
 
 fn scripted(
@@ -529,35 +534,79 @@ fn drop_waits_for_stop_response_and_reaps_engine() {
     assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
 }
 
-// [`super::ponder`]に従い、送信失敗は次の手番で通常の異常とする。
+// [`super::ponder`]に従い、送信失敗後は待機状態から通常探索を始める。
 #[test]
-fn ponder_start_send_failure_allows_normal_search_and_reports_closed_input() {
+fn ponder_start_send_failure_allows_normal_search() {
     let (m, moves) = line_of_play(2);
-    let a = fake(
-        vec![step(&position(&m), ""), step("go btime", "bestmove resign")],
-        "time=1000+0",
-    );
-    let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
     let mut game = Game::new(Rules::JCSA);
     game.play(moves[0]).unwrap();
-    let clocks = GameClocks::new(Color::Black, a.limit, a.limit);
-    let input = process.link.input.take().unwrap();
-    process.start_ponder(
-        &game,
-        &m[..1],
-        Some(&m[1]),
-        &clocks.think_request(Color::Black, a.limit),
-    );
-    process.link.input = Some(input);
-    let result = process
-        .bestmove(&m, &moves, &clocks, Color::Black, a.limit)
+    let limit = parse_search_limit("time=1000+0").unwrap();
+    let clocks = GameClocks::new(Color::Black, limit, limit);
+    for (failed_command, steps) in [
+        ("position", vec![ScriptStep::new(position(&m)).failing()]),
+        (
+            "go ponder",
+            vec![
+                ScriptStep::new(position(&m)),
+                ScriptStep::new("go ponder btime 1000 wtime 1000 binc 0 winc 0 byoyomi 0")
+                    .failing(),
+            ],
+        ),
+    ] {
+        let mut process = scripted(
+            Protocol::Usi,
+            steps.into_iter().chain([
+                ScriptStep::new(position(&m)),
+                ScriptStep::new("go btime 1000 wtime 1000 binc 0 winc 0 byoyomi 0")
+                    .reply(Duration::ZERO, "bestmove resign"),
+            ]),
+        );
+        process.start_ponder(
+            &game,
+            &m[..1],
+            Some(&m[1]),
+            &clocks.think_request(Color::Black, limit),
+        );
+        let response = process
+            .bestmove(&m, &moves, &clocks, Color::Black, limit)
+            .map(|result| result.response);
+        assert_eq!(response, Ok(EngineResponse::Resigned), "{failed_command}");
+    }
+}
+
+#[test]
+fn bestmove_reports_crash_when_engine_has_closed_its_input() {
+    let mut config = script_config(Protocol::Usi, "depth=1");
+    config.args = vec![
+        "-u".to_owned(),
+        "-c".to_owned(),
+        r"
+import os, sys
+for raw in sys.stdin:
+    line = raw.strip()
+    if line == 'usi':
+        print('usiok')
+    elif line == 'isready':
+        print('readyok')
+    elif line == 'usinewgame':
+        os.close(0)
+        print('# stdin closed')
+        print('bestmove resign')
+        break
+"
+        .to_owned(),
+    ];
+    let mut process = EngineProcess::start(&config, 1, Duration::from_secs(2)).unwrap();
+    process
+        .receive_until(|line| line == "# stdin closed")
         .unwrap();
-    assert!(matches!(result.response, EngineResponse::Resigned));
-    drop(process.link.input.take());
-    assert!(matches!(
-        process.bestmove(&m, &moves, &clocks, Color::Black, a.limit),
-        Err(EngineFailure::Crash)
-    ));
+    let clocks = GameClocks::new(Color::Black, config.limit, config.limit);
+
+    let response = process
+        .bestmove(&[], &[], &clocks, Color::Black, config.limit)
+        .map(|result| result.response);
+
+    assert_eq!(response, Err(EngineFailure::Crash));
 }
 
 // [`super::ponder`]の契約を検査する。
@@ -611,13 +660,13 @@ fn ponder_stops_on_opponent_terminal_move_and_never_starts_after_terminal_move()
         instant_anchor(),
     )
     .unwrap();
-    assert!(matches!(
+    assert_eq!(
         result.record.termination,
         TerminationRecord::AdjudicatedWin {
             winner: StoredColor::Black,
-            ..
+            reason: "RoyalCapture".to_owned(),
         }
-    ));
+    );
     assert_eq!(result.record.turns.len(), 2);
     assert_eq!(a.link.receive(Duration::ZERO).unwrap(), "# after bestmove");
 }
@@ -796,8 +845,7 @@ fn cecp_initialization_times_out_without_matching_pong() {
 
 #[test]
 fn cecp_turn_sends_go_before_ping_and_reads_through_the_matching_pong() {
-    let mut config = fake(Vec::new(), "depth=1");
-    config.protocol = Protocol::Cecp;
+    let mut config = script_config(Protocol::Cecp, "time=7000+0");
     config.args = vec![
         "-u".to_owned(),
         "-c".to_owned(),
@@ -805,12 +853,13 @@ fn cecp_turn_sends_go_before_ping_and_reads_through_the_matching_pong() {
 import sys
 def receive(expected):
     line = sys.stdin.readline().strip()
-    assert line == expected, (expected, line)
+    if line != expected:
+        sys.exit(f'expected {expected!r}, received {line!r}')
 
 receive('xboard')
 receive('protover 2')
 print('feature ping=1 done=1', flush=True)
-for command in ['memory 256', 'new', 'variant chu', 'easy', 'nopost', 'force', 'sd 1', 'ping 0']:
+for command in ['memory 256', 'new', 'variant chu', 'easy', 'nopost', 'force', 'level 0 0:07 0', 'ping 0']:
     receive(command)
 print('pong 0', flush=True)
 
@@ -825,16 +874,18 @@ print('# turn complete', flush=True)
     let mut process = EngineProcess::start(&config, 0, Duration::from_secs(5)).unwrap();
     let previous =
         minase_core::notation::cecp::parse(&minase_core::Position::initial(), "f4f5").unwrap();
-    let request = ThinkRequest {
-        go_text: String::new(),
-        own_cs: 700,
-        opponent_cs: 900,
-    };
+    let opponent_limit = parse_search_limit("time=9000+0").unwrap();
+    let clocks = GameClocks::new(Color::White, config.limit, opponent_limit);
 
-    let result = process.bestmove_cecp(&[previous], &request).unwrap();
+    let result = process
+        .bestmove(&[], &[previous], &clocks, Color::White, config.limit)
+        .map(|result| result.response);
 
-    assert_eq!(result.response, EngineResponse::Move("g9g8".to_owned()));
-    assert_eq!(process.receive_until(|_| true).unwrap(), "# turn complete");
+    assert_eq!(result, Ok(EngineResponse::Move("g9g8".to_owned())));
+    assert_eq!(
+        process.receive_until(|_| true).as_deref(),
+        Ok("# turn complete")
+    );
 }
 
 fn scripted_cecp_turn(
@@ -914,40 +965,72 @@ fn cecp_turn_times_out_if_matching_pong_is_late_after_move() {
     );
 }
 
+fn cecp_with_undeclared_option() -> PlayerConfig {
+    let mut config = script_config(Protocol::Cecp, "depth=1");
+    config.options = vec![("EvalFile".to_owned(), "network.bin".to_owned())];
+    config
+}
+
+#[test]
+fn cecp_initialization_rejects_undeclared_option_before_sending_it() {
+    let config = cecp_with_undeclared_option();
+    let mut process = scripted(
+        Protocol::Cecp,
+        [
+            ScriptStep::new("xboard"),
+            ScriptStep::new("protover 2").reply(Duration::ZERO, "feature done=1"),
+            ScriptStep::new("option EvalFile=network.bin"),
+        ],
+    );
+    let result = process.initialize(&config, 0);
+    assert_eq!(process.link.sent(), ["xboard", "protover 2"]);
+    let Err(InitializationError::UndeclaredCecpOption(name)) = result else {
+        panic!("expected an undeclared option, got {result:?}");
+    };
+    assert_eq!(name, "EvalFile");
+}
+
 #[test]
 fn cecp_undeclared_option_aborts_match_instead_of_forfeiting() {
-    let mut config = fake(Vec::new(), "depth=1");
-    config.protocol = Protocol::Cecp;
-    config.options = vec![("EvalFile".to_owned(), "network.bin".to_owned())];
-    config.args = vec![
+    let mut invalid = cecp_with_undeclared_option();
+    invalid.args = vec![
         "-u".to_owned(),
         "-c".to_owned(),
-        r#"
+        r"
 import sys
 for line in sys.stdin:
     if line.strip() == 'protover 2':
-        print('feature done=1', flush=True)
-    elif line.startswith('option '):
-        raise AssertionError('undeclared option was sent')
-"#
+        print('feature done=1')
+"
         .to_owned(),
     ];
-    let error = crate::harness::run_pair(
-        minase_core::Rules::JCSA,
-        "JCSA",
-        1,
-        1,
-        10,
-        &config,
-        &config,
-        Duration::from_secs(5),
-        false,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .err()
-    .unwrap();
-    assert!(matches!(
-        error.source,
-        crate::harness::MatchInitializationError::UndeclaredCecpOption(name) if name == "EvalFile"
-    ));
+    let valid = fake(Vec::new(), "depth=1");
+
+    for (candidate, baseline, side) in [
+        (&invalid, &valid, EngineSide::Candidate),
+        (&valid, &invalid, EngineSide::Baseline),
+    ] {
+        let result = play_game(
+            Game::new(Rules::JCSA),
+            Vec::new(),
+            Vec::new(),
+            10,
+            Color::Black,
+            candidate,
+            seed(),
+            baseline,
+            seed(),
+            Duration::from_secs(5),
+            false,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(
+            result.err(),
+            Some(MatchEngineError {
+                side,
+                source: MatchInitializationError::UndeclaredCecpOption("EvalFile".to_owned()),
+            }),
+            "{side:?}",
+        );
+    }
 }

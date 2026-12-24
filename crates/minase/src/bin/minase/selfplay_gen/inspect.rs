@@ -417,22 +417,21 @@ mod tests {
             .write_game(
                 &GameRecord::new(
                     9,
-                    Origin::HumanGame,
-                    Outcome::Game(GameResult::Win {
-                        winner: Color::White,
-                        reason: minase_core::WinReason::Resignation,
-                    }),
-                    4,
+                    Origin::RandomSelfplay,
+                    Outcome::MaxPlyDraw,
+                    0,
                     initial,
                     vec![
                         Entry::new(
-                            None,
+                            Some(best),
                             Value::Mcts(123),
                             Exclusion::None,
                             Policy::Candidates(vec![(best, 65535)]),
-                            Some(456),
+                            Some(3),
                         )
                         .unwrap(),
+                        Entry::new(None, Value::None, Exclusion::None, Policy::None, Some(0))
+                            .unwrap(),
                     ],
                 )
                 .unwrap(),
@@ -444,14 +443,26 @@ mod tests {
         let text = String::from_utf8(output).unwrap();
         let (header, rest) = text.split_once("entry: 9 0\n").unwrap();
         let (dump, summary) = rest.split_once("summary:\n").unwrap();
+        let (searched, terminal) = dump.split_once("entry: 9 1\n").unwrap();
         assert!(header.lines().any(|line| line == "teacher_kind: Mcts"));
-        let fields: BTreeMap<_, _> = dump
+        assert!(
+            header
+                .lines()
+                .any(|line| line == "teacher_search_budget: 456")
+        );
+        let fields: BTreeMap<_, _> = searched
             .lines()
             .filter_map(|line| line.split_once(": "))
             .collect();
         assert_eq!(fields["value"], "123");
-        assert_eq!(fields["root_visits"], "456");
+        assert_eq!(fields.get("root_visits"), Some(&"3"));
         assert_eq!(fields["policy"], "1 1i1h:65535");
+        let fields: BTreeMap<_, _> = terminal
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .collect();
+        assert_eq!(fields.get("root_visits"), Some(&"0"));
+        assert_eq!(fields.get("value"), Some(&"none"));
         assert!(
             summary
                 .lines()

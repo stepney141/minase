@@ -20,11 +20,27 @@ fn direct_adds_only_to_the_midgame_column() {
         f.linear[i] = [-13, 101];
         delta[i] = 8;
     }
+    f.biases = [19; 2];
+    for i in [1, 10] {
+        f.linear[i] = [37, -31];
+        f.features[2 * i..2 * i + 2].fill(-9);
+    }
     let changed = direct(&f).with_midgame_deltas(&delta).unwrap();
     for i in [0, 11] {
         f.linear[i][0] = -5;
     }
-    assert_eq!(changed.encode(), f.bytes());
+    let actual = changed.encode();
+    let expected = f.bytes();
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(
+        actual
+            .into_iter()
+            .zip(expected)
+            .enumerate()
+            .find(|&(_, (actual, expected))| actual != expected),
+        None,
+        "first differing byte (offset, (actual, expected))"
+    );
 }
 
 #[test]
@@ -46,19 +62,28 @@ fn direct_midgame_delta_is_interpolated_for_each_perspective() {
             ),
         ],
     );
-    let mut delta = [0; FEATURE_COUNT];
-    for (side, sign) in [(Color::Black, 1), (Color::White, -1)] {
-        let row = features::feature_index(side, kirin, square);
-        for i in [row, features::mirror_feature(row)] {
-            delta[i] = sign * 8 * 90 * 13;
+    let fixture = DirectFixture::empty();
+    for points in [[13, -13], [13, 3]] {
+        let mut delta = [0; FEATURE_COUNT];
+        for (side, points) in [(Color::Black, points[0]), (Color::White, points[1])] {
+            let row = features::feature_index(side, kirin, square);
+            for i in [row, features::mirror_feature(row)] {
+                delta[i] = points * 720;
+            }
         }
+        let net = direct(&fixture).with_midgame_deltas(&delta).unwrap();
+        let decoded = Network::decode(&net.encode()).unwrap();
+        assert_eq!(
+            decoded.evaluate_for(&start, Color::Black),
+            Ok(points[0]),
+            "{points:?}"
+        );
+        assert_eq!(
+            decoded.evaluate_for(&start, Color::White),
+            Ok(points[1]),
+            "{points:?}"
+        );
     }
-    let net = direct(&DirectFixture::empty())
-        .with_midgame_deltas(&delta)
-        .unwrap();
-    let decoded = Network::decode(&net.encode()).unwrap();
-    assert_eq!(decoded.evaluate_for(&start, Color::Black), Ok(13));
-    assert_eq!(decoded.evaluate_for(&start, Color::White), Ok(-13));
 }
 
 #[test]
@@ -86,31 +111,37 @@ fn direct_checks_both_limits_and_mirroring() {
 
 #[test]
 fn layer_stack_adds_in_stored_units_on_both_views() {
-    let mut p = layer_stack_parameters();
-    p.psqt_weights.fill(0);
-    p.output_bias = 0;
-    p.output_weights.fill(0);
-    p.l1_weights.fill(0);
-    p.l1_biases.fill(0);
-    let mut delta = [0; FEATURE_COUNT];
-    // 持ち主から見て同じ段と筋の麒麟が両軍にあると、左右対称の表で相殺する。
-    // 先手の1枚だけを置き、13点分の両視点の行を変える。
     let piece = PieceCode::new(Color::Black, PieceKind::Kirin).unwrap();
     let sq = sq(0, 3);
     let start = position_from_codes(Color::Black, &[(sq, piece)]);
-    for (side, sign) in [(Color::Black, 1), (Color::White, -1)] {
-        let row = features::feature_index(side, piece, sq);
-        for i in [row, features::mirror_feature(row)] {
-            delta[i] = sign * 13 * p.fv_scale;
+    // PSQTの寄与は両視点の差の半分。13と3を加えた場合は先後で±5点になる。
+    for (points, scores) in [([13, -13], [13, -13]), ([13, 3], [5, -5])] {
+        let mut p = format::small_layer();
+        p.psqt_weights.fill(0);
+        p.output_weights.fill(0);
+        let mut delta = [0; FEATURE_COUNT];
+        for (side, points) in [(Color::Black, points[0]), (Color::White, points[1])] {
+            let row = features::feature_index(side, piece, sq);
+            for i in [row, features::mirror_feature(row)] {
+                delta[i] = points * p.fv_scale;
+            }
         }
+        let net = LayerStackNetwork::new(p)
+            .unwrap()
+            .with_psqt_deltas(&delta)
+            .unwrap();
+        let decoded = Network::decode(&net.encode()).unwrap();
+        assert_eq!(
+            decoded.evaluate_for(&start, Color::Black),
+            Ok(scores[0]),
+            "{points:?}"
+        );
+        assert_eq!(
+            decoded.evaluate_for(&start, Color::White),
+            Ok(scores[1]),
+            "{points:?}"
+        );
     }
-    let net = LayerStackNetwork::new(p)
-        .unwrap()
-        .with_psqt_deltas(&delta)
-        .unwrap();
-    let decoded = Network::decode(&net.encode()).unwrap();
-    assert_eq!(decoded.evaluate_for(&start, Color::Black), Ok(13));
-    assert_eq!(decoded.evaluate_for(&start, Color::White), Ok(-13));
 }
 
 #[test]

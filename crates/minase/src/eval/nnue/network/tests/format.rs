@@ -1,5 +1,7 @@
 use super::*;
-use crate::eval::nnue::decode_network_file;
+use crate::eval::nnue::input::Indexer;
+use crate::eval::nnue::{decode_network_file, read_network_file};
+use minase_core::test_util::position;
 use sha2::{Digest, Sha256};
 
 fn error(bytes: &[u8]) -> FormatError {
@@ -36,29 +38,121 @@ fn replace_arch(bytes: &[u8], arch: &str) -> Vec<u8> {
 
 #[test]
 fn roundtrips_and_dispatch_for_both_structures() {
-    for original in [
-        Network::LayerStack(LayerStackNetwork::new(small_layer()).unwrap()),
-        Network::Simple(SimpleNetwork::new(small_simple()).unwrap()),
+    let square = sq(5, 7);
+    let witness = position(
+        Color::Black,
+        &[
+            (sq(0, 0), Color::Black, PieceKind::King),
+            (sq(11, 11), Color::White, PieceKind::King),
+            (square, Color::Black, PieceKind::Pawn),
+        ],
+    );
+    let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+    let row = features::feature_index(Color::Black, pawn, square);
+    let mirror = features::mirror_feature(row);
+
+    let mut layer = small_layer();
+    layer.fv_scale = 12;
+    layer.ft_biases.fill(32);
+    layer.psqt_weights.fill(0);
+    for i in [row, mirror] {
+        layer.ft_weights[2 * i..2 * i + 2].fill(64);
+        layer.psqt_weights[i] = 24;
+    }
+    layer.l1_weights[..2].copy_from_slice(&[64, 32]);
+    layer.l1_weights[30..].copy_from_slice(&[12, 0]);
+    layer.l2_weights.fill(0);
+    layer.l2_weights[15] = 64;
+    layer.l2_biases[0] = 64;
+    layer.output_weights.fill(0);
+    layer.output_weights[0] = 12;
+    layer.output_bias = 12;
+
+    let mut simple = small_simple();
+    let pawn_row = HalfKpVm::row(HalfKpVm::context(&witness, Color::Black).unwrap(), row).unwrap();
+    simple.ft_biases[0] = 16;
+    simple.ft_weights[2 * pawn_row] = 48;
+    simple.l1_weights[..4].copy_from_slice(&[64, 0, 32, 0]);
+    simple.l1_biases[0] = 64;
+    simple.l2_weights[0] = 64;
+    simple.l2_biases[0] = 64;
+    simple.output_weights[0] = 12;
+    simple.output_bias = 12;
+
+    let directory = FixtureDirectory::new("roundtrip");
+    let positions = specimens();
+    assert!(!positions.is_empty());
+    // LayerStack: 要素積は先後72と8。線形活性化は76と44、skipは864と96、PSQTは±12。
+    // Simple: FTの先後64と16を連結し、L1は73と49。L2と出力のバイアスが1点ずつ足す。
+    for (original, feature_set, scores) in [
+        (
+            Network::LayerStack(LayerStackNetwork::new(layer).unwrap()),
+            FeatureSet::A,
+            [151, 53],
+        ),
+        (
+            Network::Simple(SimpleNetwork::new(simple).unwrap()),
+            FeatureSet::HalfKpVm,
+            [75, 51],
+        ),
     ] {
         let bytes = original.encode();
-        let file = decode_network_file(&bytes).unwrap();
+        let path = directory.0.join(format!("{feature_set:?}.bin"));
+        fs::write(&path, &bytes).unwrap();
         let expected: [u8; 32] = Sha256::digest(&bytes).into();
-        assert_eq!(file.sha256(), &expected);
-        let loaded = file.network();
-        assert_eq!(original.feature_set(), loaded.feature_set());
-        assert_eq!(original.width(), loaded.width());
-        assert_eq!(original.fv_scale(), loaded.fv_scale());
-        assert_eq!(loaded.encode(), bytes);
-        for p in specimens() {
-            assert_eq!(original.evaluate(&p), loaded.evaluate(&p));
-            for side in Color::ALL {
+        for from_file in [true, false] {
+            let file = if from_file {
+                read_network_file(&path).unwrap()
+            } else {
+                decode_network_file(&bytes).unwrap()
+            };
+            assert_eq!(
+                file.sha256(),
+                &expected,
+                "{feature_set:?}, from_file={from_file}"
+            );
+            let loaded = file.network();
+            assert_eq!(loaded.feature_set(), feature_set);
+            assert_eq!(
+                std::mem::discriminant(loaded.as_ref()),
+                std::mem::discriminant(&original)
+            );
+            assert_eq!(original.width(), loaded.width());
+            assert_eq!(original.fv_scale(), loaded.fv_scale());
+            for (side, score) in [(Color::Black, scores[0]), (Color::White, scores[1])] {
                 assert_eq!(
-                    original.evaluate_for(&p, side),
-                    loaded.evaluate_for(&p, side)
+                    loaded.evaluate_for(&witness, side),
+                    Ok(score),
+                    "{feature_set:?}, {side:?}, from_file={from_file}"
                 );
+            }
+            let encoded = loaded.encode();
+            assert_eq!(encoded.len(), bytes.len(), "{feature_set:?}");
+            assert_eq!(
+                encoded
+                    .iter()
+                    .zip(&bytes)
+                    .position(|(actual, expected)| actual != expected),
+                None,
+                "{feature_set:?}: first differing byte"
+            );
+            for p in &positions {
+                assert_eq!(original.evaluate(p), loaded.evaluate(p));
+                for side in Color::ALL {
+                    assert_eq!(original.evaluate_for(p, side), loaded.evaluate_for(p, side));
+                }
             }
         }
     }
+
+    let bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nets/test-layer-stack.bin"
+    ));
+    let file = decode_network_file(bytes).unwrap();
+    assert_eq!(file.network().feature_set(), FeatureSet::A);
+    let expected: [u8; 32] = Sha256::digest(bytes).into();
+    assert_eq!(file.sha256(), &expected);
 }
 
 #[test]

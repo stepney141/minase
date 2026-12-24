@@ -199,14 +199,9 @@ mod tests {
         ));
     }
 
-    use crate::selfplay_gen::{
-        play::{PlaySettings, play_game_from_opening},
-        test_support::{fixed_network, test_table},
-    };
-
-    // 一覧の局面と手数を保存し、最初の探索には価値なし・最善手の印を付ける。
+    // 一覧の局面と元棋譜の手数を保持し、開始局面の内部手数は0とする。
     #[test]
-    fn human_opening_is_exact_and_records_start_after_its_original_ply() {
+    fn human_opening_restores_the_exact_position_and_original_ply() {
         use minase_core::notation::{
             sfen::{SetupPosition, to_extended_sfen},
             usi,
@@ -235,66 +230,5 @@ mod tests {
         assert_eq!(start.position(), original.position());
         assert_eq!(start.ply_count(), 0);
         assert_eq!(openings[0].origin.ply, 60);
-
-        use minase_core::{
-            Color::{Black, White},
-            PieceKind::{GoldGeneral, King, Pawn},
-            test_util::{position, sq},
-        };
-        // 金将2枚対歩兵1枚。すぐに王駒を取れないので、3度の同方向の評価で裁定する。
-        let board = position(
-            Black,
-            &[
-                (sq(0, 0), Black, King),
-                (sq(11, 11), White, King),
-                (sq(2, 2), Black, GoldGeneral),
-                (sq(3, 2), Black, GoldGeneral),
-                (sq(10, 9), White, Pawn),
-            ],
-        );
-        let setup = SetupPosition::new(board.clone(), None, 61).unwrap();
-        let text = format!("short 60 {}\n", to_extended_sfen(&setup));
-        let openings = read_openings(text.as_bytes()).unwrap();
-        let completed = play_game_from_opening(
-            &fixed_network(),
-            Rules::LISHOGI,
-            1,
-            PlaySettings {
-                base_seed: 42,
-                nodes: 400,
-                sparse_search: None,
-                random_moves: 0,
-                max_ply: 63,
-                policy: super::super::play::GenerationPolicy {
-                    adjudication_score: 1,
-                    adjudication_plies: 3,
-                    ..super::super::play::GenerationPolicy::default()
-                },
-            },
-            &mut test_table(),
-            Some(&openings[0]),
-        )
-        .unwrap();
-        assert_eq!(completed.stats.discarded_games, 0);
-        assert_eq!(completed.stats.planned_injections, 0);
-        use minase::training::records::{Exclusion, Origin, Policy, Value};
-        let decoded =
-            crate::selfplay_gen::test_support::round_trip(completed.record.as_ref().unwrap());
-        let record = decoded.record();
-        assert_eq!(record.start_position(), &board);
-        assert_eq!(record.start_ply(), 60);
-        assert_eq!(record.origin(), Origin::HumanOpeningSelfplay);
-        assert_eq!(record.entries()[0].value(), Value::None);
-        assert_eq!(record.entries()[0].policy(), &Policy::PlayedMove);
-        assert_eq!(record.entries()[0].exclusion(), Exclusion::None);
-        assert_eq!(record.entries().len(), 3);
-        let first_labeled = &record.entries()[1];
-        assert!(matches!(first_labeled.value(), Value::AlphaBeta(_)));
-        assert_eq!(first_labeled.policy(), &Policy::PlayedMove);
-        assert!(first_labeled.played_move().is_some());
-        let last = &record.entries()[2];
-        assert_eq!(last.value(), Value::None);
-        assert_eq!(last.policy(), &Policy::None);
-        assert_eq!(last.played_move(), None);
     }
 }

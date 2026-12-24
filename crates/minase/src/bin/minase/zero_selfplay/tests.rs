@@ -15,7 +15,8 @@ use minase::training::records::{
     self, DecodedGame, Header, Outcome, Policy, Reader, TeacherKind, Value,
 };
 use minase_core::{
-    Color, Position,
+    Color, Game, Move, Position,
+    notation::usi,
     rng::{XorShift64, derive_seed},
 };
 use output::{Config, RunReport, Summary};
@@ -79,24 +80,40 @@ impl Evaluator for BiasedEvaluator {
     }
 }
 
-// 1シミュレーションでは根に続いて子を評価する。子の手番から見た値と、
-// それを根の手番に反転して丸めた教師値 (round((1 − p) × 65535)) の組。
-const CALIBRATION_SAMPLES: [(f32, u16); 12] = [
-    (0.5, 32768),
-    (0.25, 49151),
-    (0.875, 8192),
-    (0.5, 32768),
-    (0.5, 32768),
-    (0.75, 16384),
-    (0.5, 32768),
-    (0.5, 32768),
-    (0.5, 32768),
-    (0.5, 32768),
-    (0.5, 32768),
-    (0.5, 32768),
+// 手順、着手後の手番側から見た価値、着手前の手番側から見た教師値の組。
+// 先手の最低値1/8は3手目、後手の最低値1/4は12手目に置く。
+const CALIBRATION_SAMPLES: [(&str, f32, u16); 12] = [
+    ("1i1h", 0.5, 32768),
+    ("1d1e", 0.25, 49151),
+    ("2i2h", 0.875, 8192),
+    ("2d2e", 0.5, 32768),
+    ("3i3h", 0.5, 32768),
+    ("3d3e", 0.5, 32768),
+    ("5i5h", 0.5, 32768),
+    ("5d5e", 0.5, 32768),
+    ("6i6h", 0.5, 32768),
+    ("6d6e", 0.5, 32768),
+    ("7i7h", 0.5, 32768),
+    ("7d7e", 0.75, 16384),
 ];
 
-struct CalibrationEvaluator(usize);
+struct CalibrationEvaluator(Vec<(Position, Option<Move>, f32)>);
+
+impl CalibrationEvaluator {
+    fn new() -> Self {
+        let mut game = Game::new(RULES);
+        let mut positions = Vec::with_capacity(CALIBRATION_SAMPLES.len() + 1);
+        let mut value = 0.5;
+        for (text, next_value, _) in CALIBRATION_SAMPLES {
+            let mv = usi::parse(game.position(), text).unwrap();
+            positions.push((game.position().clone(), Some(mv), value));
+            game.play(mv).unwrap();
+            value = next_value;
+        }
+        positions.push((game.position().clone(), None, value));
+        Self(positions)
+    }
+}
 
 impl Evaluator for CalibrationEvaluator {
     fn evaluate(
@@ -108,13 +125,18 @@ impl Evaluator for CalibrationEvaluator {
         logits.clear();
         values.clear();
         for query in queries {
-            logits.resize(logits.len() + query.moves.len(), 0.0);
-            values.push(if self.0.is_multiple_of(2) {
-                0.5
-            } else {
-                CALIBRATION_SAMPLES[self.0 / 2].0
-            });
-            self.0 += 1;
+            let (_, preferred, value) = self
+                .0
+                .iter()
+                .find(|(position, _, _)| position == query.position)
+                .expect("expected an evaluation of a position in the scripted game");
+            logits.extend(
+                query
+                    .moves
+                    .iter()
+                    .map(|&mv| if *preferred == Some(mv) { 1000.0 } else { 0.0 }),
+            );
+            values.push(*value);
         }
         Ok(())
     }
@@ -193,7 +215,7 @@ fn generated_calibration_continues_then_records_a_terminal_entry() {
         &CHECKSUM,
         nz(1),
         nz(1),
-        |_| Ok(Box::new(CalibrationEvaluator(0))),
+        |_| Ok(Box::new(CalibrationEvaluator::new())),
     )
     .unwrap();
     let (header, games) = read_games(&directory.0.join("chunk-00000.mnsd"));
@@ -207,12 +229,17 @@ fn generated_calibration_continues_then_records_a_terminal_entry() {
     assert_eq!(record.origin(), records::Origin::RandomSelfplay);
     assert_eq!(record.outcome(), Outcome::MaxPlyDraw);
     assert_eq!(record.entries().len(), 13);
-    for (ply, (entry, (_, expected))) in record.entries()[..12]
+    for (ply, (entry, (text, _, expected))) in record.entries()[..12]
         .iter()
         .zip(CALIBRATION_SAMPLES)
         .enumerate()
     {
         assert_searched_entry(entry, ply, expected);
+        assert_eq!(
+            entry.played_move(),
+            Some(usi::parse(&decoded.positions()[ply], text).unwrap()),
+            "ply {ply}"
+        );
     }
     assert_unsearched_entry(&record.entries()[12]);
 
@@ -305,22 +332,55 @@ fn resume_regenerates_only_missing_chunk_deterministically_across_parallelism() 
                 ));
             }
         }
-        fs::remove_file(directory.0.join("chunk-00001.json")).unwrap();
-        fs::write(
-            directory.0.join("chunk-00001.mnsd.tmp"),
-            vec![0xff; 100_000],
-        )
-        .unwrap();
-        fs::write(directory.0.join("summary.json"), b"stale summary").unwrap();
-        let resumed = generate(&directory.0, &config, 1, 3);
-        assert_eq!(resumed.generated_games, 2);
-        assert_eq!(resumed.summary, first.summary);
-        for (chunk, path, bytes, modified) in &before {
-            assert_eq!(&fs::read(path).unwrap(), bytes, "{}", path.display());
-            if *chunk != 1 {
-                assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), *modified);
-            } else {
-                assert_ne!(fs::metadata(path).unwrap().modified().unwrap(), *modified);
+        let summary_path = directory.0.join("summary.json");
+        let mut stale = serde_json::to_value(&first.summary).unwrap();
+        stale["target_positions"] = serde_json::json!(1);
+        for (case, summary_bytes) in [
+            ("malformed summary", b"stale summary".to_vec()),
+            ("outdated target", serde_json::to_vec(&stale).unwrap()),
+        ] {
+            fs::remove_file(directory.0.join("chunk-00001.json")).unwrap();
+            fs::write(
+                directory.0.join("chunk-00001.mnsd.tmp"),
+                vec![0xff; 100_000],
+            )
+            .unwrap();
+            fs::write(&summary_path, summary_bytes).unwrap();
+            let resumed = output::generate(
+                &directory.0,
+                &config,
+                u64::MAX,
+                &CHECKSUM,
+                nz(1),
+                nz(3),
+                |_| Ok(Box::new(BiasedEvaluator)),
+            );
+            assert!(resumed.is_ok(), "{case}: {:?}", resumed.as_ref().err());
+            let resumed = resumed.unwrap();
+            assert_eq!(resumed.generated_games, 2, "{case}");
+            assert_eq!(resumed.summary, first.summary, "{case}");
+            let saved: Summary =
+                serde_json::from_reader(File::open(&summary_path).unwrap()).unwrap();
+            assert_eq!(saved, first.summary, "{case}");
+            for (chunk, path, bytes, modified) in &before {
+                assert_eq!(
+                    &fs::read(path).unwrap(),
+                    bytes,
+                    "{case}: {}",
+                    path.display()
+                );
+                let file_time = fs::metadata(path).unwrap().modified().unwrap();
+                if *chunk == 1 {
+                    assert_ne!(file_time, *modified, "{case}: {}", path.display());
+                    File::options()
+                        .write(true)
+                        .open(path)
+                        .unwrap()
+                        .set_times(FileTimes::new().set_modified(*modified))
+                        .unwrap();
+                } else {
+                    assert_eq!(file_time, *modified, "{case}: {}", path.display());
+                }
             }
         }
         let complete = output::generate(
@@ -386,7 +446,12 @@ fn reaching_target_stops_generation_at_the_first_complete_chunk() {
     assert_eq!(saved.training_files, ["chunk-00000.mnsd"]);
 }
 
-struct BatchRecorder(Arc<Mutex<Vec<Vec<u64>>>>);
+type EvaluationBatch = Vec<(u64, usize)>;
+
+struct BatchRecorder {
+    batches: Arc<Mutex<Vec<EvaluationBatch>>>,
+    openings: [(u64, Move); 4],
+}
 
 impl Evaluator for BatchRecorder {
     fn evaluate(
@@ -395,15 +460,25 @@ impl Evaluator for BatchRecorder {
         logits: &mut Vec<f32>,
         values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
-        self.0.lock().unwrap().push(
+        self.batches.lock().unwrap().push(
             queries
                 .iter()
-                .map(|query| query.position.zobrist())
+                .map(|query| (query.position.zobrist(), query.moves.len()))
                 .collect(),
         );
-        UniformEvaluator.evaluate(queries, logits, values)?;
-        for (query, value) in queries.iter().zip(values) {
-            *value = (1 + query.position.zobrist() % 61) as f32 / 64.0;
+        logits.clear();
+        values.clear();
+        for query in queries {
+            let key = query.position.zobrist();
+            let preferred = self.openings.iter().find(|&&(start, _)| start == key);
+            logits.extend(query.moves.iter().map(|mv| {
+                if preferred.is_some_and(|(_, best)| mv == best) {
+                    1000.0
+                } else {
+                    0.0
+                }
+            }));
+            values.push((1 + key % 61) as f32 / 64.0);
         }
         Ok(())
     }
@@ -421,17 +496,24 @@ fn inference_batches_contain_multiple_games_and_max_ply_draws_keep_records() {
         max_ply: 3,
         ..config()
     };
-    let starts: Vec<_> = (1..=4)
-        .map(|number| {
-            let seed = derive_seed(config.seed, number);
-            Position::shuffled_initial(&mut XorShift64::new(derive_seed(seed.get(), 0))).zobrist()
-        })
-        .collect();
-    let distinct: std::collections::BTreeSet<_> = starts.iter().copied().collect();
+    let openings = std::array::from_fn(|index| {
+        let seed = derive_seed(config.seed, index as u64 + 1);
+        let start = Position::shuffled_initial(&mut XorShift64::new(derive_seed(seed.get(), 0)));
+        let game = Game::from_position(RULES, start);
+        (game.position().zobrist(), game.legal_moves()[index])
+    });
+    let starts = openings.map(|(key, _)| key);
+    let distinct: std::collections::BTreeSet<_> = starts.into_iter().collect();
     assert_eq!(
         distinct.len(),
         4,
         "this fixture needs distinct starting positions"
+    );
+    let distinct_moves: std::collections::HashSet<_> = openings.iter().map(|&(_, mv)| mv).collect();
+    assert_eq!(
+        distinct_moves.len(),
+        4,
+        "the four roots need different preferred moves"
     );
     let run = |width| {
         let batches = Arc::new(Mutex::new(Vec::new()));
@@ -443,7 +525,12 @@ fn inference_batches_contain_multiple_games_and_max_ply_draws_keep_records() {
             &CHECKSUM,
             nz(1),
             nz(width),
-            |_| Ok(Box::new(BatchRecorder(Arc::clone(&batches)))),
+            |_| {
+                Ok(Box::new(BatchRecorder {
+                    batches: Arc::clone(&batches),
+                    openings,
+                }))
+            },
         )
         .unwrap();
         let counts = &report.summary.counts;
@@ -453,10 +540,6 @@ fn inference_batches_contain_multiple_games_and_max_ply_draws_keep_records() {
         assert_eq!(counts.win_reason_resignation, 0);
         let records = all_records(&output, &config);
         assert_eq!(records.len(), 4);
-        for (number, (decoded, start)) in records.iter().zip(&starts).enumerate() {
-            assert_eq!(decoded.record().game_number(), number as u32 + 1);
-            assert_eq!(decoded.record().start_position().zobrist(), *start);
-        }
         let actual_batches = std::mem::take(&mut *batches.lock().unwrap());
         assert!(
             actual_batches
@@ -467,12 +550,35 @@ fn inference_batches_contain_multiple_games_and_max_ply_draws_keep_records() {
     };
     let (serial, _) = run(1);
     let (batched, batches) = run(3);
+    let distinct_starts = batches
+        .iter()
+        .map(|batch| {
+            starts
+                .iter()
+                .filter(|&start| batch.iter().any(|(key, _)| key == start))
+                .count()
+        })
+        .max();
+    assert_eq!(
+        distinct_starts,
+        Some(3),
+        "expected three distinct opening positions in one inference batch"
+    );
     assert!(
         batches
             .iter()
-            .any(|batch| { starts.iter().filter(|start| batch.contains(start)).count() == 3 }),
-        "expected three distinct opening positions in one inference batch"
+            .any(|batch| batch.windows(2).any(|pair| pair[0].1 != pair[1].1)),
+        "expected differing logits slice lengths within a batch"
     );
+    for (number, (decoded, &(start, preferred))) in batched.iter().zip(&openings).enumerate() {
+        assert_eq!(decoded.record().game_number(), number as u32 + 1);
+        assert_eq!(decoded.record().start_position().zobrist(), start);
+        assert_eq!(
+            decoded.record().entries()[0].played_move(),
+            Some(preferred),
+            "game {number}"
+        );
+    }
     for (a, b) in serial.iter().zip(&batched) {
         assert_eq!(a.record(), b.record());
     }

@@ -11,8 +11,8 @@ use crate::eval::nnue::input::{A, HalfKpVm, for_each_active_row};
 use crate::eval::nnue::transformer::FtAccumulator;
 use minase_core::rng::XorShift64;
 use minase_core::test_util::{
-    bench_positions, position_from_codes, reflect_ranks_and_swap_colors, sampled_random_positions,
-    sq,
+    bench_positions, position, position_from_codes, reflect_ranks_and_swap_colors,
+    sampled_random_positions, sq,
 };
 use minase_core::{Move, MoveGenerator, MoveRules, PieceCode, PieceKind, Square};
 use std::num::NonZeroU64;
@@ -519,6 +519,7 @@ fn layer_stack_matches_i64_reference_incrementally_and_under_symmetries() {
                 assert_eq!(net.evaluate(&reflect_ranks_and_swap_colors(p)), expected);
             };
             assert_position(&p, &acc, 0);
+            let (mut checked_moves, mut checked_nulls) = (0, 0);
             for ply in 1..=128 {
                 if !has_royals(&p) {
                     break;
@@ -533,6 +534,7 @@ fn layer_stack_matches_i64_reference_incrementally_and_under_symmetries() {
                 std::mem::swap(&mut acc, &mut next);
                 assert_eq!(acc, net.refresh(&p));
                 assert_position(&p, &acc, ply);
+                checked_moves += 1;
                 let mut nulled = p.clone();
                 let lion = p.lion_capture_square();
                 nulled.make_null_move();
@@ -542,7 +544,10 @@ fn layer_stack_matches_i64_reference_incrementally_and_under_symmetries() {
                     net.evaluate_accumulator(&next, nulled.side_to_move()),
                     reference_layer(&nulled, nulled.side_to_move(), &oracle)
                 );
+                checked_nulls += 1;
             }
+            assert!(checked_moves > 0, "seed={seed}: no move was checked");
+            assert!(checked_nulls > 0, "seed={seed}: no null update was checked");
         }
     }
 }
@@ -608,6 +613,7 @@ fn simple_matches_i64_reference_incrementally_and_under_symmetries() {
                 );
             };
             assert_position(&p, &acc, 0);
+            let (mut checked_moves, mut checked_nulls) = (0, 0);
             for ply in 1..=128 {
                 if !has_royals(&p) {
                     break;
@@ -628,6 +634,7 @@ fn simple_matches_i64_reference_incrementally_and_under_symmetries() {
                 } else {
                     assert_missing_royal(&net, &p);
                 }
+                checked_moves += 1;
                 let mut nulled = p.clone();
                 let lion = p.lion_capture_square();
                 nulled.make_null_move();
@@ -639,7 +646,10 @@ fn simple_matches_i64_reference_incrementally_and_under_symmetries() {
                         reference_simple(&nulled, nulled.side_to_move(), &oracle)
                     );
                 }
+                checked_nulls += 1;
             }
+            assert!(checked_moves > 0, "seed={seed}: no move was checked");
+            assert!(checked_nulls > 0, "seed={seed}: no null update was checked");
         }
     }
 }
@@ -684,6 +694,8 @@ fn psqt_reproduces_material_at_all_specified_scales() {
 
 #[test]
 fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
+    use crate::eval::nnue::input::Indexer;
+
     let mut p = format::small_layer();
     p.psqt_weights.fill(0);
     // 両視点で非対称の値を持たせる。file=5では不成で正、成りで負、file=3では変化なし。
@@ -721,17 +733,31 @@ fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
     let Network::LayerStack(net) = &layer else {
         unreachable!()
     };
-    let simple = Network::Simple(fixed_simple());
+    let pawn_position = |side, from| {
+        let black = PieceCode::new(Color::Black, PieceKind::King).unwrap();
+        let white = PieceCode::new(Color::White, PieceKind::King).unwrap();
+        let pawn = PieceCode::new(side, PieceKind::Pawn).unwrap();
+        position_from_codes(
+            side,
+            &[(sq(0, 0), black), (sq(11, 11), white), (from, pawn)],
+        )
+    };
+    // 静かな手で評価値が変わっても、Simpleの同点破りは常に0。
+    let (from, _) = squares(Color::Black, 5);
+    let witness = pawn_position(Color::Black, from);
+    let base = features::feature_index(Color::Black, witness.piece_at(from).unwrap(), from);
+    let row = HalfKpVm::row(HalfKpVm::context(&witness, Color::Black).unwrap(), base).unwrap();
+    let mut simple = format::small_simple();
+    simple.ft_weights[2 * row] = 64;
+    simple.l1_weights[0] = 64;
+    simple.l2_weights[0] = 64;
+    simple.output_weights[0] = 12;
+    let simple = Network::Simple(SimpleNetwork::new(simple).unwrap());
+
     for side in Color::ALL {
         for (file, promote, _, _, expected) in cases {
-            let black = PieceCode::new(Color::Black, PieceKind::King).unwrap();
-            let white = PieceCode::new(Color::White, PieceKind::King).unwrap();
-            let pawn = PieceCode::new(side, PieceKind::Pawn).unwrap();
             let (from, to) = squares(side, file);
-            let mut p = position_from_codes(
-                side,
-                &[(sq(0, 0), black), (sq(11, 11), white), (from, pawn)],
-            );
+            let mut p = pawn_position(side, from);
             let mv = Move {
                 from,
                 to,
@@ -755,22 +781,62 @@ fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
             );
         }
     }
-    let Network::Simple(simple) = simple else {
-        unreachable!()
-    };
-    for p in specimens() {
-        if !has_royals(&p) {
-            assert_missing_royal(&simple, &p);
-            assert!(simple.breakdown(&p).is_err());
-            continue;
-        }
-        let b = simple.breakdown(&p).unwrap();
-        assert_eq!(b.value, simple.evaluate(&p).unwrap());
-        assert_eq!(b.fv_scale, 128);
+}
+
+#[test]
+fn simple_breakdown_reports_unscaled_output_across_specimens() {
+    let mut params = format::small_simple();
+    // 重みは全零なので出力はバイアスのみ。−31 / 12は0方向に切り捨てて−2。
+    params.output_bias = -31;
+    let simple = SimpleNetwork::new(params).unwrap();
+    let positions = specimens();
+    assert!(!positions.is_empty());
+    for (index, p) in positions.into_iter().enumerate() {
+        let missing = Color::ALL
+            .into_iter()
+            .find(|&side| p.royal_pieces(side).is_empty());
+        let expected = missing.map_or(Ok((-31, 12, -2)), |color| {
+            Err(AnchorError::MissingRoyal { color })
+        });
         assert_eq!(
-            b.value,
-            (i64::from(b.out) / 128).clamp(-28_999, 28_999) as i32
+            simple.breakdown(&p).map(|b| (b.out, b.fv_scale, b.value)),
+            expected,
+            "specimen={index}"
         );
+        let value = expected.map(|(_, _, value)| value);
+        assert_eq!(simple.evaluate(&p), value, "specimen={index}");
+        for side in Color::ALL {
+            assert_eq!(
+                simple.evaluate_for(&p, side),
+                value,
+                "specimen={index}, side={side:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn simple_evaluation_reports_which_side_has_no_royal() {
+    let simple = SimpleNetwork::new(format::small_simple()).unwrap();
+    for (color, king) in [
+        (Color::Black, (sq(11, 0), Color::White, PieceKind::King)),
+        (Color::White, (sq(0, 11), Color::Black, PieceKind::King)),
+    ] {
+        let pos = position(Color::Black, &[king]);
+        let expected = AnchorError::MissingRoyal { color };
+        assert_eq!(
+            simple.breakdown(&pos).map(|b| b.value),
+            Err(expected),
+            "missing {color:?}"
+        );
+        assert_eq!(simple.evaluate(&pos), Err(expected), "missing {color:?}");
+        for side in Color::ALL {
+            assert_eq!(
+                simple.evaluate_for(&pos, side),
+                Err(expected),
+                "missing {color:?}, perspective {side:?}"
+            );
+        }
     }
 }
 

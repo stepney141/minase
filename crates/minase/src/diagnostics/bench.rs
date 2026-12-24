@@ -740,29 +740,84 @@ mod tests {
         );
     }
 
-    #[test]
-    fn bench_report_uses_distinct_measured_values_for_medians() {
-        let mut first = measured_run(2, 30, 2.0);
-        first.accumulators = AccumulatorStats {
-            incremental_updates: 7,
-            refreshes: 1,
-        };
-        let mut second = measured_run(5, 52, 4.0);
-        second.accumulators = AccumulatorStats {
-            incremental_updates: 12,
-            refreshes: 3,
-        };
+    fn measured_summary_lines(runs: &[BenchRun]) -> Vec<String> {
         let mut lines = Vec::new();
-        report_measured_runs_summary(&[first, second], &mut |line| {
+        report_measured_runs_summary(runs, &mut |line| {
             lines.push(line.to_owned());
             Ok(())
         })
         .unwrap();
-        assert_eq!(
-            lines[0],
-            "median: depth=3 nodes=41 elapsed=3.000000s nps=14"
-        );
-        assert_eq!(field(&lines[1], "accumulator_updates"), "23");
-        assert_eq!(field(&lines[1], "accumulator_refreshes"), "4");
+        lines
+    }
+
+    #[test]
+    fn bench_report_uses_distinct_measured_values_for_medians() {
+        let even = [(2, 30, 2.0, 7, 1), (5, 52, 4.0, 12, 3)];
+        let odd = [
+            (4, 200, 10.0, 7, 1),
+            (9, 80, 1.0, 12, 3),
+            (2, 10, 2.0, 5, 2),
+        ];
+        for (samples, median, updates, refresh_count) in [
+            (
+                even.as_slice(),
+                "median: depth=3 nodes=41 elapsed=3.000000s nps=14",
+                "23",
+                "4",
+            ),
+            (
+                odd.as_slice(),
+                "median: depth=4 nodes=80 elapsed=2.000000s nps=20",
+                "30",
+                "6",
+            ),
+        ] {
+            let runs: Vec<_> = samples
+                .iter()
+                .map(|&(depth, nodes, elapsed, incremental_updates, refreshes)| {
+                    let mut run = measured_run(depth, nodes, elapsed);
+                    run.accumulators = AccumulatorStats {
+                        incremental_updates,
+                        refreshes,
+                    };
+                    run
+                })
+                .collect();
+            let lines = measured_summary_lines(&runs);
+            assert!(lines.len() >= 2, "{samples:?}: {lines:?}");
+            assert_eq!(lines[0], median, "{samples:?}");
+            assert_eq!(
+                field(&lines[1], "accumulator_updates"),
+                updates,
+                "{samples:?}"
+            );
+            assert_eq!(
+                field(&lines[1], "accumulator_refreshes"),
+                refresh_count,
+                "{samples:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "search-stats")]
+    #[test]
+    fn bench_report_totals_search_stats_across_measured_runs() {
+        let runs = [(2, 1), (8, 2), (10, 7)].map(|(probes, hits)| {
+            let mut run = measured_run(1, 20, 1.0);
+            run.stats.tt_probes = probes;
+            run.stats.tt_hits = hits;
+            run
+        });
+        let lines = measured_summary_lines(&runs);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        let stats = lines[2].strip_prefix("stats: ").unwrap();
+        for (key, expected) in [
+            ("scope", "all_measured_runs"),
+            ("tt_probes", "20"),
+            ("tt_hits", "10"),
+            ("tt_hit_rate", "0.500000"),
+        ] {
+            assert_eq!(field(stats, key), expected, "{key}");
+        }
     }
 }

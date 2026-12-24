@@ -118,40 +118,30 @@ mod tests {
             "--pairs-per-iteration",
             "1",
         ];
-        for (options, expected) in [
-            (
-                &["EvalFile=a", "EvalFile=b"][..],
-                "duplicate fixed option 'EvalFile'",
-            ),
-            (
-                &["EvalFile=a", "evalfile=b"],
-                "duplicate fixed option 'evalfile'",
-            ),
-            (
-                &["Tune_X=1"],
-                "fixed option 'Tune_X' must not start with Tune_",
-            ),
-            (
-                &["tUnE_X=1"],
-                "fixed option 'tUnE_X' must not start with Tune_",
-            ),
-        ] {
-            let parsed = Arguments::try_parse_from(
+        let parse = |options: &[&str]| {
+            Arguments::try_parse_from(
                 base.into_iter()
                     .chain(options.iter().flat_map(|&value| ["--option", value])),
             )
-            .unwrap();
-            assert_eq!(parsed.validate_options().unwrap_err(), expected);
+            .unwrap()
+        };
+        assert_eq!(parse(&["EvalFile=a", "Label=b"]).validate_options(), Ok(()));
+        for (options, name) in [
+            (["EvalFile=a", "EvalFile=b"], "EvalFile"),
+            (["EvalFile=a", "evalfile=b"], "evalfile"),
+        ] {
+            let error = parse(&options).validate_options().unwrap_err();
+            assert!(
+                error.contains("duplicate") && error.contains(name),
+                "{name}: {error}"
+            );
         }
-    }
-
-    #[test]
-    fn resume_conflicts_with_a_fixed_option_override() {
-        let error =
-            Arguments::try_parse_from(["spsa", "--resume", "run", "--option", "EvalFile=a"])
-                .err()
-                .unwrap();
-        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
-        assert_eq!(error.exit_code(), 2);
+        for (option, name) in [("Tune_X=1", "Tune_X"), ("tUnE_X=1", "tUnE_X")] {
+            let error = parse(&[option]).validate_options().unwrap_err();
+            assert!(
+                error.contains("start with Tune_") && error.contains(name),
+                "{name}: {error}"
+            );
+        }
     }
 }

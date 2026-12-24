@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 /// 送信にかかる仮想時間は`taking`で、各応答が受信可能になる時刻は`reply`で指定する。
 pub(in crate::harness) struct ScriptStep {
     expected: String,
+    fails: bool,
     send_time: Duration,
     replies: Vec<(Duration, String)>,
 }
@@ -18,9 +19,16 @@ impl ScriptStep {
     pub(in crate::harness) fn new(expected: impl Into<String>) -> Self {
         Self {
             expected: expected.into(),
+            fails: false,
             send_time: Duration::ZERO,
             replies: Vec::new(),
         }
+    }
+
+    /// この行の送信を接続切断として拒否する。
+    pub(in crate::harness) fn failing(mut self) -> Self {
+        self.fails = true;
+        self
     }
 
     pub(in crate::harness) fn taking(mut self, duration: Duration) -> Self {
@@ -85,6 +93,9 @@ impl Link for ScriptedLink {
             .pop_front()
             .unwrap_or_else(|| panic!("unexpected command: {line}"));
         assert_eq!(line, step.expected);
+        if step.fails {
+            return Err(EngineFailure::Crash);
+        }
         self.sent.push(line.to_owned());
         self.advance(step.send_time);
         self.pending.get_mut().extend(step.replies);

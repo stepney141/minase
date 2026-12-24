@@ -236,10 +236,12 @@ fn two_accepted_games_keep_order_and_have_no_gap_after_exclusion() {
 fn actual_replay_distinguishes_illegal_moves_from_moves_after_game_end() {
     let dir = Directory::new();
     let illegal = json!({"id": "illegal", "moves": "1あ", "status": "resign", "winner": "sente"});
+    let illegal_play =
+        json!({"id": "illegal-play", "moves": "1i1h 1i1h", "status": "resign", "winner": "sente"});
     let mut early = fixture("royalsLost");
     early["id"] = json!("early");
     early["moves"] = json!(format!("{} 1あ", early["moves"].as_str().unwrap()));
-    dir.input(&[illegal, early]);
+    dir.input(&[illegal, early, illegal_play]);
 
     success(dir.run());
 
@@ -247,12 +249,16 @@ fn actual_replay_distinguishes_illegal_moves_from_moves_after_game_end() {
     assert_eq!(report["accepted"], 0);
     assert_eq!(
         report["excluded"]["illegal_move"],
-        json!({"count": 1, "ids": ["illegal"]})
+        json!({"count": 2, "ids": ["illegal", "illegal-play"]})
     );
     assert_eq!(
         report["excluded"]["finished_early"],
         json!({"count": 1, "ids": ["early"]})
     );
+    let mut reader = Reader::new(File::open(dir.path("games.mnsd")).unwrap()).unwrap();
+    assert_eq!(reader.header().game_count(), 0);
+    assert_eq!(reader.header().entry_count(), 0);
+    assert!(reader.read_game().unwrap().is_none());
 }
 
 #[test]

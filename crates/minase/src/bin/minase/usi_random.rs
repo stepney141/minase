@@ -248,26 +248,34 @@ mod tests {
     fn handshake_declares_ruleset_and_seed_defaults() {
         let mut engine = RandomUsi::new();
         let mut output = Vec::new();
-        engine
-            .run(
-                &mut Cursor::new("usi\nsetoption name RuleSet value JCSA\nisready\nquit\n"),
-                &mut output,
-            )
-            .unwrap();
-        drop(engine);
-        let output = String::from_utf8(output).unwrap();
-        let lines: Vec<_> = output.lines().collect();
-        assert!(lines.iter().any(|line| line.starts_with("id name ")));
-        assert!(lines.iter().any(|line| line.starts_with("id author ")));
+        engine.run(&mut Cursor::new("usi\n"), &mut output).unwrap();
+        let handshake = std::str::from_utf8(&output).unwrap();
+        let lines: Vec<_> = handshake.lines().collect();
+        assert_eq!(lines.last(), Some(&"usiok"), "{handshake}");
+        assert_eq!(lines.iter().filter(|&&line| line == "usiok").count(), 1);
+        for prefix in ["id name ", "id author "] {
+            assert!(
+                lines.iter().any(|line| line
+                    .strip_prefix(prefix)
+                    .is_some_and(|value| !value.trim().is_empty())),
+                "missing {prefix:?}: {handshake}"
+            );
+        }
         assert!(lines.contains(&"option name RuleSet type string default <empty>"));
         let mut seeds = lines
             .iter()
             .filter_map(|line| line.strip_prefix("option name Seed type string default "));
         let seed = seeds.next().unwrap().parse::<NonZeroU64>().unwrap();
         assert!(seeds.next().is_none());
-        let usiok = lines.iter().position(|line| *line == "usiok").unwrap();
-        let readyok = lines.iter().position(|line| *line == "readyok").unwrap();
-        assert!(usiok < readyok);
+
+        output.clear();
+        engine
+            .run(
+                &mut Cursor::new("setoption name RuleSet value JCSA\nisready\nquit\n"),
+                &mut output,
+            )
+            .unwrap();
+        assert_eq!(output, b"readyok\n");
         let request = "position startpos\ngo\nposition startpos moves 6i6h\ngo\nquit\n";
         let omitted = run(request);
         assert_eq!(
@@ -383,22 +391,27 @@ mod tests {
     }
 
     #[test]
-    fn ruleset_delegates_to_the_shared_usi_grammar() {
-        // [`minase_core::rules::parse_rule_set`]の値文法への接続を検査する。
-        // プリセット併記の専用エラーがUSI経路からそのまま返ることで委譲を観測する。
+    fn article_33_ruleset_rejects_mixed_presets_and_applies_lishogi() {
+        // 第33条: プリセットの併記を拒否し、単独の指定で次局の規則を切り替える。
         let output = run(concat!(
             "setoption name RuleSet value lishogi,P1\n",
             "setoption name RuleSet value lishogi\n",
             "usinewgame\n",
             "position startpos\n",
+            "state\n",
             "go\n",
             "quit\n",
         ));
         let lines: Vec<_> = output.lines().collect();
 
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3, "{output}");
         let expected = RuleSetParseError::PresetMustBeAlone { preset: "lishogi" };
         assert_eq!(lines[0], format!("info string error: {expected}"));
-        assert_legal_bestmove(&Game::new(Rules::LISHOGI), lines[1]);
+        let rules = lines[1]
+            .strip_prefix("state rules ")
+            .and_then(|state| state.split_once(" board "))
+            .map(|(rules, _)| rules);
+        assert_eq!(rules, Some("L1,L2,P0,P3,R1,E1,E3"), "{}", lines[1]);
+        assert_legal_bestmove(&Game::new(Rules::LISHOGI), lines[2]);
     }
 }

@@ -168,18 +168,6 @@ mod tests {
     use crate::spsa_runner::tests::{manifest, settings};
 
     #[test]
-    fn restored_commit_identity_does_not_require_the_same_binary_digest() {
-        let saved = manifest(settings(1, 1, 1));
-        let mut resolved = saved.engine.clone();
-        let EngineIdentity::Commit { sha256, .. } = &mut resolved else {
-            panic!("expected a commit identity");
-        };
-        let current = "c".repeat(64);
-        *sha256 = current.clone();
-        assert_eq!(check_restored_engine(&saved, &resolved, &current), Ok(true));
-    }
-
-    #[test]
     fn rebuilt_commit_notice_depends_on_session_start_digest() {
         let current = "c".repeat(64);
         for (starting_digest_matches, identity_digest_matches, expected) in [

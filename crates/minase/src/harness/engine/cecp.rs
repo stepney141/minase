@@ -284,11 +284,12 @@ pub(in crate::harness) fn canonical_jitto(legal_moves: &[Move]) -> Option<Move> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::clock::GameClocks;
     use crate::harness::engine::EngineResourceUsage;
     use crate::harness::engine::test_support::{ScriptStep, ScriptedLink};
     use crate::harness::limit::parse_search_limit;
-    use crate::harness::player::{parse_player_spec, resolve_player};
-    use minase_core::Square;
+    use crate::harness::player::{Protocol, parse_player_spec, resolve_player};
+    use minase_core::{Color, Square};
 
     #[test]
     fn feature_lines_preserve_full_option_names_and_done() {
@@ -341,7 +342,7 @@ mod tests {
             ("time=61000+2000", Some(1), "level 0 1:01 2", "memory 1"),
             ("time=0+0,byoyomi=2000", Some(512), "st 2", "memory 512"),
         ] {
-            let mut player = resolve_player(
+            let player = resolve_player(
                 parse_player_spec("cecp:python3").unwrap(),
                 parse_search_limit(limit).unwrap(),
                 hash_mb,
@@ -350,27 +351,34 @@ mod tests {
                 None,
             )
             .unwrap();
-            player.args = vec![
-                "-u".to_owned(),
-                "-c".to_owned(),
-                r#"
-import sys
-assert input() == 'xboard'
-assert input() == 'protover 2'
-print('feature done=1', flush=True)
-for expected in [sys.argv[1], 'new', 'variant chu', 'easy', 'nopost', 'force', sys.argv[2], 'ping 0']:
-    assert input() == expected, expected
-print('pong 0', flush=True)
-for line in sys.stdin:
-    if line.strip() == 'ping 1':
-        print('pong 1', flush=True)
-"#.to_owned(),
-                memory.to_owned(),
-                time.to_owned(),
-            ];
-            let mut process = EngineProcess::start(&player, 1, Duration::from_secs(5)).unwrap();
-            process.send("ping 1").unwrap();
-            assert_eq!(process.receive_until(|_| true).unwrap(), "pong 1");
+            let link = ScriptedLink::new(
+                [
+                    ScriptStep::new("xboard"),
+                    ScriptStep::new("protover 2").reply(Duration::ZERO, "feature done=1"),
+                    ScriptStep::new(memory),
+                    ScriptStep::new("new"),
+                    ScriptStep::new("variant chu"),
+                    ScriptStep::new("easy"),
+                    ScriptStep::new("nopost"),
+                    ScriptStep::new("force"),
+                    ScriptStep::new(time),
+                    ScriptStep::new("ping 0")
+                        .reply(Duration::ZERO, "pong 99")
+                        .reply(Duration::ZERO, "pong 0")
+                        .reply(Duration::ZERO, "# initialized"),
+                ],
+                EngineResourceUsage::default(),
+            );
+            let mut process =
+                EngineProcess::connected(link, Protocol::Cecp, Duration::from_secs(1));
+
+            process.initialize(&player, 1).unwrap();
+
+            assert_eq!(
+                process.link.receive(Duration::ZERO).as_deref(),
+                Ok("# initialized"),
+                "{limit}, memory={hash_mb:?}"
+            );
         }
     }
 
@@ -403,34 +411,59 @@ for line in sys.stdin:
     // 異常の裁定理由は`docs/adr/score-engine-faults-as-losses-and-discard-max-ply-pairs.md`にある。
     #[test]
     fn cecp_response_lines_are_interpreted_through_pong() {
-        fn receive(lines_to_send: &[&str]) -> Result<EngineResponse, EngineFailure> {
-            let mut step = ScriptStep::new("ping 12");
-            for &line in lines_to_send {
-                step = step.reply(Duration::ZERO, line);
+        let limit = parse_search_limit("time=1000+0").unwrap();
+        let clocks = GameClocks::new(Color::Black, limit, limit);
+        let rejected = "Illegal move (repetition): e7d8";
+        for (lines, expected) in [
+            (
+                &["# debug", "move e7d8,", "move d8d7"][..],
+                Ok(EngineResponse::Move("e7d8,d8d7".to_owned())),
+            ),
+            (&[rejected][..], Err(EngineFailure::RejectedMove)),
+            (
+                &[rejected, "move e7d8"][..],
+                Err(EngineFailure::RejectedMove),
+            ),
+            (
+                &["move e7d8", rejected][..],
+                Err(EngineFailure::RejectedMove),
+            ),
+            (&["0-1 {resign}"][..], Ok(EngineResponse::Resigned)),
+            (
+                &["move c9i3+", "1-0 {royal capture}"][..],
+                Ok(EngineResponse::Move("c9i3+".to_owned())),
+            ),
+            // 対応するpongまでに指し手も結果もなければクラッシュとする。
+            (&[][..], Err(EngineFailure::Crash)),
+        ] {
+            let mut ping = ScriptStep::new("ping 0");
+            for &line in lines {
+                ping = ping.reply(Duration::ZERO, line);
             }
-            let mut link = ScriptedLink::new(
-                [step.reply(Duration::ZERO, "pong 12")],
+            let link = ScriptedLink::new(
+                [
+                    ScriptStep::new("time 100"),
+                    ScriptStep::new("otim 100"),
+                    ScriptStep::new("go"),
+                    ping.reply(Duration::ZERO, "pong 0")
+                        .reply(Duration::ZERO, "# after pong"),
+                    ScriptStep::new("force"),
+                ],
                 EngineResourceUsage::default(),
             );
-            link.send("ping 12").unwrap();
-            receive_cecp_response(&link, Duration::from_secs(1), 12, link.now())
-                .map(|(response, _)| response)
-        }
+            let mut process =
+                EngineProcess::connected(link, Protocol::Cecp, Duration::from_secs(1));
 
-        assert_eq!(
-            receive(&["# debug", "move e7d8,", "move d8d7"]),
-            Ok(EngineResponse::Move("e7d8,d8d7".to_owned()))
-        );
-        assert_eq!(
-            receive(&["Illegal move (repetition): e7d8"]),
-            Err(EngineFailure::RejectedMove)
-        );
-        assert_eq!(receive(&["0-1 {resign}"]), Ok(EngineResponse::Resigned));
-        assert_eq!(
-            receive(&["move c9i3+", "1-0 {royal capture}"]),
-            Ok(EngineResponse::Move("c9i3+".to_owned()))
-        );
-        // 対応するpongまでに指し手も結果もなければクラッシュとする。
-        assert_eq!(receive(&[]), Err(EngineFailure::Crash));
+            let result = process
+                .bestmove(&[], &[], &clocks, Color::Black, limit)
+                .map(|result| result.response);
+
+            assert_eq!(result, expected, "{lines:?}");
+            assert_eq!(
+                process.link.receive(Duration::ZERO).as_deref(),
+                Ok("# after pong"),
+                "{lines:?}"
+            );
+        }
     }
 }

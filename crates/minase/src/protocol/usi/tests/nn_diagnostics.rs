@@ -94,6 +94,7 @@ fn nn_eval_requires_mcts_and_preparation_without_creating_files() {
 /// 各依頼と各合法手で異なる値を返し、JSONの順序とバッチ境界を観測する。
 struct RecordingEvaluator {
     batches: Arc<Mutex<Vec<usize>>>,
+    fixtures: Arc<Vec<serde_json::Value>>,
     next_position: usize,
 }
 impl Evaluator for RecordingEvaluator {
@@ -108,6 +109,32 @@ impl Evaluator for RecordingEvaluator {
         values.clear();
         for query in queries {
             let index = self.next_position;
+            let fixture = &self.fixtures[index];
+            let setup = SetupPosition::new(
+                query.position.clone(),
+                query.position.lion_capture_square(),
+                1,
+            )
+            .unwrap();
+            assert_eq!(
+                to_extended_sfen(&setup),
+                fixture["sfen"].as_str().unwrap(),
+                "query {index}"
+            );
+            let expected = fixture["moves"].as_array().unwrap();
+            assert_eq!(query.moves.len(), expected.len(), "query {index}");
+            let labels = query
+                .moves
+                .iter()
+                .map(|&mv| crate::nn::policy_label(mv, query.position.side_to_move()));
+            let different_label = labels
+                .zip(expected.iter().map(|mv| mv[4].as_u64().unwrap() as usize))
+                .enumerate()
+                .find(|(_, (actual, expected))| actual != expected);
+            assert_eq!(
+                different_label, None,
+                "query {index}: (move index, (actual, expected))"
+            );
             values.push(index as f32 / 512.0);
             logits.extend(
                 (0..query.moves.len()).map(|move_index| index as f32 + move_index as f32 / 1024.0),
@@ -165,6 +192,13 @@ fn assert_nn_eval_key_order(bytes: &[u8]) {
 
 #[test]
 fn nn_eval_uses_prepared_inference_and_preserves_fixture_and_batch_order() {
+    let fixtures: Arc<Vec<serde_json::Value>> = Arc::new(
+        FIXTURES
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect(),
+    );
+    assert_eq!(fixtures.len(), 288);
     for batch in [1, 7, 256] {
         let directory = TempDir::new();
         let path = directory.path().join("evaluation with spaces.json");
@@ -172,6 +206,7 @@ fn nn_eval_uses_prepared_inference_and_preserves_fixture_and_batch_order() {
         let batches = Arc::new(Mutex::new(Vec::new()));
         let evaluator = RecordingEvaluator {
             batches: Arc::clone(&batches),
+            fixtures: Arc::clone(&fixtures),
             next_position: 0,
         };
         let engine = MctsEngine::with_evaluator(
@@ -212,8 +247,7 @@ fn nn_eval_uses_prepared_inference_and_preserves_fixture_and_batch_order() {
         assert_eq!(value["batch"], batch);
         let positions = value["positions"].as_array().unwrap();
         assert_eq!(positions.len(), 288);
-        for (index, (actual, fixture)) in positions.iter().zip(FIXTURES.lines()).enumerate() {
-            let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        for (index, (actual, fixture)) in positions.iter().zip(fixtures.iter()).enumerate() {
             assert_eq!(actual["sfen"], fixture["sfen"]);
             assert_eq!(
                 serde_json::from_value::<f32>(actual["value"].clone()).unwrap(),

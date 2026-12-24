@@ -379,8 +379,7 @@ mod tests {
         }
     }
 
-    // 規範文書に明文がないため、文法に合致しない制限を拒否することを実装契約とする。
-    // エラー文言は契約ではない。
+    // [`SearchLimitError`]の契約に従い、構文エラーと深さの範囲違反を区別する。
     #[test]
     fn search_limits_reject_malformed_inputs() {
         for invalid in [
@@ -392,7 +391,6 @@ mod tests {
             "depth=1,time=1000+10",
             "nodes=1,depth=1",
             "nodes=0",
-            "depth=2147483648",
             "depth=4294967296",
             "nodes=18446744073709551616",
             "depth=1,nodes=18446744073709551616",
@@ -401,10 +399,17 @@ mod tests {
             "time=0+0,byoyomi=18446744073709551616",
             "depth=1,nodes=2,x=3",
         ] {
+            let result = parse_search_limit(invalid);
             assert!(
-                parse_search_limit(invalid).is_err(),
-                "limit {invalid:?} must be rejected"
+                matches!(result, Err(SearchLimitError::InvalidSyntax(_))),
+                "limit {invalid:?}: expected InvalidSyntax, got {result:?}"
             );
         }
+        assert_eq!(
+            parse_search_limit("depth=2147483648"),
+            Err(SearchLimitError::DepthOutOfRange {
+                depth: 2_147_483_648
+            })
+        );
     }
 }

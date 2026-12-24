@@ -735,6 +735,20 @@ mod tests {
         opening: Option<&Opening>,
         mut score_at: impl FnMut(usize, Color) -> i32,
     ) -> (CompletedGame, Vec<(u32, u64, Move)>) {
+        trace_searches_with(number, settings, opening, |snapshot, call| {
+            (
+                snapshot.root_moves()[0],
+                score_at(call, snapshot.position().side_to_move()),
+            )
+        })
+    }
+
+    fn trace_searches_with(
+        number: u32,
+        settings: PlaySettings,
+        opening: Option<&Opening>,
+        mut result_at: impl FnMut(&SearchSnapshot, usize) -> (Move, i32),
+    ) -> (CompletedGame, Vec<(u32, u64, Move)>) {
         let mut calls = Vec::new();
         let completed = play_game_with_search(
             Rules::LISHOGI,
@@ -745,8 +759,7 @@ mod tests {
             |snapshot, limits, _, _| {
                 let ply = u32::try_from(snapshot.history_keys().len() - 1).unwrap();
                 let cap = limits.nodes().unwrap();
-                let best_move = snapshot.root_moves()[0];
-                let score = score_at(calls.len(), snapshot.position().side_to_move());
+                let (best_move, score) = result_at(snapshot, calls.len());
                 calls.push((ply, cap, best_move));
                 Ok(SearchResult {
                     #[cfg(feature = "search-stats")]
@@ -833,14 +846,23 @@ mod tests {
             );
             let entries = &record.entries()[first_ply as usize..];
             assert_eq!(entries.len(), 4);
-            for (index, hit) in [first_hit, false, true].into_iter().enumerate() {
+            let first_value = if first_hit {
+                Value::AlphaBeta(-100)
+            } else {
+                Value::None
+            };
+            for (index, expected) in [first_value, Value::None, Value::AlphaBeta(-100)]
+                .into_iter()
+                .enumerate()
+            {
                 let entry = &entries[index];
                 assert_eq!(entry.played_move(), Some(calls[index].2));
                 assert_eq!(entry.policy(), &Policy::PlayedMove);
-                assert_eq!(matches!(entry.value(), Value::AlphaBeta(_)), hit);
-                if !hit {
-                    assert_eq!(entry.exclusion(), Exclusion::None);
-                }
+                assert_eq!(entry.value(), expected, "game {number}, entry {index}");
+                assert!(
+                    expected != Value::None || entry.exclusion() == Exclusion::None,
+                    "game {number}, entry {index}: valueless moves cannot be excluded"
+                );
             }
             assert_eq!(entries[3].played_move(), None);
             assert_eq!(entries[3].value(), Value::None);
@@ -850,18 +872,43 @@ mod tests {
     #[test]
     fn injection_on_first_move_discards_the_selection_result() {
         // 基本シード7の第37局は11手の開始局面で1回だけ注入する。
-        let (completed, calls) =
-            trace_searches(37, sparse_settings(7, 1, 25, 3), None, black_leads);
-        assert_budgets(&calls, &[(11, 100), (12, 7), (13, 7), (14, 100)]);
-        assert_search_counts(&completed.stats, 1, 1, 2);
-        assert_eq!(completed.stats.performed_injections, 1);
-        assert_eq!(completed.stats.recordable_positions, 0);
-        let record = completed.record.unwrap();
-        let injected = &record.entries()[11];
-        assert_ne!(injected.played_move(), Some(calls[0].2));
-        assert_eq!(injected.policy(), &Policy::None);
-        assert_eq!(injected.value(), Value::None);
-        assert_eq!(injected.exclusion(), Exclusion::None);
+        let run = |previous_injection: Option<Move>| {
+            let (completed, calls) =
+                trace_searches_with(37, sparse_settings(7, 1, 25, 3), None, |snapshot, call| {
+                    let legal = snapshot.root_moves();
+                    let mv = if call == 0 {
+                        previous_injection.map_or(legal[0], |injected| {
+                            if injected == legal[0] {
+                                legal[1]
+                            } else {
+                                injected
+                            }
+                        })
+                    } else {
+                        legal[0]
+                    };
+                    (mv, black_leads(call, snapshot.position().side_to_move()))
+                });
+            assert_budgets(&calls, &[(11, 100), (12, 7), (13, 7), (14, 100)]);
+            assert_search_counts(&completed.stats, 1, 1, 2);
+            assert_eq!(completed.stats.performed_injections, 1);
+            assert_eq!(completed.stats.recordable_positions, 0);
+            let record = completed.record.unwrap();
+            let injected = &record.entries()[11];
+            assert_eq!(injected.policy(), &Policy::None);
+            assert_eq!(injected.value(), Value::None);
+            assert_eq!(injected.exclusion(), Exclusion::None);
+            let played = injected.played_move().expect("注入で指した手");
+            (played, calls[0].2)
+        };
+        let (injected, selected) = run(None);
+        // 選別の手を変え、注入手と一致する場合としない場合を通す。
+        let (repeated, alternate) = run(Some(injected));
+        assert_ne!(selected, alternate);
+        assert_eq!(
+            repeated, injected,
+            "選別の最善手を変えても注入手は変わらない"
+        );
     }
 
     #[test]
@@ -871,7 +918,26 @@ mod tests {
             sparse_search: None,
             ..sparse_settings(7, 1, 25, 4)
         };
-        let (completed, calls) = trace_searches(292, settings, None, black_leads);
+        let (completed, calls) = trace_searches_with(292, settings, None, |snapshot, call| {
+            let position = snapshot.position();
+            // 記録する3手は、取らずに成らない歩兵の前進を選ぶ。
+            let best = if (2..=4).contains(&call) {
+                snapshot
+                    .root_moves()
+                    .iter()
+                    .copied()
+                    .find(|&mv| {
+                        !mv.promote
+                            && position.piece_at(mv.from).and_then(|piece| piece.kind())
+                                == Some(minase_core::PieceKind::Pawn)
+                            && position.piece_at(mv.to).is_none()
+                    })
+                    .expect("記録の対象となる静かな一手")
+            } else {
+                snapshot.root_moves()[0]
+            };
+            (best, black_leads(call, position.side_to_move()))
+        });
         assert_budgets(
             &calls,
             &[
@@ -899,18 +965,20 @@ mod tests {
             assert_eq!(entry.value(), Value::None);
             assert_eq!(entry.exclusion(), Exclusion::None);
         }
-        let mut saved = completed.records.iter().map(|record| record.score);
-        for (ply, score) in [(18, 100), (19, -100), (20, 100)] {
+        let expected_scores = [100, -100, 100];
+        for (ply, score) in (18..=20).zip(expected_scores) {
             assert_eq!(entries[ply].value(), Value::AlphaBeta(score));
-            if entries[ply].exclusion() == Exclusion::None {
-                assert_eq!(saved.next(), Some(score));
-            }
+            assert_eq!(entries[ply].exclusion(), Exclusion::None, "ply {ply}");
         }
-        assert_eq!(saved.next(), None);
         assert_eq!(
-            completed.stats.recorded_positions,
-            completed.records.len() as u64
+            completed
+                .records
+                .iter()
+                .map(|record| record.score)
+                .collect::<Vec<_>>(),
+            expected_scores,
         );
+        assert_eq!(completed.stats.recorded_positions, 3);
         assert_eq!(entries[21].played_move(), None);
         assert_eq!(entries[21].value(), Value::None);
     }
@@ -929,7 +997,7 @@ mod tests {
         assert_eq!(completed.stats.recordable_positions, 1);
         let record = completed.record.unwrap();
         let entries = record.entries();
-        for (ply, call) in [(15, 0), (16, 1)] {
+        for (ply, call) in [(15, 0), (16, 1), (18, 2), (19, 3)] {
             assert_eq!(entries[ply].played_move(), Some(calls[call].2));
             assert_eq!(entries[ply].policy(), &Policy::PlayedMove);
             assert_eq!(entries[ply].value(), Value::None);
@@ -937,7 +1005,7 @@ mod tests {
         }
         assert_eq!(entries[17].policy(), &Policy::None);
         assert_eq!(entries[17].value(), Value::None);
-        assert!(matches!(entries[20].value(), Value::AlphaBeta(_)));
+        assert_eq!(entries[20].value(), Value::AlphaBeta(100));
     }
 
     #[test]
@@ -961,32 +1029,101 @@ mod tests {
             }
         );
         assert_eq!(record.entries().len(), 5);
-        for (ply, hit) in [false, true, true, false].into_iter().enumerate() {
-            assert_eq!(
-                matches!(record.entries()[ply].value(), Value::AlphaBeta(_)),
-                hit
-            );
+        for (ply, expected) in [
+            Value::None,
+            Value::AlphaBeta(-100),
+            Value::AlphaBeta(100),
+            Value::None,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let entry = &record.entries()[ply];
+            assert_eq!(entry.value(), expected, "ply {ply}");
+            assert_eq!(entry.played_move(), Some(calls[ply].2));
+            assert_eq!(entry.policy(), &Policy::PlayedMove);
         }
+        assert_eq!(record.entries()[0].exclusion(), Exclusion::None);
+        assert_eq!(record.entries()[3].exclusion(), Exclusion::None);
         assert_eq!(record.entries()[4].played_move(), None);
         assert_eq!(record.entries()[4].value(), Value::None);
     }
 
     #[test]
+    fn human_opening_without_sparse_search_records_from_the_second_move() {
+        use minase_core::{
+            Color::{Black, White},
+            PieceKind::{GoldGeneral, King, Pawn},
+            test_util::{position, sq},
+        };
+        let board = position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(11, 11), White, King),
+                (sq(2, 2), Black, GoldGeneral),
+                (sq(3, 2), Black, GoldGeneral),
+                (sq(10, 9), White, Pawn),
+            ],
+        );
+        let openings = opening_for_position(&board, 60);
+        let settings = PlaySettings {
+            sparse_search: None,
+            ..sparse_settings(42, 0, 63, 3)
+        };
+        let (completed, calls) = trace_searches(1, settings, Some(&openings[0]), black_leads);
+        assert_budgets(&calls, &[(0, 100), (1, 100), (2, 100)]);
+        assert_eq!(completed.stats.discarded_games, 0);
+        assert_eq!(completed.stats.planned_injections, 0);
+        let decoded =
+            crate::selfplay_gen::test_support::round_trip(completed.record.as_ref().unwrap());
+        let record = decoded.record();
+        assert_eq!(record.start_position(), &board);
+        assert_eq!(record.start_ply(), 60);
+        assert_eq!(record.origin(), Origin::HumanOpeningSelfplay);
+        assert_eq!(record.entries().len(), 3);
+        for (ply, value) in [Value::None, Value::AlphaBeta(-100)]
+            .into_iter()
+            .enumerate()
+        {
+            let entry = &record.entries()[ply];
+            assert_eq!(entry.value(), value, "ply {ply}");
+            assert_eq!(entry.policy(), &Policy::PlayedMove);
+            assert_eq!(entry.played_move(), Some(calls[ply].2));
+        }
+        assert_eq!(record.entries()[0].exclusion(), Exclusion::None);
+        let last = &record.entries()[2];
+        assert_eq!(last.value(), Value::None);
+        assert_eq!(last.policy(), &Policy::None);
+        assert_eq!(last.played_move(), None);
+    }
+
+    #[test]
     fn rejected_opening_is_counted_but_has_no_entry() {
         // 基本シード7の第1局の最初と次の候補は、それぞれランダムな手を15手、8手指す。
+        let mut candidates = Vec::new();
         let (completed, calls) =
-            trace_searches(1, sparse_settings(7, 0, 25, 1), None, |call, side| {
-                if call == 0 {
+            trace_searches_with(1, sparse_settings(7, 0, 25, 1), None, |snapshot, call| {
+                candidates.push(snapshot.position().clone());
+                let score = if call == 0 {
                     1701
                 } else {
-                    black_leads(call, side)
-                }
+                    black_leads(call, snapshot.position().side_to_move())
+                };
+                (snapshot.root_moves()[0], score)
             });
         assert_budgets(&calls, &[(15, 100), (8, 100)]);
         assert_search_counts(&completed.stats, 2, 0, 0);
         assert_eq!(completed.stats.rejected_openings, 1);
         assert_eq!(completed.stats.recordable_positions, 0);
-        assert_eq!(completed.record.unwrap().entries().len(), 9);
+        let record = completed.record.unwrap();
+        assert_eq!(record.entries().len(), 9);
+        let [rejected, accepted] = candidates.as_slice() else {
+            panic!("選別した2つの候補局面が必要");
+        };
+        let decoded = crate::selfplay_gen::test_support::round_trip(&record);
+        assert_eq!(decoded.positions().last(), Some(accepted));
+        assert_ne!(decoded.positions().last(), Some(rejected));
     }
 
     #[test]
@@ -1181,12 +1318,28 @@ mod tests {
     #[test]
     fn injection_plan_has_unique_offsets() {
         let opening_ply = 12;
+        // 打ち切り時の集計テストと同じシード。上限80なら20回を予定する。
+        let (witness, _) = plan_injections(derive_seed(19, 1), opening_ply, 80);
+        assert_eq!(witness.plies.len(), 20);
+        assert_eq!(witness.record_from, witness.plies[19] + 1);
+        assert!(witness.plies.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(
+            witness
+                .plies
+                .iter()
+                .all(|&ply| (opening_ply..opening_ply + 80).contains(&ply))
+        );
         for number in 1..=32 {
             let game_seed = derive_seed(31, number);
             let (plan, _) = plan_injections(game_seed, opening_ply, 80);
 
             assert!(plan.plies.windows(2).all(|pair| pair[0] < pair[1]));
             assert!(plan.plies.len() <= 80);
+            assert_eq!(
+                plan.record_from,
+                plan.plies.last().map_or(opening_ply, |ply| ply + 1),
+                "局番号 {number}",
+            );
             assert!(
                 plan.plies
                     .iter()

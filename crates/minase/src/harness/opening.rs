@@ -81,65 +81,76 @@ mod tests {
     #[test]
     fn openings_stay_within_8_to_12_plies_and_vary_between_pairs() {
         let rules = Rules::JCSA;
-        let mut all_moves = Vec::new();
-        // rng::derive_seedのdocにあるsplitmix64(pair_seed + 0)の固定ベクトル。
-        for (pair_seed, expected_seed, expected_plies) in [
-            (1, 0x910a_2dec_8902_5cc1, 10),
-            (2, 0x9758_35de_1c97_56ce, 8),
-            (3, 0x1d0b_14e4_db01_8fed, 8),
-            (4, 0x6e73_e372_e233_8aca, 12),
+        // xorshift(13, 7, 17)を別計算した、手数用の1回を除く着手用の乱数。
+        let seed_one_draws = [
+            0xd287_4a86_df7c_98a8_u64,
+            0x4737_03a9_09c3_4b99,
+            0xeba4_2236_54ed_0b4e,
+            0x35c8_69a5_27df_c2d8,
+            0x5105_f0b3_f481_cb5d,
+            0xbcb2_bddc_f567_bf8b,
+            0x88b2_f411_06fb_f234,
+            0xbd53_7dff_f5ec_08d0,
+            0x67c0_ba7b_399d_e4c1,
+            0xf58a_eaed_8a9f_cf48,
+        ];
+        // シード2と3は手数が同じ8手でも、着手の抽選は異なる。
+        for (pair_seed, expected_seed, expected_plies, draws) in [
+            (1, 0x910a_2dec_8902_5cc1, 10, &seed_one_draws[..]),
+            (2, 0x9758_35de_1c97_56ce, 8, &[0x5dd6_88ff_9e82_5b34][..]),
+            (3, 0x1d0b_14e4_db01_8fed, 8, &[0x141d_8932_b46c_e09d][..]),
+            (4, 0x6e73_e372_e233_8aca, 12, &[][..]),
         ] {
             let pair_seed = NonZeroU64::new(pair_seed).unwrap();
             let opening = generate_opening(rules, pair_seed);
             let repeated = generate_opening(rules, pair_seed);
-            assert_eq!(opening.moves, repeated.moves);
-            assert_eq!(opening.usi_moves, repeated.usi_moves);
-            assert_eq!(opening.game.position(), repeated.game.position());
-            assert_eq!(opening.seed.get(), expected_seed);
-            // xorshift(13, 7, 17)を別計算した、シード1での最初の着手10回分。
-            // 手数用の先頭の乱数は余り2なので、8+2手となる。
-            let draws = [
-                0xd287_4a86_df7c_98a8_u64,
-                0x4737_03a9_09c3_4b99,
-                0xeba4_2236_54ed_0b4e,
-                0x35c8_69a5_27df_c2d8,
-                0x5105_f0b3_f481_cb5d,
-                0xbcb2_bddc_f567_bf8b,
-                0x88b2_f411_06fb_f234,
-                0xbd53_7dff_f5ec_08d0,
-                0x67c0_ba7b_399d_e4c1,
-                0xf58a_eaed_8a9f_cf48,
-            ];
-            assert_eq!(opening.moves.len(), expected_plies);
-            assert_eq!(opening.usi_moves.len(), opening.moves.len());
-            let mut replay = Game::new(rules);
-            for (ply, (&mv, text)) in opening.moves.iter().zip(&opening.usi_moves).enumerate() {
-                if pair_seed.get() == 1 {
-                    let legal = replay.legal_moves();
-                    assert_eq!(
-                        mv,
-                        legal[(draws[ply] % legal.len() as u64) as usize],
-                        "ply {ply}"
-                    );
-                }
-                let parsed = usi::parse(replay.position(), text).unwrap();
-                assert_eq!(parsed, mv, "ply {ply}: {text}");
-                assert!(!matches!(
-                    replay.play(parsed).unwrap(),
-                    GameStatus::Finished(_)
-                ));
-            }
-            assert_eq!(opening.game.position(), replay.position());
-            assert_eq!(opening.game.result(), None);
-            assert_eq!(opening.game.legal_moves(), replay.legal_moves());
+            assert_eq!(opening.moves, repeated.moves, "seed {pair_seed}");
+            assert_eq!(opening.usi_moves, repeated.usi_moves, "seed {pair_seed}");
+            assert!(opening.game.same_state(&repeated.game), "seed {pair_seed}");
+            assert_eq!(opening.seed.get(), expected_seed, "seed {pair_seed}");
+            assert_eq!(opening.moves.len(), expected_plies, "seed {pair_seed}");
+            assert_eq!(opening.usi_moves.len(), expected_plies, "seed {pair_seed}");
             assert!(
                 (8..=12).contains(&opening.moves.len()),
                 "opening length {} is outside the documented 8..=12 range",
                 opening.moves.len()
             );
-            all_moves.push(opening.moves);
+            let replay = opening
+                .moves
+                .iter()
+                .zip(&opening.usi_moves)
+                .enumerate()
+                .try_fold(Game::new(rules), |mut game, (ply, (&mv, text))| {
+                    if let Some(draw) = draws.get(ply) {
+                        let legal = game.legal_moves();
+                        let expected = legal[(draw % legal.len() as u64) as usize];
+                        if mv != expected {
+                            return Err(format!("ply {ply}: expected {expected:?}, got {mv:?}"));
+                        }
+                    }
+                    let parsed = usi::parse(game.position(), text)
+                        .map_err(|error| format!("ply {ply}: cannot parse {text}: {error:?}"))?;
+                    if parsed != mv {
+                        return Err(format!(
+                            "ply {ply}: {text} must encode {mv:?}, got {parsed:?}"
+                        ));
+                    }
+                    let status = game
+                        .play(parsed)
+                        .map_err(|error| format!("ply {ply}: cannot play {text}: {error:?}"))?;
+                    if matches!(status, GameStatus::Finished(_)) {
+                        return Err(format!("ply {ply}: {text} ends the game"));
+                    }
+                    Ok(game)
+                })
+                .unwrap_or_else(|error| panic!("seed {pair_seed}: {error}"));
+            assert!(opening.game.same_state(&replay), "seed {pair_seed}");
+            assert_eq!(opening.game.result(), None, "seed {pair_seed}");
+            assert_eq!(
+                opening.game.legal_moves(),
+                replay.legal_moves(),
+                "seed {pair_seed}"
+            );
         }
-        // ペア間独立: 異なるペア番号がすべて同じ開始手順なら派生が退化している
-        assert!(all_moves.windows(2).any(|pair| pair[0] != pair[1]));
     }
 }

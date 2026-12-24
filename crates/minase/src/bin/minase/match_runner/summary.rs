@@ -193,13 +193,13 @@ mod tests {
     }
 
     #[test]
-    fn completed_pairs_use_recorded_hypotheses_for_each_llr() {
+    fn completed_pairs_stop_at_the_boundary_of_the_recorded_hypotheses() {
         use crate::match_runner::scheduler::tests::completed_pair;
         let mode = ManifestMode::Gsprt {
             h0_elo: -12.5,
             h1_elo: 7.25,
-            alpha: 0.05,
-            beta: 0.05,
+            alpha: 0.49,
+            beta: 0.49,
         };
         let mut results = [0; 5];
         let mut valid = 0;
@@ -207,13 +207,14 @@ mod tests {
         let mut failures = FailureCounts::default();
         let mut decision = GsprtDecision::Continue;
         let stop = AtomicBool::new(false);
-        // 擬似度数0.001の制約付き多項尤度を、60桁の十進演算で独立に最大化した値。
+        // sprt.md「統計的手続き」: 上側境界は ln(0.51 / 0.49) ≈ 0.0400053。
+        // 独立参照値は順に 0.0150399、0.0305809、0.0461214 なので第3ペアで採用する。
         for (number, expected) in [
-            (1, 0.015_039_886_97),
-            (2, 0.030_580_902_12),
-            (3, 0.046_121_399_08),
+            (1, GsprtDecision::Continue),
+            (2, GsprtDecision::Continue),
+            (3, GsprtDecision::AcceptH1),
         ] {
-            assert!(integrate_pair_statistics(
+            let continuing = integrate_pair_statistics(
                 completed_pair(number, 2),
                 &mut results,
                 &mut valid,
@@ -222,14 +223,19 @@ mod tests {
                 &mut decision,
                 &mode,
                 &stop,
-            ));
-            assert_eq!(results, [0, 0, number, 0, 0]);
-            assert_eq!(
-                (valid, discarded, decision),
-                (number, 0, GsprtDecision::Continue)
             );
-            let llr = mode.llr(&results);
-            assert!((llr - expected).abs() < 1e-9, "pair {number}: {llr}");
+            assert_eq!(results, [0, 0, number, 0, 0]);
+            assert_eq!((valid, discarded, decision), (number, 0, expected));
+            assert_eq!(
+                continuing,
+                expected == GsprtDecision::Continue,
+                "pair {number}"
+            );
+            assert_eq!(
+                stop.load(std::sync::atomic::Ordering::Acquire),
+                expected == GsprtDecision::AcceptH1,
+                "pair {number}"
+            );
         }
     }
 

@@ -373,24 +373,44 @@ mod tests {
             .unwrap(),
             full
         );
-        for tokens in [
-            vec![
+        assert_eq!(
+            parse_random_play(&[
                 "games",
                 "18446744073709551615",
                 "seed",
                 "0",
                 "max-ply",
                 "4294967295",
-            ],
-            vec![
+            ])
+            .unwrap(),
+            random_play::Arguments::new(
+                Some(NonZeroU64::MAX),
+                Some(0),
+                None,
+                NonZeroU32::MAX,
+                false,
+                false,
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            parse_random_play(&[
                 "game",
                 "18446744073709551615",
                 "seed",
-                "18446744073709551615",
-            ],
-        ] {
-            assert!(parse_random_play(&tokens).is_ok());
-        }
+                "18446744073709551615"
+            ])
+            .unwrap(),
+            random_play::Arguments::new(
+                None,
+                Some(u64::MAX),
+                Some(NonZeroU64::MAX),
+                NonZeroU32::new(4096).unwrap(),
+                false,
+                false,
+            )
+            .unwrap()
+        );
     }
 
     #[test]
@@ -443,54 +463,95 @@ mod tests {
                 expected(depth, threads, repetitions)
             );
         }
-        assert!(parse_perft(&[&u32::MAX.to_string()]).is_ok());
     }
 
     #[test]
-    fn diagnostics_flush_every_line() {
-        #[derive(Default)]
-        struct FlushedLines {
-            bytes: Vec<u8>,
-            offsets: Vec<usize>,
+    fn perft_preserves_maximum_depth_with_or_without_divide() {
+        for (tokens, divide) in [
+            (&["4294967295"][..], false),
+            (&["4294967295", "divide"][..], true),
+        ] {
+            assert_eq!(
+                parse_perft(tokens).unwrap(),
+                perft::Arguments::new(u32::MAX, divide).unwrap(),
+                "{tokens:?}"
+            );
         }
-        impl Write for FlushedLines {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                self.bytes.write(bytes)
-            }
+    }
 
-            fn flush(&mut self) -> io::Result<()> {
-                self.offsets.push(self.bytes.len());
-                Ok(())
-            }
+    #[derive(Default)]
+    struct FlushedLines {
+        bytes: Vec<u8>,
+        offsets: Vec<usize>,
+    }
+
+    impl Write for FlushedLines {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.bytes.write(bytes)
         }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.offsets.push(self.bytes.len());
+            Ok(())
+        }
+    }
+
+    impl FlushedLines {
+        fn assert_every_line_was_flushed(&self) {
+            assert_eq!(
+                self.bytes.last(),
+                Some(&b'\n'),
+                "output: {:?}",
+                String::from_utf8_lossy(&self.bytes)
+            );
+            let line_ends: Vec<_> = self
+                .bytes
+                .iter()
+                .enumerate()
+                .filter_map(|(index, &byte)| (byte == b'\n').then_some(index + 1))
+                .collect();
+            let unflushed: Vec<_> = line_ends
+                .into_iter()
+                .filter(|end| !self.offsets.contains(end))
+                .collect();
+            assert_eq!(
+                unflushed,
+                Vec::<usize>::new(),
+                "flushes: {:?}",
+                self.offsets
+            );
+        }
+    }
+
+    #[test]
+    fn perft_zero_flushes_each_line_through_the_terminator() {
+        let mut protocol = UsiProtocol::new();
+        let mut setup_output = Vec::new();
+        protocol
+            .handle_idle_line("setoption name RuleSet value JCSA", &mut setup_output)
+            .unwrap();
+        protocol
+            .handle_idle_line("position startpos", &mut setup_output)
+            .unwrap();
+        assert_eq!(setup_output, b"");
+
         let mut output = FlushedLines::default();
-        write_line(&mut output, "first result").unwrap();
-        write_line(&mut output, "second result").unwrap();
-        finish(Ok::<(), io::Error>(()), &mut output).unwrap();
-        assert_eq!(
-            output.bytes,
-            b"info string first result\ninfo string second result\ninfo string end\n"
-        );
-        assert_eq!(output.offsets, [25, 51, 67]);
-    }
-
-    #[test]
-    fn finish_preserves_runtime_failure_source_without_end() {
-        let cause = Vec::<u8>::new().try_reserve_exact(usize::MAX).unwrap_err();
-        let mut output = Vec::new();
-        let error = finish(Err(bench::Error::Allocation(cause)), &mut output).unwrap_err();
-        assert!(matches!(
-            error.get_ref().unwrap().downcast_ref::<bench::Error>(),
-            Some(bench::Error::Allocation(_))
-        ));
-        assert_allocation_error_line(output);
+        protocol.handle_idle_line("perft 0", &mut output).unwrap();
+        let text = std::str::from_utf8(&output.bytes).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        assert_eq!(lines[0], "info string total nodes: 1");
+        assert!(lines[1].starts_with("info string elapsed: "), "{text}");
+        assert!(lines[2].starts_with("info string nodes/second: "), "{text}");
+        assert_eq!(lines[3], "info string end");
+        output.assert_every_line_was_flushed();
     }
 
     #[test]
     fn bench_allocation_failure_retains_its_cause_and_stops_the_session() {
         let mut protocol = UsiProtocol::new();
         super::super::tests::prepare_test_searcher(&mut protocol);
-        let mut output = Vec::new();
+        let mut output = FlushedLines::default();
         let error = protocol
             .run(
                 &mut io::Cursor::new(format!("bench depth 1 repetitions {}\nusi\n", usize::MAX)),
@@ -501,15 +562,12 @@ mod tests {
             error.get_ref().unwrap().downcast_ref::<bench::Error>(),
             Some(bench::Error::Allocation(_))
         ));
-        assert_allocation_error_line(output);
-    }
-
-    fn assert_allocation_error_line(output: Vec<u8>) {
-        let output = String::from_utf8(output).unwrap();
-        assert_eq!(output.lines().count(), 1);
+        output.assert_every_line_was_flushed();
+        let text = std::str::from_utf8(&output.bytes).unwrap();
+        assert_eq!(text.lines().count(), 1);
         assert!(
-            output.starts_with("info string error: bench allocation failed: "),
-            "{output}"
+            text.starts_with("info string error: bench allocation failed: "),
+            "{text}"
         );
     }
 }

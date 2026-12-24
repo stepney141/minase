@@ -691,7 +691,16 @@ fn resume_records_only_invocations_that_execute_games() {
                 .success()
         );
     }
-    let output = resume_run(&dir, &["--target-pairs", "2"]);
+    let mut expected_runner_digest = None;
+    let output = run_cli("match", |command| {
+        expected_runner_digest =
+            Some(minase::harness::sha256_file(Path::new(command.get_program())).unwrap());
+        command
+            .args(["run", "--resume"])
+            .arg(&dir)
+            .args(["--target-pairs", "2"])
+    })
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -705,8 +714,20 @@ fn resume_records_only_invocations_that_execute_games() {
         1
     );
     let history = json_file(&dir.join("invocations.json"));
-    assert_eq!(history.as_array().unwrap().len(), 2);
-    assert_eq!(history[1]["target_pairs"], 2);
+    assert_eq!(
+        history,
+        serde_json::json!([
+            invocations[0],
+            {
+                "runner": {
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "sha256": expected_runner_digest.unwrap()
+                },
+                "cpu": minase::harness::cpu_record().unwrap(),
+                "target_pairs": 2
+            }
+        ])
+    );
     assert!(dir.join("pairs/00000000000000000002.json").is_file());
     assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), manifest);
     assert!(!resume_run(&dir, &["--target-pairs", "2"]).status.success());
@@ -733,8 +754,6 @@ fn resume_rejects_changed_engine_conditions_without_writes() {
     let dir = run_directory();
     resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
     let original = json_file(&dir.join("manifest.json"));
-    let history = std::fs::read(dir.join("invocations.json")).unwrap();
-    let summary = std::fs::read(dir.join("summary.json")).unwrap();
     for (pointer, replacement, message) in [
         (
             "/engine_threads/candidate",
@@ -750,6 +769,7 @@ fn resume_rejects_changed_engine_conditions_without_writes() {
         let mut manifest = original.clone();
         *manifest.pointer_mut(pointer).unwrap() = replacement;
         write_json(&dir.join("manifest.json"), &manifest);
+        let before = run_files(&dir);
         let output = resume_run(&dir, &["--target-pairs", "2"]);
         assert!(!output.status.success());
         assert!(
@@ -757,11 +777,7 @@ fn resume_rejects_changed_engine_conditions_without_writes() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(
-            std::fs::read(dir.join("invocations.json")).unwrap(),
-            history
-        );
-        assert_eq!(std::fs::read(dir.join("summary.json")).unwrap(), summary);
+        assert_eq!(run_files(&dir), before, "{pointer}");
     }
 }
 
@@ -982,26 +998,45 @@ fn resume_uses_recorded_hypotheses_and_restores_command_defaults() {
     let parent = run_directory();
     std::fs::create_dir(&parent).unwrap();
     let engine = parent.join("engine.sh");
-    let log = parent.join("commands.log");
+    let log = |side: &str| parent.join(format!("{side}.log"));
     // 引数に空白を含む場合も、記録した配列の要素をそのまま渡す。
     std::fs::write(&engine, r#"
 test "$2" = 'argument with spaces' || exit 1
+hash=default
 while IFS= read -r line; do
-    printf '%s\n' "$line" >> "$1"
     case "$line" in
         usi) printf 'option name Threads type spin default 1 min 1 max 8\noption name USI_Hash type spin default 16 min 1 max 1024\nusiok\n' ;;
-        isready) echo readyok ;;
-        go*) echo 'bestmove resign' ;;
+        'setoption name USI_Hash value '*)
+            hash=${line##* }
+            printf 'hash:%s\n' "$hash" >> "$1" ;;
+        isready)
+            printf 'ready:%s\n' "$hash" >> "$1"
+            echo readyok ;;
+        go*)
+            printf 'go:%s\n' "$hash" >> "$1"
+            echo 'bestmove resign' ;;
         quit) exit 0 ;;
     esac
 done
 "#).unwrap();
+    let assert_hash = |side, sent, ready, searched| {
+        let commands = std::fs::read_to_string(log(side)).unwrap();
+        let values = |prefix: &str| {
+            commands
+                .lines()
+                .filter_map(|line| line.strip_prefix(prefix))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values("hash:"), sent, "{side}: USI_Hash");
+        assert_eq!(values("ready:"), ready, "{side}: isready");
+        assert_eq!(values("go:"), searched, "{side}: go");
+    };
     let dir = parent.join("run");
     resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 0);
     let mut manifest = json_file(&dir.join("manifest.json"));
     for side in ["candidate", "baseline"] {
         manifest[side]["identity"] = serde_json::json!({
-            "kind":"command", "program":"/bin/sh", "args":[engine, log, "argument with spaces"],
+            "kind":"command", "program":"/bin/sh", "args":[engine, log(side), "argument with spaces"],
             "protocol":"usi", "working_directory":std::env::current_dir().unwrap()
         });
         manifest["hash_mb"][side] = serde_json::json!(16);
@@ -1025,15 +1060,15 @@ done
         .unwrap();
     assert!(llr.abs() < 1e-9);
     // 事前起動は保存容量を送り、既定値と一致すると判明した後の各局では省略する。
-    let commands = std::fs::read_to_string(&log).unwrap();
-    let hash_commands: Vec<_> = commands
-        .lines()
-        .filter(|line| line.starts_with("setoption name USI_Hash"))
-        .collect();
-    assert_eq!(hash_commands, ["setoption name USI_Hash value 16"; 2]);
+    for side in ["candidate", "baseline"] {
+        assert_hash(side, &["16"][..], ["16", "default", "default"], ["default"]);
+    }
     let before = std::fs::read(dir.join("invocations.json")).unwrap();
     assert!(resume_run(&dir, &[]).status.success());
     assert_eq!(std::fs::read(dir.join("invocations.json")).unwrap(), before);
+    for side in ["candidate", "baseline"] {
+        std::fs::write(log(side), b"").unwrap();
+    }
     manifest["hash_mb"]["candidate"] = serde_json::json!(32);
     write_json(&dir.join("manifest.json"), &manifest);
     let output = resume_run(&dir, &["--target-pairs", "2"]);
@@ -1042,10 +1077,12 @@ done
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(
-        std::fs::read_to_string(&log)
-            .unwrap()
-            .contains("setoption name USI_Hash value 32")
+    assert_hash("candidate", &["32"; 3][..], ["32"; 3], ["32"]);
+    assert_hash(
+        "baseline",
+        &["16"][..],
+        ["16", "default", "default"],
+        ["default"],
     );
 }
 

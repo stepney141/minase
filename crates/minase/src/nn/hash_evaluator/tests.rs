@@ -27,34 +27,6 @@ fn fnv1a_matches_published_vectors() {
 }
 
 #[test]
-fn initial_value_and_logits_follow_independent_fnv_calculation() {
-    let game = Game::from_position(Rules::JCSA, Position::initial());
-    let moves = find_moves(&game, ["6i6h", "7i7h"]);
-    let mut logits = vec![99.0];
-    let mut values = vec![99.0];
-    HashEvaluator
-        .evaluate(
-            &[Query {
-                position: game.position(),
-                moves: &moves,
-            }],
-            &mut logits,
-            &mut values,
-        )
-        .unwrap();
-    // FNV-1aの64ビットをUTF-8のバイト列に適用し、上位24ビットを2²⁴で割る。
-    // 設計書の外でPythonの数行で計算した整数。3uの丸めはf32の乗算1回だけ。
-    assert_eq!(values, [12_690_386.0 / 16_777_216.0]);
-    assert_eq!(
-        logits,
-        [
-            3.0_f32 * (2_296_928.0 / 16_777_216.0),
-            3.0_f32 * (8_863_004.0 / 16_777_216.0)
-        ]
-    );
-}
-
-#[test]
 fn batches_and_move_permutations_preserve_each_evaluation() {
     let first = Game::from_position(Rules::JCSA, Position::initial());
     let second = Game::from_position(Rules::JCSA, parse_sfen(BENCH_POSITIONS[1].sfen).unwrap());

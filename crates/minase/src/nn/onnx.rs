@@ -881,6 +881,36 @@ mod tests {
                 width as usize
             );
         }
+        let reject = |inputs: Vec<_>, outputs: Vec<_>| {
+            let result = validate_signature(inputs.clone(), outputs.clone());
+            assert!(
+                matches!(&result, Err(NnError::ModelSignature { .. })),
+                "inputs={inputs:?}, outputs={outputs:?}: {result:?}"
+            );
+            let Err(NnError::ModelSignature {
+                expected,
+                inputs: actual_inputs,
+                outputs: actual_outputs,
+            }) = result
+            else {
+                unreachable!();
+            };
+            assert_eq!(actual_inputs, inputs);
+            assert_eq!(actual_outputs, outputs);
+            let signature: String = expected.split_whitespace().collect();
+            for requirement in [
+                "inputu8[-1,159,12,12]",
+                "policyf16[-1,width]",
+                "valuef32[-1,1]",
+                "fixedwidth",
+                "width>0",
+            ] {
+                assert!(
+                    signature.contains(requirement),
+                    "{expected:?} does not describe {requirement}"
+                );
+            }
+        };
         for inputs in [
             vec![],
             vec![input.clone(), input.clone()],
@@ -910,11 +940,7 @@ mod tests {
                 TensorElementType::Float32,
             )],
         ] {
-            assert!(matches!(
-                validate_signature(inputs, outputs.clone()),
-                Err(NnError::ModelSignature { expected, .. })
-                    if expected == "input u8 [-1, 159, 12, 12]; policy f16 [-1, width] (fixed width > 0), value f32 [-1, 1]"
-            ));
+            reject(inputs, outputs.clone());
         }
         for invalid in [
             tensor_port("other", &[-1, 3], TensorElementType::Float16),
@@ -926,10 +952,7 @@ mod tests {
             tensor_port("policy", &[-1, 3, 1], TensorElementType::Float16),
             tensor_port("policy", &[-1, 3], TensorElementType::Float32),
         ] {
-            assert!(matches!(
-                validate_signature(vec![input.clone()], vec![outputs[0].clone(), invalid]),
-                Err(NnError::ModelSignature { .. })
-            ));
+            reject(vec![input.clone()], vec![outputs[0].clone(), invalid]);
         }
         for invalid in [
             tensor_port("other", &[-1, 1], TensorElementType::Float32),
@@ -937,15 +960,12 @@ mod tests {
             tensor_port("value", &[1, 1], TensorElementType::Float32),
             tensor_port("value", &[-1, 1], TensorElementType::Float16),
         ] {
-            assert!(matches!(
-                validate_signature(vec![input.clone()], vec![invalid, outputs[1].clone()]),
-                Err(NnError::ModelSignature { .. })
-            ));
+            reject(vec![input.clone()], vec![invalid, outputs[1].clone()]);
         }
-        assert!(matches!(
-            validate_signature(vec![input], vec![outputs[0].clone()]),
-            Err(NnError::ModelSignature { .. })
-        ));
+        reject(vec![input.clone()], vec![outputs[0].clone()]);
+        let mut extra_output = outputs;
+        extra_output.push(tensor_port("extra", &[-1, 1], TensorElementType::Float32));
+        reject(vec![input], extra_output);
     }
 
     // [`Evaluator`]の契約: 依頼順・着手順に集め、未使用のlogitを検査せず、勝率0と1を受理する。
@@ -1207,10 +1227,11 @@ mod tests {
         let position = position(Color::Black, &[(sq(5, 5), Color::Black, PieceKind::Rook)]);
         let moves = rook_moves();
         let reversed = [moves[1], moves[0]];
-        let queries = [&moves[..], &reversed, &moves, &moves[1..]].map(|moves| Query {
+        let query = |moves| Query {
             position: &position,
             moves,
-        });
+        };
+        let queries = [&moves[..], &reversed, &moves, &moves[1..]].map(query);
         let policy_map = PolicyMap::from_metadata(Some("65,3233"), 2).unwrap();
         let mut cache = CachedEvaluation::new(NonZeroUsize::new(128 * 1024).unwrap());
         let (logits, values) = evaluate_cached_with_outputs(
@@ -1226,6 +1247,20 @@ mod tests {
         .unwrap();
         assert_eq!(logits, [2.0, -4.0, -4.0, 2.0, 2.0, -4.0, -4.0]);
         assert_eq!(values, [0.5; 4]);
+        let queries = [&moves[1..], &reversed, &moves, &moves].map(query);
+        let (logits, values) = evaluate_cached_with_outputs(
+            &mut cache,
+            &queries,
+            &policy_map,
+            &[],
+            PackedOutputs {
+                policy: &[],
+                value: &[],
+            },
+        )
+        .unwrap();
+        assert_eq!(logits, [-4.0, -4.0, 2.0, 2.0, -4.0, 2.0, -4.0]);
+        assert_eq!(values, [0.5; 4]);
     }
 
     #[test]
@@ -1237,10 +1272,11 @@ mod tests {
             &[rook, (sq(2, 2), Color::Black, PieceKind::Pawn)],
         );
         let moves = rook_moves();
-        let queries = [&first, &second, &first].map(|position| Query {
+        let query = |position| Query {
             position,
             moves: &moves[..1],
-        });
+        };
+        let queries = [&first, &second, &first].map(query);
         let policy_map = PolicyMap::from_metadata(Some("3233"), 1).unwrap();
         let mut cache = CachedEvaluation::new(NonZeroUsize::new(128 * 1024).unwrap());
         let (logits, values) = evaluate_cached_with_outputs(
@@ -1256,6 +1292,20 @@ mod tests {
         .unwrap();
         assert_eq!(logits, [2.0, -3.0, 2.0]);
         assert_eq!(values, [0.25, 0.75, 0.25]);
+        let queries = [&second, &first, &second].map(query);
+        let (logits, values) = evaluate_cached_with_outputs(
+            &mut cache,
+            &queries,
+            &policy_map,
+            &[],
+            PackedOutputs {
+                policy: &[],
+                value: &[],
+            },
+        )
+        .unwrap();
+        assert_eq!(logits, [-3.0, 2.0, -3.0]);
+        assert_eq!(values, [0.75, 0.25, 0.75]);
     }
 
     #[test]

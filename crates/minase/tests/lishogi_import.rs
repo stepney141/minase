@@ -80,10 +80,17 @@ fn success(output: Output) {
 #[test]
 fn games_filter_in_specified_order_and_preserve_details_and_records() {
     let dir = Directory::new();
-    let cases: Vec<Value> = CASES
+    let mut cases: Vec<Value> = CASES
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
+    let with_days_per_turn = cases
+        .iter_mut()
+        .find(|game| game["id"] == "gZ0HcfLK")
+        .unwrap();
+    let fields = with_days_per_turn.as_object_mut().unwrap();
+    fields.remove("clock");
+    fields.insert("daysPerTurn".to_owned(), json!(2));
     let input = ["SNjoPiHz", "Lqyj1bLC", "gZ0HcfLK", "variant", "illegal"]
         .into_iter()
         .map(|id| format!("{}\n", cases.iter().find(|game| game["id"] == id).unwrap()))
@@ -114,6 +121,8 @@ fn games_filter_in_specified_order_and_preserve_details_and_records() {
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 5);
     let mut reader = Reader::new(File::open(dir.path("one.mnsd")).unwrap()).unwrap();
     assert_eq!(reader.header().rule_set(), "L0,P0,R1,E0");
+    assert_eq!(reader.header().teacher_kind(), TeacherKind::AlphaBeta);
+    assert_eq!(reader.header().seed(), 290501);
     assert_eq!(reader.header().teacher_search_budget(), 200);
     assert_eq!(
         reader.header().network_checksum(),
@@ -131,8 +140,23 @@ fn games_filter_in_specified_order_and_preserve_details_and_records() {
         assert_eq!(record.start_ply(), 0);
         assert_eq!(record.start_position(), &Position::initial());
         assert_eq!(record.game_number(), number, "{id}");
-        assert_eq!(details[id]["game"], number, "{id}");
         let input = cases.iter().find(|input| input["id"] == id).unwrap();
+        for (field, expected) in [
+            ("game", json!(number)),
+            ("sente_rating", input["players"]["sente"]["rating"].clone()),
+            ("gote_rating", input["players"]["gote"]["rating"].clone()),
+            ("speed", input["speed"].clone()),
+            ("clock", input["clock"].clone()),
+            ("days_per_turn", input["daysPerTurn"].clone()),
+            ("status", input["status"].clone()),
+            ("winner", input["winner"].clone()),
+            (
+                "plies",
+                json!(input["moves"].as_str().unwrap().split_whitespace().count()),
+            ),
+        ] {
+            assert_eq!(details[id].get(field), Some(&expected), "{id}: {field}");
+        }
         let mut replay = Game::new(Rules::JCSA);
         let mut moves = Vec::new();
         for text in input["moves"].as_str().unwrap().split_whitespace() {
@@ -210,8 +234,6 @@ fn games_filter_in_specified_order_and_preserve_details_and_records() {
         assert_eq!(details[id]["recorded_positions"], recorded, "{id}");
     }
     assert!(reader.read_game().unwrap().is_none());
-    assert_eq!(details["SNjoPiHz"]["sente_rating"], 1800);
-    assert_eq!(details["SNjoPiHz"]["clock"]["byoyomi"], 30);
 }
 
 #[test]
@@ -244,10 +266,9 @@ fn openings_keep_unrated_unfinished_games_and_stop_before_illegal_moves() {
             .filter(|ply| retained.contains(ply))
             .collect::<Vec<_>>()
     );
+    assert_eq!(report["excluded_no_legal_moves"], 0);
     assert_eq!(
-        retained.len()
-            + report["excluded_score"].as_u64().unwrap() as usize
-            + report["excluded_no_legal_moves"].as_u64().unwrap() as usize,
+        retained.len() + report["excluded_score"].as_u64().unwrap() as usize,
         2
     );
     let mut replay = Game::new(Rules::JCSA);
@@ -266,6 +287,10 @@ fn openings_keep_unrated_unfinished_games_and_stop_before_illegal_moves() {
             expected.insert(index + 1, replay.position().clone());
         }
     }
+    for ply in [40, 60] {
+        let game = Game::from_position(Rules::JCSA, expected[&ply].clone());
+        assert!(!game.legal_moves().is_empty(), "ply {ply}");
+    }
     let actual: Vec<_> = fs::read_to_string(dir.path("openings.txt"))
         .unwrap()
         .lines()
@@ -274,13 +299,17 @@ fn openings_keep_unrated_unfinished_games_and_stop_before_illegal_moves() {
             let id = fields.next().unwrap().to_owned();
             let ply: usize = fields.next().unwrap().parse().unwrap();
             let setup = parse_extended_sfen(fields.next().unwrap(), Rules::JCSA.moves).unwrap();
-            assert_eq!(setup.next_move_number() as usize, ply + 1);
-            (id, ply, setup.position().clone())
+            (
+                id,
+                ply,
+                setup.next_move_number() as usize,
+                setup.restore_position().unwrap(),
+            )
         })
         .collect();
     let expected: Vec<_> = retained
         .into_iter()
-        .map(|ply| (id.to_owned(), ply, expected.remove(&ply).unwrap()))
+        .map(|ply| (id.to_owned(), ply, ply + 1, expected.remove(&ply).unwrap()))
         .collect();
     assert_eq!(actual, expected);
 }

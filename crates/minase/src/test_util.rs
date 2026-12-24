@@ -66,9 +66,14 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "test channel timed out")]
     fn receive_panics_at_deadline_with_sender_still_connected() {
-        let (_sender, receiver) = mpsc::channel::<()>();
-        let _ = receive(&receiver, Duration::ZERO);
+        let (sender, receiver) = mpsc::channel::<()>();
+        let result = std::panic::catch_unwind(|| receive(&receiver, Duration::ZERO));
+        drop(sender);
+        assert!(
+            result.is_err(),
+            "expected a panic at the receive deadline, got {:?}",
+            result.ok()
+        );
     }
 }

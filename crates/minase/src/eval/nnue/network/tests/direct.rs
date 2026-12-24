@@ -22,101 +22,174 @@ fn decodes_and_round_trips_the_direct_format() {
     assert_eq!(network.evaluate(&Position::initial()), Ok(-11));
 }
 
+fn direct_error(bytes: &[u8]) -> FormatError {
+    let result = Network::decode(bytes);
+    assert!(result.is_err(), "accepted malformed DSA1");
+    result.err().unwrap()
+}
+
 #[test]
-fn direct_checks_header_lengths_mirrors_and_arithmetic_bounds() {
-    let mut data = DirectFixture::empty();
-    let bytes = data.bytes();
-    let reject = |bytes: &[u8]| Network::decode(bytes).err().expect("malformed DSA1");
-    let mut bad = bytes.clone();
-    bad[4] = 3;
-    assert!(matches!(reject(&bad), FormatError::Width { .. }));
-    let mut bad = bytes.clone();
-    bad[12] ^= 1;
-    assert!(matches!(
-        reject(&bad),
+fn direct_rejects_invalid_headers_without_a_body() {
+    let mut header = *b"DSA1\x02\0\0\0\x01\0\0\0\xc8\xf6\x0b\xc4";
+    header[4] = 3;
+    assert_eq!(
+        direct_error(&header),
+        FormatError::Width { value: "3".into() }
+    );
+    header[4] = 2;
+    header[12] ^= 1;
+    assert_eq!(
+        direct_error(&header),
         FormatError::Hash {
             section: "ft_hash",
-            ..
+            expected: 0xc40b_f6c8,
+            actual: 0xc40b_f6c9,
         }
-    ));
-    assert!(matches!(
-        reject(&bytes[..bytes.len() - 1]),
-        FormatError::Truncated { .. }
-    ));
-    let mut bad = bytes;
-    bad.push(0);
-    assert_eq!(reject(&bad), FormatError::TrailingBytes { count: 1 });
-
-    for value in [i32::MIN, -1, 0] {
-        data.scale = value;
-        assert_eq!(
-            reject(&data.bytes()),
-            FormatError::DirectMultiplier { value }
-        );
-    }
-    data.scale = 1;
-    Network::decode(&data.bytes()).unwrap();
-    data.scale = i32::MAX;
-    data.biases[0] = 1;
-    assert_eq!(
-        reject(&data.bytes()),
-        FormatError::MirrorBias { component: 0 }
     );
-    data.biases[0] = 0;
-    data.features[0] = i16::MIN;
-    assert!(matches!(
-        reject(&data.bytes()),
-        FormatError::AccumulatorBound { .. }
-    ));
-    data.features[0] = 1;
-    assert!(matches!(
-        reject(&data.bytes()),
-        FormatError::MirrorWeight { .. }
-    ));
-    data.features[0] = 0;
-    data.linear[0][1] = 1;
-    assert_eq!(reject(&data.bytes()), FormatError::MirrorPsqt { row: 0 });
-    data.linear[0][1] = 0;
-    for index in [1, 3] {
-        let original = data.output[index];
-        data.output[index] += 1;
+    header[12] ^= 1;
+    for value in [i32::MIN, -1, 0] {
+        header[8..12].copy_from_slice(&value.to_le_bytes());
         assert_eq!(
-            reject(&data.bytes()),
-            FormatError::MirrorOutput { view: index / 2 }
-        );
-        data.output[index] = original;
-    }
-    for sign in [-1, 1] {
-        data.output.fill(8192 * sign);
-        data.bias = 4_161_536 * i32::from(sign);
-        Network::decode(&data.bytes()).unwrap();
-        data.bias += i32::from(sign);
-        assert_eq!(
-            reject(&data.bytes()),
-            FormatError::DirectBias { value: data.bias }
-        );
-        data.bias = 0;
-        data.output[0] += sign;
-        assert_eq!(
-            reject(&data.bytes()),
-            FormatError::DirectWeight {
-                index: 0,
-                value: data.output[0]
-            }
+            direct_error(&header),
+            FormatError::DirectMultiplier { value }
         );
     }
 }
 
 #[test]
-fn interpolates_all_piece_counts_and_saturates_both_endpoints() {
-    use super::super::direct::interpolate;
-    // 終盤の1×90から始まり、3枚目以降は駒が1枚増えるたびに4ずつ下がる。
-    for pieces in 2..=92 {
-        assert_eq!(interpolate(pieces, [-3, 1]), 90 - 4 * i64::from(pieces - 2));
+fn direct_reports_the_section_of_length_and_marker_errors() {
+    let mut bytes = DirectFixture::empty().bytes();
+    // DSA1のヘッダは16バイト。合成値はすべて1バイトのLEB128に収まる。
+    let mut start = 16;
+    for (section, count) in [
+        ("FT biases", 2),
+        ("FT weights", 27_360),
+        ("linear weights", 27_360),
+        ("output weights", 4),
+    ] {
+        let end = start + b"COMPRESSED_LEB128".len() + 4 + count;
+        assert_eq!(
+            direct_error(&bytes[..end - 1]),
+            FormatError::Truncated { section }
+        );
+        bytes[start] ^= 1;
+        assert_eq!(
+            direct_error(&bytes[..end]),
+            FormatError::LebMagic { section }
+        );
+        bytes[start] ^= 1;
+        start = end;
     }
-    assert_eq!(interpolate(0, [-3, 1]), 90);
-    assert_eq!(interpolate(1, [-3, 1]), 90);
-    assert_eq!(interpolate(144, [-3, 1]), -270);
+    assert_eq!(
+        direct_error(&bytes[..bytes.len() - 1]),
+        FormatError::Truncated {
+            section: "output bias"
+        }
+    );
+    bytes.push(0);
+    assert_eq!(
+        direct_error(&bytes),
+        FormatError::TrailingBytes { count: 1 }
+    );
+}
+
+#[test]
+fn direct_rejects_asymmetry_within_arithmetic_bounds() {
+    let mut data = DirectFixture::empty();
+    data.scale = i32::MAX;
+    data.biases[0] = 1;
+    assert_eq!(
+        direct_error(&data.bytes()),
+        FormatError::MirrorBias { component: 0 }
+    );
+    data.biases[0] = 0;
+    data.features[0] = 1;
+    assert!(matches!(
+        direct_error(&data.bytes()),
+        FormatError::MirrorWeight { .. }
+    ));
+    data.features[0] = 0;
+    data.linear[0][1] = 1;
+    assert_eq!(
+        direct_error(&data.bytes()),
+        FormatError::MirrorPsqt { row: 0 }
+    );
+    data.linear[0][1] = 0;
+    for (index, view) in [(1, 0), (3, 1)] {
+        data.output[index] += 1;
+        assert_eq!(
+            direct_error(&data.bytes()),
+            FormatError::MirrorOutput { view }
+        );
+        data.output[index] -= 1;
+    }
+}
+
+#[test]
+fn direct_checks_arithmetic_bounds_with_symmetric_weights() {
+    let mut data = DirectFixture::empty();
+    data.scale = 1;
+    assert!(matches!(
+        Network::decode(&data.bytes()),
+        Ok(Network::Direct(_))
+    ));
+    data.scale = i32::MAX;
+    // 0行の成分0と、その鏡映先である11行の成分1。
+    data.features[0] = i16::MIN;
+    data.features[23] = i16::MIN;
+    assert!(matches!(
+        direct_error(&data.bytes()),
+        FormatError::AccumulatorBound { .. }
+    ));
+    data.features[0] = 0;
+    data.features[23] = 0;
+    for sign in [-1, 1] {
+        data.output.fill(8192 * sign);
+        data.bias = 4_161_536 * i32::from(sign);
+        let boundary = Network::decode(&data.bytes());
+        assert!(boundary.is_ok(), "sign={sign}: {:?}", boundary.err());
+        data.bias += i32::from(sign);
+        assert_eq!(
+            direct_error(&data.bytes()),
+            FormatError::DirectBias { value: data.bias }
+        );
+        data.bias = 0;
+        data.output[..2].fill(8193 * sign);
+        let error = direct_error(&data.bytes());
+        let FormatError::DirectWeight { index, value } = error else {
+            panic!("sign={sign}: expected DirectWeight, got {error:?}");
+        };
+        assert!([0, 1].contains(&index), "invalid weight index: {index}");
+        assert_eq!(value, 8193 * sign);
+    }
+}
+
+#[test]
+fn interpolates_all_piece_counts_and_saturates_both_endpoints() {
+    let trigger = sq(0, 0);
+    let mut fixture = DirectFixture::empty();
+    let line = features::lion_feature_index(Color::Black, trigger);
+    for row in [line, features::mirror_feature(line)] {
+        fixture.linear[row] = [-2160, 720];
+    }
+    let net = Network::decode(&fixture.bytes()).unwrap();
+    let pieces: Vec<_> = Square::all()
+        .map(|square| (square, Color::White, PieceKind::Pawn))
+        .collect();
+    // 線形の項だけを使う。終盤90点から3枚目以降は1枚につき4点下がり、序中盤は−270点。
+    for (count, expected) in [(0, 90), (1, 90)]
+        .into_iter()
+        .chain((0..=90).map(|n| (2 + n as usize, 90 - 4 * n)))
+        .chain([(144, -270)])
+    {
+        let mut p = minase_core::test_util::position(Color::Black, &pieces[..count]);
+        p.set_lion_capture(Some(trigger)).unwrap();
+        assert_eq!(
+            net.evaluate_for(&p, Color::Black),
+            Ok(expected),
+            "{count} pieces"
+        );
+    }
 }
 
 #[test]
@@ -155,14 +228,21 @@ fn applies_clipped_squares_per_view_and_only_its_own_linear_term() {
 fn rounds_ties_towards_positive_infinity_and_clamps_only_the_sum() {
     let mut data = DirectFixture::empty();
     let pos = Position::initial();
-    data.scale = 32_768;
-    for (bias, expected) in [(-3, -1), (-1, 0), (1, 1), (3, 2)] {
-        data.bias = bias;
-        assert_eq!(
-            Network::decode(&data.bytes()).unwrap().evaluate(&pos),
-            Ok(expected)
-        );
+    for (scale, cases) in [
+        (32_768, [(-3, -1), (-1, 0), (1, 1), (3, 2)]),
+        (16_384, [(-3, -1), (-1, 0), (1, 0), (3, 1)]),
+    ] {
+        data.scale = scale;
+        for (bias, expected) in cases {
+            data.bias = bias;
+            assert_eq!(
+                Network::decode(&data.bytes()).unwrap().evaluate(&pos),
+                Ok(expected),
+                "scale={scale}, bias={bias}"
+            );
+        }
     }
+    data.scale = 32_768;
     // 初期配置の先手玉とその鏡映位置だけに重みを与え、線形の項を±2,000点にする。
     let square = pos.royal_pieces(Color::Black).into_iter().next().unwrap();
     let row = features::feature_index(Color::Black, pos.piece_at(square).unwrap(), square);
@@ -203,15 +283,24 @@ fn quiet_order_uses_unrounded_own_delta_and_promotion() {
         data.linear[features::mirror_feature(row)] = weight;
     }
     let net = Network::decode(&data.bytes()).unwrap();
+    let white = reflect_ranks_and_swap_colors(&pos);
     // q = 1なので不成は10 + 89、成りは−10 + 2×89。720で割ると区別を失う。
-    for (promote, expected) in [(false, 99), (true, 168)] {
-        let mv = Move {
-            from,
-            mid: None,
-            to,
-            promote,
-        };
-        assert!(legal_moves(&pos).contains(&mv));
-        assert_eq!(net.quiet_move_delta(&pos, mv), expected);
+    for (position, from, to) in [(&pos, from, to), (&white, sq(5, 4), sq(5, 3))] {
+        let side = position.side_to_move();
+        let legal = legal_moves(position);
+        for (promote, expected) in [(false, 99), (true, 168)] {
+            let mv = Move {
+                from,
+                mid: None,
+                to,
+                promote,
+            };
+            assert!(legal.contains(&mv), "{side:?}: {mv:?}");
+            assert_eq!(
+                net.quiet_move_delta(position, mv),
+                expected,
+                "{side:?}: {mv:?}"
+            );
+        }
     }
 }

@@ -262,6 +262,7 @@ fn random_games<I: Indexer + PartialEq + fmt::Debug>(net: &FeatureTransformer<I>
         let mut before = net.refresh(&position);
         let mut after = FtAccumulator::new(net.width);
         let mut moves = Vec::new();
+        let (mut checked_moves, mut checked_nulls) = (0, 0);
         for ply in 0..256 {
             if Color::ALL
                 .into_iter()
@@ -286,11 +287,15 @@ fn random_games<I: Indexer + PartialEq + fmt::Debug>(net: &FeatureTransformer<I>
             let undo = position.make_move_unchecked(moves[choice], rules);
             net.update_after_move(&before, &mut after, &position, &undo);
             assert_eq!(after, net.refresh(&position), "seed={seed}, ply={ply}");
+            checked_moves += 1;
             if (ply + 1) % 7 == 0 {
                 assert_null(net, &mut position, &after);
+                checked_nulls += 1;
             }
             std::mem::swap(&mut before, &mut after);
         }
+        assert!(checked_moves > 0, "seed={seed}: no move was checked");
+        assert!(checked_nulls > 0, "seed={seed}: no null update was checked");
     }
 }
 

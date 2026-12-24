@@ -472,25 +472,41 @@ fn truncation_excess_bytes_and_header_counts_are_rejected() {
     }
     let mut extra = data.clone();
     extra.push(1);
-    assert_error(&extra, Error::TrailingBytes);
+    let error = Reader::new(extra.as_slice()).unwrap().read_game().err();
+    assert!(
+        matches!(error, Some(Error::TrailingBytes)),
+        "expected trailing bytes before the final game, got {error:?}"
+    );
     let mut zero_games = data.clone();
     zero_games[136..144].fill(0);
     zero_games[144..152].fill(0);
-    assert_error(&zero_games, Error::TrailingBytes);
+    let error = Reader::new(zero_games.as_slice()).err();
+    assert!(
+        matches!(error, Some(Error::TrailingBytes)),
+        "expected trailing bytes when opening an empty stream, got {error:?}"
+    );
     let mut more_games = data.clone();
     more_games[136..144].copy_from_slice(&2_u64.to_le_bytes());
     assert_error(&more_games, Error::Truncated(Section::GameHeader));
     for count in [0_u64, 2, u64::MAX] {
         let mut wrong = data.clone();
         wrong[144..152].copy_from_slice(&count.to_le_bytes());
-        assert_error(&wrong, Error::EntryCountMismatch);
+        let result = Reader::new(wrong.as_slice()).unwrap().read_game();
+        assert!(
+            matches!(result, Err(Error::EntryCountMismatch)),
+            "count {count}: {result:?}"
+        );
     }
     let empty = bytes(header(TeacherKind::AlphaBeta), &[]);
     assert_eq!(empty.len(), H);
     assert!(decode(&empty).unwrap().is_empty());
     let mut invalid_empty = empty.clone();
     invalid_empty[144] = 1;
-    assert_error(&invalid_empty, Error::EntryCountMismatch);
+    let error = Reader::new(invalid_empty.as_slice()).err();
+    assert!(
+        matches!(error, Some(Error::EntryCountMismatch)),
+        "expected an empty stream's entry-count mismatch on open, got {error:?}"
+    );
 }
 
 #[test]

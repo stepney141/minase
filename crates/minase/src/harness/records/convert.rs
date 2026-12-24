@@ -165,7 +165,27 @@ mod tests {
     use crate::harness::engine::test_support::{ScriptStep, ScriptedLink};
     use crate::harness::player::Protocol;
     use minase_core::{Game, Rules};
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+
+    struct ObservedLink<'a>(&'a RefCell<ScriptedLink>);
+
+    impl Link for ObservedLink<'_> {
+        fn send(&mut self, line: &str) -> Result<(), EngineFailure> {
+            self.0.borrow_mut().send(line)
+        }
+
+        fn receive(&self, timeout: Duration) -> Result<String, EngineFailure> {
+            self.0.borrow().receive(timeout)
+        }
+
+        fn now(&self) -> Instant {
+            self.0.borrow().now()
+        }
+
+        fn resource_usage(&self) -> EngineResourceUsage {
+            self.0.borrow().resource_usage()
+        }
+    }
 
     struct StoppingLink<'a> {
         script: &'a mut ScriptedLink,
@@ -267,18 +287,16 @@ mod tests {
 
     #[test]
     fn unanswered_ponder_stop_does_not_change_the_recorded_result() {
-        let mut candidate = EngineProcess::connected(
-            ScriptedLink::new(
-                [
-                    ScriptStep::new("position startpos moves 7i7h"),
-                    ScriptStep::new("go ponder depth 1"),
-                    ScriptStep::new("stop").reply(Duration::ZERO, "info depth 1 score cp 0"),
-                ],
-                EngineResourceUsage::default(),
-            ),
-            Protocol::Usi,
-            Duration::from_millis(100),
-        );
+        let timeout = Duration::from_millis(100);
+        let script = RefCell::new(ScriptedLink::new(
+            [
+                ScriptStep::new("position startpos moves 7i7h"),
+                ScriptStep::new("go ponder depth 1"),
+                ScriptStep::new("stop").reply(Duration::ZERO, "info depth 1 score cp 0"),
+            ],
+            EngineResourceUsage::default(),
+        ));
+        let mut candidate = EngineProcess::connected(ObservedLink(&script), Protocol::Usi, timeout);
         candidate.start_ponder(
             &Game::new(Rules::JCSA),
             &[],
@@ -300,5 +318,10 @@ mod tests {
             None,
         );
         assert_eq!(recorded.record.termination, TerminationRecord::Cutoff);
+        assert_eq!(
+            script.borrow().sent().last().map(String::as_str),
+            Some("stop")
+        );
+        assert_eq!(script.borrow().elapsed(), timeout);
     }
 }

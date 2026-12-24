@@ -542,15 +542,24 @@ mod tests {
 
     #[test]
     fn percentile_and_median_follow_fixed_rank_rules() {
-        assert_eq!(median(&[10, 20, 30]), 20);
-        assert_eq!(
-            nearest_rank(
-                &std::array::from_fn::<_, 100, _>(|index| index as u64),
-                95,
-                100
-            ),
-            94
-        );
+        let run_dir = calibration_with_pairs(&[(2, [10, 20]), (4, [35, 100])]);
+        let report = report(&run_dir).unwrap();
+        // 中央2値20と35の切り捨て平均。最近傍順位 ceil(4 × 0.95) は4。
+        assert_eq!(report.game_wall_time_median_ns, 27);
+        assert_eq!(report.game_wall_time_p95_ns, 100);
+        assert_eq!(report.elo_ci95[1], "+inf");
+    }
+
+    #[test]
+    fn report_p95_selects_the_95th_of_100_distinct_game_times() {
+        let pairs: [(u8, [u64; 2]); 50] = std::array::from_fn(|index| {
+            let category = if index < 25 { 2 } else { 4 };
+            (category, [100 - index as u64, 1 + index as u64])
+        });
+        let run_dir = calibration_with_pairs(&pairs);
+        let report = report(&run_dir).unwrap();
+        // 100標本の最近傍順位は95。1〜100 nsを並べると95番目は95 ns。
+        assert_eq!(report.game_wall_time_p95_ns, 95);
     }
 
     struct Directory(std::path::PathBuf);
@@ -644,8 +653,23 @@ mod tests {
     }
 
     fn calibration_fixture() -> Directory {
+        calibration_with_pairs(&[
+            (2, [20, 1]),
+            (2, [18, 3]),
+            (2, [16, 5]),
+            (2, [14, 7]),
+            (2, [12, 9]),
+            (2, [10, 11]),
+            (2, [8, 13]),
+            (2, [6, 15]),
+            (4, [4, 17]),
+            (4, [2, 19]),
+        ])
+    }
+
+    fn calibration_with_pairs(pairs: &[(u8, [u64; 2])]) -> Directory {
         let run_dir = calibration_directory();
-        for (number, category) in [2_u8, 2, 2, 2, 2, 2, 2, 2, 4, 4].into_iter().enumerate() {
+        for (number, &(category, [first_ns, second_ns])) in pairs.iter().enumerate() {
             let game = |candidate_color: &str, loser: &str, wall_time_ns: u64| {
                 serde_json::json!({
                     "candidate_color": candidate_color,
@@ -665,10 +689,9 @@ mod tests {
             } else {
                 ("white", "black")
             };
-            let first_ns = 2 * number as u64 + 1;
             let games = [
                 game("black", black_loser, first_ns),
-                game("white", white_loser, first_ns + 1),
+                game("white", white_loser, second_ns),
             ];
             std::fs::write(
                 run_dir
@@ -689,45 +712,65 @@ mod tests {
         run_dir
     }
 
-    #[test]
-    fn report_rejects_mixed_machines_across_invocations() {
-        let dir = calibration_fixture();
-        let history = dir.join("invocations.json");
-        let mut invocations: serde_json::Value = read_json(&history).unwrap();
-        let invocation = invocations[0].clone();
-        invocations.as_array_mut().unwrap().push(invocation);
-        let save = |path: &Path, value: &serde_json::Value| {
-            std::fs::write(path, serde_json::to_vec(value).unwrap()).unwrap()
-        };
-        save(&history, &invocations);
-        let original = report(&dir).unwrap();
-        for (field, value) in [
+    fn differing_cpu_fields() -> [(&'static str, serde_json::Value); 4] {
+        [
             ("model", serde_json::json!("different")),
             ("physical_cores", serde_json::json!(21)),
             ("logical_cores", serde_json::json!(21)),
             ("physical_memory_bytes", serde_json::json!(20_000)),
-        ] {
-            let mut changed = invocations.clone();
-            changed[1]["cpu"][field] = value.clone();
-            save(&history, &changed);
-            let error = report(&dir).err().unwrap();
+        ]
+    }
+
+    #[test]
+    fn report_rejects_mixed_machines_across_invocations() {
+        let dir = calibration_directory();
+        let history = dir.join("invocations.json");
+        let [original]: [serde_json::Value; 1] = read_json(&history).unwrap();
+        for (field, value) in differing_cpu_fields() {
+            let mut changed = original.clone();
+            changed["cpu"][field] = value;
+            std::fs::write(
+                &history,
+                serde_json::to_vec(&[&original, &changed]).unwrap(),
+            )
+            .unwrap();
+
+            let error = report(&dir).err().expect("mixed machines must be rejected");
             assert_eq!(error.kind(), io::ErrorKind::InvalidData, "mixed {field}");
-            assert_eq!(
-                error.to_string(),
-                "measurement machines differ across invocations"
-            );
-            changed[0]["cpu"][field] = value;
-            save(&history, &changed);
             assert!(
-                compare(&report(&dir).unwrap(), &original).is_err(),
-                "different {field}"
+                error.to_string().contains("machines differ"),
+                "{field}: {error}"
             );
         }
-        invocations = serde_json::json!([]);
-        save(&history, &invocations);
-        let error = report(&dir).err().unwrap();
+        std::fs::write(&history, b"[]").unwrap();
+        let error = report(&dir)
+            .err()
+            .expect("an empty invocation history must be rejected");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert_eq!(error.to_string(), "invocations must not be empty");
+        assert!(error.to_string().contains("empty"), "{error}");
+    }
+
+    #[test]
+    fn comparison_rejects_reports_from_different_measurement_machines() {
+        let dir = calibration_with_pairs(&[(2, [1, 2]), (4, [3, 4])]);
+        let history = dir.join("invocations.json");
+        let save_repeated = |record: &serde_json::Value| {
+            std::fs::write(&history, serde_json::to_vec(&[record, record]).unwrap()).unwrap();
+        };
+        let [record]: [serde_json::Value; 1] = read_json(&history).unwrap();
+        save_repeated(&record);
+        let original = report(&dir).unwrap();
+        for (field, value) in differing_cpu_fields() {
+            let mut changed = record.clone();
+            changed["cpu"][field] = value;
+            save_repeated(&changed);
+
+            let candidate = report(&dir).unwrap();
+            let error = compare(&candidate, &original)
+                .err()
+                .expect("reports from different machines must not be compared");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{field}");
+        }
     }
 
     #[test]
@@ -739,6 +782,18 @@ mod tests {
         assert!((complete_report.normalized_mean_score - 0.6).abs() < 1e-12);
         assert!((complete_report.normalized_pair_variance - 0.04).abs() < 1e-12);
         assert!((complete_report.standard_error - 0.04_f64.sqrt() / 10.0_f64.sqrt()).abs() < 1e-12);
+        // 平均0.6と標準誤差 sqrt(0.004) から、ロジスティックEloへ独立に換算した値。
+        for (text, expected) in [
+            (&complete_report.elo, 70.436_503_622_272),
+            (&complete_report.elo_ci95[0], -16.662_769_240_665),
+            (&complete_report.elo_ci95[1], 167.498_137_446_258),
+        ] {
+            let actual = text.parse::<f64>().unwrap();
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "Elo: {actual} != {expected}"
+            );
+        }
         assert_eq!(complete_report.total_cpu_time_ns, Some(10_000_000_000));
         assert!((complete_report.variance_time_product.unwrap() - 40_000_000.0).abs() < 1e-6);
         assert!((complete_report.evidence_per_cpu_second.unwrap() - 0.25).abs() < 1e-12);
@@ -818,18 +873,6 @@ mod tests {
 
         std::fs::write(&pair_path, serde_json::to_vec(&complete_pair).unwrap()).unwrap();
 
-        std::fs::rename(
-            run_dir.join("pairs/00000000000000000010.json"),
-            run_dir.join("pairs/00000000000000000011.json"),
-        )
-        .unwrap();
-        assert!(report(&run_dir).is_err());
-        std::fs::rename(
-            run_dir.join("pairs/00000000000000000011.json"),
-            run_dir.join("pairs/00000000000000000010.json"),
-        )
-        .unwrap();
-
         let mut manifest: serde_json::Value = read_json(&run_dir.join("manifest.json")).unwrap();
         // CECPエンジンはUSIのThreads既定値を報告しない。1ワーカーと推測せず、
         // ワーカー数に依存する補助指標だけをnullとして他の集計を維持する。
@@ -855,8 +898,40 @@ mod tests {
             Some(&serde_json::Value::Null)
         );
         assert_eq!(output["missing_engine_threads"]["baseline"], true);
+    }
 
-        manifest["engine_threads"]["baseline"] = serde_json::json!(1);
+    #[test]
+    fn report_rejects_missing_pair_number_between_valid_records() {
+        let run_dir = calibration_with_pairs(&[(2, [1, 2]), (2, [3, 4]), (4, [5, 6])]);
+        std::fs::remove_file(run_dir.join("pairs/00000000000000000002.json")).unwrap();
+
+        let error = report(&run_dir)
+            .err()
+            .expect("a missing pair must be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("continuous"), "{error}");
+    }
+
+    #[test]
+    fn report_rejects_pair_record_number_different_from_filename() {
+        let run_dir = calibration_with_pairs(&[(2, [1, 2]), (4, [3, 4])]);
+        let path = run_dir.join("pairs/00000000000000000002.json");
+        let mut pair: serde_json::Value = read_json(&path).unwrap();
+        pair["pair_number"] = serde_json::json!(3);
+        std::fs::write(&path, serde_json::to_vec(&pair).unwrap()).unwrap();
+
+        let error = report(&run_dir)
+            .err()
+            .expect("a mismatched record must be rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("filename"), "{error}");
+    }
+
+    #[test]
+    fn report_rejects_gsprt_before_reading_pair_records() {
+        let run_dir = calibration_directory();
+        let path = run_dir.join("manifest.json");
+        let mut manifest: serde_json::Value = read_json(&path).unwrap();
         manifest["mode"] = serde_json::json!({
             "kind": "gsprt",
             "h0_elo": 0.0,
@@ -864,18 +939,19 @@ mod tests {
             "alpha": 0.05,
             "beta": 0.05
         });
-        std::fs::write(
-            run_dir.join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
-        assert!(report(&run_dir).is_err());
+        std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let error = report(&run_dir)
+            .err()
+            .expect("GSPRT must not be accepted for calibration");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("Elo mode"), "{error}");
     }
 
     // docs/plans/archived/movetime-deadline.md: 集計対象は時間制御のままであり、movetimeもdepthも拒否する。
     #[test]
     fn report_rejects_movetime_and_fixed_limits() {
-        let run_dir = calibration_fixture();
+        let run_dir = calibration_directory();
         let manifest_path = run_dir.join("manifest.json");
         let original: serde_json::Value = read_json(&manifest_path).unwrap();
         let movetime =
@@ -893,10 +969,7 @@ mod tests {
             std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
             let error = report(&run_dir).err().unwrap();
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert_eq!(
-                error.to_string(),
-                "calibration report requires equal time controls for both engines"
-            );
+            assert!(error.to_string().contains("equal time controls"), "{error}");
         }
     }
 

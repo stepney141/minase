@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Cursor},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -45,7 +45,7 @@ fn preparation_error(error: &io::Error) -> &PrepareError {
     error.get_ref().unwrap().downcast_ref().unwrap()
 }
 
-fn assert_missing_file(error: &PrepareError, expected: &std::path::Path) {
+fn assert_missing_file(error: &PrepareError, expected: &Path) {
     let PrepareError::Nnue(NetworkFileError::Read { path, source }) = error else {
         panic!("expected a file read failure: {error:?}");
     };
@@ -60,12 +60,15 @@ fn preparation_rejects_missing_unreadable_and_invalid_networks_with_typed_causes
     let empty = dir.0.join("empty.bin");
     let truncated = dir.0.join("truncated.bin");
     fs::write(&empty, []).unwrap();
-    fs::write(&truncated, &fs::read(NETWORK).unwrap()[..192]).unwrap();
+    // NNUEのバイナリ形式: A型の版番号、ハッシュ、構造記述の長さ1。記述本体はない。
+    let header = [0x7AF3_2F21_u32, 0, 1].map(u32::to_le_bytes);
+    fs::write(&truncated, header.as_flattened()).unwrap();
     assert!(matches!(
         Searcher::alpha_beta().prepare().unwrap_err(),
         PrepareError::MissingEvalFile
     ));
-    for path in [&absent, &empty, &truncated] {
+
+    let prepare_file = |path: &Path| {
         let mut searcher = Searcher::alpha_beta();
         searcher
             .set_option(
@@ -73,31 +76,25 @@ fn preparation_rejects_missing_unreadable_and_invalid_networks_with_typed_causes
                 SearchOptionValue::String(path.to_str().unwrap().to_owned()),
             )
             .unwrap();
-        let error = searcher.prepare().unwrap_err();
-        if path == &absent {
-            assert_missing_file(&error, path);
-        } else {
-            let PrepareError::Nnue(NetworkFileError::Decode {
-                path: actual,
-                source,
-            }) = error
-            else {
-                panic!("expected a decode error for {path:?}: {error:?}");
-            };
-            assert_eq!(&actual, path);
-            assert!(
-                matches!(source, FormatError::Truncated { .. }),
-                "{source:?}"
-            );
-            if path == &empty {
-                assert!(matches!(
-                    source,
-                    FormatError::Truncated { section: "version" }
-                ));
-            }
-        }
+        searcher.prepare().unwrap_err()
+    };
+    assert_missing_file(&prepare_file(&absent), &absent);
+    for (path, section) in [(&empty, "version"), (&truncated, "architecture")] {
+        let error = prepare_file(path);
+        let PrepareError::Nnue(NetworkFileError::Decode {
+            path: actual,
+            source,
+        }) = error
+        else {
+            panic!("expected a decode error for {path:?}: {error:?}");
+        };
+        assert_eq!(&actual, path);
+        assert_eq!(source, FormatError::Truncated { section }, "{path:?}");
     }
+}
 
+#[test]
+fn usi_isready_reports_missing_eval_file_and_ends_session() {
     let (result, output) = run(
         &mut UsiProtocol::new(),
         "setoption name RuleSet value JCSA\nisready\nusi\n",
@@ -118,19 +115,22 @@ fn cecp_new_prepares_before_returning() {
     let empty = dir.0.join("empty.bin");
     fs::write(&empty, []).unwrap();
 
+    let mut protocol = CecpProtocol::new();
     let (result, output) = run(
-        &mut CecpProtocol::new(),
-        &format!(
-            "option RuleSet=JCSA\noption EvalFile={}\nnew\nping 1\n",
-            empty.display()
-        ),
+        &mut protocol,
+        &format!("option RuleSet=JCSA\noption EvalFile={}\n", empty.display()),
     );
+    assert_eq!(output, "");
+    result.unwrap();
+
+    let (result, output) = run(&mut protocol, "new\nping 1\n");
     let error = result.unwrap_err();
     let PrepareError::Nnue(NetworkFileError::Decode { path, source }) = preparation_error(&error)
     else {
         panic!("expected a decode error: {error}");
     };
     assert_eq!(path, &empty);
+    assert_eq!(source, &FormatError::Truncated { section: "version" });
     assert_eq!(
         output,
         format!(

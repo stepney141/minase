@@ -50,12 +50,29 @@ fn set_piece_value(bytes: &mut [u8], state: usize, value: i32) {
     bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
 
+/// v0に依存せず、最大の非王駒が獅子でもないMNPTの駒価値表。
+pub(super) fn alternative_piece_values() -> [i32; PIECE_STATE_COUNT] {
+    let mut values = [100; PIECE_STATE_COUNT];
+    let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+    values[piece_state(pawn)] = 101;
+    values[PieceKind::Lion.index()] = 450;
+    values[PieceKind::GoldGeneral.index()] = 610;
+    values[PieceKind::King.index()] = 711;
+    values[PieceKind::CrownPrince.index()] = 711;
+    values
+}
+
+/// 全特徴の終盤端点を、升と駒状態の差分も検出できる値にする。
+fn set_distinct_endgame_weights(bytes: &mut [u8]) {
+    for feature in 0..FEATURE_COUNT {
+        set_weight(bytes, 1, feature, (feature % 997) as i16 - 498);
+    }
+}
+
 /// 全特徴で端点が異なり、升と駒状態の差分も検出できる重みを作る。
 fn distinct_pst() -> Pst {
     let mut bytes = valid_bytes();
-    for feature in 0..FEATURE_COUNT {
-        set_weight(&mut bytes, 1, feature, (feature % 997) as i16 - 498);
-    }
+    set_distinct_endgame_weights(&mut bytes);
     refresh_checksum(&mut bytes);
     Pst::decode(&bytes).unwrap()
 }
@@ -582,13 +599,28 @@ fn checksum_covers_both_endpoints_and_piece_values() {
 /// 端点の変更では探索用駒価値を変えない。
 #[test]
 fn stored_piece_values_are_validated_independently_of_weights() {
-    let initial = Pst::decode(&valid_bytes()).unwrap();
-    let distinct = distinct_pst();
-    for state in 0..PIECE_STATE_COUNT {
+    let expected = alternative_piece_values();
+    let mut bytes = valid_bytes();
+    for (state, value) in expected.into_iter().enumerate() {
+        set_piece_value(&mut bytes, state, value);
+    }
+    refresh_checksum(&mut bytes);
+    let initial = Pst::decode(&bytes).unwrap();
+    set_distinct_endgame_weights(&mut bytes);
+    refresh_checksum(&mut bytes);
+    let distinct = Pst::decode(&bytes).unwrap();
+    assert_ne!(initial.weights(), distinct.weights());
+
+    for (state, value) in expected.into_iter().enumerate() {
         assert_eq!(
             initial.piece_value_of_state(state),
+            value,
+            "original weights: state={state}"
+        );
+        assert_eq!(
             distinct.piece_value_of_state(state),
-            "state={state}"
+            value,
+            "distinct weights: state={state}"
         );
     }
 }

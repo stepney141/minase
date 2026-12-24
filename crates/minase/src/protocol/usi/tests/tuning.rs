@@ -487,13 +487,33 @@ fn run_scenario(scenario: &str) {
             assert_eq!(output, "info string error: go requires isready\n");
         }
         _ if go_before_rules.is_some() => {}
-        _ => {
-            if scenario != "go" {
-                prepare_test_searcher(&mut protocol);
-                run(&mut protocol, "position startpos\n");
-            }
-            run(&mut protocol, &format!("{scenario}\nstop\n"));
+        "go" => {
+            assert_eq!(
+                run(&mut protocol, "go\nstop\n"),
+                "info string error: go requires an active game\n"
+            );
         }
+        "go depth nope" => {
+            assert_eq!(
+                run(&mut protocol, "position startpos\ngo depth nope\nstop\n"),
+                "info string error: go depth must be a positive integer\n"
+            );
+        }
+        "go depth 1" | "go ponder depth 1" => {
+            prepare_test_searcher(&mut protocol);
+            assert_eq!(run(&mut protocol, "position startpos\n"), "");
+            let output = run(&mut protocol, &format!("{scenario}\nstop\n"));
+            assert!(error_lines(&output).is_empty(), "{scenario}: {output}");
+            assert_eq!(
+                output
+                    .lines()
+                    .filter(|line| line.starts_with("bestmove "))
+                    .count(),
+                1,
+                "{scenario}: {output}"
+            );
+        }
+        _ => panic!("unknown scenario {scenario}"),
     }
     for prefix in ["", "usinewgame\n"] {
         assert_eq!(

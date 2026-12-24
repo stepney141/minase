@@ -347,6 +347,10 @@ fn resume_uses_only_the_target_prefix_without_inference_or_rewriting_files() {
         assert_eq!(report.summary.training_positions, positions);
         let files = ["chunk-00000.mnsd", "chunk-00001.mnsd", "chunk-00002.mnsd"];
         assert_eq!(report.summary.training_files, files[..chunks as usize]);
+        let saved: Summary =
+            serde_json::from_reader(File::open(directory.0.join("summary.json")).unwrap()).unwrap();
+        assert_eq!(saved.target_positions, target);
+        assert_eq!(saved, report.summary);
         assert_eq!(
             report
                 .summary
@@ -372,6 +376,10 @@ fn resume_uses_only_the_target_prefix_without_inference_or_rewriting_files() {
     assert_eq!(full.summary.chunks, 4);
     assert_eq!(full.summary.training_positions, 1061);
     assert_eq!(full.generated_games, 0);
+    let saved: Summary =
+        serde_json::from_reader(File::open(directory.0.join("summary.json")).unwrap()).unwrap();
+    assert_eq!(saved.target_positions, 2000);
+    assert_eq!(saved, full.summary);
 
     // A suffix with ample positions cannot stand in for a missing chunk 0 or 1.
     for (missing, target, chunks, training_positions) in [(0, 23, 2, 57), (1, 60, 3, 1043)] {
@@ -400,6 +408,10 @@ fn resume_uses_only_the_target_prefix_without_inference_or_rewriting_files() {
         assert_eq!(report.generated_positions, 20);
         assert_eq!(report.summary.chunks, chunks);
         assert_eq!(report.summary.training_positions, training_positions);
+        let saved: Summary =
+            serde_json::from_reader(File::open(hole.0.join("summary.json")).unwrap()).unwrap();
+        assert_eq!(saved.target_positions, target);
+        assert_eq!(saved, report.summary);
         let mut reader = minase::training::records::Reader::new(
             File::open(hole.0.join(games_filename(missing))).unwrap(),
         )
@@ -578,7 +590,86 @@ fn output_resumes_initialization_with_only_lock_and_temporary_config() {
 }
 
 #[test]
-fn output_lock_is_exclusive_and_all_changed_condition_names_are_reported() {
+fn resuming_with_changed_conditions_reports_all_differences_without_writing() {
+    let directory = TemporaryDirectory::new();
+    let config = one_game_chunk_config();
+    drop(open_directory(&directory.0, &config).unwrap());
+    write_completed_chunk(
+        &directory.0,
+        &config,
+        0,
+        two_ply_calibration_record(&config),
+    );
+    let one = NonZeroUsize::new(1).unwrap();
+    let resume = |candidate: &Config| {
+        generate(&directory.0, candidate, 2, &CHECKSUM, one, one, |_| {
+            panic!("a completed chunk must not require inference")
+        })
+    };
+    let original = resume(&config).unwrap().summary;
+    let saved_files = [
+        "config.json",
+        "summary.json",
+        "chunk-00000.json",
+        "chunk-00000.mnsd",
+    ]
+    .map(|name| {
+        let path = directory.0.join(name);
+        (fs::read(&path).unwrap(), path)
+    });
+    let assert_rejected = |changed: &Config, expected: &[&str]| {
+        let error = resume(changed).err();
+        assert!(
+            matches!(&error, Some(Error::ConfigMismatch(_))),
+            "{expected:?}: {error:?}"
+        );
+        let Error::ConfigMismatch(mut fields) = error.unwrap() else {
+            unreachable!();
+        };
+        fields.sort_unstable();
+        assert_eq!(fields, expected);
+        for (bytes, path) in &saved_files {
+            assert_eq!(&fs::read(path).unwrap(), bytes, "{}", path.display());
+        }
+        let resumed = resume(&config).unwrap();
+        assert_eq!(resumed.generated_games, 0);
+        assert_eq!(resumed.summary, original);
+    };
+
+    let changes: [(_, fn(&mut Config)); 11] = [
+        ("rules", |c| c.rules = minase_core::Rules::JCSA.to_string()),
+        ("generation_commit", |c| {
+            c.generation_commit = "f".repeat(40)
+        }),
+        ("network_sha256", |c| c.network_sha256 = "f".repeat(64)),
+        ("nn_backend", |c| c.nn_backend = "tensorrt".into()),
+        ("seed", |c| c.seed += 1),
+        ("start_position", |c| {
+            c.start_position = StartPosition::ShuffledSetup
+        }),
+        ("games", |c| c.games += 1),
+        ("chunk_games", |c| c.chunk_games += 1),
+        ("simulations", |c| c.simulations += 1),
+        // Adjacent f64 values would be identical if rounded to f32 first.
+        ("resign_threshold", |c| {
+            c.resign_threshold = f64::from_bits(c.resign_threshold.to_bits() + 1)
+        }),
+        ("max_ply", |c| c.max_ply += 1),
+    ];
+    let mut all_changed = config.clone();
+    for (field, change) in changes {
+        let mut one_changed = config.clone();
+        change(&mut one_changed);
+        assert_rejected(&one_changed, &[field]);
+        change(&mut all_changed);
+    }
+    let mut expected = changes.map(|(field, _)| field);
+    expected.sort_unstable();
+    assert_rejected(&all_changed, &expected);
+}
+
+#[test]
+fn opening_an_existing_output_requires_the_lock_and_matching_conditions() {
     let directory = TemporaryDirectory::new();
     let config = config();
     let lock = open_directory(&directory.0, &config).unwrap();
@@ -587,65 +678,18 @@ fn output_lock_is_exclusive_and_all_changed_condition_names_are_reported() {
         Err(Error::Locked { .. })
     ));
     drop(lock);
+
     let path = directory.0.join("config.json");
     let initial_bytes = fs::read(&path).unwrap();
-    for (changed, expected) in [
-        (
-            Config {
-                nn_backend: "tensorrt".into(),
-                ..config.clone()
-            },
-            "nn_backend",
-        ),
-        (
-            Config {
-                seed: config.seed + 1,
-                ..config.clone()
-            },
-            "seed",
-        ),
-    ] {
-        let Err(Error::ConfigMismatch(fields)) = open_directory(&directory.0, &changed) else {
-            panic!("changed {expected} must be rejected");
-        };
-        assert_eq!(fields, [expected]);
-        assert_eq!(fs::read(&path).unwrap(), initial_bytes);
-        drop(open_directory(&directory.0, &config).unwrap());
-    }
-    let mut changed = config.clone();
-    changed.rules.push_str(",E3");
-    changed.generation_commit = "f".repeat(40);
-    changed.network_sha256 = "f".repeat(64);
-    changed.nn_backend = "tensorrt".into();
-    changed.seed += 1;
-    changed.start_position = StartPosition::ShuffledSetup;
-    changed.games += 1;
-    changed.chunk_games += 1;
-    changed.simulations += 1;
-    changed.resign_threshold = 0.5;
-    changed.max_ply += 1;
-    let Err(Error::ConfigMismatch(fields)) = open_directory(&directory.0, &changed) else {
-        panic!("changed conditions must be rejected");
+    let changed = Config {
+        nn_backend: "tensorrt".into(),
+        ..config.clone()
     };
-    assert_eq!(
-        fields,
-        [
-            "rules",
-            "generation_commit",
-            "network_sha256",
-            "nn_backend",
-            "seed",
-            "start_position",
-            "games",
-            "chunk_games",
-            "simulations",
-            "resign_threshold",
-            "max_ply"
-        ]
-    );
-    let saved: Config =
-        serde_json::from_reader(File::open(directory.0.join("config.json")).unwrap()).unwrap();
-    assert_eq!(saved, config);
+    let Err(Error::ConfigMismatch(fields)) = open_directory(&directory.0, &changed) else {
+        panic!("changed backend must be rejected");
+    };
+    assert_eq!(fields, ["nn_backend"]);
+    assert_eq!(fs::read(&path).unwrap(), initial_bytes);
     drop(open_directory(&directory.0, &config).unwrap());
 }
 

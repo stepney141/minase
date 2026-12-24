@@ -379,8 +379,28 @@ mod tests {
             assert!((actual - shifted).abs() < 1e-6);
             assert!((0.0..=1.0).contains(&actual));
         }
-        // 指数関数による比を保ち、一様化しただけの処理を受理しない。
-        assert!((logits[2] / logits[1] - std::f32::consts::E).abs() < 1e-6);
+        // 入力の並びを保ち、隣接する確率の比はlogit差の指数になる。
+        for (index, input_gap) in [(0, 2.0_f32), (1, 1.0), (2, 2.0)] {
+            let (lower, higher) = (logits[index], logits[index + 1]);
+            assert!(
+                lower < higher,
+                "positions {index} and {}: {lower} >= {higher}",
+                index + 1
+            );
+            let actual = lower / higher;
+            let expected = (-input_gap).exp();
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "position {index}: ratio {actual}, expected {expected}"
+            );
+        }
+        // 逆比の絶対誤差では許容範囲が広がるので、中央は正比の精度も守る。
+        let central_ratio = logits[2] / logits[1];
+        let expected = std::f32::consts::E;
+        assert!(
+            (central_ratio - expected).abs() < 1e-6,
+            "central ratio {central_ratio}, expected {expected}"
+        );
         let mut singleton = [-1000.0];
         softmax(&mut singleton);
         assert!((singleton[0] - 1.0).abs() < 1e-6);

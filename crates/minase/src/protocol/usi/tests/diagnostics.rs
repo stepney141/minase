@@ -64,80 +64,47 @@ fn perft_zero_counts_the_root_and_emits_no_depth_lines() {
 /// 不正な入力はエラー1行だけを返し、後続の握手を処理する。
 #[test]
 fn invalid_diagnostic_arguments_leave_the_session_running() {
-    for command in [
-        "nn-fixture",
-        "nn-fixture out",
-        "nn-fixture foo x",
-        "nn-eval",
-        "nn-eval out",
-        "nn-eval foo x",
-        "random-play games 0",
-        "random-play max-ply 0",
-        "random-play seed x",
-        "random-play foo",
-        "random-play games 1 games 2",
-        "random-play seed 1 seed 2",
-        "random-play game 1 game 2",
-        "random-play max-ply 1 max-ply 2",
-        "random-play verify-all verify-all",
-        "random-play verbose verbose",
-        "random-play games",
-        "random-play seed",
-        "random-play game",
-        "random-play max-ply",
-        "random-play games -1",
-        "random-play seed 18446744073709551616",
-        "random-play games 18446744073709551616",
-        "random-play game 18446744073709551616",
-        "random-play max-ply 4294967296",
-        "perft x",
-        "perft -1",
-        "perft 4294967296",
-        "perft 深さ",
-        "perft 0 divide",
-        "perft 1 foo",
-        "perft 1 divide divide",
-        "perft 1 2",
-        "bench depth 0",
-        "bench depth",
-        "bench threads 0",
-        "bench repetitions 0",
-        "bench foo 1",
-        "bench depth 1 depth 2",
-        "bench threads 1 threads 2",
-        "bench repetitions 1 repetitions 2",
-        "bench depth -1",
-        "bench threads 257",
-        "bench depth 4294967296",
-        "bench threads 18446744073709551616",
-        "bench repetitions 18446744073709551616",
-        "bench 深さ 1",
-    ] {
-        let output = session(
-            &[RuleCode::R1],
-            &format!("position startpos\n{command}\nusi\n"),
-        );
-        assert!(
-            output
-                .lines()
-                .next()
-                .unwrap()
-                .starts_with("info string error: "),
-            "{command}: {output}"
-        );
-        assert_eq!(error_lines(&output).len(), 1, "{command}: {output}");
-        assert!(!output.contains("info string end"), "{command}: {output}");
-        assert_eq!(output.lines().last(), Some("usiok"));
-    }
-    let output = session(
-        &[RuleCode::R1],
-        &format!("bench depth {}\nusi\n", search::MAX_PLY + 1),
-    );
-    assert_eq!(error_lines(&output).len(), 1);
-    assert_eq!(output.lines().last(), Some("usiok"));
+    let mut protocol = rules_only_protocol();
+    assert_eq!(run(&mut protocol, "position startpos"), "");
+    let handshake = run(&mut protocol, "usi");
+    assert_eq!(handshake.lines().last(), Some("usiok"), "{handshake}");
+    let mut reject = |command: &str| {
+        let output = run(&mut protocol, &format!("{command}\nusi"));
+        let rejection = output
+            .strip_suffix(&handshake)
+            .unwrap_or_else(|| panic!("{command}: missing handshake: {output}"));
+        let (error, extra) = rejection
+            .split_once('\n')
+            .unwrap_or_else(|| panic!("{command}: missing error line: {output}"));
+        assert_eq!(extra, "", "{command}: {output}");
+        error.to_owned()
+    };
+    let too_deep = format!("bench depth {}", search::MAX_PLY + 1);
+    let depth_range = format!("depth must be from 1 to {}", search::MAX_PLY);
     for (command, expected) in [
-        ("perft", "perft depth requires a value"),
-        ("random-play game 0", "invalid game '0':"),
+        ("nn-fixture", "out requires a value"),
+        ("nn-fixture out", "out requires a value"),
+        ("nn-fixture foo x", "unknown diagnostic argument 'foo'"),
+        ("nn-eval", "out requires a value"),
+        ("nn-eval out", "out requires a value"),
+        ("nn-eval foo x", "unknown diagnostic argument 'foo'"),
+        ("random-play foo", "unknown diagnostic argument 'foo'"),
+        ("random-play games 1 games 2", "duplicate argument games"),
+        ("random-play seed 1 seed 2", "duplicate argument seed"),
+        ("random-play game 1 game 2", "duplicate argument game"),
+        (
+            "random-play max-ply 1 max-ply 2",
+            "duplicate argument max-ply",
+        ),
+        (
+            "random-play verify-all verify-all",
+            "duplicate argument verify-all",
+        ),
+        ("random-play verbose verbose", "duplicate argument verbose"),
+        ("random-play games", "games requires a value"),
+        ("random-play seed", "seed requires a value"),
+        ("random-play game", "game requires a value"),
+        ("random-play max-ply", "max-ply requires a value"),
         (
             "random-play game 2 games 5",
             "games and game cannot be specified together",
@@ -146,20 +113,81 @@ fn invalid_diagnostic_arguments_leave_the_session_running() {
             "random-play games 2 game 1",
             "games and game cannot be specified together",
         ),
+        ("perft", "perft depth requires a value"),
+        ("perft 0 divide", "divide requires depth to be at least 1"),
+        ("perft 1 foo", "unknown diagnostic argument 'foo'"),
+        ("perft 1 divide divide", "duplicate argument divide"),
+        ("perft 1 2", "unknown diagnostic argument '2'"),
+        ("bench depth", "depth requires a value"),
+        ("bench foo 1", "unknown diagnostic argument 'foo'"),
+        ("bench depth 1 depth 2", "duplicate argument depth"),
+        ("bench threads 1 threads 2", "duplicate argument threads"),
         (
-            "bench threads not-a-number",
-            "invalid threads 'not-a-number':",
+            "bench repetitions 1 repetitions 2",
+            "duplicate argument repetitions",
         ),
+        ("bench threads 257", "threads must be from 1 to 256"),
+        ("bench 深さ 1", "unknown diagnostic argument '深さ'"),
+        (&too_deep, &depth_range),
+    ] {
+        assert_eq!(
+            reject(command),
+            format!("info string error: {expected}"),
+            "{command}"
+        );
+    }
+    for (command, name, value) in [
+        ("random-play games 0", "games", "0"),
+        ("random-play max-ply 0", "max-ply", "0"),
+        ("random-play seed x", "seed", "x"),
+        ("random-play games -1", "games", "-1"),
+        (
+            "random-play seed 18446744073709551616",
+            "seed",
+            "18446744073709551616",
+        ),
+        (
+            "random-play games 18446744073709551616",
+            "games",
+            "18446744073709551616",
+        ),
+        (
+            "random-play game 18446744073709551616",
+            "game",
+            "18446744073709551616",
+        ),
+        ("random-play max-ply 4294967296", "max-ply", "4294967296"),
+        ("random-play game 0", "game", "0"),
+        ("perft x", "perft depth", "x"),
+        ("perft -1", "perft depth", "-1"),
+        ("perft 4294967296", "perft depth", "4294967296"),
+        ("perft 深さ", "perft depth", "深さ"),
+        ("bench depth 0", "depth", "0"),
+        ("bench threads 0", "threads", "0"),
+        ("bench repetitions 0", "repetitions", "0"),
+        ("bench depth -1", "depth", "-1"),
+        ("bench depth 4294967296", "depth", "4294967296"),
+        (
+            "bench threads 18446744073709551616",
+            "threads",
+            "18446744073709551616",
+        ),
+        (
+            "bench repetitions 18446744073709551616",
+            "repetitions",
+            "18446744073709551616",
+        ),
+        ("bench threads not-a-number", "threads", "not-a-number"),
         (
             "bench repetitions not-a-number",
-            "invalid repetitions 'not-a-number':",
+            "repetitions",
+            "not-a-number",
         ),
     ] {
-        let output = session(&[RuleCode::R1], &format!("position startpos\n{command}\n"));
-        assert_eq!(output.lines().count(), 1, "{command}: {output}");
+        let actual = reject(command);
         assert!(
-            output.starts_with(&format!("info string error: {expected}")),
-            "{command}: {output}"
+            actual.starts_with(&format!("info string error: invalid {name} '{value}': ")),
+            "{command}: {actual}"
         );
     }
 }
@@ -180,7 +208,7 @@ fn perft_requires_an_active_or_finished_game() {
 
 /// chu-shogi.md第30条P0/P2で、敵陣内の歩兵の成りの機会が変わる。
 #[test]
-fn perft_uses_active_move_rules_until_the_next_game() {
+fn article_30_perft_uses_active_move_rules_until_the_next_game() {
     let sfen = "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41";
     for (rules, next, initial_can_promote) in [
         ("L1,P0,R1,E2", "L1,P2,R1,E2", false),
@@ -220,7 +248,7 @@ fn perft_uses_active_move_rules_until_the_next_game() {
 }
 
 #[test]
-fn perft_counts_a_finished_game_without_adjudication() {
+fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
     let mut protocol = test_protocol();
     use minase_core::PieceKind::King;
     use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
@@ -261,32 +289,65 @@ fn perft_counts_a_finished_game_without_adjudication() {
 
 /// positionの4欄以上の形式で拡張状態を受け取り、拒否した状態では計数を始めない。
 #[test]
-fn parse_position_accepts_basic_and_extended_and_rejects_invalid_state() {
+fn article_30_p1_parse_position_accepts_deferred_state_only_with_an_admitting_rule() {
     let mut protocol = test_protocol();
     run(&mut protocol, "setoption name RuleSet value JCSA\n");
     let initial = format!("{INITIAL_BOARD} - 1");
-    for sfen in [
-        format!("{INITIAL_BOARD} -"),
-        format!("{INITIAL_BOARD} 6i 1"),
-        "k11/12/4P7/12/12/12/12/12/12/12/12/11K b - 1 8c".into(),
+    const DEFERRED: &str = "k11/12/4P7/12/12/12/12/12/12/12/12/11K b - 1 8c";
+    for (sfen, expected) in [
+        (
+            format!("{INITIAL_BOARD} -"),
+            "extended SFEN has 3 fields; expected 4 or 5",
+        ),
+        (
+            format!("{INITIAL_BOARD} 6i 1"),
+            "extended SFEN lion-capture square",
+        ),
+        (
+            DEFERRED.to_owned(),
+            "extended SFEN promotion-deferred squares require rule P1, P2, or P5",
+        ),
     ] {
         let output = run(&mut protocol, &format!("position sfen {sfen}\nperft 1\n"));
-        assert_eq!(error_lines(&output).len(), 2, "{output}");
-        assert!(!output.contains("perft(1)"));
-        assert!(!output.contains("info string end"));
+        let lines: Vec<_> = output.lines().collect();
+        assert_eq!(lines.len(), 2, "{sfen}: {output}");
+        assert!(
+            lines[0].starts_with(&format!("info string error: {expected}")),
+            "{sfen}: {output}"
+        );
+        assert_eq!(
+            lines[1],
+            "info string error: perft requires an active or finished game"
+        );
     }
     assert_eq!(
         run(&mut protocol, &format!("position sfen {initial}\n")),
         ""
     );
     assert_ended(&run(&mut protocol, "perft 1\n"));
+    assert_eq!(
+        run(
+            &mut protocol,
+            &format!(
+                "setoption name RuleSet value L0,P1,R1,E0\nusinewgame\nposition sfen {DEFERRED}\n"
+            )
+        ),
+        ""
+    );
+    assert_ended(&run(&mut protocol, "perft 1\n"));
+}
+
+fn bench_measured_runs() -> String {
+    let mut protocol = prepared_test_protocol();
+    let output = run(&mut protocol, "bench repetitions 2 depth 1\n");
+    assert_ended(&output);
+    assert!(protocol.engine().is_err());
+    output
 }
 
 #[test]
 fn bench_command_reports_only_requested_measured_runs() {
-    let mut protocol = prepared_test_protocol();
-    let output = run(&mut protocol, "bench repetitions 2 depth 1\n");
-    assert_ended(&output);
+    let output = bench_measured_runs();
     let reports: Vec<_> = output
         .lines()
         .filter(|line| {
@@ -310,38 +371,101 @@ fn bench_command_reports_only_requested_measured_runs() {
             .count(),
         3
     );
-    #[cfg(feature = "search-stats")]
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn bench_search_stats_report_each_measured_run_and_aggregate_in_order() {
+    let output = bench_measured_runs();
+    let mut sections = Vec::new();
+    let mut section = "";
+    for line in output.lines() {
+        if let Some(payload) = line.strip_prefix("info string ") {
+            if payload.starts_with("run=1 ") {
+                section = "run=1";
+            } else if payload.starts_with("run=2 ") {
+                section = "run=2";
+            } else if payload.starts_with("median: ") {
+                section = "median";
+            } else if payload.starts_with("stats:") {
+                sections.push((section, payload.ends_with(" scope=all_measured_runs")));
+            }
+        }
+    }
     assert_eq!(
-        output
-            .lines()
-            .filter(|line| line.starts_with("info string stats:"))
-            .count(),
-        3
+        sections,
+        [("run=1", false), ("run=2", false), ("median", true)],
+        "{output}"
     );
-    assert!(protocol.engine().is_err());
 }
 
 #[test]
 fn diagnostics_preserve_game_settings_and_search_state() {
+    use crate::search::history_test_support::{TT_SENTINEL, seed_tt, tt_sample};
+
     for diagnostic in ["perft 1", "random-play max-ply 2 seed 7"] {
-        let mut protocol = prepared_test_protocol();
-        run(
+        let mut protocol = test_protocol();
+        let setup = run(
             &mut protocol,
             concat!(
                 "setoption name USI_Hash value 1\nsetoption name Threads value 2\n",
                 "setoption name ResignValue value 10000\nsetoption name DrawValueBlack value 12\n",
-                "setoption name RuleSet value L1,P0,R2,E2\nposition startpos moves 6i6h\n",
-                "setoption name RuleSet value JCSA\nisready\ngo depth 1\n"
+                "setoption name RuleSet value L1,P0,R2,E2\nposition startpos moves 6i6h 6d6e\n",
+                "setoption name RuleSet value JCSA\n"
             ),
         );
+        assert_eq!(setup, "", "{diagnostic}");
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("setoption name EvalFile value {TEST_NETWORK}\nisready")
+            ),
+            ready_response()
+        );
+        let searcher = protocol.searcher.as_ref().unwrap();
+        seed_tt(searcher);
+        assert_eq!(tt_sample(searcher), Some(TT_SENTINEL));
         let before = run(&mut protocol, "state\nd\ntt\n");
         assert!(!before.contains("error:"), "{before}");
         assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 2);
         assert_ended(&run(&mut protocol, &format!("{diagnostic}\n")));
         assert_eq!(run(&mut protocol, "state\nd\ntt\n"), before);
-        assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 2);
-        assert_eq!(protocol.resign_value, 10000);
-        assert_eq!(protocol.draw_value_black, 12);
+        for (score, resigns) in [(-9_999, false), (-10_000, true)] {
+            let request = go_request(&mut protocol, "go depth 1");
+            assert_eq!(request.searcher.threads().get(), 2, "{diagnostic}");
+            assert_eq!(request.snapshot.draw_value(), 12, "{diagnostic}");
+            assert_eq!(
+                tt_sample(&request.searcher),
+                Some(TT_SENTINEL),
+                "{diagnostic}"
+            );
+            let mv = request.snapshot.root_moves()[0];
+            let legal_bestmove = format!(
+                "bestmove {}",
+                usi::text_generated(request.snapshot.position(), mv)
+            );
+            let expected = if resigns {
+                "bestmove resign"
+            } else {
+                &legal_bestmove
+            };
+            let mut output = Vec::new();
+            deliver_finished(
+                &mut protocol,
+                request,
+                &mut output,
+                mv,
+                fixed_pv(mv, 1, score),
+                score,
+                None,
+            );
+            let output = std::str::from_utf8(&output).unwrap();
+            assert_eq!(
+                output.lines().last(),
+                Some(expected),
+                "{diagnostic} at {score} cp: {output}"
+            );
+        }
         let next = run(&mut protocol, "usinewgame\nposition startpos\nstate\n");
         assert!(next.starts_with("state rules L0,P0,R1,E0 "), "{next}");
     }

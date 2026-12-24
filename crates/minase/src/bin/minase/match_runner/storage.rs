@@ -754,9 +754,26 @@ pub(super) mod tests {
 
     #[test]
     fn resume_validates_invocation_history_before_writing() {
-        let path = temporary_directory("invalid-history");
-        drop(RunStore::create(&path, manifest(), 2).unwrap());
-        let original: Vec<Invocation> = read_json(&path.join("invocations.json")).unwrap();
+        let path = write_resume_fixture("invalid-history", &manifest(), &[pair(1)]);
+        fs::File::create(path.join(".match_runner.lock")).unwrap();
+        let snapshot = || {
+            let files = |directory: &Path| {
+                fs::read_dir(directory)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+            };
+            let pairs = path.join(PAIRS_DIRECTORY);
+            files(&path)
+                .filter(|file| file != &pairs)
+                .chain(files(&pairs))
+                .map(|file| {
+                    let bytes = fs::read(&file).unwrap();
+                    (file, bytes)
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let mut original: Vec<Invocation> = read_json(&path.join("invocations.json")).unwrap();
+        original[0].target_pairs = 2;
         for (history, expected) in [
             (Vec::new(), ResumeError::EmptyInvocations),
             (
@@ -782,11 +799,13 @@ pub(super) mod tests {
                 serde_json::to_vec(&history).unwrap(),
             )
             .unwrap();
+            let before = snapshot();
             let error = RunStore::resume(&path, None).unwrap_err();
             assert_eq!(
                 error.get_ref().unwrap().downcast_ref::<ResumeError>(),
                 Some(&expected)
             );
+            assert_eq!(snapshot(), before, "{history:?}");
         }
     }
 

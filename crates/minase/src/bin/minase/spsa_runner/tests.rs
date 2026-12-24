@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -267,7 +267,11 @@ fn candidate_scores_drive_signed_updates_and_discard_whole_pairs() {
         )
         .unwrap();
         let records = saved.into_inner().unwrap();
-        assert_eq!(records[0].d, d);
+        assert_eq!(records.len(), 1, "{signs:?}");
+        assert_eq!(records[0].d, d, "{signs:?}");
+        assert_eq!(summary.theta.len(), 3, "{signs:?}");
+        assert_eq!(records[0].theta.len(), 3, "{signs:?}");
+        assert_eq!(records[0].flip.len(), 3, "{signs:?}");
         for (value, flip) in summary.theta.iter().zip(&records[0].flip) {
             let movement = (value - 250.0) * f64::from(*flip);
             assert!((movement - 0.03 * d as f64).abs() < 1e-12);
@@ -294,7 +298,9 @@ fn candidate_scores_drive_signed_updates_and_discard_whole_pairs() {
         },
     )
     .unwrap();
-    assert_eq!(records.into_inner().unwrap()[0].d, 14);
+    let records = records.into_inner().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].d, 14);
 }
 
 #[test]
@@ -423,6 +429,7 @@ fn resume_reissues_only_missing_iterations_at_all_three_crash_boundaries() {
         let store = Store::create(&directory.0, &m).unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         let receiver = Mutex::new(receiver);
+        let stopped = AtomicBool::new(false);
         let run = runner::run(
             &m.settings,
             &BTreeMap::new(),
@@ -430,9 +437,12 @@ fn resume_reissues_only_missing_iterations_at_all_three_crash_boundaries() {
                 if boundary == "reversed" && v.number == 1 {
                     receive(&receiver.lock().unwrap(), Duration::from_secs(5)).unwrap();
                     // 反復2を確定させた保存関数がエラーを返すまで、反復1は未完了。
-                    while !stop.load(Ordering::Acquire) {
-                        std::thread::yield_now();
-                    }
+                    wait_until(
+                        Duration::from_secs(5),
+                        "interrupted worker did not receive stop",
+                        || stop.load(Ordering::Acquire),
+                    );
+                    stopped.store(true, Ordering::Release);
                     return Ok(None);
                 }
                 Ok(Some(pair(v.number, [1, 1])))
@@ -453,10 +463,23 @@ fn resume_reissues_only_missing_iterations_at_all_three_crash_boundaries() {
                     assert_eq!(record.k, 2);
                     sender.send(()).unwrap();
                 }
-                Err(io::Error::other("simulated interruption"))
+                Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "simulated interruption",
+                ))
             },
         );
-        assert!(run.is_err());
+        let error = run.expect_err("the simulated interruption must be returned");
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::Interrupted,
+            "{boundary}: {error}"
+        );
+        assert_eq!(
+            stopped.load(Ordering::Acquire),
+            boundary == "reversed",
+            "{boundary}"
+        );
         drop(store);
         let (store, records) = Store::resume(&directory.0).unwrap();
         assert_eq!(
@@ -482,13 +505,17 @@ fn resume_reissues_only_missing_iterations_at_all_three_crash_boundaries() {
                 Ok(Some(pair(v.number, [1, 1])))
             },
             |r| store.save(r),
-        )
-        .unwrap();
+        );
+        let mut executed = executed.into_inner().unwrap();
+        executed.sort_unstable();
+        let expected = match boundary {
+            "reversed" => &[1, 3, 4][..],
+            "temporary" => &[1, 2, 3, 4],
+            _ => &[2, 3, 4],
+        };
+        assert_eq!(executed, expected, "{boundary}");
+        let summary = summary.unwrap();
         assert_eq!(summary.applied, 4);
-        let executed = executed.into_inner().unwrap();
-        for number in records.keys() {
-            assert!(!executed.contains(number));
-        }
         drop(store);
         let (_, records) = Store::resume(&directory.0).unwrap();
         assert_eq!(
@@ -767,12 +794,15 @@ with open(sys.argv[1], 'a', buffering=1) as log:
     let fixed_option = format!("setoption name EvalFile value {}", network.display());
     let check_sessions = |trace: &str, pairs: &[&PairValues]| {
         let mut sessions = BTreeMap::<&str, Vec<&str>>::new();
+        let mut search_order = Vec::new();
         for line in trace.lines() {
             let (pid, command) = line.split_once(' ').unwrap();
             sessions.entry(pid).or_default().push(command);
+            if command.starts_with("go ") {
+                search_order.push(pid);
+            }
         }
         let mut actual = Vec::new();
-        let mut searches = 0;
         for commands in sessions.values() {
             let options: Vec<_> = commands
                 .iter()
@@ -799,7 +829,6 @@ with open(sys.argv[1], 'a', buffering=1) as log:
                 if let Some(command) = go.next() {
                     assert_eq!(*command, "go nodes 1");
                     assert!(go.next().is_none());
-                    searches += 1;
                 }
             } else {
                 assert!(!commands.contains(&"usinewgame"));
@@ -814,7 +843,42 @@ with open(sys.argv[1], 'a', buffering=1) as log:
         actual.sort_unstable();
         expected.sort_unstable();
         assert_eq!(actual, expected);
-        assert_eq!(searches, 2 * pairs.len());
+        assert_eq!(search_order.len(), 2 * pairs.len());
+        let searches = search_order.into_iter().map(|pid| {
+            let commands = &sessions[pid];
+            let opening = commands
+                .iter()
+                .find_map(|line| line.strip_prefix("position startpos moves "))
+                .expect("the searching engine received the opening");
+            let tune = commands
+                .iter()
+                .find_map(|line| line.strip_prefix("setoption name Tune_X value "))
+                .expect("the searching engine received its coefficient");
+            (opening, tune.parse::<i32>().unwrap())
+        });
+        let actual: Vec<_> = searches.collect();
+        let expected: Vec<_> = actual
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(pairs)
+            .flat_map(|(games, values)| {
+                let opening = games[0].0;
+                let candidate = (opening, values.plus[0]);
+                let baseline = (opening, values.minus[0]);
+                // run_pairでは第1局の候補が先手、第2局の候補が後手。
+                // 開始手順の手数の偶奇で、どちらが最初にgoを受けるかが決まる。
+                if opening.split_whitespace().count().is_multiple_of(2) {
+                    [candidate, baseline]
+                } else {
+                    [baseline, candidate]
+                }
+            })
+            .collect();
+        assert_eq!(
+            actual, expected,
+            "ordered games must use θ+ for the candidate"
+        );
     };
     let first: IterationRecord = serde_json::from_slice(&first_before).unwrap();
     let second: IterationRecord = serde_json::from_slice(&expected_last).unwrap();
@@ -872,6 +936,7 @@ fn runner_accumulates_failure_counts() {
     let kind = FailureKind::Crash;
     let failure = EngineFailure::Crash;
     let s = settings(1, 8, 1);
+    let saved = Mutex::new(Vec::new());
     let summary = runner::run(
         &s,
         &BTreeMap::new(),
@@ -887,18 +952,37 @@ fn runner_accumulates_failure_counts() {
             Ok(Some(p))
         },
         |r| {
-            assert!(r.pairs.iter().all(|p| p.abnormal_games.len() == 2));
+            let pairs: Vec<_> = r
+                .pairs
+                .iter()
+                .map(|p| (p.values.number, p.abnormal_games.len()))
+                .collect();
+            saved.lock().unwrap().push((r.failures, pairs));
             Ok(())
         },
     )
     .unwrap();
+    let failures = FailureCounts {
+        crashes: 16,
+        ..FailureCounts::default()
+    };
+    let saved = saved.into_inner().unwrap();
+    assert_eq!(saved.len(), 1);
     assert_eq!(
-        summary.failures,
-        FailureCounts {
-            crashes: 16,
-            ..FailureCounts::default()
-        }
+        saved[0].1,
+        [
+            (1, 2),
+            (2, 2),
+            (3, 2),
+            (4, 2),
+            (5, 2),
+            (6, 2),
+            (7, 2),
+            (8, 2)
+        ]
     );
+    assert_eq!(saved[0].0, failures);
+    assert_eq!(summary.failures, failures);
 }
 
 #[test]
@@ -1089,10 +1173,19 @@ fn apply_changes_only_default_literals_and_preserves_all_session_files() {
 
 #[test]
 fn apply_rejects_empty_and_truncated_sessions_before_chain_validation() {
-    for completed in [0, 2] {
+    for (completed, corrupted) in [(0, false), (2, false), (2, true)] {
         let directory = apply_session(settings(3, 1, 1), completed, [0, 0]);
+        if corrupted {
+            let path = directory.0.join("iterations/00000000000000000002.json");
+            let mut record: IterationRecord =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            record.theta[0] = 251.0;
+            fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+        }
+        let error = apply_error(&directory, APPLY_TABLE);
         assert!(
-            matches!(apply_error(&directory, APPLY_TABLE), apply::ApplyError::Incomplete { completed: actual, total: 3 } if actual == completed)
+            matches!(error, apply::ApplyError::Incomplete { completed: actual, total: 3 } if actual == completed),
+            "completed {completed}, corrupted {corrupted}: {error:?}"
         );
     }
 }
@@ -1340,6 +1433,7 @@ fn resume_cli_accepts_only_the_run_directory() {
     assert!(Arguments::try_parse_from(["spsa_runner", "--resume", "run"]).is_ok());
     for (flag, value) in [
         ("--run-dir", "new"),
+        ("--option", "EvalFile=a"),
         ("--seed", "42"),
         ("--engine", "./engine"),
         ("--params", "params.txt"),
@@ -1353,12 +1447,13 @@ fn resume_cli_accepts_only_the_run_directory() {
     ] {
         let error = Arguments::try_parse_from(["spsa_runner", "--resume", "run", flag, value])
             .err()
-            .unwrap();
+            .unwrap_or_else(|| panic!("--resume must conflict with {flag}"));
         assert_eq!(
             error.kind(),
             clap::error::ErrorKind::ArgumentConflict,
             "{flag}"
         );
+        assert_eq!(error.exit_code(), 2, "{flag}");
     }
 }
 

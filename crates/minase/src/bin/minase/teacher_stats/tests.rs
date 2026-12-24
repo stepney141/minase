@@ -81,8 +81,10 @@ fn write_games(path: &Path, records: &[GameRecord]) {
 fn histogram_uses_nearest_rank_and_counts_duplicates() {
     let dir = TemporaryDirectory::new();
     let path = dir.0.join("lengths.mnsd");
-    let games: Vec<_> = [1001, 0, 10, 10, 1000]
-        .into_iter()
+    // nearest-rank: 101局の第51、91、96、100位を取る。
+    // 0〜97に10を重ね、末尾に1,000と1,001を加える。
+    let games: Vec<_> = (0..=97)
+        .chain([10, 1000, 1001])
         .enumerate()
         .map(|(i, ply)| record(i as u32 + 1, ply, 0, Outcome::MaxPlyDraw))
         .collect();
@@ -90,16 +92,21 @@ fn histogram_uses_nearest_rank_and_counts_duplicates() {
     let summary = summarize(&[path]).unwrap();
     let lengths = &summary["game_length_plies"];
     for (key, expected) in [
-        ("p50", 10),
-        ("p90", 1001),
-        ("p95", 1001),
-        ("p99", 1001),
+        ("p50", 49),
+        ("p90", 89),
+        ("p95", 94),
+        ("p99", 1000),
         ("max", 1001),
     ] {
         assert_eq!(lengths[key], expected, "{key}");
     }
-    assert!((lengths["mean"].as_f64().unwrap() - 404.2).abs() < 1e-9);
-    assert!((summary["games_over_1000_plies_fraction"].as_f64().unwrap() - 0.2).abs() < 1e-9);
+    let mean = lengths["mean"].as_f64().unwrap();
+    assert!((mean - 6764.0 / 101.0).abs() < 1e-9, "mean: {mean}");
+    let fraction = summary["games_over_1000_plies_fraction"].as_f64().unwrap();
+    assert!(
+        (fraction - 1.0 / 101.0).abs() < 1e-9,
+        "fraction: {fraction}"
+    );
 }
 
 #[test]
@@ -129,6 +136,10 @@ fn summary_counts_games_positions_lengths_and_end_reasons_across_files() {
             record(2, 0, 0, win),
             record(3, 0, 0, adjudicated(Color::White)),
             record(4, 0, 2, Outcome::MaxPlyDraw),
+            record(5, 0, 0, Outcome::MaxPlyDraw),
+            record(6, 0, 0, adjudicated(Color::Black)),
+            record(7, 0, 0, adjudicated(Color::White)),
+            record(8, 0, 0, Outcome::MaxPlyDraw),
         ],
     );
 
@@ -138,11 +149,11 @@ fn summary_counts_games_positions_lengths_and_end_reasons_across_files() {
     assert_eq!(single["positions"], 3);
     assert_eq!(single["game_length_plies"]["max"], 1);
 
-    // 手数は1、0、12、0、0、2。終局面も含めた局面数は2 + 1 + 3 + 1 + 1 + 3。
+    // 手数は1、0、12、0、0、2、0、0、0、0。終局面も含めた局面数は15。
     let combined = summarize(&[first, second]).unwrap();
     assert_eq!(combined["files"], 2);
-    assert_eq!(combined["games"], 6);
-    assert_eq!(combined["positions"], 11);
+    assert_eq!(combined["games"], 10);
+    assert_eq!(combined["positions"], 15);
     assert_eq!(combined["game_length_plies"]["max"], 12);
     assert_eq!(
         combined["end_reasons"],
@@ -156,12 +167,12 @@ fn summary_counts_games_positions_lengths_and_end_reasons_across_files() {
             "win_mate": 0,
             "win_resignation": 1,
             "win_mate_in_three": 0,
-            "win_evaluation_adjudication": 2,
+            "win_evaluation_adjudication": 4,
             "draw_repetition": 0,
             "draw_piece_exhaustion": 0,
             "draw_bare_king": 0,
             "draw_agreement": 2,
-            "draw_max_ply": 1,
+            "draw_max_ply": 3,
         })
     );
 }

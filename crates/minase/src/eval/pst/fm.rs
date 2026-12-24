@@ -395,10 +395,12 @@ mod tests {
     #[test]
     fn tuning_correction_uses_current_scale() {
         const CHILD: &str = "MINASE_FM_SCALE_TEST_CHILD";
+        const COMPLETE: &str = "minase FM scale checks completed";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
+                    "--nocapture",
                     "eval::pst::fm::tests::tuning_correction_uses_current_scale",
                 ])
                 .env(CHILD, "1")
@@ -406,26 +408,26 @@ mod tests {
                 .unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(
-                output.status.success() && stdout.contains("1 passed; 0 failed"),
+                output.status.success(),
                 "{stdout}\n{}",
                 String::from_utf8_lossy(&output.stderr)
             );
+            assert!(stdout.lines().any(|line| line == COMPLETE), "{stdout}");
             return;
         }
-        let fm = Fm::decode(&encoded(1, [1; FM_RANK], |i, f| match (i, f) {
-            (0, 0) => 7,
-            (1, 0) => 5,
-            _ => 0,
-        }))
-        .unwrap();
-        let mut accumulator = FmAccumulator::default();
-        fm.add(&mut accumulator, 0);
-        fm.add(&mut accumulator, 1);
+        let fm = correction_fixture(1, [1; FM_RANK]);
+        // 2行の値は7と5で、成分の和は12、自己項は49 + 25 = 74。
+        let mut accumulator = FmAccumulator {
+            self_sum: 74,
+            ..FmAccumulator::default()
+        };
+        accumulator.sums[0] = 12;
         // 2行の積35を4で割ってからではなく、倍率を掛けてから0方向へ切り捨てる。
         for (scale, expected) in [(1024, 8), (0, 0), (250, 2), (1024, 8)] {
             crate::search::params::set("FmScale", scale).unwrap();
             assert_eq!(fm.correction(&accumulator), expected, "scale={scale}");
         }
+        println!("\n{COMPLETE}");
     }
 
     /// v3の特徴番号優先配置を復号し、整数表からの再符号化で全バイトを保存する。

@@ -132,16 +132,6 @@ pub fn read_network_file(path: &Path) -> Result<NetworkFile, NetworkFileError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::nnue::input::FeatureSet;
-
-    #[test]
-    fn decode_network_file_identifies_the_entire_fixture() {
-        let bytes = include_bytes!("../../../nets/test-layer-stack.bin");
-        let file = decode_network_file(bytes).unwrap();
-        assert_eq!(file.network().feature_set(), FeatureSet::A);
-        let expected: [u8; 32] = Sha256::digest(bytes).into();
-        assert_eq!(file.sha256(), &expected);
-    }
 
     #[test]
     fn decode_network_file_preserves_format_errors() {

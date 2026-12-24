@@ -670,6 +670,10 @@ fn local_mate_alone_requires_the_isready_handshake() {
 #[test]
 fn local_go_after_mate_reallocates_the_table_without_another_isready() {
     let (mut session, host) = mate_session(MATE_IN_ONE);
+    assert_eq!(hash_capacity(&session), Some(1));
+    host.enqueue(&["setoption name USI_Hash value 2"]);
+    wait(&mut session, &host);
+    assert_eq!(hash_capacity(&session), Some(2));
     host.enqueue(&["go mate infinite nodes 100"]);
     wait(&mut session, &host);
     assert_mate_completion(&host, "checkmate 1b1a", "verification=passed reason=none");
@@ -679,7 +683,7 @@ fn local_go_after_mate_reallocates_the_table_without_another_isready() {
     host.enqueue(&["go depth 1"]);
     wait(&mut session, &host);
     assert_replies(&host, &["bestmove"]);
-    assert_eq!(hash_capacity(&session), Some(1));
+    assert_eq!(hash_capacity(&session), Some(2));
 }
 
 #[test]
@@ -894,6 +898,37 @@ fn local_mate_uses_the_limit_that_expires_first() {
 
 #[test]
 fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
+    use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
+    use minase_core::{Game, Rules, notation::sfen::parse_extended_sfen, rules::parse_rule_set};
+    use std::{
+        num::NonZeroU32,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E2").unwrap()).unwrap();
+    let sfen = DEEP_MATE_SEARCH.strip_prefix("position sfen ").unwrap();
+    let setup = parse_extended_sfen(sfen, rules.moves).unwrap();
+    let game = Game::from_position(rules, setup.restore_position().unwrap());
+    let stop = AtomicBool::new(false);
+    let mut depth = None;
+    MateSolver::new(1)
+        .unwrap()
+        .solve_with_callbacks(
+            &game,
+            MateGoal::Any,
+            4097,
+            NonZeroU32::new(8192).unwrap(),
+            &stop,
+            &ZeroClock,
+            None,
+            Some(&mut |ply| {
+                depth.get_or_insert(ply);
+                stop.store(true, Ordering::Relaxed);
+            }),
+        )
+        .unwrap();
+    let expected_ply = depth.expect("the solver should poll before reaching the visit limit");
+
     let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
     host.deliver_at(
         1,
@@ -925,10 +960,7 @@ fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
     let [ply] = host.plies.as_slice() else {
         panic!("expected one host yield, got {:?}", host.plies);
     };
-    assert!(
-        (8..=crate::search::mate::MAX_PLY).contains(ply),
-        "yield ply={ply}"
-    );
+    assert_eq!(*ply, expected_ply);
 }
 
 #[test]

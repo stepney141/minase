@@ -740,7 +740,14 @@ fn missing_side_in_calibration_is_a_typed_error() {
 
 #[test]
 fn decision_keeps_final_selection_value_and_policy_when_exploration_plays_another_move() {
-    let game = Game::new(Rules::JCSA);
+    let mut game = Game::new(Rules::JCSA);
+    for text in [
+        "1i1h", "1d1e", "2i2h", "2d2e", "3i3h", "3d3e", "5i5h", "5d5e", "6i6h", "6d6e",
+    ] {
+        let mv = minase_core::notation::usi::parse(game.position(), text).unwrap();
+        game.play(mv).unwrap();
+    }
+    assert_eq!(game.ply_count(), 10);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
     let first_two = &snapshot.root_moves()[..2];
     let destinations: Vec<_> = first_two
@@ -795,16 +802,18 @@ fn decision_keeps_final_selection_value_and_policy_when_exploration_plays_anothe
     let legal = records::sorted_legal_moves(&game).unwrap();
     expected_policy.sort_unstable_by_key(|&(mv, _)| legal.iter().position(|&m| m == mv).unwrap());
     let expected_policy = Policy::Candidates(expected_policy);
-    let mut differs = false;
+    let mut played = std::collections::HashSet::new();
     for seed in 1..32 {
         let decision = search
-            .decision(&game, &mut XorShift64::new(derive_seed(seed, 2)), 0.0)
+            .decision(&game, &mut XorShift64::new(derive_seed(seed, 2)), 0.5)
             .unwrap();
-        differs |= decision.mv == low_move;
+        played.insert(decision.mv);
+        assert_eq!(decision.raw_value, 0.75, "seed {seed}");
+        assert!(!decision.resign, "seed {seed}");
         assert_eq!(decision.value, Value::Mcts(49151));
         assert_eq!(decision.policy, expected_policy);
     }
-    assert!(differs);
+    assert_eq!(played, [high_move, low_move].into_iter().collect());
 }
 
 #[test]

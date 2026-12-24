@@ -207,6 +207,49 @@ mod tests {
     }
 
     #[test]
+    fn sparse_options_reject_overflow_and_a_zero_cheap_node_limit_at_parse_time() {
+        let base = [
+            "selfplay_gen",
+            "generate",
+            "--eval-file",
+            "unused-network.bin",
+            "--output-dir",
+            "unused",
+            "--games",
+            "1",
+            "--chunk-games",
+            "1",
+            "--seed",
+            "7",
+            "--random-moves",
+            "0",
+            "--nodes",
+            "32",
+        ];
+        for (record_one_in, cheap_nodes, flag) in [
+            ("18446744073709551616", "8", "--record-one-in"),
+            ("4", "4294967296", "--cheap-nodes"),
+            ("4", "0", "--cheap-nodes"),
+        ] {
+            let result = Arguments::try_parse_from(base.into_iter().chain([
+                "--record-one-in",
+                record_one_in,
+                "--cheap-nodes",
+                cheap_nodes,
+            ]));
+            let Err(error) = result else {
+                panic!("{flag} must reject {record_one_in}, {cheap_nodes}");
+            };
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{flag}"
+            );
+            assert!(error.to_string().contains(flag), "{error}");
+        }
+    }
+
+    #[test]
     fn generation_and_import_require_eval_file() {
         for args in [
             vec![

@@ -1268,8 +1268,9 @@ mod tests {
             ("usermove invalid".to_owned(), "usermove"),
         ] {
             assert_eq!(
-                run(&mut protocol, &format!("{input}\n")),
-                format!("Error (required option RuleSet is not set): {command}\n")
+                run(&mut protocol, &format!("{input}\nping 1\n")),
+                format!("Error (required option RuleSet is not set): {command}\npong 1\n"),
+                "{input}"
             );
         }
         assert_eq!(
@@ -1296,13 +1297,13 @@ mod tests {
             &format!(
                 concat!(
                     "option RuleSet=lishogi\nnew\nforce\nsetboard {0} w\n",
-                    "option RuleSet=JCSA\nusermove e11e12+\n",
-                    "new\nforce\nsetboard {0} w\nusermove e11e12+\n",
+                    "option RuleSet=JCSA\nusermove e11e12+\nping 1\n",
+                    "new\nforce\nsetboard {0} w\nusermove e11e12+\nping 2\n",
                 ),
                 board
             ),
         );
-        assert_eq!(output, "Illegal move: e11e12+\n");
+        assert_eq!(output, "pong 1\nIllegal move: e11e12+\npong 2\n");
     }
 
     #[test]
@@ -1487,36 +1488,35 @@ mod tests {
     fn cores_accepts_boundaries_and_rejects_invalid_values() {
         // [`CecpProtocol::handle_cores`]に従い、coresは1..=256だけを受理し、不正値は固定CECPエラーを
         // 返す。正当値は無応答である。
-        assert_eq!(parse_cores("1").map(NonZeroUsize::get), Some(1));
-        let mut protocol = test_protocol();
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        let mut setup_output = Vec::new();
-        protocol
-            .run(
-                &mut Cursor::new(format!("option RuleSet={rules}\n")),
-                &mut setup_output,
-            )
-            .unwrap();
-        assert!(setup_output.is_empty());
-        assert_unprepared(&protocol);
-        // 探索開始へ渡す値を受信後に観測し、設定の無視や丸めを検出する。
-        for threads in [2, 1, 2] {
-            assert_eq!(run(&mut protocol, &format!("cores {threads}\n")), "");
-            assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), threads);
-        }
-        let output = run(&mut protocol, "cores\ncores nope\ncores 0\ncores 257\n");
-
-        assert_eq!(output, "Error (invalid command): cores\n".repeat(4));
-        assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 2);
-        assert_unprepared(&protocol);
-    }
-
-    #[test]
-    fn native_cecp_cores_256_reaches_the_searcher() {
         let mut protocol = test_protocol();
         assert_eq!(run(&mut protocol, "cores 256\n"), "");
         assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 256);
         assert_unprepared(&protocol);
+
+        set_rules(&mut protocol, &[RuleCode::R1]);
+        assert_unprepared(&protocol);
+        // 探索開始へ渡す値を受信後に観測し、設定の無視や丸めを検出する。
+        for threads in [2, 1, 2] {
+            assert_eq!(
+                run(&mut protocol, &format!("cores {threads}\n")),
+                "",
+                "cores {threads}"
+            );
+            assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), threads);
+        }
+        for args in ["", "nope", "0", "257", "-1", "18446744073709551616"] {
+            assert_eq!(
+                run(&mut protocol, &format!("cores {args}\n")),
+                "Error (invalid command): cores\n",
+                "cores {args}"
+            );
+            assert_eq!(
+                protocol.searcher.as_ref().unwrap().threads().get(),
+                2,
+                "cores {args}"
+            );
+            assert_unprepared(&protocol);
+        }
     }
 
     #[test]
@@ -1597,27 +1597,24 @@ mod tests {
         // tellusererrorを出して終了し、他の拒否は無視する。
         for feature in ["setboard", "usermove", "ping"] {
             let mut protocol = test_protocol();
-            let output = run(
-                &mut protocol,
-                &format!("protover 2\nrejected {feature}\nping 9\n"),
+            run(&mut protocol, "protover 2\n");
+            assert_eq!(
+                run(&mut protocol, &format!("rejected {feature}\nping 9\n")),
+                format!("tellusererror minase requires the {feature} feature\n")
             );
             assert_unprepared(&protocol);
-            assert_eq!(
-                output.lines().last(),
-                Some(format!("tellusererror minase requires the {feature} feature").as_str())
-            );
-            // セッションが終了しており、後続のpingは処理されない。
-            assert!(!output.contains("pong 9"));
         }
 
         let mut protocol = test_protocol();
-        let output = run(
-            &mut protocol,
-            "protover 2\nrejected time\nrejected memory\nrejected debug\naccepted setboard\nping 1\n",
+        run(&mut protocol, "protover 2\n");
+        assert_eq!(
+            run(
+                &mut protocol,
+                "rejected time\nrejected memory\nrejected debug\naccepted setboard\nping 1\n",
+            ),
+            "pong 1\n"
         );
         assert_unprepared(&protocol);
-        assert!(!output.contains("tellusererror"));
-        assert!(output.ends_with("pong 1\n"));
     }
 
     #[test]
@@ -1639,7 +1636,11 @@ mod tests {
             ("variant dai", "Error (unsupported variant): dai\n"),
             ("variant", "Error (unsupported variant): \n"),
         ] {
-            assert_eq!(run(&mut protocol, command), output, "{command}");
+            assert_eq!(
+                run(&mut protocol, &format!("{command}\nping 3\n")),
+                format!("{output}pong 3\n"),
+                "{command}"
+            );
             assert_eq!(protocol.engine().unwrap().game().position(), &before);
         }
         assert_eq!(run(&mut protocol, "force\nusermove g4g5\n"), "");
@@ -1739,8 +1740,18 @@ mod tests {
     }
 
     #[test]
-    fn promotion_suffixes_are_interpreted_on_the_final_leg_only() {
-        // [`minase_core::notation::cecp::parse`]の契約: +は最終レグの末尾だけ、=は不成として受理。
+    fn article_9_18_26_promotion_suffixes_are_interpreted_on_the_final_leg_only() {
+        // [`minase_core::notation::cecp::parse`]の契約: 成否の接尾辞は最終レグの末尾に限る。
+        assert_eq!(
+            session(
+                &[RuleCode::R1, RuleCode::E2],
+                &format!(
+                    "setboard {LION_TWO_STAGE} w\nusermove e6d6=,d6c6\nusermove e6d6+,d6c6\nusermove e6d6,d6c6=\nusermove l12k12\n"
+                ),
+            ),
+            "Illegal move: e6d6=,d6c6\nIllegal move: e6d6+,d6c6\n"
+        );
+
         // 成りの成立は、成駒（歩兵→金将の動き、chu-shogi.md第9条）の横移動の受理で観測する。
         assert_eq!(
             session(
@@ -1774,7 +1785,7 @@ mod tests {
     }
 
     #[test]
-    fn at_at_plays_a_canonical_jitto_or_is_rejected() {
+    fn article_12_31_at_at_plays_a_canonical_jitto_or_is_rejected() {
         let mut protocol = test_protocol();
         assert_eq!(
             run(
@@ -1831,29 +1842,28 @@ mod tests {
         assert_single_legal_move(&output, &Game::new(Rules::JCSA));
     }
 
-    fn assert_single_legal_move(output: &str, game: &Game) {
+    fn assert_single_legal_move(output: &str, game: &Game) -> String {
         let lines = move_lines(output);
-        assert_eq!(output.lines().count(), lines.len());
-        assert_eq!(logical_move_count(output), 1);
+        assert_eq!(output.lines().count(), lines.len(), "{output}");
         let payload: String = lines
             .iter()
             .map(|line| line.strip_prefix("move ").unwrap())
             .collect();
-        if payload == "@@@@" {
-            // 正準じっと（移動元=移動先・中間升なし・不成）が存在することの確認。
-            assert!(
-                game.legal_moves()
-                    .iter()
-                    .any(|mv| mv.mid.is_none() && mv.to == mv.from && !mv.promote)
-            );
+        assert_eq!(logical_move_count(output), 1, "{output}");
+        let legal = game.legal_moves();
+        let is_legal = if payload == "@@@@" {
+            legal
+                .iter()
+                .any(|mv| mv.mid.is_none() && mv.to == mv.from && !mv.promote)
         } else {
-            let mv = cecp::parse(game.position(), &payload).unwrap();
-            assert!(game.legal_moves().contains(&mv), "{output}");
-        }
+            cecp::parse(game.position(), &payload).is_ok_and(|mv| legal.contains(&mv))
+        };
+        assert!(is_legal, "illegal engine move: {payload}");
+        payload
     }
 
     #[test]
-    fn illegal_moves_use_the_two_canonical_forms() {
+    fn article_27_31_illegal_moves_use_the_two_canonical_forms() {
         // [`CecpProtocol::handle_usermove`]の拒否形式: Movementは省略形、Repetitionは注記付き
         // である。chu-shogi.md第27条第4項により、R2の禁止手は不合法な着手として扱う。
         let output = session(
@@ -1877,27 +1887,29 @@ mod tests {
     fn usermove_triggers_exactly_one_automatic_reply() {
         // [`PlayMode`]とモジュールdocのコマンド表: usermove後、¬force∧継続中∧手番=担当なら探索する。
         // [`CecpProtocol::handle_new`]の契約: newは初期局面でInGameへ入り、エンジンは着手を自発しない。
-        let output = search_session(&[RuleCode::R1], "sd 1\nnew\nusermove g4g5\n");
+        let output = search_session(&[RuleCode::R1], "sd 1\nnew\nping 1\nusermove g4g5\n");
+        let (after_new, reply) = output.split_once('\n').unwrap_or((&output, ""));
+        assert_eq!(after_new, "pong 1");
 
-        // new直後に自発着手はなく、usermoveへの応手だけが出る。
-        assert!(!output.is_empty());
-        assert!(output.lines().all(|line| line.starts_with("move ")));
-        // 自分が指した直後（手番が相手側）には探索しないため、応手はちょうど1手。
-        assert_eq!(logical_move_count(&output), 1);
+        let mut game = Game::new(Rules::JCSA);
+        game.play(cecp::parse(game.position(), "g4g5").unwrap())
+            .unwrap();
+        assert_single_legal_move(reply, &game);
     }
 
     #[test]
     fn force_applies_both_sides_without_replies() {
         // [`PlayMode`]とモジュールdocのコマンド表: forceは着手を出さずusermoveを両陣営分適用する。
         let mut protocol = test_protocol();
+        configure_search(&mut protocol);
+        set_rules(&mut protocol, &[RuleCode::R1]);
         assert_eq!(
             run(
                 &mut protocol,
-                &format!("option RuleSet=JCSA\nsd 1\nsetboard {INITIAL_BOARD} w\nforce\n"),
+                "sd 1\nnew\nforce\nusermove g4g5\nusermove g9g8\n"
             ),
             ""
         );
-        assert_eq!(run(&mut protocol, "usermove g4g5\nusermove g9g8\n"), "");
         let mut expected = Game::new(Rules::JCSA);
         for text in ["g4g5", "g9g8"] {
             expected
@@ -1913,18 +1925,34 @@ mod tests {
     #[test]
     fn go_adopts_the_current_side_and_rejects_out_of_game_states() {
         // [`PlayMode`]とモジュールdocのコマンド表: goは継続中に限りforceを解除し現在手番を担当して探索する。
-        let output = search_session(
-            &[RuleCode::R1],
+        let mut protocol = test_protocol();
+        configure_search(&mut protocol);
+        set_rules(&mut protocol, &[RuleCode::R1]);
+        let output = run(
+            &mut protocol,
             &format!("sd 1\nsetboard {INITIAL_BOARD} w\nforce\nusermove g4g5\ngo\n"),
         );
         let mut game = Game::new(Rules::JCSA);
         game.play(cecp::parse(game.position(), "g4g5").unwrap())
             .unwrap();
-        assert_single_legal_move(&output, &game);
+        // 後手の初期配置ではじっとがないので、応手を座標表記として再生する。
+        let engine_move = assert_single_legal_move(&output, &game);
+        game.play(cecp::parse(game.position(), &engine_move).unwrap())
+            .unwrap();
+
+        let player_move = game
+            .legal_moves()
+            .into_iter()
+            .find(|mv| mv.mid.is_none() && mv.from != mv.to)
+            .expect("先手に通常の合法手がある");
+        let player_move_text = cecp::legs(player_move).concat();
+        game.play(player_move).unwrap();
+        let reply = run(&mut protocol, &format!("usermove {player_move_text}\n"));
+        assert_single_legal_move(&reply, &game);
 
         let output = session(&[RuleCode::R1], "sd 1\ngo\n");
         assert_eq!(output, "Error (command not legal now): go\n");
-        // Finished後のgo拒否はan_engine_finishing_move_emits_move_then_result_onceが検証する。
+        // Finished後のgo拒否はarticle_21_an_engine_finishing_move_emits_move_then_result_onceが検証する。
     }
 
     #[test]
@@ -1948,7 +1976,7 @@ mod tests {
     }
 
     #[test]
-    fn an_engine_finishing_move_emits_move_then_result_once() {
+    fn article_21_an_engine_finishing_move_emits_move_then_result_once() {
         // [`CecpProtocol::apply_engine_move`]の契約: ApplyMove→move行→newly_finished時のみRESULT1回。
         // RESULT後のgoは拒否される。
         let output = search_session(
@@ -1999,19 +2027,21 @@ mod tests {
     fn stop_class_commands_discard_the_running_search() {
         // [`CecpProtocol::handle_searching_line`]の契約: 探索中のforce・result・new・quitは停止・破棄で、遅延した
         // move行が漏れない。
-        assert!(
-            !queued_session(
+        assert_eq!(
+            queued_session(
                 &[RuleCode::R1],
-                &format!("sd 256\nsetboard {INITIAL_BOARD} w\ngo\nresult 1-0 {{external}}\n")
-            )
-            .contains("move ")
+                &format!(
+                    "sd 256\nsetboard {INITIAL_BOARD} w\ngo\nresult 1-0 {{external}}\nusermove g4g5\nping 1\n"
+                )
+            ),
+            "Error (command not legal now): usermove g4g5\npong 1\n"
         );
-        assert!(
-            !queued_session(
+        assert_eq!(
+            queued_session(
                 &[RuleCode::R1],
-                &format!("sd 256\nsetboard {INITIAL_BOARD} w\ngo\nquit\n")
-            )
-            .contains("move ")
+                &format!("sd 256\nsetboard {INITIAL_BOARD} w\ngo\nquit\nping 2\n")
+            ),
+            ""
         );
         assert_eq!(
             queued_session(
@@ -2023,27 +2053,14 @@ mod tests {
             ""
         );
 
-        // 探索中のnewは破棄のうえ次局を開始する。
-        let mut protocol = test_protocol();
-        configure_search(&mut protocol);
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        let mut setup_output = Vec::new();
-        protocol
-            .run(
-                &mut Cursor::new(format!("option RuleSet={rules}\n")),
-                &mut setup_output,
-            )
-            .unwrap();
-        assert!(setup_output.is_empty());
-        assert!(
-            !run_queued(
-                &mut protocol,
-                &format!("sd 256\nsetboard {INITIAL_BOARD} w\ngo\nnew\n")
-            )
-            .contains("move ")
+        // g4g5は開始局面では合法だが、探索を始めた2王局面にはg4の駒がない。
+        assert_eq!(
+            queued_session(
+                &[RuleCode::R1, RuleCode::E2],
+                &format!("sd 256\nsetboard {KINGS} w\ngo\nnew\nforce\nusermove g4g5\nping 3\n")
+            ),
+            "pong 3\n"
         );
-        // 次局がInGameで始まっている（初期局面の先手の着手が受理される）。
-        assert_eq!(run(&mut protocol, "force\nusermove g4g5\n"), "");
     }
 
     #[test]
@@ -2051,15 +2068,7 @@ mod tests {
         // [`CecpProtocol::handle_searching_line`]の停止とpingの順序、および探索中のcoresを次の探索に適用する契約を検査する。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        let mut setup_output = Vec::new();
-        protocol
-            .run(
-                &mut Cursor::new(format!("option RuleSet={rules}\n")),
-                &mut setup_output,
-            )
-            .unwrap();
-        assert!(setup_output.is_empty());
+        set_rules(&mut protocol, &[RuleCode::R1]);
         assert_eq!(run(&mut protocol, "?\nping 42\n"), "pong 42\n");
         assert_eq!(run(&mut protocol, "cores 1\n"), "");
         let output = run_queued(
@@ -2068,20 +2077,12 @@ mod tests {
                 "sd 256\nsetboard {INITIAL_BOARD} w\ngo\ncores 2\nping 7\n?\nsd 1\nsetboard {INITIAL_BOARD} w\ngo\n"
             ),
         );
-        assert!(!output.contains("Error"));
-        assert_eq!(logical_move_count(&output), 2);
-        let lines: Vec<_> = output.lines().collect();
-        let first_move = lines
-            .iter()
-            .position(|line| line.starts_with("move ") && !line.ends_with(','))
-            .unwrap();
-        let pong = lines.iter().position(|line| *line == "pong 7").unwrap();
-        let last_move = lines
-            .iter()
-            .rposition(|line| line.starts_with("move "))
-            .unwrap();
-        assert!(first_move < pong);
-        assert!(pong < last_move);
+        let sections = output.split_once("pong 7\n");
+        assert!(sections.is_some(), "ping 7への応答がない: {output}");
+        let (before_pong, after_pong) = sections.unwrap();
+        let initial = Game::new(Rules::JCSA);
+        assert_single_legal_move(before_pong, &initial);
+        assert_single_legal_move(after_pong, &initial);
         assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 2);
     }
 
@@ -2092,24 +2093,33 @@ mod tests {
         let mut protocol = test_protocol();
         let read_limits =
             |protocol: &CecpProtocol| protocol.time_control.search_limits(0).unwrap().unwrap();
-        for (commands, remaining, increment, fixed) in [
-            ("level 40 5 0\notim 123\nst 5\nsd 3\n", 300_000, 0, 5_000),
-            ("level 0 0:30 1\notim 123\n", 30_000, 1_000, 5_000),
+        for (commands, remaining, increment, fixed, depth) in [
+            ("level 40 5 0\notim 123\nst 5\nsd 3\n", 300_000, 0, 5_000, 3),
+            ("level 0 0:30 1\notim 123\n", 30_000, 1_000, 5_000, 3),
             (
                 "level 40 5:30 2.5\notim 123\nst 3.25\n",
                 330_000,
                 2_500,
                 3_250,
+                3,
             ),
-            ("st 3.2509\n", 330_000, 2_500, 3_250),
+            (
+                "level 40 5:30 3.2109\notim 123\nst 4.3219\nsd 1\n",
+                330_000,
+                3_210,
+                4_321,
+                1,
+            ),
+            ("sd 256\n", 330_000, 3_210, 4_321, 256),
         ] {
-            assert_eq!(run(&mut protocol, commands), "");
+            assert_eq!(run(&mut protocol, commands), "", "{commands:?}");
             let limits = read_limits(&protocol);
-            assert_eq!(limits.depth(), Some(3));
-            assert_eq!(limits.movetime_ms(), Some(fixed));
+            assert_eq!(limits.depth(), Some(depth), "{commands:?}");
+            assert_eq!(limits.movetime_ms(), Some(fixed), "{commands:?}");
             assert_eq!(
                 limits.clock(),
-                Some(ClockLimits::new(remaining, increment, 0, Some(1230), 0).unwrap())
+                Some(ClockLimits::new(remaining, increment, 0, Some(1230), 0).unwrap()),
+                "{commands:?}"
             );
         }
         let before = read_limits(&protocol);
@@ -2117,41 +2127,79 @@ mod tests {
             ("level", "40 5:60 0"),
             ("level", "40 5:30"),
             ("level", "40 18446744073709551615 1"),
+            ("level", "40 5 0.5x"),
             ("sd", "0"),
             ("sd", "257"),
             ("sd", ""),
             ("st", "18446744073709551615"),
             ("st", ""),
+            ("st", "1.5x"),
+            ("time", ""),
+            ("time", "-1"),
+            ("time", "18446744073709551615"),
             ("otim", "18446744073709551615"),
         ] {
             assert_eq!(
                 run(&mut protocol, &format!("{command} {args}\n")),
-                format!("Error (invalid command): {command}\n")
+                format!("Error (invalid command): {command}\n"),
+                "{command} {args}"
             );
             assert_eq!(read_limits(&protocol), before, "{command} {args}");
         }
     }
 
+    fn memory_capacity_mib(protocol: &CecpProtocol) -> usize {
+        protocol
+            .searcher
+            .as_ref()
+            .unwrap()
+            .transposition_table()
+            .unwrap()
+            .capacity_mib()
+    }
+
+    #[test]
+    fn memory_rejects_invalid_values_without_changing_capacity() {
+        let mut protocol = test_protocol();
+        assert_eq!(run(&mut protocol, "memory 2\n"), "");
+        assert_eq!(memory_capacity_mib(&protocol), 2);
+
+        let largest = usize::MAX.to_string();
+        for args in ["", "0", "65537", &largest, "99999999999999999999", "nope"] {
+            assert_eq!(
+                run(&mut protocol, &format!("memory {args}\nping 1\n")),
+                "Error (invalid command): memory\npong 1\n",
+                "memory {args}"
+            );
+            assert_eq!(memory_capacity_mib(&protocol), 2, "memory {args}");
+            let searcher = protocol.searcher.as_ref().unwrap();
+            assert!(searcher.network().is_none(), "memory {args}");
+            assert!(!searcher.has_histories_for_test(), "memory {args}");
+        }
+
+        assert_eq!(run(&mut protocol, "memory 1\nping 2\n"), "pong 2\n");
+        assert_eq!(memory_capacity_mib(&protocol), 1);
+    }
+
     #[test]
     fn oversized_memory_is_rejected_and_the_session_continues() {
-        // 監査「置換表サイズのオーバーフロー」: 極大の外部設定値は
-        // CECPエラーとなり、後続の有効な設定と探索を妨げない。
-        let output = search_session(
-            &[RuleCode::R1],
-            &format!(
-                "memory {}\nmemory 2\nsd 1\nsetboard {INITIAL_BOARD} w\ngo\n",
-                usize::MAX
-            ),
-        );
-
+        // 極大の外部設定値を拒否した後も、同じセッションで容量を変更して探索できる。
+        let mut protocol = test_protocol();
+        configure_search(&mut protocol);
+        set_rules(&mut protocol, &[RuleCode::R1]);
         assert_eq!(
-            output
-                .lines()
-                .filter(|line| line.starts_with("Error "))
-                .count(),
-            1
+            run(&mut protocol, &format!("memory {}\nping 1\n", usize::MAX)),
+            "Error (invalid command): memory\npong 1\n"
         );
-        assert_eq!(move_lines(&output).len(), 1);
+        assert_eq!(memory_capacity_mib(&protocol), 1);
+
+        assert_eq!(run(&mut protocol, "memory 2\n"), "");
+        assert_eq!(memory_capacity_mib(&protocol), 2);
+        let output = run(
+            &mut protocol,
+            &format!("sd 1\nsetboard {INITIAL_BOARD} w\ngo\n"),
+        );
+        assert_single_legal_move(&output, &Game::new(Rules::JCSA));
     }
 
     #[test]
@@ -2170,6 +2218,8 @@ mod tests {
                     "setboard {} x\n",       // 不正な手番文字
                     "usermove i9i8\n",       // 失敗後も置換されていない（後手番のまま）
                     "setboard {}\n",         // 手番欄の欠如
+                    "usermove e5e6\n",       // 欠落での拒否後も先手玉はe5にいる
+                    "ping 4\n",
                 ),
                 INITIAL_BOARD, KINGS, KINGS, KINGS
             ),
@@ -2181,12 +2231,13 @@ mod tests {
                 "tellusererror Illegal position\n",
                 "tellusererror Illegal position\n",
                 "tellusererror Illegal position\n",
+                "pong 4\n",
             )
         );
     }
 
     #[test]
-    fn ruleset_option_latches_until_new_and_rejects_invalid_values() {
+    fn article_31_33_ruleset_option_latches_until_new_and_rejects_invalid_values() {
         // [`CecpProtocol::handle_option`]の契約: option NAME=VALUEで検証し、正当ならpendingのみ更新、不正なら
         // Error (invalid option value): <受信行>。commitはnew。
         let mut protocol = test_protocol();

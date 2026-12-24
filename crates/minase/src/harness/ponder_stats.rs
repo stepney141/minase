@@ -75,9 +75,10 @@ pub fn count_ponder_game(
 mod tests {
     use super::*;
     use crate::harness::records::{StoredColor, TerminationRecord, TurnRecord};
-    use minase_core::Rules;
+    use minase_core::test_util::{position, sq};
+    use minase_core::{Color, PieceKind, Rules};
 
-    fn turn(side: StoredColor, usi: &str, ponder: Option<&str>) -> TurnRecord {
+    fn turn(side: StoredColor, usi: Option<&str>, ponder: Option<&str>) -> TurnRecord {
         TurnRecord {
             side,
             think_time_ns: 0,
@@ -85,15 +86,19 @@ mod tests {
             stop_reason: None,
             completed_time_ms: None,
             ponder: ponder.map(str::to_owned),
-            response: TurnResponse::Move {
+            response: usi.map_or(TurnResponse::Resigned, |usi| TurnResponse::Move {
                 usi: usi.to_owned(),
-            },
+            }),
         }
     }
 
-    fn record(turns: Vec<TurnRecord>) -> GameRecord {
+    fn record(
+        candidate_color: StoredColor,
+        turns: Vec<TurnRecord>,
+        termination: TerminationRecord,
+    ) -> GameRecord {
         GameRecord {
-            candidate_color: StoredColor::Black,
+            candidate_color,
             candidate_seed: 1,
             baseline_seed: 2,
             wall_time_ns: 0,
@@ -102,52 +107,154 @@ mod tests {
             candidate_peak_rss_bytes: None,
             baseline_peak_rss_bytes: None,
             turns,
-            termination: TerminationRecord::Resigned {
-                loser: StoredColor::White,
-            },
+            termination,
+        }
+    }
+
+    // docs/plans/archived/ponder.mdに従い、直後の応答で対局が続く場合にだけ的中とする。
+    #[test]
+    fn recorded_predictions_count_as_starts_and_hits_only_when_ponder_enabled() {
+        use StoredColor::{Black, White};
+
+        let turns = [
+            turn(Black, Some("7i7h"), Some("7d7e")),
+            turn(White, Some("7d7e"), Some("8i8h")),
+            turn(Black, Some("6i6h"), Some("8d8e")),
+            turn(White, Some("8d8e"), None),
+            // 後手の最初の予想手はここで現れるが、直前の予想ではない。
+            turn(Black, Some("8i8h"), None),
+            turn(White, Some("6d6e"), Some("5i5h")),
+            turn(Black, Some("5i5h"), None),
+            turn(White, None, None),
+        ];
+        let cutoff = record(White, turns[..4].to_vec(), TerminationRecord::Cutoff);
+        let resigned = record(
+            White,
+            Vec::from(turns),
+            TerminationRecord::Resigned { loser: White },
+        );
+        let reversed = GameRecord {
+            candidate_color: Black,
+            ..resigned.clone()
+        };
+        let white = PonderCounts {
+            predictions: 2,
+            illegal_predictions: 0,
+            starts: 2,
+            hits: 1,
+            moves: 3,
+        };
+        let black = PonderCounts {
+            predictions: 2,
+            illegal_predictions: 0,
+            starts: 2,
+            hits: 2,
+            moves: 4,
+        };
+        for (case, record, ponder, max_ply, expected) in [
+            (
+                "候補後手で投了",
+                &resigned,
+                true,
+                100,
+                [PonderCounts { ..white }, PonderCounts { ..black }],
+            ),
+            (
+                "候補先手で投了",
+                &reversed,
+                true,
+                100,
+                [PonderCounts { ..black }, PonderCounts { ..white }],
+            ),
+            (
+                "先読みなし",
+                &resigned,
+                false,
+                100,
+                [
+                    PonderCounts {
+                        starts: 0,
+                        hits: 0,
+                        ..white
+                    },
+                    PonderCounts {
+                        starts: 0,
+                        hits: 0,
+                        ..black
+                    },
+                ],
+            ),
+            (
+                "4手目の的中候補で打ち切り",
+                &cutoff,
+                true,
+                4,
+                [
+                    PonderCounts {
+                        predictions: 1,
+                        starts: 1,
+                        hits: 0,
+                        moves: 2,
+                        ..white
+                    },
+                    PonderCounts {
+                        hits: 1,
+                        moves: 2,
+                        ..black
+                    },
+                ],
+            ),
+        ] {
+            let mut counts = [PonderCounts::default(), PonderCounts::default()];
+            count_ponder_game(record, Game::new(Rules::JCSA), ponder, max_ply, &mut counts)
+                .unwrap();
+            assert_eq!(counts, expected, "{case}");
         }
     }
 
     #[test]
-    fn recorded_predictions_count_as_starts_and_hits_only_when_ponder_enabled() {
-        let record = record(vec![
-            turn(StoredColor::Black, "7i7h", Some("7d7e")),
-            turn(StoredColor::White, "7d7e", Some("8i8h")),
-            turn(StoredColor::Black, "8i8h", Some("8d8e")),
-        ]);
-        for ponder in [false, true] {
+    fn absent_illegal_and_terminal_predictions_do_not_count_as_starts() {
+        use StoredColor::{Black, White};
+
+        let board = position(
+            Color::White,
+            &[
+                (sq(0, 8), Color::White, PieceKind::Pawn),
+                (sq(5, 8), Color::White, PieceKind::King),
+                (sq(5, 5), Color::Black, PieceKind::Rook),
+                (sq(0, 0), Color::Black, PieceKind::King),
+            ],
+        );
+        for (prediction, predictions, illegal_predictions) in [
+            (None, 0, 0),
+            (Some("not-a-move"), 1, 1),
+            (Some("7g7d"), 1, 0),
+        ] {
+            let record = record(
+                White,
+                vec![
+                    turn(White, Some("12d12e"), prediction),
+                    turn(Black, None, None),
+                ],
+                TerminationRecord::Resigned { loser: Black },
+            );
             let mut counts = [PonderCounts::default(), PonderCounts::default()];
-            count_ponder_game(&record, Game::new(Rules::JCSA), ponder, 100, &mut counts).unwrap();
+            let game = Game::from_position(Rules::JCSA, board.clone());
+            count_ponder_game(&record, game, true, 100, &mut counts).unwrap();
             assert_eq!(
                 counts,
                 [
                     PonderCounts {
-                        predictions: 2,
-                        illegal_predictions: 0,
-                        starts: if ponder { 2 } else { 0 },
-                        hits: u64::from(ponder),
-                        moves: 2,
-                    },
-                    PonderCounts {
-                        predictions: 1,
-                        illegal_predictions: 0,
-                        starts: u64::from(ponder),
-                        hits: u64::from(ponder),
+                        predictions,
+                        illegal_predictions,
+                        starts: 0,
+                        hits: 0,
                         moves: 1,
                     },
-                ]
+                    PonderCounts::default(),
+                ],
+                "{prediction:?}"
             );
-        }
-    }
-
-    #[test]
-    fn absent_and_illegal_predictions_do_not_count_as_starts() {
-        for (prediction, expected_illegal) in [(None, 0), (Some("not-a-move"), 1)] {
-            let record = record(vec![turn(StoredColor::Black, "7i7h", prediction)]);
-            let mut counts = [PonderCounts::default(), PonderCounts::default()];
-            count_ponder_game(&record, Game::new(Rules::JCSA), true, 100, &mut counts).unwrap();
-            assert_eq!(counts[0].starts, 0);
-            assert_eq!(counts[0].illegal_predictions, expected_illegal);
         }
     }
 }

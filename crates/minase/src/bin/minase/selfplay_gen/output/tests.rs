@@ -764,7 +764,6 @@ fn missing_committed_mnsd_fails_before_table_construction() {
 #[test]
 fn chunk_summary_number_must_match_its_file_name() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
     let conditions = conditions(2, 2, 1, 1);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
@@ -780,32 +779,23 @@ fn chunk_summary_number_must_match_its_file_name() {
     )
     .unwrap();
 
-    let error = output_error(generate_to_directory(
-        &output,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::ChunkSummaryNumberMismatch {
-            file_chunk: 0,
-            saved_chunk: 1,
-        }
-    ));
+    let error = open_output(&output, &conditions).err();
+    assert!(
+        matches!(
+            error,
+            Some(OutputError::ChunkSummaryNumberMismatch {
+                file_chunk: 0,
+                saved_chunk: 1,
+            })
+        ),
+        "{error:?}"
+    );
 }
 
 /// 集計JSONの先頭対局番号が担当範囲と異なれば拒否する。
 #[test]
 fn chunk_summary_first_game_must_match_its_range() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
     let conditions = conditions(4, 2, 1, 1);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
@@ -821,26 +811,18 @@ fn chunk_summary_first_game_must_match_its_range() {
     )
     .unwrap();
 
-    let error = output_error(generate_to_directory(
-        &output,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::ChunkSummaryFirstGameMismatch {
-            chunk: 1,
-            saved: 2,
-            expected: 3,
-        }
-    ));
+    let error = open_output(&output, &conditions).err();
+    assert!(
+        matches!(
+            error,
+            Some(OutputError::ChunkSummaryFirstGameMismatch {
+                chunk: 1,
+                saved: 2,
+                expected: 3,
+            })
+        ),
+        "{error:?}"
+    );
 }
 
 /// ヘッダ、担当範囲、および塊の局数を組み直し前に検査する。
@@ -925,26 +907,15 @@ fn reassembly_rejects_header_range_and_count_errors() {
 #[test]
 fn nonempty_and_locked_directories_are_rejected() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
     let conditions = conditions(1, 1, 1, 1);
     let nonempty = temporary.0.join("nonempty");
     fs::create_dir(&nonempty).unwrap();
     fs::write(nonempty.join("unrelated"), b"keep").unwrap();
-    let error = output_error(generate_to_directory(
-        &nonempty,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::NonemptyDirectory(path) if path == &nonempty
-    ));
+    let error = open_output(&nonempty, &conditions).err();
+    assert!(
+        matches!(&error, Some(OutputError::NonemptyDirectory(path)) if path == &nonempty),
+        "{error:?}"
+    );
     assert_eq!(fs::read(nonempty.join("unrelated")).unwrap(), b"keep");
     assert!(!nonempty.join("config.json").exists());
     assert!(!nonempty.join("teacher.mnsd").exists());
@@ -959,21 +930,11 @@ fn nonempty_and_locked_directories_are_rejected() {
         .open(locked.join(LOCK_NAME))
         .unwrap();
     lock.try_lock_exclusive().unwrap();
-    let error = output_error(generate_to_directory(
-        &locked,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::Locked { path, .. } if path == &locked
-    ));
+    let error = open_output(&locked, &conditions).err();
+    assert!(
+        matches!(&error, Some(OutputError::Locked { path, .. }) if path == &locked),
+        "{error:?}"
+    );
     FileExt::unlock(&lock).unwrap();
 }
 
@@ -981,47 +942,20 @@ fn nonempty_and_locked_directories_are_rejected() {
 #[test]
 fn corrupt_external_files_return_typed_errors() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
     let conditions = conditions(1, 1, 1, 1);
 
     let config_path = temporary.0.join("bad-config");
     fs::create_dir(&config_path).unwrap();
     fs::write(config_path.join("config.json"), b"{").unwrap();
-    let error = output_error(generate_to_directory(
-        &config_path,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::Json(_)
-    ));
+    let error = open_output(&config_path, &conditions).err();
+    assert!(matches!(error, Some(OutputError::Json(_))), "{error:?}");
 
     let summary_path = temporary.0.join("bad-summary");
     write_config(&summary_path, &conditions);
     fs::write(summary_path.join(chunk_summary_name(0)), b"{").unwrap();
     fs::write(summary_path.join(chunk_mnsd_name(0)), b"").unwrap();
-    let error = output_error(generate_to_directory(
-        &summary_path,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::Json(_)
-    ));
+    let error = open_output(&summary_path, &conditions).err();
+    assert!(matches!(error, Some(OutputError::Json(_))), "{error:?}");
 
     let mnsd_path = temporary.0.join("bad-mnsd");
     write_config(&mnsd_path, &conditions);
@@ -1039,13 +973,10 @@ fn corrupt_external_files_return_typed_errors() {
     )
     .unwrap();
     fs::write(mnsd_path.join(chunk_mnsd_name(0)), b"broken").unwrap();
-    let error = output_error(generate_to_directory(
-        &mnsd_path,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
+    let Err(error) = reassemble_fixture(&mnsd_path, &conditions).map_err(data_error) else {
+        panic!("壊れたMNSDのヘッダを拒否する");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(matches!(
         error
             .get_ref()
