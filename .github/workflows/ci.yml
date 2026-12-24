@@ -176,6 +176,8 @@ jobs:
           python3 scripts/loop/test_loop_phase3.py
           python3 scripts/loop/test_loop_phase5.py
           python3 scripts/loop/test_loop_phase6.py
+          python3 scripts/colab/test_colab_ops.py
+          python3 scripts/loop/test_loop_phase7b.py
           python3 scripts/ci/test_check_doc_links.py
           python3 scripts/ci/test_check_research_archive.py
           python3 scripts/ci/check_research_archive.py

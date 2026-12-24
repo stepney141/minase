@@ -138,7 +138,8 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 |---|---|
 | `scripts/lishogi/fetch_lishogi_games.py` | `python3 scripts/lishogi/test_fetch_lishogi_games.py` |
 | `scripts/vast/`（vast.aiの計算機を操作するスクリプト群） | `python3 scripts/vast/common/test_common.py`、`python3 scripts/vast/nnue/test_teacher_generation.py`、`python3 scripts/vast/nnue/test_generation_chain.py`、`python3 scripts/vast/spsa/test_spsa.py`、および`python3 scripts/vast/zero/test_vast_zero.py`。vast.aiで借りる計算機のPythonは3.11なので、手元のPythonに加えてPython 3.11でも実行する。 |
-| `scripts/loop/`（minaseを無人で改善するループの実行器） | `python3 scripts/loop/test_loop_phase1.py`、`python3 scripts/loop/test_loop_phase2.py`、`python3 scripts/loop/test_loop_phase3.py`、`python3 scripts/loop/test_loop_phase5.py`、および`python3 scripts/loop/test_loop_phase6.py`。手元のPythonに加えてPython 3.11でも実行する。 |
+| `scripts/colab/`（Google Colabの計算機を操作する共通モジュール） | `python3 scripts/colab/test_colab_ops.py`。CIのPythonジョブが3.11で実行するため、手元のPythonに加えてPython 3.11でも実行する。 |
+| `scripts/loop/`（minaseを無人で改善するループの実行器） | `python3 scripts/loop/test_loop_phase1.py`、`python3 scripts/loop/test_loop_phase2.py`、`python3 scripts/loop/test_loop_phase3.py`、`python3 scripts/loop/test_loop_phase5.py`、`python3 scripts/loop/test_loop_phase6.py`、および`python3 scripts/loop/test_loop_phase7b.py`。CIのPythonジョブが3.11で実行するため、手元のPythonに加えてPython 3.11でも実行する。 |
 | `scripts/bench/bench_compare.py` | `python3 scripts/bench/test_bench_compare.py` |
 | `scripts/lishogi/select_validation_games.py` | `python3 scripts/lishogi/test_select_validation_games.py` |
 | `scripts/release/release_checks.py` | `python3 scripts/release/test_release_checks.py` |
@@ -149,10 +150,10 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 | `tools/train/zero`、または下記の影響ファイル | [開発用のコンテナ](dev-container.md)内で`(cd tools/train/zero && uv run --frozen python -m tests.strict_run)`を実行する。GPU環境では`tests.cuda_encoding`も名指しで実行する。 |
 
 AlphaZero型の学習の道具`tools/train/zero`（以下、zero）のテストのうちCPUで実行できるものは、CIの`zero`ジョブが`master`および`release/*`へのpushとプルリクエストで実行する。
-手元の計算機で2〜3分かかり学習環境の全体を要するため標準のRust検査には入れていないが、次のいずれかを変えたときはマージの前に開発用コンテナ内で手元実行する。
+手元の計算機で2〜3分かかり学習環境の全体を要するため標準のRust検査には入れていないが、次のいずれかを変えたときはマージの前に開発用のコンテナ内で実行する。
 
 - `tools/train/zero`のファイル
-- zeroのテストが読む`scripts/vast/common/common.py`
+- zeroのテストが読む`scripts/vast/common/common.py`および`scripts/colab/colab_ops.py`
 - `docs/measurements/alphazero-multi-gpu/`の`compare-validation.py`、`compile-gradients.py`、および`launch-vast.py`
 - `crates/minase/tests/fixtures/nn-positions.jsonl`
 - 教師データを読むzeroの拡張モジュール`mnsd_reader`が依存する`crates/minase`と`crates/minase-core`

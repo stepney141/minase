@@ -25,6 +25,25 @@ alphabeta_commit = "45d5db5498e1739b2307b3719891a1eec24f7fbd"
 alphabeta_nodes = 500
 eval_max_ply = 4096
 
+colab_max_sessions_per_branch = 3
+colab_session_limit_hours = 8.0
+colab_session_stop_margin_minutes = 10.0
+
+[colab_profiles.G4]
+cycle_minutes = 61.0
+max_cu_per_hour = 8.9
+setup_minutes = 20.0
+
+[colab_profiles.L4]
+cycle_minutes = 40.0
+max_cu_per_hour = 1.54
+setup_minutes = 20.0
+
+[colab_profiles.A100]
+cycle_minutes = 45.0
+max_cu_per_hour = 5.3
+setup_minutes = 20.0
+
 [control_settings]
 lr = 0.04
 lr_schedule = "constant"

@@ -237,7 +237,8 @@ def _training_evaluation(evaluation):
 
 
 def render_retrospective_markdown(*, name, config, head, state, events, kind_defs,
-                                  checks, via_finish, vast_spent, vast_checked=True):
+                                  checks, via_finish, vast_spent, vast_checked=True, vast_reserved=0.0,
+                                  colab_spent=0.0, colab_reserved=0.0, colab_checked=False):
     def table(title, headers, rows):
         def row(cells):
             return "| " + " | ".join(
@@ -262,10 +263,11 @@ def render_retrospective_markdown(*, name, config, head, state, events, kind_def
         f"作業機は上限 {config['workstation_budget_hours']} 時間のうち {sum(state.kind_seconds.values()) / 3600:.2f} 時間を使った。",
         f"セッションは {len(sessions)} 件で、そのうち {len(failures)} 件が失敗した。",
         f"セッションには上限 {config['session_budget_usd']} 米ドルのうち {state.session_cost_usd:.2f} 米ドルを使った。",
-        (f"借用機には上限 {config['vast_budget_usd']} 米ドルのうち {vast_spent:.2f} 米ドルを使った。"
-         if vast_checked else "借用機の予算は 0 米ドルであり、借用機は使用しなかった。"),
+        f"Colabでは {colab_spent:.2f} CU を使い、未精算の予約は {colab_reserved:.2f} CU だった。",
+        f"vast.aiでは {vast_spent:.2f} 米ドルを使い、未精算の予約は {vast_reserved:.2f} 米ドルだった。",
         "", "## 終了時の確認", "",
         "新規の投入を止めた。",
+        *(["Colabの割当解除と予約の精算を確認した。"] if colab_checked else ["Colabの割当は照会しなかった。"]),
         *(["借用機の削除と予約の精算を確認した。"] if vast_checked else []),
         "ループのブランチのコミット列が台帳の採用記録と一致した。",
         *checks, "",
@@ -274,8 +276,10 @@ def render_retrospective_markdown(*, name, config, head, state, events, kind_def
                    ((f"{p.kind} {p.proposal_id}", p.perspective, p.claim, p.baseline_commit,
                      p.proposal_commit, p.status, p.verdict, p.reason, p.workstation_seconds) for p in proposals))
     if branches:
-        lines += table("学習分岐", ("番号", "観点", "主張", "設定", "判定", "理由", "予備測定", "順位測定"),
-                       ((b.branch_id, b.perspective, b.claim, b.settings, b.verdict, b.reason,
+        lines += table("学習分岐", ("番号", "観点", "主張", "設定", "貸し手", "GPU", "判定", "理由", "予備測定", "順位測定"),
+                       ((b.branch_id, b.perspective, b.claim, b.settings,
+                         (b.result or {}).get("backend") or b.rental.get("backend"),
+                         (b.result or {}).get("gpu") or b.rental.get("gpu"), b.verdict, b.reason,
                          _training_evaluation(b.screening), _training_evaluation(b.ranking)) for b in branches))
         controls = [state.training_branches.get(key) for key in ("control-1", "control-2")]
         if all(controls):

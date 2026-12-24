@@ -19,13 +19,17 @@ import time
 from uuid import uuid4
 
 if __package__:
-    from .training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_vast_budget
+    from .training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_budget
     from . import guards, kinds, ledger, match_exec, retrospective, session, zero_eval
+    from . import colab_rental
+    from ..colab import colab_ops
     from ..vast.zero import rental, zero_vast
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from scripts.loop.training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_vast_budget
+    from scripts.loop.training import TrainingBranchCoordinator, VastBranchRunResult, validate_minimum_training_budget
     from scripts.loop import guards, kinds, ledger, match_exec, retrospective, session, zero_eval
+    from scripts.loop import colab_rental
+    from scripts.colab import colab_ops
     from scripts.vast.zero import rental, zero_vast
 
 
@@ -230,8 +234,16 @@ class LoopRunner:
         cost = ledger._amount(config.setdefault("session_max_cost_usd", 2.0))
         if type(seconds) is not int or seconds <= 0 or cost <= 0:
             raise ValueError("session time and cost limits must be positive")
-        if config["vast_budget_usd"] > 0 and not config["notify_cmd"]:
-            raise ValueError("--notify-cmd is required with a positive vast budget")
+        colab_budget = ledger._amount(config["colab_budget_cu"])
+        gpu = config["colab_gpu"]
+        if (colab_budget > 0 and gpu not in ("L4", "A100", "G4")) or (colab_budget == 0 and gpu is not None):
+            raise ValueError("--colab-gpu is required exactly when --colab-budget-cu is positive")
+        if (colab_budget or config["vast_budget_usd"]) and not config["notify_cmd"]:
+            raise ValueError("--notify-cmd is required with a positive training budget")
+        if colab_budget or config["vast_budget_usd"]:
+            inference = zero_eval.extract_inference_env(repo_root / "tools/train/zero/env.sh")
+            zero_eval.validate_inference_env(inference)
+            config["inference_env"] = inference
         for command in ("git", "cargo", "cargo-nextest", "compute", "omp", "systemd-run", "systemctl", "lscpu", "ps", "taskset", config["hachu_bin"], config["clock_python"]):
             if not shutil.which(command):
                 raise ValueError(f"required executable not found: {command}")
@@ -249,26 +261,39 @@ class LoopRunner:
         with acquire_loop_lock(data_loop_dir):
             cls._check_cargo(repo_root)
             commit = _git(repo_root, "rev-parse", "--verify", "master^{commit}")
-            if config["vast_budget_usd"] > 0:
+            if colab_budget or config["vast_budget_usd"]:
                 training = next((kind for kind in definitions if kind.strategy == kinds.Strategy.TRAINING_BRANCH), None)
                 if training is not None:
                     if root is None:
-                        raise ValueError("--alphazero-root is required for a positive training vast budget")
+                        raise ValueError("--alphazero-root is required for a positive training budget")
                     settings = training.settings
                     zero_vast.verify_parent_reference(root / settings["base_cycles_dir"], expected_last_cycle=settings["branch_from"])
                     zero_vast.ensure_source_archive(repo_root=repo_root, alphazero_root=root, commit=commit)
-                    estimate = zero_vast.estimate_transfer_bytes(
-                        alphazero_root=root, base_cycles_dir=settings["base_cycles_dir"],
-                        branch_from=settings["branch_from"], num_cycles=settings["cycles_per_branch"],
-                        replay_buffer_games=settings["control_settings"]["replay_buffer_games"], commit=commit,
-                    )
-                    available = ledger.SharedLedger(data_loop_dir / "shared-ledger.jsonl").available_vast_budget(
-                        run_name=name, run_budget_usd=config["vast_budget_usd"],
-                        external_rl3_spent_usd=config["external_rl3_spent_usd"],
-                    )
-                    validate_minimum_training_vast_budget(
-                        vast_budget_usd=config["vast_budget_usd"], available_vast_usd=available,
-                        offers=rental.list_offers(disk_gb=settings["disk_gb"]), estimated_branch_hours=settings["estimated_branch_hours"],
+                    cu_balance, branch_cu = None, None
+                    if colab_budget:
+                        colab_ops.check_cli_version()
+                        snapshot = colab_ops.query_state()
+                        if snapshot.assignments:
+                            raise ValueError("Colab account has existing assignments")
+                        cu_balance = snapshot.consumption.balance_cu
+                        branch_cu = colab_rental.branch_estimate(settings, gpu)
+                        config["colab_account_email"] = snapshot.account_email
+                    estimate, available, offers = None, 0.0, []
+                    if config["vast_budget_usd"] > 0:
+                        estimate = zero_vast.estimate_transfer_bytes(
+                            alphazero_root=root, base_cycles_dir=settings["base_cycles_dir"],
+                            branch_from=settings["branch_from"], num_cycles=settings["cycles_per_branch"],
+                            replay_buffer_games=settings["control_settings"]["replay_buffer_games"], commit=commit,
+                        )
+                        available = ledger.SharedLedger(data_loop_dir / "shared-ledger.jsonl").available_vast_budget(
+                            run_name=name, run_budget_usd=config["vast_budget_usd"],
+                            external_rl3_spent_usd=config["external_rl3_spent_usd"],
+                        )
+                        offers = rental.list_offers(disk_gb=settings["disk_gb"])
+                    validate_minimum_training_budget(
+                        colab_budget_cu=colab_budget, colab_balance_cu=cu_balance, colab_branch_cu=branch_cu,
+                        vast_budget_usd=config["vast_budget_usd"], available_vast_usd=available, offers=offers,
+                        estimated_branch_hours=settings["estimated_branch_hours"],
                         disk_gb=settings["disk_gb"], transfer_estimate=estimate,
                     )
             directory = data_loop_dir / name
@@ -431,9 +456,51 @@ class LoopRunner:
             self._event("branch_advanced", proposal_id=pid, stacked=stacked,
                         constituent_commits=proposal.constituent_commits)
 
+    def _notify(self, reason):
+        if not self.config["notify_cmd"]:
+            return
+        try:
+            subprocess.run(
+                [*shlex.split(self.config["notify_cmd"]), reason],
+                cwd=self.repo_root, stdin=subprocess.DEVNULL, check=True, timeout=60,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Loop notification failed: {error}", file=sys.stderr)
+
+    def _has_vast_history(self):
+        return (bool(self.run_ledger.derive_state().pending_vast_intents)
+                or any(owner == self.name for owner, _, _ in self.shared_ledger._reservations().values()))
+
+    def _has_colab_history(self):
+        state = self.run_ledger.derive_state()
+        return bool(state.pending_colab_intents or self.run_ledger._colab_budget_entries()[0])
+
+    def _should_check_vast(self):
+        return self._has_vast_history() or (bool(self.config.get("alphazero_root")) and self.config["vast_budget_usd"] > 0)
+
+    def _recover_colab(self):
+        if not self._has_colab_history():
+            return True
+
+        def notify(reason):
+            self._status("needs_investigation", reason=reason)
+            self._notify(reason)
+
+        return colab_rental.recover_colab_sessions(
+            run_name=self.name, run_ledger=self.run_ledger, notify=notify,
+            expected_account_email=self.config.get("colab_account_email"),
+        )
+
     def reconcile_startup(self):
-        if self.config.get("alphazero_root") and self.config["vast_budget_usd"] > 0:
+        colab_ok = self._recover_colab()
+        if self._should_check_vast():
             self._recover_training_rentals()
+        state = self.run_ledger.derive_state()
+        if state.pending_vast_intents and state.run_status != "needs_investigation":
+            self._status("needs_investigation", reason="unresolved vast creation intent")
+            return
+        if not colab_ok or state.run_status == "needs_investigation":
+            return
         self._reconcile_sessions(self.run_ledger.derive_state())
         state = self.run_ledger.derive_state()
         if state.run_status == "needs_investigation":
@@ -1079,10 +1146,7 @@ class LoopRunner:
 
     def _notify_vast(self, reason):
         self._event("vast_rental_disabled", reason=reason)
-        try:
-            subprocess.run([*shlex.split(self.config["notify_cmd"]), reason], check=True, timeout=60)
-        except (OSError, subprocess.SubprocessError) as error:
-            print(f"Vast notification failed: {error}", file=sys.stderr)
+        self._notify(reason)
 
     def _recover_training_rentals(self):
         state = self.run_ledger.derive_state()
@@ -1251,7 +1315,7 @@ class LoopRunner:
 
         def may_rent():
             state = self.run_ledger.derive_state()
-            return (running() and state.run_status != "needs_investigation" and not state.vast_disabled_reason
+            return (running() and state.run_status != "needs_investigation"
                     and state.kind_seconds.get(definition.name, 0)
                     < self.config["kind_limits"].get(definition.name, float("inf")) * 3600
                     and self._deadline_remaining() >= (config["estimated_branch_hours"] + 10
@@ -1264,7 +1328,7 @@ class LoopRunner:
                 budget = min(self.config["session_max_cost_usd"],
                              self.config["session_budget_usd"] - state.session_cost_usd)
                 seconds = int(min(self.config["session_max_time_seconds"], self._deadline_remaining()))
-                if (not running() or state.run_status == "needs_investigation" or state.vast_disabled_reason
+                if (not running() or state.run_status == "needs_investigation"
                         or definition.name in state.exhausted_kinds or definition.name in state.disabled_kinds
                         or budget <= 0 or seconds < 1 or state.kind_seconds.get(definition.name, 0) >= limit
                         or self._must_stop(self._remaining_seconds(state))):
@@ -1329,6 +1393,26 @@ class LoopRunner:
                 raise
             return VastBranchRunResult(**result)
 
+        def colab_balance():
+            snapshot = colab_ops.query_state()
+            if (snapshot.account_email != self.config["colab_account_email"]
+                    or snapshot.assignments or snapshot.consumption.assignments_count != 0):
+                reason = "Colab account changed or has an existing assignment"
+                self._status("needs_investigation", reason=reason)
+                raise colab_ops.ColabError(reason)
+            return snapshot.consumption.balance_cu
+
+        def rent_colab(branch):
+            return colab_rental.run_colab_branch(
+                repo=self.repo_root, root=root, directory=self.directory / "training" / branch.branch_id,
+                run_name=self.name, commit=commit, kind=config, branch=branch, gpu=self.config["colab_gpu"],
+                run_ledger=self.run_ledger, run_colab_budget_cu=self.config["colab_budget_cu"], harness=harness,
+                record=lambda info: self._event("training_branch_updated", branch_id=branch.branch_id, rental=info),
+                notify=self._notify, run_deadline=_deadline(self.config["deadline"]).timestamp(),
+                may_continue=lambda: (self._verify_training_inputs() is None and running()),
+                expected_account_email=self.config["colab_account_email"],
+            )
+
         def evaluate(branch, seed, pairs):
             path = self.directory / "training" / branch.branch_id / "evaluation"
             provenance = dict(expected_seed=seed, expected_mcts_commit=config["mcts_commit"],
@@ -1352,12 +1436,15 @@ class LoopRunner:
                     if summary["invocation_active"] is False and completed_so_far == pairs:
                         command = None
             else:
+                cache_dir = path.parent / "trt-cache"
+                cache_dir.mkdir(parents=True, exist_ok=True)
                 command = zero_eval.build_alphabeta_match_command(
                     harness=harness, run_dir=path, net_path=Path(branch.final_network_path),
                     seed=seed, pairs=pairs, concurrency=config["mcts_eval_concurrency"],
                     mcts_commit=config["mcts_commit"], alphabeta_commit=config["alphabeta_commit"],
                     mcts_simulations=config["mcts_simulations"], nn_batch_size=config["mcts_nn_batch_size"],
                     alphabeta_nodes=config["alphabeta_nodes"], max_ply=config["eval_max_ply"],
+                    nn_cache_dir=cache_dir,
                 )
             if command is not None:
                 while self._external_measurement():
@@ -1375,7 +1462,10 @@ class LoopRunner:
                 self._status("running")
                 started = time.monotonic()
                 try:
-                    _run(self.repo_root, *command)
+                    inference = self.config["inference_env"]
+                    zero_eval.validate_inference_env(inference)
+                    env = zero_eval.build_inference_subprocess_env(os.environ, inference)
+                    _run(self.repo_root, *command, env=env)
                 finally:
                     self._event("kind_time_recorded", kind=definition.name, workstation_seconds=time.monotonic() - started)
             result = zero_eval.inspect_fixed_eval(
@@ -1394,7 +1484,11 @@ class LoopRunner:
             run_ledger=self.run_ledger, shared_ledger=self.shared_ledger,
             run_vast_budget_usd=self.config["vast_budget_usd"],
             external_rl3_spent_usd=self.config["external_rl3_spent_usd"],
-            offers_fn=lambda: rental.list_offers(disk_gb=config["disk_gb"]), session_fn=submit, rent_fn=rent, eval_fn=evaluate, can_rent=may_rent,
+            offers_fn=lambda: rental.list_offers(disk_gb=config["disk_gb"]),
+            session_fn=submit, rent_fn=rent, eval_fn=evaluate, can_rent=may_rent,
+            run_colab_budget_cu=self.config["colab_budget_cu"],
+            colab_gpu=self.config["colab_gpu"], colab_balance_fn=colab_balance, colab_rent_fn=rent_colab,
+            colab_notify_fn=self._notify,
         )
         self._status("running")
         coordinator.run_all()
@@ -1403,10 +1497,18 @@ class LoopRunner:
         held = next((branch for branch in controls if branch and branch.verdict == "held"), None)
         if state.run_status in ("needs_investigation", "interrupted"):
             return
-        if state.vast_disabled_reason or held:
-            self._status("needs_investigation", reason=state.vast_disabled_reason or held.reason)
+        if held:
+            self._status("needs_investigation", reason=held.reason)
+        elif state.vast_disabled_reason and self.config["colab_budget_cu"] == 0:
+            self._status("needs_investigation", reason=state.vast_disabled_reason)
+        elif state.colab_disabled_reason and self.config["vast_budget_usd"] == 0:
+            self._status("needs_investigation", reason=state.colab_disabled_reason)
+        elif state.vast_disabled_reason and state.colab_disabled_reason:
+            self._status("needs_investigation", reason=f"{state.colab_disabled_reason}; {state.vast_disabled_reason}")
         elif state.pending_vast_intents:
             self._status("needs_investigation", reason="Vast rental deletion or settlement unconfirmed")
+        elif state.pending_colab_intents:
+            self._status("needs_investigation", reason="Colab rental stop or settlement unconfirmed")
         elif state.run_status == "running":
             if not running() or not all(branch and branch.verdict in ("screened", "ranked") for branch in controls):
                 self._status("interrupted")
@@ -1462,18 +1564,23 @@ class LoopRunner:
                             self._status("ready")
                         return
                     if definition.strategy == kinds.Strategy.TRAINING_BRANCH:
-                        if state.vast_disabled_reason and self.config["vast_budget_usd"] > 0:
-                            controls = [state.training_branches.get(key) for key in ("control-1", "control-2")]
-                            if state.pending_vast_intents or not all(
-                                branch and branch.verdict in ("trained", "screened", "ranked") for branch in controls
-                            ):
+                        controls = [state.training_branches.get(key) for key in ("control-1", "control-2")]
+                        controls_done = all(
+                            branch and branch.verdict in ("trained", "screened", "ranked") for branch in controls
+                        )
+                        if state.vast_disabled_reason and self.config["colab_budget_cu"] == 0 and self.config["vast_budget_usd"] > 0:
+                            if state.pending_vast_intents or not controls_done:
                                 self._status("needs_investigation", reason=state.vast_disabled_reason)
                                 return
-                        if self.config["vast_budget_usd"] > 0 and self.config.get("alphazero_root"):
+                        if state.colab_disabled_reason and self.config["vast_budget_usd"] == 0 and self.config["colab_budget_cu"] > 0:
+                            if state.pending_colab_intents or not controls_done:
+                                self._status("needs_investigation", reason=state.colab_disabled_reason)
+                                return
+                        if (self.config["vast_budget_usd"] > 0 or self.config["colab_budget_cu"] > 0) and self.config.get("alphazero_root"):
                             self._verify_training_inputs()
                             self._run_training_kind(definition)
                         else:
-                            self._event("kind_completed", kind=kind, decision="Vast rental unavailable")
+                            self._event("kind_completed", kind=kind, decision="training budget is zero")
                         if self.run_ledger.derive_state().run_status in ("interrupted", "needs_investigation"):
                             return
                         continue
@@ -1573,28 +1680,42 @@ class LoopRunner:
                 raise
 
     def extend(self, *, deadline=None, add_workstation_budget_hours=0, add_vast_budget_usd=0,
-               add_session_budget_usd=0):
+               add_session_budget_usd=0, add_colab_budget_cu=0):
         with acquire_loop_lock(self.data_loop_dir):
             state = self.run_ledger.derive_state()
             if state.run_status not in ("interrupted", "needs_investigation"):
                 raise ValueError("only interrupted runs can be extended")
-            if self.config.get("alphazero_root") and self.config["vast_budget_usd"] > 0:
-                if not self._recover_training_rentals():
-                    return
+            colab_add = ledger._amount(add_colab_budget_cu)
+            vast_add = ledger._amount(add_vast_budget_usd)
+            colab_budget = self.config["colab_budget_cu"]
+            if (colab_add or vast_add) and not (colab_budget or self.config["vast_budget_usd"]):
+                raise ValueError("cannot add training budget to a run started without training budget")
+            if colab_add and not self.config["colab_gpu"]:
+                raise ValueError("cannot add Colab CU to a run started without --colab-gpu")
+            colab_ok = self._recover_colab()
+            if self._should_check_vast():
+                vast_ok = self._recover_training_rentals()
             elif state.pending_vast_intents:
                 raise ValueError("the outstanding vast reservation must be reconciled first")
+            else:
+                vast_ok = True
+            if not (colab_ok and vast_ok):
+                return
             if deadline is not None:
                 if _deadline(deadline) <= _deadline(self.config["deadline"]):
                     raise ValueError("new deadline must be later")
                 self.config["deadline"] = deadline
             self.config["workstation_budget_hours"] += ledger._amount(add_workstation_budget_hours)
-            self.config["vast_budget_usd"] += ledger._amount(add_vast_budget_usd)
+            self.config["vast_budget_usd"] += vast_add
+            self.config["colab_budget_cu"] = colab_budget + colab_add
             self.config["session_budget_usd"] += ledger._amount(add_session_budget_usd)
-            if self.config["vast_budget_usd"] and not self.config["notify_cmd"]:
-                raise ValueError("a positive vast budget requires a notification command")
+            if (self.config["vast_budget_usd"] or self.config["colab_budget_cu"]) and not self.config["notify_cmd"]:
+                raise ValueError("a positive training budget requires a notification command")
             temporary = self.directory / "config.json.tmp"
             temporary.write_text(json.dumps(self.config) + "\n")
             temporary.replace(self.directory / "config.json")
+            if state.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
+                self._event("colab_rental_enabled")
             if state.run_status == "needs_investigation":
                 for proposal in state.proposals.values():
                     if proposal.status == "needs_investigation":
@@ -1826,18 +1947,24 @@ class LoopRunner:
         try:
             state = self.run_ledger.derive_state()
             reservations = self.shared_ledger._reservations()
-            vast_checked = bool(self.config["vast_budget_usd"] > 0 or state.training_branches
-                                or state.pending_vast_intents
-                                or any(owner == self.name for owner, _, _ in reservations.values()))
-            if vast_checked:
-                if not self._recover_training_rentals():
-                    if self.run_ledger.derive_state().run_status != "needs_investigation":
-                        self._status("needs_investigation", reason="Vast rental deletion unconfirmed")
-                    return
-                reservations = self.shared_ledger._reservations()
-                if any(owner == self.name and actual is None for owner, _, actual in reservations.values()):
-                    self._status("needs_investigation", reason="unsettled vast budget reservation")
-                    return
+            colab_checked = self._has_colab_history()
+            colab_ok = self._recover_colab() if colab_checked else True
+            vast_checked = self._should_check_vast()
+            vast_ok = self._recover_training_rentals() if vast_checked else True
+            if not colab_ok:
+                return
+            if vast_checked and not vast_ok:
+                if self.run_ledger.derive_state().run_status != "needs_investigation":
+                    self._status("needs_investigation", reason="Vast rental deletion unconfirmed")
+                return
+            colab = self.run_ledger.colab_budget_summary(self.config["colab_budget_cu"])
+            if colab["reserved_cu"] > 0:
+                self._status("needs_investigation", reason="unsettled Colab budget reservation")
+                return
+            reservations = self.shared_ledger._reservations()
+            if vast_checked and any(owner == self.name and actual is None for owner, _, actual in reservations.values()):
+                self._status("needs_investigation", reason="unsettled vast budget reservation")
+                return
             state = self.run_ledger.derive_state()
             start = self.config["start_commit"]
             ref = f"refs/heads/{self.branch}"
@@ -1887,11 +2014,14 @@ class LoopRunner:
                     self._event("kind_completed", kind=kind, decision="unadopted_on_finish")
                 state = self.run_ledger.derive_state()
             events = self.run_ledger.read_events()
-            spent = sum(actual for owner, _, actual in reservations.values() if owner == self.name)
+            spent = sum(actual for owner, _, actual in reservations.values() if owner == self.name and actual is not None)
+            vast_reserved = sum(amount for owner, amount, actual in reservations.values() if owner == self.name and actual is None)
             report = retrospective.render_retrospective_markdown(
                 name=self.name, config=self.config, head=head, state=state,
                 events=events, kind_defs=self.kind_defs, checks=checks,
                 via_finish=via_finish, vast_spent=spent, vast_checked=vast_checked,
+                vast_reserved=vast_reserved,
+                colab_spent=colab["spent_cu"], colab_reserved=colab["reserved_cu"], colab_checked=colab_checked,
             )
             pending = self.directory / "retrospective.tmp"
             pending.write_text(report)
@@ -1915,7 +2045,16 @@ class LoopRunner:
 
     def status(self):
         state = self.run_ledger.derive_state()
+        colab = self.run_ledger.colab_budget_summary(self.config["colab_budget_cu"])
+        vast = [(amount, actual) for owner, amount, actual in self.shared_ledger._reservations().values()
+                if owner == self.name]
         return {
+            "colab_spent_cu": colab["spent_cu"],
+            "colab_reserved_cu": colab["reserved_cu"],
+            "remaining_colab_cu": colab["available_cu"],
+            "colab_disabled_reason": state.colab_disabled_reason,
+            "vast_spent_usd": sum(actual for _, actual in vast if actual is not None),
+            "vast_reserved_usd": sum(amount for amount, actual in vast if actual is None),
             "status": state.run_status,
             "status_reason": state.status_reason,
             "deadline": self.config["deadline"],

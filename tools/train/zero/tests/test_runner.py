@@ -61,7 +61,7 @@ def digest(path: Path) -> str:
 
 
 def colab_remote(session):
-    remote = Remote(session)
+    remote = Remote(session, colab_config=Path(f"/tmp/colab-cfg-{session}.json"))
     remote.connect("colab", None)
     return remote
 
@@ -283,6 +283,7 @@ class RunnerCase(unittest.TestCase):
         write_json(self.reference, {"games": 20, "training_positions": 2000})
         self.options = Options(
             root=self.root, nn_cp_per_logit=850.5, machine="colab", vast_instance=None, session="test-session",
+            colab_config=self.directory / "colab-sessions.json",
             generation_commit=GENERATION_COMMIT,
             cycles_dir=Path("cycles"), base_cycles_dir=Path("cycles"), branch_from=0,
             trainer_commit=TRAINER_COMMIT, first_cycle=1, last_cycle=1,
@@ -327,6 +328,7 @@ else:
 
     def arguments(self):
         return ["run-cycles", "--root", str(self.root), "--machine", "colab", "--session", "l4-one",
+                "--colab-config", str(self.directory / "colab-sessions.json"),
                 "--cycles-dir", "cycles", "--base-cycles-dir", "cycles", "--branch-from", "0",
                 "--start-position", "initial", "--generation-seed-offset", "0",
                 "--generation-commit", GENERATION_COMMIT, "--trainer-commit", TRAINER_COMMIT,
@@ -879,7 +881,7 @@ class ResumeTests(RunnerCase):
 
     def test_training_uses_four_processes_and_floors_replay_threads_for_new_and_resumed_cycles(self):
         self.remote.hardware.update(gpu_count=4, cpus_available=18)
-        options = replace(self.options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
+        options = replace(self.options, machine="vast", vast_instance=12345, session=None, colab_config=None, cycle_cu=None,
                           batch_size=1024)
         runner = Runner(options, self.remote)
         self.addCleanup(self.remote.trace.close)
@@ -1116,7 +1118,7 @@ class RemoteTests(unittest.TestCase):
                 root = Path(directory)
                 (root / "work").mkdir()
                 write(root / "env.sh", b"export TEST_ENV_LOADED=yes\n")
-                remote = Remote(session)
+                remote = Remote(session, colab_config=root / "colab.json" if kind == "colab" else None)
                 remote.connect(kind, instance)
                 execute = local_ssh(root / "work", base + "/az",
                                     environment=(base + "/src/tools/train/zero", root / "env.sh"))
@@ -1401,9 +1403,11 @@ class RemoteTests(unittest.TestCase):
             remote.download("cycles/cycle-0001/train/checkpoint.pt", Path("/tmp/local-checkpoint"), 121.25)
         ssh_call, rsync_call = run.call_args_list
         ssh = ssh_call.args[0]
-        self.assertIn("ProxyCommand=colab ssh --proxy-mode -s l4-one", ssh)
+        self.assertIn("ProxyCommand=colab --config /tmp/colab-cfg-l4-one.json ssh --proxy-mode", ssh)
+        self.assertFalse(any(" -s " in arg for arg in ssh))
         self.assertIn("ControlMaster=auto", ssh)
-        self.assertIn("ControlPath=/tmp/colab-cm-l4-one", ssh)
+        expected_ctrl = runner_module.load_colab_ops().control_socket_path("l4-one")
+        self.assertIn(f"ControlPath={expected_ctrl}", ssh)
         self.assertIn("ControlPersist=900", ssh)
         rsync = rsync_call.args[0]
         self.assertEqual(shlex.split(rsync[rsync.index("-e") + 1]), ssh[:ssh.index("root@colab")])
@@ -1411,9 +1415,19 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(rsync_call.kwargs["timeout"], 121.25)
 
     def test_transient_connections_are_retried_at_most_five_times(self):
+        fake_ops = SimpleNamespace(
+            control_socket_path=lambda name: Path(f"/tmp/colab-cm-{name}"),
+            build_ssh_options=lambda cfg, ctrl: [
+                "ssh", "-o", f"ProxyCommand=colab --config {cfg} ssh --proxy-mode",
+                "-o", "ControlMaster=auto", "-o", f"ControlPath={ctrl}", "-o", "ControlPersist=900",
+            ],
+            query_status_command=lambda: ["/usr/bin/colab-python", "colab_query.py", "status"],
+            parse_balance_from_status=lambda out: json.loads(out)["consumption"]["balance_cu"],
+        )
         for code, error in ((255, "connection lost"), (1, "HTTP 429 Too Many Requests"),
                             (12, "rsync: connection unexpectedly closed (code 255)")):
-            with self.subTest(code=code), patch("minase_zero.runner.time.sleep") as sleep:
+            with self.subTest(code=code), patch("minase_zero.runner.time.sleep") as sleep, \
+                    patch("minase_zero.runner.load_colab_ops", return_value=fake_ops):
                 remote = colab_remote("l4-one")
                 with patch("minase_zero.runner.subprocess.run", return_value=subprocess.CompletedProcess([], code, "", error)) as run:
                     with self.assertRaises(RuntimeError):
@@ -1425,41 +1439,52 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual([call.args for call in sleep.call_args_list], [(30,)] * 5)
 
     def test_remote_call_trace_records_each_retry_and_appends(self):
+        fake_ops = SimpleNamespace(
+            control_socket_path=lambda name: Path(f"/tmp/colab-cm-{name}"),
+            build_ssh_options=lambda cfg, ctrl: [
+                "ssh", "-o", f"ProxyCommand=colab --config {cfg} ssh --proxy-mode",
+                "-o", "ControlMaster=auto", "-o", f"ControlPath={ctrl}", "-o", "ControlPersist=900",
+            ],
+            query_status_command=lambda: ["/usr/bin/colab-python", "colab_query.py", "status"],
+            parse_balance_from_status=lambda out: json.loads(out)["consumption"]["balance_cu"],
+        )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "cycles-trace.jsonl"
             previous = '{"event":"call","cycle":1,"program":"colab","started":10,"ended":11,"returncode":0}\n'
             path.write_text(previous)
-            remote = colab_remote("local")
-            remote.trace = Trace(path)
-            remote.trace.cycle = 2
-            lost = subprocess.CompletedProcess([], 255, "", "connection lost")
-            limited = subprocess.CompletedProcess([], 1, "", "HTTP 429 Too Many Requests")
-            recovered = subprocess.CompletedProcess([], 0, "Current balance: 12.5 compute units\n", "")
-            attempts = iter(((2, lost), (2, limited), (3, recovered), (1, lost), (1, recovered)))
-            now = 100
+            with patch("minase_zero.runner.load_colab_ops", return_value=fake_ops):
+                remote = colab_remote("local")
+                remote.trace = Trace(path)
+                remote.trace.cycle = 2
+                lost = subprocess.CompletedProcess([], 255, "", "connection lost")
+                limited = subprocess.CompletedProcess([], 1, "", "HTTP 429 Too Many Requests")
+                payload = json.dumps({"account_email": "u@example.com", "consumption": {"balance_cu": 12.5, "rate_cu_per_hour": 0.0, "assignments_count": 0}, "assignments": []})
+                recovered = subprocess.CompletedProcess([], 0, payload + "\n", "")
+                attempts = iter(((2, lost), (2, limited), (3, recovered), (1, lost), (1, recovered)))
+                now = 100
 
-            def advance(seconds):
-                nonlocal now
-                now += seconds
+                def advance(seconds):
+                    nonlocal now
+                    now += seconds
 
-            def run(*args, **kwargs):
-                duration, result = next(attempts)
-                advance(duration)
-                return result
+                def run(*args, **kwargs):
+                    duration, result = next(attempts)
+                    advance(duration)
+                    return result
 
-            try:
-                with (patch.object(runner_module.time, "sleep", side_effect=advance),
-                      patch.object(runner_module.time, "time", side_effect=lambda: now),
-                      patch.object(runner_module.subprocess, "run", side_effect=run)):
-                    self.assertEqual(remote.usage(), 12.5)
-                    self.assertEqual(colab_remote("l4-one").usage(), 12.5)
-                contents = path.read_text()
-            finally:
-                remote.trace.close()
+                try:
+                    with (patch.object(runner_module.time, "sleep", side_effect=advance),
+                          patch.object(runner_module.time, "time", side_effect=lambda: now),
+                          patch.object(runner_module.subprocess, "run", side_effect=run)):
+                        self.assertEqual(remote.usage(), 12.5)
+                        self.assertEqual(colab_remote("l4-one").usage(), 12.5)
+                    contents = path.read_text()
+                finally:
+                    remote.trace.close()
             self.assertTrue(contents.startswith(previous))
             rows = [json.loads(line) for line in contents[len(previous):].splitlines()]
             self.assertEqual([(row["event"], row["cycle"], row["program"], row["returncode"]) for row in rows],
-                             [("call", 2, "colab", code) for code in (255, 1, 0)])
+                             [("call", 2, "/usr/bin/colab-python", code) for code in (255, 1, 0)])
             self.assertEqual([(row["started"], row["ended"]) for row in rows],
                              [(100, 102), (132, 134), (164, 167)])
 
@@ -1497,7 +1522,17 @@ class RemoteTests(unittest.TestCase):
                 remote.clock("job")
 
     def test_command_failure_and_timeout_are_not_retried(self):
-        with patch("minase_zero.runner.time.sleep") as sleep:
+        fake_ops = SimpleNamespace(
+            control_socket_path=lambda name: Path(f"/tmp/colab-cm-{name}"),
+            build_ssh_options=lambda cfg, ctrl: [
+                "ssh", "-o", f"ProxyCommand=colab --config {cfg} ssh --proxy-mode",
+                "-o", "ControlMaster=auto", "-o", f"ControlPath={ctrl}", "-o", "ControlPersist=900",
+            ],
+            query_status_command=lambda: ["/usr/bin/colab-python", "colab_query.py", "status"],
+            parse_balance_from_status=lambda out: json.loads(out)["consumption"]["balance_cu"],
+        )
+        with patch("minase_zero.runner.time.sleep") as sleep, \
+                patch("minase_zero.runner.load_colab_ops", return_value=fake_ops):
             with patch("minase_zero.runner.subprocess.run", return_value=subprocess.CompletedProcess([], 2, "", "invalid command")) as run:
                 with self.assertRaises(RuntimeError):
                     colab_remote("l4-one").usage()
@@ -1812,7 +1847,7 @@ class MachineTests(unittest.TestCase):
         for kind, session, instance in (("colab", "test", None), ("vast", None, 12345)):
             with self.subTest(kind=kind), patch.object(common, "ssh_address", return_value=("192.0.2.10", 22222)), \
                     patch("minase_zero.runner.load_vast_common", return_value=common):
-                remote = Remote(session)
+                remote = Remote(session, colab_config=Path("/tmp/colab-test.json") if kind == "colab" else None)
                 remote.connect(kind, instance)
                 with patch.object(remote, "shell", side_effect=shell):
                     info = remote.machine()
@@ -1987,7 +2022,7 @@ class CycleTests(RunnerCase):
 
     def test_vast_cycles_record_machine_and_devices_without_balance_queries(self):
         self.remote.hardware.update(gpu_count=4, cpus_available=18, nproc=32)
-        options = replace(self.options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
+        options = replace(self.options, machine="vast", vast_instance=12345, session=None, colab_config=None, cycle_cu=None,
                           threads_per_gpu=4, batch_size=1024, last_cycle=2)
         common = load_vast_common()
         # 接続先の確定は実物を通し、転送とジョブは一時ディレクトリ内で実行する。
@@ -2049,7 +2084,7 @@ class CycleTests(RunnerCase):
         self.assert_usi_commands("/workspace/cache", (1, 2))
 
     def test_vast_deadline_rejects_overrun_and_accepts_equality_without_querying_balance(self):
-        options = replace(self.options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
+        options = replace(self.options, machine="vast", vast_instance=12345, session=None, colab_config=None, cycle_cu=None,
                           deadline=NOW + timedelta(minutes=40, microseconds=-1))
         with patch.object(self.remote, "usage", side_effect=AssertionError("vast must not query a balance")):
             self.execute(options)
@@ -2093,7 +2128,7 @@ class CycleTests(RunnerCase):
         self.remote.hardware.update(gpu_count=4, cpus_available=18)
         self.remote.on_start = self.complete_job
         # 生成済みなので、新しい機械で生成する場合のCPU上限は検査しない。
-        options = replace(colab_options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
+        options = replace(colab_options, machine="vast", vast_instance=12345, session=None, colab_config=None, cycle_cu=None,
                           threads_per_gpu=10)
         self.execute(options)
         self.assertEqual([Path(item[0]).name for item in self.remote.starts], ["train", "check"])
@@ -2952,7 +2987,7 @@ class ArgumentTests(RunnerCase):
     def vast_arguments(self):
         args = self.arguments()
         args[args.index("--machine") + 1] = "vast"
-        for flag in ("--session", "--cycle-cu"):
+        for flag in ("--session", "--colab-config", "--cycle-cu"):
             index = args.index(flag)
             del args[index:index + 2]
         return [*args, "--vast-instance", "12345"]
@@ -2976,8 +3011,10 @@ class ArgumentTests(RunnerCase):
         colab = self.arguments()
         vast = self.vast_arguments()
         cases = [colab + ["--vast-instance", "12345"], vast + ["--cycle-cu", "2"],
-                 vast + ["--session", "test"], colab + ["--threads", "4"]]
-        for base, flag in ((vast, "--vast-instance"), (colab, "--cycle-cu"), (colab, "--session")):
+                 vast + ["--session", "test"], vast + ["--colab-config", "/tmp/c.json"],
+                 colab + ["--threads", "4"]]
+        for base, flag in ((vast, "--vast-instance"), (colab, "--cycle-cu"),
+                           (colab, "--session"), (colab, "--colab-config")):
             index = base.index(flag)
             cases.append(base[:index] + base[index + 2:])
         for base, flag, value in ((vast, "--vast-instance", "0"), (vast, "--vast-instance", "-1"),

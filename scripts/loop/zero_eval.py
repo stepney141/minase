@@ -3,8 +3,10 @@ from dataclasses import dataclass
 from fractions import Fraction
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import random
+import subprocess
 from typing import Sequence
 
 MCTS_COMMIT = "8e419486e7cf5c93bbefb4f856bc203f2213cd21"
@@ -14,11 +16,13 @@ ALPHABETA_COMMIT = "45d5db5498e1739b2307b3719891a1eec24f7fbd"
 def build_alphabeta_match_command(*, harness, run_dir, net_path, seed, pairs, concurrency=4,
                                  mcts_commit=MCTS_COMMIT, alphabeta_commit=ALPHABETA_COMMIT,
                                  mcts_simulations=800, nn_batch_size=16, alphabeta_nodes=500,
-                                 max_ply=4096):
+                                 max_ply=4096, nn_cache_dir=None):
+    cache_dir = Path(run_dir).parent / "trt-cache" if nn_cache_dir is None else Path(nn_cache_dir)
     return [
         "compute", str(harness), "match", "run", "--run-dir", str(run_dir), "--seed", str(seed),
         "--candidate", f"commit:{mcts_commit}", "--candidate-args", "--search mcts",
         "--candidate-option", f"NnModel={net_path}", "--candidate-option", f"NnBatchSize={nn_batch_size}",
+        "--candidate-option", f"NnCacheDir={cache_dir}",
         "--candidate-limit", f"nodes={mcts_simulations}", "--baseline", f"commit:{alphabeta_commit}",
         "--baseline-args", "--rules lishogi", "--baseline-limit", f"nodes={alphabeta_nodes}",
         "--rules", "lishogi", "--max-ply", str(max_ply), "--concurrency", str(concurrency),
@@ -197,3 +201,35 @@ def select_top_branches_for_extension(*, control1, control2, candidates: Sequenc
     ranked = sorted((-ev.score_rate, branch_id) for branch_id, ev, ci in candidates
                     if not ev.held and not ci.dropped and ev.score_rate > threshold)
     return [branch_id for _, branch_id in ranked[:limit]]
+
+
+def extract_inference_env(env_sh_path):
+    env = {"PATH": os.defpath}
+    try:
+        result = subprocess.run(
+            ["bash", "-ec", 'source "$1"; printf "%s\\0" "$ORT_DYLIB_PATH" "$LD_LIBRARY_PATH"',
+             "bash", str(env_sh_path.resolve())],
+            env=env, stdin=subprocess.DEVNULL, timeout=15, capture_output=True, text=True, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError(f"failed to load inference environment from {env_sh_path}: {error}") from error
+    ort, libraries, _ = result.stdout.split("\0")
+    return {"ort_dylib_path": ort, "required_ld_dirs": libraries.split(":")}
+
+
+def validate_inference_env(inference_env):
+    ort = Path(inference_env["ort_dylib_path"])
+    if not ort.is_absolute() or not ort.is_file():
+        raise ValueError(f"ORT_DYLIB_PATH is not an absolute library path: {ort}")
+    directories = inference_env["required_ld_dirs"]
+    if len(directories) != 3 or any(not Path(path).is_absolute() or not Path(path).is_dir()
+                                    for path in directories):
+        raise ValueError(f"required LD_LIBRARY_PATH directories are invalid: {directories}")
+
+
+def build_inference_subprocess_env(base_env, inference_env):
+    directories = list(inference_env["required_ld_dirs"])
+    if base_env.get("LD_LIBRARY_PATH"):
+        directories.append(base_env["LD_LIBRARY_PATH"])
+    return dict(base_env, ORT_DYLIB_PATH=inference_env["ort_dylib_path"],
+                LD_LIBRARY_PATH=":".join(directories))

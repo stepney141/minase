@@ -138,7 +138,7 @@ def main() -> int:
             print(json.dumps(resign_calibration(**args), allow_nan=False))
         elif command == "run-cycles":
             options = Options(**args)
-            Runner(options, Remote(options.session)).run()
+            Runner(options, Remote(options.session, options.colab_config)).run()
         elif "resume" in args:
             resume(args["resume"], args["device"], args["replay_threads"], args["lr"])
         else:

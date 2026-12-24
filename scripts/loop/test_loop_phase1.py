@@ -1639,7 +1639,7 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
             self.assertEqual(loop.main([
                 "start", "--name", name, "--deadline", "2099-01-01T00:00:00+00:00",
                 "--workstation-budget-hours", "10", "--kind-limit", "strength=5", "--bench-cpu", "2",
-                "--vast-budget-usd", "0", "--external-rl3-spent-usd", "0", "--session-budget-usd", session_budget,
+                "--colab-budget-cu", "0", "--vast-budget-usd", "0", "--external-rl3-spent-usd", "0", "--session-budget-usd", session_budget,
                 "--eval-file", meta["eval_file"], "--hachu-bin", meta["hachu_bin"],
                 "--repo-root", str(repo), "--data-loop-dir", str(data_loop),
                 "--clock-python", meta["clock_python"], "--sysfs-cpus-path", meta["sysfs_cpus"],
@@ -1683,6 +1683,7 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 args = [
                     "start", "--name", "rejected", "--deadline", "2099-01-01T00:00:00+00:00",
                     "--workstation-budget-hours", "10", "--bench-cpu", "2",
+                    "--colab-budget-cu", "0",
                     "--vast-budget-usd", vast_budget, "--external-rl3-spent-usd", "0",
                     "--session-budget-usd", "5", "--eval-file", meta["eval_file"],
                     "--hachu-bin", meta["hachu_bin"], "--repo-root", str(repo),
@@ -1703,6 +1704,18 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                 if dirty_cargo:
                     cargo_config.write_bytes(clean_config)
                 else:
+                    zero_dir = repo / "tools/train/zero"
+                    ort_lib = zero_dir / ".runtime/ort/libonnxruntime.so"
+                    ort_lib.parent.mkdir(parents=True, exist_ok=True)
+                    ort_lib.write_bytes(b"fake-ort")
+                    ld_dirs = [zero_dir / f".venv/{name}" for name in ("trt", "cu13", "cudnn")]
+                    for directory in ld_dirs:
+                        directory.mkdir(parents=True, exist_ok=True)
+                    (zero_dir / "env.sh").write_text(
+                        f'export ORT_DYLIB_PATH="{ort_lib}"\n'
+                        f'export LD_LIBRARY_PATH="{":".join(map(str, ld_dirs))}"\n',
+                        encoding="utf-8",
+                    )
                     args += ["--notify-cmd", meta["hachu_bin"]]
                 with redirect_stderr(io.StringIO()) as stderr, redirect_stdout(io.StringIO()):
                     code = loop.main(args)
@@ -1733,6 +1746,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                             "strength=5",
                             "--bench-cpu",
                             "2",
+                            "--colab-budget-cu",
+                            "0",
                             "--vast-budget-usd",
                             "0",
                             "--external-rl3-spent-usd",
@@ -1841,6 +1856,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                             "strength=5",
                             "--bench-cpu",
                             "2",
+                            "--colab-budget-cu",
+                            "0",
                             "--vast-budget-usd",
                             "0",
                             "--external-rl3-spent-usd",
@@ -2144,6 +2161,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                             "strength=0.001",
                             "--bench-cpu",
                             "2",
+                            "--colab-budget-cu",
+                            "0",
                             "--vast-budget-usd",
                             "0",
                             "--external-rl3-spent-usd",
@@ -2232,6 +2251,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                             "strength=5",
                             "--bench-cpu",
                             "2",
+                            "--colab-budget-cu",
+                            "0",
                             "--vast-budget-usd",
                             "0",
                             "--external-rl3-spent-usd",
@@ -2321,6 +2342,8 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                             "0.0001",
                             "--bench-cpu",
                             "2",
+                            "--colab-budget-cu",
+                            "0",
                             "--vast-budget-usd",
                             "0",
                             "--external-rl3-spent-usd",

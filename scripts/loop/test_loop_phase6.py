@@ -831,6 +831,8 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "workstation_budget_hours": workstation_budget_hours,
             "kind_limits": {"strength": 10.0, "speed": 5.0},
             "bench_cpu": 0,
+            "colab_budget_cu": 0.0,
+            "colab_gpu": None,
             "vast_budget_usd": vast_budget_usd,
             "external_rl3_spent_usd": 0.0,
             "session_budget_usd": 10.0,

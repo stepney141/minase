@@ -2,20 +2,46 @@
 from dataclasses import asdict, dataclass
 import json
 
-from . import ledger, zero_eval
+from . import colab_rental, ledger, zero_eval
+from ..colab import colab_ops
 from ..vast.zero import zero_vast
 
 
-def validate_minimum_training_vast_budget(*, vast_budget_usd, available_vast_usd, offers,
-                                          estimated_branch_hours, disk_gb, transfer_estimate):
-    if vast_budget_usd == 0:
-        return
-    selected = zero_vast.select_offers(
-        offers, available_budget_usd=available_vast_usd, estimated_branch_hours=estimated_branch_hours,
-        disk_gb=disk_gb, **asdict(transfer_estimate),
-    )
-    if not any(3 * quote.total_usd <= min(vast_budget_usd, available_vast_usd) for _, quote in selected):
-        raise ValueError("vast budget must cover two controls and one training branch")
+def _affordable_branches(available, cost):
+    # Only the first three branches matter to admission. Compare costs directly
+    # so an exactly funded boundary survives floating-point division.
+    return sum(count * cost <= available for count in (1, 2, 3))
+
+
+def validate_minimum_training_budget(*, colab_budget_cu, colab_balance_cu, colab_branch_cu,
+                                     vast_budget_usd, available_vast_usd, offers,
+                                     estimated_branch_hours, disk_gb, transfer_estimate):
+    counts = []
+    if colab_budget_cu > 0:
+        counts.append(_affordable_branches(min(colab_budget_cu, colab_balance_cu), colab_branch_cu))
+    if vast_budget_usd > 0:
+        available = min(vast_budget_usd, available_vast_usd)
+        selected = zero_vast.select_offers(
+            offers, available_budget_usd=available, estimated_branch_hours=estimated_branch_hours,
+            disk_gb=disk_gb, **asdict(transfer_estimate),
+        )
+        counts.append(max((_affordable_branches(available, quote.total_usd) for _, quote in selected), default=0))
+    if counts and (min(counts) < 1 or sum(counts) < 3):
+        raise ValueError("training budget must cover one branch per enabled provider and three in total")
+
+
+@dataclass(frozen=True)
+class BranchRunResult:
+    completed_cycles: int
+    all_cycles_complete: bool
+    final_network_path: str | None
+    actual_cost: float | None
+    cleaned_up: bool
+    held_reason: str | None
+    backend: str
+    gpu: str
+    needs_investigation: bool = False
+    switch_backend: bool = False
 
 
 @dataclass(frozen=True)
@@ -38,7 +64,8 @@ class TrainingSummary:
 class TrainingBranchCoordinator:
     def __init__(self, *, run_name, alphazero_root, commit, kind, run_ledger, shared_ledger,
                  run_vast_budget_usd, external_rl3_spent_usd, offers_fn, session_fn, rent_fn,
-                 eval_fn, max_sessions=None, can_rent=lambda: True):
+                 eval_fn, max_sessions=None, can_rent=lambda: True, run_colab_budget_cu=0.0,
+                 colab_gpu=None, colab_balance_fn=None, colab_rent_fn=None, colab_notify_fn=None):
         self.run_name = run_name
         self.root = alphazero_root
         self.commit = commit
@@ -53,6 +80,11 @@ class TrainingBranchCoordinator:
         self.evaluate = eval_fn
         self.max_sessions = max_sessions
         self.can_rent = can_rent
+        self.colab_budget = run_colab_budget_cu
+        self.colab_gpu = colab_gpu
+        self.colab_balance = colab_balance_fn
+        self.colab_rent = colab_rent_fn
+        self.colab_notify = colab_notify_fn or (lambda _msg: None)
 
     def _event(self, event_type, **fields):
         self.run_ledger.append(dict(event_type=event_type, **fields))
@@ -68,7 +100,7 @@ class TrainingBranchCoordinator:
     def reconcile(self):
         state = self.run_ledger.derive_state()
         for branch in state.training_branches.values():
-            if branch.result and branch.result["destroyed"] and branch.result["actual_cost_usd"] is not None:
+            if branch.result and branch.result.get("destroyed") and branch.result["actual_cost_usd"] is not None:
                 reservation = self._reservation_id(branch)
                 self.shared.settle_vast_budget(reservation_id=reservation,
                                                actual_cost_usd=branch.result["actual_cost_usd"])
@@ -117,15 +149,63 @@ class TrainingBranchCoordinator:
 
     def _halted(self):
         state = self.run_ledger.derive_state()
-        return bool(state.pending_vast_intents) or state.run_status in ("needs_investigation", "interrupted")
+        return bool(state.pending_vast_intents or state.pending_colab_intents) or state.run_status in ("needs_investigation", "interrupted")
 
     def _may_rent(self):
         state = self.run_ledger.derive_state()
-        return (not state.vast_disabled_reason and state.run_status not in ("needs_investigation", "interrupted")
+        colab_open = self.colab_budget > 0 and not state.colab_disabled_reason
+        vast_open = self.budget["run_budget_usd"] > 0 and not state.vast_disabled_reason
+        return (not (state.pending_colab_intents or state.pending_vast_intents)
+                and state.run_status not in ("needs_investigation", "interrupted")
+                and (colab_open or vast_open)
                 and self.can_rent())
 
     def _train(self, branch):
         if branch.verdict != "queued" or not self._may_rent():
+            return
+        state = self.run_ledger.derive_state()
+        colab_available = self.run_ledger.colab_budget_summary(self.colab_budget)["available_cu"]
+        colab_branch_cu = (colab_rental.branch_estimate(self.config, self.colab_gpu)
+                           if self.colab_budget > 0 and self.colab_gpu else None)
+        colab_balance = None
+        colab_disabled = state.colab_disabled_reason
+        if (self.colab_budget > 0 and not colab_disabled and colab_branch_cu is not None
+                and colab_available >= colab_branch_cu):
+            try:
+                colab_balance = self.colab_balance()
+            except colab_ops.ColabError as error:
+                colab_disabled = str(error)
+                if not self._halted():
+                    self._event("colab_rental_disabled", reason=colab_disabled)
+                self.colab_notify(colab_disabled)
+                if self._halted():
+                    return
+        state = self.run_ledger.derive_state()
+        has_unresolved_colab = bool(state.pending_colab_intents or self.run_ledger.colab_budget_summary(self.colab_budget)["reserved_cu"] > 0)
+        backend = colab_rental.decide_training_backend(
+            colab_budget_cu=self.colab_budget, colab_available_cu=colab_available,
+            colab_balance_cu=colab_balance, colab_branch_cu=colab_branch_cu,
+            colab_disabled_reason=colab_disabled,
+            vast_budget_usd=self.budget["run_budget_usd"],
+            vast_available_usd=0.0, vast_min_quote_usd=None,
+            vast_disabled_reason=state.vast_disabled_reason,
+            has_unresolved_colab=has_unresolved_colab,
+        )
+        if backend == "colab":
+            result = self.colab_rent(branch)
+            if not result.switch_backend or result.needs_investigation:
+                complete = (result.cleaned_up and result.all_cycles_complete
+                            and result.completed_cycles == self.config["cycles_per_branch"]
+                            and result.final_network_path and not result.held_reason)
+                self._update(branch, verdict="trained" if complete else "held",
+                             result=asdict(result), final_network_path=result.final_network_path,
+                             reason=result.held_reason)
+                if result.needs_investigation or not result.cleaned_up:
+                    self._event("run_status", status="needs_investigation", reason=result.held_reason)
+                return
+            state = self.run_ledger.derive_state()
+            has_unresolved_colab = bool(state.pending_colab_intents or self.run_ledger.colab_budget_summary(self.colab_budget)["reserved_cu"] > 0)
+        if has_unresolved_colab or not self.budget["run_budget_usd"] or state.vast_disabled_reason:
             return
         config = self.config
         estimate = zero_vast.estimate_transfer_bytes(
@@ -141,9 +221,10 @@ class TrainingBranchCoordinator:
         for attempt in range(3):
             if not self._may_rent():
                 return
+            vast_available = self.shared.available_vast_budget(**self.budget)
             selected = zero_vast.select_offers(
                 [offer for offer in self.offers() if offer.get("id") not in excluded],
-                available_budget_usd=self.shared.available_vast_budget(**self.budget),
+                available_budget_usd=vast_available,
                 estimated_branch_hours=config["estimated_branch_hours"], disk_gb=config["disk_gb"],
                 **asdict(estimate),
             )
@@ -151,11 +232,21 @@ class TrainingBranchCoordinator:
             if not selected:
                 return
             offer, quote = selected[0]
+            state = self.run_ledger.derive_state()
+            if colab_rental.decide_training_backend(
+                colab_budget_cu=0.0, colab_available_cu=0.0, colab_balance_cu=None, colab_branch_cu=None,
+                colab_disabled_reason="switched",
+                vast_budget_usd=self.budget["run_budget_usd"], vast_available_usd=vast_available,
+                vast_min_quote_usd=quote.total_usd, vast_disabled_reason=state.vast_disabled_reason,
+                has_unresolved_colab=bool(state.pending_colab_intents),
+            ) != "vast":
+                return
             reservation = base_id if next_id == 1 else f"{base_id}:{next_id}"
             while reservation in self.shared._reservations():
                 next_id += 1
                 reservation = f"{base_id}:{next_id}"
-            rental = dict(label=label, offer=offer, quote=asdict(quote), transfer=asdict(estimate))
+            rental = dict(label=label, offer=offer, quote=asdict(quote), transfer=asdict(estimate),
+                          backend="vast", gpu=offer.get("gpu_name"))
             self._event("intent_vast_create", reservation_id=reservation, branch_id=branch.branch_id,
                         amount_usd=quote.total_usd, **rental)
             self._update(branch, verdict="renting", rental=rental | {"reservation_id": reservation})
