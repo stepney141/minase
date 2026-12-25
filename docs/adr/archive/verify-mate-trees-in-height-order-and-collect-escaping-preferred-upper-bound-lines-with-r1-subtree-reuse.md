@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-詰み探索の検証器は、探索核（深さ優先証明数探索、df-pn）が出した詰みの証明木または不詰の反証木を、対局規則の裁定を担う審判層`Game`で再生して確かめる（[探索核のADR](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
+詰み探索の検証器は、探索核（深さ優先証明数探索、df-pn）が出した詰みの証明木または不詰の反証木を、対局規則の裁定を担う審判層`Game`で再生して確かめる（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
 [従来の検証器のADR](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)は、1手が検証を通れば足りる節点（証明の攻め方節点と反証の受け方節点）の4段階の候補試行順と、反復規則`R1`のもとで開番地法の記録表（`ReuseTable`）を用いて通過済み部分木の再生を省く方式を定めた。
 その際、既定の目標（`MateGoal::Any`、USIの`MateGoal=any`）では探索木を降りながら受け方の最初の合法手だけを配列へ記録して返していたため、詰み手順を記録している枝の途中では記録表による再利用を行わないという制限が付いていた。
 その後、[最短手数と余詰のADR](determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)で、既定以外の目標向けに検証済みの証明木の最も長い枝（上界の手順）を集計し、記録表で省略した末尾を記録表の次の手（`next_move`）から補う仕組みが加わったが、既定の目標には受け方の最初の合法手を記録する旧経路が残された。
@@ -21,7 +21,7 @@
 
 1手が検証を通れば足りる節点（証明の攻め方節点と反証の受け方節点）は4段階で処理する。
 第1段階では、受け方に残る王駒を1手ですべて取り切る全王駒捕獲手を試す（攻め方節点のみ）。
-第2段階では、詰み探索専用の置換表で探索核の主張と同じ確定値を持つ候補を、手数（部分木の高さ）の短い順に試す。ただし、根より前に履歴がない反復規則`R1`の上限なし詰み検証において、現在の経路上の継続局面へ戻る攻め方の既知候補を見送る扱いは[戻り候補見送りのADR](../skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)に従う。
+第2段階では、詰み探索専用の置換表で探索核の主張と同じ確定値を持つ候補を、手数（部分木の高さ）の短い順に試す。ただし、根より前に履歴がない反復規則`R1`の上限なし詰み検証において、現在の経路上の継続局面へ戻る攻め方の既知候補を見送る扱いは[戻り候補見送りのADR](skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)に従う。
 第3段階は、第2段階の候補がないかすべて通過せず、かつ未試行の候補が残る場合に限って実行する。検証開始局面（根）では探索核が初回の探索で返した初手を試す。根以外の節点では残りの訪問数上限の半分（0なら省略）を割り当ててその節点を1回だけ再探索し、得られた未試行候補を試す。
 第4段階では、残る候補を審判層`Game`で1手指した先が主張どおりの終局または候補手なしの葉になるかを直接確認し、継続局面が残った場合は未完了理由`MateReason::NoWitness`（USIの`no_witness`）で打ち切る。
 

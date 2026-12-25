@@ -2,23 +2,23 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月24日。
+置き換え済み。[不詰の検証では、既出局面へ戻る着手を戻り先の深さつきの通過とし、節点より浅い局面への復帰に依存しない下界だけを登録して、最短手数の確定から余詰の検査まで共有する](../pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md)によって置き換えられた。
 
 ## コンテキスト
 
-[従来の不詰の戻り枝と下界表のADR](archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)は、反復規則`R1`のもとで開始局面からの固定履歴が根だけ（長さ1）の不詰検証について、現在の経路上の局面へ戻る着手を閉じる短絡と、上限つきの検証で確かめた保証残り手数を置換表のバイト数 $H$ の8分の1の2面下界表`LowerBoundTable`に記録して再利用する方式を定めた。
+[従来の不詰の戻り枝と下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)は、反復規則`R1`のもとで開始局面からの固定履歴が根だけ（長さ1）の不詰検証について、現在の経路上の局面へ戻る着手を閉じる短絡と、上限つきの検証で確かめた保証残り手数を置換表のバイト数 $H$ の8分の1の2面下界表`LowerBoundTable`に記録して再利用する方式を定めた。
 下界表は最短手数を確かめる工程の間だけ保持し、その工程の開始時と終了時に消していた。
 
 この条件を満たすのは最短手数を確かめる工程（工程2）の検証だけである。
 本手順の復元（工程3）と余詰の検査（工程4）は本手順の途中の局面から検証を始めるので、根より前に履歴を持ち、短絡も下界表も使えなかった。
 局面の結論がそこまでの手順に左右される問題（graph history interaction）を避けるための制限だったが、その結果、余詰の検査は同じ部分木を繰り返し再生していた。
-古典詰め中将棋の作品集121問を余詰の検査まで解く条件では、総訪問数203,491,829のうち117,422,696を工程4の上限つき不詰検証が使っていた（[検証器の軽量化に先立つ診断](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)）。
+古典詰め中将棋の作品集121問を余詰の検査まで解く条件では、総訪問数203,491,829のうち117,422,696を工程4の上限つき不詰検証が使っていた（[検証器の軽量化に先立つ診断](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)）。
 
-エンジンの開発者は、[検証器の軽量化の設計書](../plans/archived/mate-search-verifier-lightening.md)で、短絡と下界表を工程3と工程4へ広げても結論が履歴に依存しない条件を定め、試作の4変種と製品版を測った（[候補を単独で比べた測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)）。
+エンジンの開発者は、[検証器の軽量化の設計書](../../plans/archived/mate-search-verifier-lightening.md)で、短絡と下界表を工程3と工程4へ広げても結論が履歴に依存しない条件を定め、試作の4変種と製品版を測った（[候補を単独で比べた測定](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)）。
 
 ## 決定
 
-エンジンの開発者は、[従来の不詰の戻り枝と下界表のADR](archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)を置き換える。
+エンジンの開発者は、[従来の不詰の戻り枝と下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)を置き換える。
 上限のない不詰検証での短絡、保証残り手数の計算、登録条件、再利用条件、2面入れ替え構造、および容量 $H/8$ は引き継ぎ、上限つきの不詰検証について次の3点を改める。
 
 1点目は有効条件である。

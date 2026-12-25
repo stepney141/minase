@@ -2,23 +2,23 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月24日。
+置き換え済み。[詰み検証は候補を手数の短い順に試し、全王駒捕獲手のある攻め方フレームはその最初の1手だけを候補にし、置換表の16分の3の容量の記録表からは、局面の完全な一致と残り手数だけを条件に部分木を再利用する](../verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md)によって置き換えられた。
 
 ## コンテキスト
 
-[従来の検証器と記録表のADR](archive/verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)は、1手が検証を通れば足りる節点の4段階の候補試行順、置換表の確保バイト数 $H$ の16分の3を上限とする記録表`ReuseTable`による反復規則`R1`下での部分木の再利用、および王手回避を優先した上界手順の集計を定めた。
+[従来の検証器と記録表のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)は、1手が検証を通れば足りる節点の4段階の候補試行順、置換表の確保バイト数 $H$ の16分の3を上限とする記録表`ReuseTable`による反復規則`R1`下での部分木の再利用、および王手回避を優先した上界手順の集計を定めた。
 
 この構成では、詰み検証の大半を「受け方が王手を放置した直後に、攻め方が最後の王駒を取って即座に通過する高さ1の攻め方フレーム」が占めていた。
-[検証器の軽量化に先立つ診断](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)では、詰み検証の攻め方フレームのうち全王駒捕獲の候補を持つものが、「摩天楼」で98.9%、長編の第90図で98.7%を占めた。
+[検証器の軽量化に先立つ診断](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)では、詰み検証の攻め方フレームのうち全王駒捕獲の候補を持つものが、「摩天楼」で98.9%、長編の第90図で98.7%を占めた。
 検証器はそのフレームでも全合法手に王手判定を行っており、フレーム構築内の王手判定は第90図の探索時間の27.1%、置換表256 MiBでの第60図の16.8%を占めた。
 記録表も同じ局面で埋まっていた。
 第60図の最初の詰み検証が登録した671,368件のうち654,949件（97.6%）がこの高さ1の捕獲局面であり、置換表256 MiB（記録表の上限251,658件）では表が満杯になって、2,000万訪問で検証が終わらなかった。
 
-エンジンの開発者は、[検証器の軽量化の設計書](../plans/archived/mate-search-verifier-lightening.md)で、検証器が審判`Game`で再生する局面数と1局面あたりの時間を減らす候補を1件ずつ測った（[候補を単独で比べた測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)、[重ね合わせた最終測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-final.md)）。
+エンジンの開発者は、[検証器の軽量化の設計書](../../plans/archived/mate-search-verifier-lightening.md)で、検証器が審判`Game`で再生する局面数と1局面あたりの時間を減らす候補を1件ずつ測った（[候補を単独で比べた測定](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)、[重ね合わせた最終測定](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-final.md)）。
 
 ## 決定
 
-エンジンの開発者は、[従来の検証器と記録表のADR](archive/verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)を置き換え、候補の試行順、記録表の容量 $3H/16$、登録と再利用の条件、および上界手順の集計規則を引き継いだうえで、次の2点を改める。
+エンジンの開発者は、[従来の検証器と記録表のADR](verify-mate-trees-in-height-order-with-three-sixteenths-r1-subtree-reuse-and-escaping-preferred-upper-bound-lines.md)を置き換え、候補の試行順、記録表の容量 $3H/16$、登録と再利用の条件、および上界手順の集計規則を引き継いだうえで、次の2点を改める。
 
 1点目として、詰み検証の攻め方フレームでは、審判の合法手を生成順に調べて最初の全王駒捕獲手が見つかった時点で、候補をその1手だけにし、残りの合法手の王手判定と反復規則による近似の判定を行わない。
 フレームの生成、訪問数の計上、捕獲で勝ったことの親への伝達、および記録表への登録の経路は変えない。
@@ -50,7 +50,7 @@
 
 置換表256 MiB、訪問数上限2,000万の条件で、長編の第60図（1,341手詰）の最初の詰み検証が7,093,218訪問で通過するようになった。
 古典作品集121問の最大常駐メモリは約38 MiB減り、訪問数は基準の100.08%にとどまった。
-候補の絞り込みは探索木を変えずに、「摩天楼」で詰みを1つ見つける時間を45.73秒（3試行の合計）から41.22秒へ、長編4作品の本手順復元までの時間を249.22秒から164.14秒へ縮めた（[候補を単独で比べた測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)）。
+候補の絞り込みは探索木を変えずに、「摩天楼」で詰みを1つ見つける時間を45.73秒（3試行の合計）から41.22秒へ、長編4作品の本手順復元までの時間を249.22秒から164.14秒へ縮めた（[候補を単独で比べた測定](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)）。
 
 高さ1の捕獲局面が記録表から抜けるので、最短手数を確かめる工程の開始時に記録表から置換表へ書く上界にもその局面は含まれず、空いた枠に入った高さ2以上の記録が代わりに書かれる。
 このため最短手数を求める探索の探索木は従来と変わり、古典作品集121問の最短手数確定までの訪問数は基準の100.16%になった。

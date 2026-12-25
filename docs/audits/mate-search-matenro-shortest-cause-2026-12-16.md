@@ -54,7 +54,7 @@
 残り手数は、照会の上限からその節点の深さを引いた値である。
 
 **反復に依存する不詰**は、攻め方が探索経路上の局面へ戻る手を攻め方の失敗として扱った結果に依存する不詰である。
-この不詰は別の経路では成り立たないことがあるので、探索核は、依存する戻り先がすべてその節点自身かそれより根から遠い側にある場合（その節点が閉路の始点である場合）に限って、依存を解消して確定スロットへ保存する（[経路表のADR](../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）。
+この不詰は別の経路では成り立たないことがあるので、探索核は、依存する戻り先がすべてその節点自身かそれより根から遠い側にある場合（その節点が閉路の始点である場合）に限って、依存を解消して確定スロットへ保存する（[経路表のADR](../adr/archive/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）。
 それ以外の場合は保存せず、作業スロットへ証明数1、反証数1の未展開の値を書く。
 
 **作意**は、作者が公表した3,257手の詰み手順である。

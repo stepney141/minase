@@ -1,0 +1,327 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index 77b5c63a..d11bdc6d 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -69,7 +69,8 @@ impl Value {
+             numbers: Numbers::DISPROVED,
+             height: Some(0),
+             dependencies: Dependencies {
+-                repetition: Some(depth),
++                // Every query in this table generation already has the diagram on its path.
++                repetition: (depth != 0).then_some(depth),
+                 cutoff: false,
+             },
+         }
+@@ -465,14 +466,18 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+             let undo = position.make_move_unchecked(mv, self.move_rules);
+             let child_key = search_key(position);
+             let value = if let Some(depth) = self.path.repeat(child_key) {
++                let repeated = Value::repeated(depth);
+                 if attacking {
+-                    frame.excluded_path_repetition =
+-                        shallowest(frame.excluded_path_repetition, Some(depth));
++                    frame.excluded_path_repetition = shallowest(
++                        frame.excluded_path_repetition,
++                        repeated.dependencies.repetition,
++                    );
+                     position.unmake_move(undo);
+                     continue;
+                 }
+                 all_non_escaping = false;
+-                Value::repeated(depth)
++                // The returning edge is terminal; only its parent can use this value.
++                repeated
+             } else if !attacking && self.can_capture_defending_royals(position, mv, threat) {
+                 if remaining >= 2 {
+                     Value::independent(Record::solved(Claim::Proof, 1))
+diff --git a/crates/minase/src/search/mate/dfpn/tests.rs b/crates/minase/src/search/mate/dfpn/tests.rs
+index 1b1e4215..50c73201 100644
+--- a/crates/minase/src/search/mate/dfpn/tests.rs
++++ b/crates/minase/src/search/mate/dfpn/tests.rs
+@@ -121,7 +121,7 @@ fn a_later_independent_witness_keeps_the_parent_proof_shareable() {
+         numbers: Numbers::PROVED,
+         height: Some(1),
+         dependencies: Dependencies {
+-            repetition: Some(0),
++            repetition: Some(1),
+             cutoff: false,
+         },
+     };
+@@ -132,7 +132,7 @@ fn a_later_independent_witness_keeps_the_parent_proof_shareable() {
+         attacking: true,
+         thresholds: Numbers::UNBOUNDED,
+         children: vec![child(0, path_proof), independent],
+-        excluded_path_repetition: Some(0),
++        excluded_path_repetition: Some(1),
+     };
+     let Step::Finished(report) = frame.step() else {
+         panic!("both children prove the claim")
+@@ -166,7 +166,7 @@ fn a_saturated_intermediate_value_remains_finite_and_keeps_its_table_entry() {
+             child(1, value(3, 2)),
+             child(2, Value::CUTOFF),
+         ],
+-        excluded_path_repetition: Some(0),
++        excluded_path_repetition: Some(1),
+     };
+     let Step::Finished(report) = frame.step() else {
+         panic!("the sum reaches the threshold")
+@@ -1269,20 +1269,21 @@ fn a_loop_disproof_that_uses_a_cutoff_is_only_saved_with_a_finite_bound() {
+ 
+ #[test]
+ fn article_34_unbounded_search_saves_a_cycle_disproof_at_its_start() {
+-    const CHECKED: &str = "11k/12/12/11R/12/12/12/12/12/12/12/K11 w - 1";
+-    let mut referee = capture_referee(CHECKED);
+-    let start = referee.position().clone();
++    // Enter the cycle with a capture so that its start is not the diagram.
++    let mut referee = capture_referee("11k/12/12/9R1p/12/12/12/12/12/12/12/K11 b - 1");
++    play_open(&mut referee, &["3d1d"]);
++    let start = referee.position();
+     // The defense leaves the rook's file, the rook follows, and the
+     // defense returns. Following again would recreate the checked start.
+-    play_open(&mut referee, &["1a2a"]);
+-    let inner_key = search_key(referee.position());
+-    play_open(&mut referee, &["1d2d", "2a1a"]);
+-    let returning = usi::parse(referee.position(), "2d1d").unwrap();
++    let mut line = MateReferee::new(start, referee.rules());
++    play_open(&mut line, &["1a2a"]);
++    let inner_key = search_key(line.position());
++    play_open(&mut line, &["1d2d", "2a1a"]);
++    let returning = usi::parse(line.position(), "2d1d").unwrap();
+     assert_eq!(
+-        moved(referee.position(), returning, referee.rules().moves),
++        &moved(line.position(), returning, line.rules().moves),
+         start
+     );
+-    let referee = MateReferee::new(&start, referee.rules());
+ 
+     let mut table = Table::new(64).unwrap();
+     table.advance();
+@@ -1297,14 +1298,14 @@ fn article_34_unbounded_search_saves_a_cycle_disproof_at_its_start() {
+         )
+         .unwrap();
+     assert_eq!(report.claim(), Some(Claim::Disproof));
+-    let start_record = table.lookup(search_key(&start)).unwrap();
++    let start_record = table.lookup(search_key(start)).unwrap();
+     assert_eq!(start_record.numbers.claim(), Some(Claim::Disproof));
+     let inner_record = table.lookup(inner_key).unwrap();
+     assert_eq!(inner_record.numbers.claim(), None);
+ }
+ 
+ #[test]
+-fn article_34_a_disproof_returning_to_the_diagram_before_a_query_is_not_saved() {
++fn article_34_a_disproof_returning_only_to_the_diagram_is_saved_for_the_parent() {
+     let mut referee = capture_referee("10R1/9K1k/11B/12/12/12/12/12/12/12/12/12 b - 1");
+     let diagram = referee.position().clone();
+     assert_eq!(play_check(&mut referee, "2a2b"), Status::Ongoing);
+@@ -1321,24 +1322,62 @@ fn article_34_a_disproof_returning_to_the_diagram_before_a_query_is_not_saved()
+     // 1a1b evades immediate capture. It fails the attacker by returning to
+     // the diagram at ply zero, not by running out of plies after the query.
+     let key = search_key(referee.position());
+-    let mut table = Table::new(1).unwrap();
+-    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
+-    search.enter_bounded();
+-    let report = search
+-        .search(
+-            bounded_request(&referee, 1, 3),
+-            &mut work(&AtomicBool::new(false)),
+-        )
+-        .unwrap();
+-    assert_eq!(report.claim(), Some(Claim::Disproof));
+-    assert_eq!(report.first_move, Some(returning));
+-    assert_eq!(report.value.dependencies.repetition, Some(0));
+-    assert!(!report.used_max_ply_cutoff());
+-    assert_eq!(
+-        table.lookup_bounded(key, 2),
+-        Some((Record::UNEXPANDED, false))
++    let diagram_key = search_key(&diagram);
++    let disproof = Record::solved(Claim::Disproof, 1);
++    for bounded in [false, true] {
++        let mut table = Table::new(2).unwrap();
++        let mut search = Dfpn::new(&mut table, Black, referee.rules().moves);
++        if bounded {
++            search.enter_bounded();
++        } else {
++            search.table.advance();
++        }
++        let report = search
++            .search(
++                Research::new(&referee, Black, 1, 3, true, bounded),
++                &mut work(&AtomicBool::new(false)),
++            )
++            .unwrap();
++        assert_eq!(report.claim(), Some(Claim::Disproof), "bounded={bounded}");
++        assert_eq!(report.first_move, Some(returning), "bounded={bounded}");
++        assert_eq!(table.lookup(key), Some(disproof), "bounded={bounded}");
++        assert_eq!(table.lookup_bounded(key, 2), Some((disproof, false)));
++        assert_eq!(table.lookup_bounded(diagram_key, 1), None);
++    }
++}
++
++#[test]
++fn article_34_a_mixed_diagram_and_deeper_return_disproof_is_not_saved() {
++    let mut referee = capture_referee("10R1/11k/12/12/12/12/12/12/12/12/12/K11 b - 1");
++    // At ply 6 the rook has two checks. 2b2a 1a1b returns to the diagram,
++    // while 2b1b 1a2a returns to ply 4. Both replies evade capture.
++    play_open(
++        &mut referee,
++        &["2a1a", "1b2b", "1a1b", "2b2a", "1b2b", "2a1a"],
+     );
+-    assert_eq!(table.lookup(key), Some(Record::UNEXPANDED));
++    let key = search_key(referee.position());
++    for bounded in [false, true] {
++        let mut table = Table::new(16).unwrap();
++        let mut search = Dfpn::new(&mut table, Black, referee.rules().moves);
++        if bounded {
++            search.enter_bounded();
++        } else {
++            search.table.advance();
++        }
++        let report = search
++            .search(
++                Research::new(&referee, Black, 1, 4, true, bounded),
++                &mut work(&AtomicBool::new(false)),
++            )
++            .unwrap();
++        assert_eq!(report.claim(), Some(Claim::Disproof), "bounded={bounded}");
++        assert!(!report.used_max_ply_cutoff(), "bounded={bounded}");
++        assert_eq!(
++            table.lookup(key),
++            Some(Record::UNEXPANDED),
++            "bounded={bounded}"
++        );
++    }
+ }
+ 
+ #[test]
+@@ -1638,7 +1677,7 @@ fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
+             assert_eq!(report.claim(), Some(Claim::Disproof), "{case:?}");
+             assert_eq!(report.first_move, Some(returning), "{case:?}");
+             assert_eq!(report.value.height, Some(1), "{case:?}");
+-            assert_eq!(report.value.dependencies.repetition, Some(0), "{case:?}");
++            assert_eq!(report.value.dependencies.repetition, None, "{case:?}");
+             assert!(!report.used_max_ply_cutoff(), "{case:?}");
+         }
+     }
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 3c7d9138..9d6ec01e 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1139,7 +1139,9 @@ fn verify_tree(
+                         None,
+                     )
+                 } else {
+-                    let min_return_depth = Some(target);
++                    // Every query of this solve already sees the diagram. Pass the edge
++                    // to its parent without recording a no-mate for the returned position.
++                    let min_return_depth = (target != 0).then_some(target);
+                     if let Some(prefix) = prefix {
+                         disproof_moves.truncate(prefix);
+                         disproof_moves.push(mv);
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index b9dd4847..af04c8f3 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -3863,17 +3863,17 @@ fn a_closed_disproof_that_cannot_be_recorded_supplies_no_record_to_its_parent()
+ #[test]
+ fn an_existing_disproof_record_replaces_both_the_height_and_return_dependency() {
+     let root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+-    let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..1]);
++    let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..2]);
+     let mut frame = frames.pop().unwrap();
+-    let current = played(root.snapshot(), &CHECK_CYCLE_MOVES[..1]);
++    let current = played(root.snapshot(), &CHECK_CYCLE_MOVES[..2]);
+     let mut table = ReuseTable::with_max_entries(1).unwrap();
+     table.insert(frame.key, current.position(), 4, None);
+     frame.observe_passed_child(Some(Pass {
+         remaining_plies: 2,
+-        min_return_depth: Some(0),
++        min_return_depth: Some(1),
+     }));
+     let pass = frame
+-        .pass_record(current.position(), &mut table, 1, 0, false)
++        .pass_record(current.position(), &mut table, 2, 0, false)
+         .unwrap();
+     assert_eq!(pass.remaining_plies, 4);
+     assert_eq!(pass.min_return_depth, None);
+@@ -3949,6 +3949,81 @@ fn article_34_return_at_the_limit_rejects_proof_and_passes_disproof_in_one_visit
+     }
+ }
+ 
++fn verify_diagram_and_deeper_returns(
++    claim: VerifyClaim,
++) -> (
++    MateReferee,
++    MateReferee,
++    MateReferee,
++    ReuseTable,
++    LowerBoundTable,
++) {
++    let diagram = referee(
++        "10R1/11k/12/12/12/12/12/12/12/12/12/K11 b - 1",
++        "L0,P0,E1,E2",
++    );
++    let mut root = played(
++        diagram.snapshot(),
++        &["2a1a", "1b2b", "1a1b", "2b2a", "1b2b"],
++    );
++    let both_checks = played(root.snapshot(), &["2a1a"]);
++    let diagram_return_parent = played(both_checks.snapshot(), &["2b2a"]);
++    let deeper_return_parent = played(both_checks.snapshot(), &["2b1b"]);
++    // Leave room for both returning parents and the node combining their results.
++    let mut reuse = ReuseTable::with_max_entries(3).unwrap();
++    let mut lower = LowerBoundTable::for_test(2, 144);
++    let root_witness = mv(&root, "2a1a");
++    let result = verify(
++        VerifyTables {
++            reuse: &mut reuse,
++            lower_bound: Some(&mut lower),
++        },
++        VerifyRequest {
++            root_witness: Some(root_witness),
++            used_max_ply_cutoff: false,
++            ..bounded_request(&mut root, Color::Black, claim, 5)
++        },
++        &mut ledger(&AtomicBool::new(false), 32),
++        &mut Scripted(|position: &Position, candidate| {
++            let reply = if position == diagram_return_parent.position() {
++                "1a1b" // Back to diagram ply 0.
++            } else if position == deeper_return_parent.position() {
++                "1a2a" // Back to diagram ply 4.
++            } else {
++                return None;
++            };
++            Script(&[(reply, 0)], Claim::Disproof).advice_for(position, candidate)
++        }),
++    );
++    assert_eq!(passed(&result).root_move, Some(root_witness));
++    (diagram, both_checks, diagram_return_parent, reuse, lower)
++}
++
++#[test]
++fn article_34_verifier_records_the_diagram_return_parent_but_not_the_diagram() {
++    let (diagram, _, parent, reuse, _) =
++        verify_diagram_and_deeper_returns(VerifyClaim::UnboundedDisproof);
++    assert_eq!(record_at(&reuse, &parent).remaining_plies(), Some(1));
++
++    let (_, _, parent, _, lower) = verify_diagram_and_deeper_returns(VerifyClaim::BoundedDisproof);
++    assert_eq!(bound_at(&lower, &parent), Some(Guarantee::Unbounded));
++    assert_eq!(
++        (record_at(&reuse, &diagram), bound_at(&lower, &diagram)),
++        (Lookup::Miss, None)
++    );
++}
++
++#[test]
++fn article_34_verifier_does_not_record_a_disproof_that_also_needs_a_deeper_return() {
++    let (_, both_checks, _, reuse, _) =
++        verify_diagram_and_deeper_returns(VerifyClaim::UnboundedDisproof);
++    assert_eq!(record_at(&reuse, &both_checks), Lookup::Miss);
++
++    let (_, both_checks, _, _, lower) =
++        verify_diagram_and_deeper_returns(VerifyClaim::BoundedDisproof);
++    assert_eq!(bound_at(&lower, &both_checks), None);
++}
++
+ #[test]
+ fn article_34_disproof_return_before_the_verification_root_cannot_supply_either_table() {
+     let mut root = played(

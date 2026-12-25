@@ -2,11 +2,11 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月16日。
+置き換え済み。[詰み探索の探索核は、問題図を深さ0とする経路表で戻り先の深さを求め、節点の不詰が依存する経路上の局面への復帰がその節点以下で閉じる場合に、その依存を解消して置換表へ保存する](../track-diagram-relative-depths-in-the-mate-core-path-table-and-store-disproofs-whose-returns-close-at-or-below-the-node.md)によって置き換えられた。
 
 ## コンテキスト
 
-[探索核の経路表のADR](archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)（以下、旧ADR）は、2026年12月14日に、詰み探索の探索核（`crates/minase/src/search/mate/dfpn.rs`、[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）が同一局面の反復を判定する方法を、3本のスライスの線形走査から、反復キーをそのままハッシュ値に使う経路表の照会へ改めた。
+[探索核の経路表のADR](look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)（以下、旧ADR）は、2026年12月14日に、詰み探索の探索核（`crates/minase/src/search/mate/dfpn.rs`、[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）が同一局面の反復を判定する方法を、3本のスライスの線形走査から、反復キーをそのままハッシュ値に使う経路表の照会へ改めた。
 旧ADRの時点の探索核は、現在の探索経路上の局面へ戻る手（以下、反復の手）に依存する値を、経路ごとに変わりうる値として置換表に保存しなかった。
 ある経路で「この局面は詰まない」と分かっても、その理由が経路上の局面へ戻る手にあるなら、別の経路では成り立たないことがあるからである。
 反復を含むグラフの探索で置換表の値が経路に依存するこの問題は、グラフ履歴相互作用（GHI、graph history interaction）と呼ばれる。
@@ -14,9 +14,9 @@
 反復に依存した値を一律に保存しない扱いでは、数手の閉路が1つあるだけで、その閉路より根の側にある全節点の不詰まで捨てることになる。
 最短の詰み手数を求める工程では、見つけた詰みより1手短い上限では詰まないことを示すために、上限を下げながら同じ局面を何度も問い直す。
 長手数の作品では、保存されなかった不詰をそのたびに導き直していた。
-この問題に対し、本将棋の詰将棋ソルバKomoringHeightsは、千日手の開始深さが現在の深さより浅くなければ、千日手への依存を解消して通常の不詰に戻す（[先行研究の付録「既存実装」](../research/mate-search-prior-art/implementations.md)）。
+この問題に対し、本将棋の詰将棋ソルバKomoringHeightsは、千日手の開始深さが現在の深さより浅くなければ、千日手への依存を解消して通常の不詰に戻す（[先行研究の付録「既存実装」](../../research/mate-search-prior-art/implementations.md)）。
 
-エンジンの開発者は、[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](../plans/archived/mate-search-shortest-scaling.md)で、この原理を探索核へ入れる方式を、試作の測定（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）を経て決めた。
+エンジンの開発者は、[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](../../plans/archived/mate-search-shortest-scaling.md)で、この原理を探索核へ入れる方式を、試作の測定（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）を経て決めた。
 本ADRは旧ADRを置き換え、経路表の構成についての決定を引き継いだうえで、初回出現の深さと依存の解消についての決定を加える。
 
 ## 決定
@@ -44,7 +44,7 @@
 受け方の節点の不詰は選んだ1つの応手の不詰に依存するので、その応手の戻り先を引き継ぐ。
 反復規則が`R1`で、元の開始局面より前に着手履歴がない（固定履歴が空の）探索では、ある節点の不詰が確定したとき、伝わってきた最も浅い戻り先がその節点自身かそれより深ければ、反復への依存を解消する。
 これは、その不詰が依存する閉路がすべてその節点以下で閉じている場合である。
-依存を解消した不詰は、[置換表のADR](archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)の確定スロットへ保存する。
+依存を解消した不詰は、[置換表のADR](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)の確定スロットへ保存する。
 
 このとき、残り手数の打ち切りへの依存は解消しない。
 打ち切りに依存する不詰は残り手数つきの有限の下界として保存し、打ち切りに依存しない不詰だけを無条件の不詰として保存する。
@@ -69,12 +69,12 @@
 閉路の始点で打ち切りへの依存も解消する案は採らなかった。浅い残り手数で詰まなかった局面が、深い残り手数でも詰まないとは限らない。
 上限つきの探索で、攻め方が照会の根以下の経路上の局面を再現する手を、戻り先つきの不詰の枝として展開せずに閉じる案については、試作で通常の子として展開する方式と比べた。
 作品集121問と300手を超える長編7作品で、最短手数を確定した問題と作品の数が同じだったので、従来の動作である展開を保った。
-依存を解消できなかった不詰を、局面、残り手数、照会の根の深さ、および経路のハッシュの組で別の表に覚える案は、3,257手詰の作品「摩天楼」の作意の途中から始まる縮小版で、最短手数の確定までの訪問数が4%から15%しか減らなかったので採らなかった（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
+依存を解消できなかった不詰を、局面、残り手数、照会の根の深さ、および経路のハッシュの組で別の表に覚える案は、3,257手詰の作品「摩天楼」の作意の途中から始まる縮小版で、最短手数の確定までの訪問数が4%から15%しか減らなかったので採らなかった（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
 
 ## 結果
 
 閉路の始点の不詰が置換表に残るようになり、上限を下げて問い直すたびに同じ不詰を導き直す量が減った。
-作品集121問と長編7作品での効果は、置換表の変更と合わせて[最終測定記録](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)にある。
+作品集121問と長編7作品での効果は、置換表の変更と合わせて[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)にある。
 「摩天楼」の最短手数を求める試作の実行（置換表1,024 MiB、訪問数の上限3億）では、反復への依存を解消して保存した不詰が25,461件あったのに対し、依存を解消できずに保存しなかった不詰が730万件あった。
 千手を超えるこの作品では、解消できた閉路は一部にとどまった。
 

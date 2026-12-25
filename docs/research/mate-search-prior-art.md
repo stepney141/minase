@@ -3,7 +3,7 @@
 本書は、証明数探索（proof-number search）の系統、とくに深さ優先の証明数探索df-pn（depth-first proof-number search）の一次文献と、公開されている詰将棋および詰中将棋ソルバの実装を調べた結果をまとめる。
 調査日は2026年10月11日である。
 文献ごとの書誌と式の写しは[付録「理論文献」](mate-search-prior-art/theory.md)に、実装ごとのソースの引用は[付録「既存実装」](mate-search-prior-art/implementations.md)に置く。
-minaseでの設計判断は、[詰み探索の設計書](../plans/archived/mate-search.md)、設計判断の記録（以下ADR）「[詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](../adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)」、およびADR「[詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](../adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)」にある。
+minaseでの設計判断は、[詰み探索の設計書](../plans/archived/mate-search.md)、設計判断の記録（以下ADR）「[詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)」、およびADR「[詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](../adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)」にある。
 
 ## 結論
 

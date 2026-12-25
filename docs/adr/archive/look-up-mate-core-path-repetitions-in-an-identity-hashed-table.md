@@ -2,11 +2,11 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月14日。[詰み探索の探索核は、反復キーをそのままハッシュ値に使う経路表に各局面の初回出現の深さを持たせ、節点の不詰が依存する閉路がその節点以下で閉じる場合に、反復への依存を解消して置換表へ保存する](../track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月14日。[詰み探索の探索核は、反復キーをそのままハッシュ値に使う経路表に各局面の初回出現の深さを持たせ、節点の不詰が依存する閉路がその節点以下で閉じる場合に、反復への依存を解消して置換表へ保存する](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)によって置き換えられた。
 
 ## コンテキスト
 
-従来の詰み探索の探索核（`crates/minase/src/search/mate/dfpn.rs`、[探索核のADR](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）は、候補手を展開するたびに、探索の根より前の固定履歴（`fixed_history`）、検証中の節点再探索が引き継ぐ根からの経路（`initial_path`）、および現在の探索スタック上の経路（`path`）の3本のスライスを先頭から線形に走査して同一局面の反復を判定していた。
+従来の詰み探索の探索核（`crates/minase/src/search/mate/dfpn.rs`、[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）は、候補手を展開するたびに、探索の根より前の固定履歴（`fixed_history`）、検証中の節点再探索が引き継ぐ根からの経路（`initial_path`）、および現在の探索スタック上の経路（`path`）の3本のスライスを先頭から線形に走査して同一局面の反復を判定していた。
 従来の作品集（最長71手詰）や固定局面集では経路が短いため線形走査の処理時間は小さかったが、3,257手詰の詰め中将棋作品「摩天楼」を対象にした原因調査（[原因調査の監査報告](../../audits/mate-search-matenro-2026-12-13.md)）では、探索核の深さが最大3,393手に達し、探索核の所要時間32.7秒のうち約3分の1にあたる10.8秒を反復判定の走査が占めていた。
 
 反復の判定をハッシュ表に置き換えるにあたっては、探索核が展開する節点・訪問数・返す手順を、従来の線形走査を用いた場合と完全に一致させる必要があった。あわせて、64ビットの反復キーに対するハッシュ関数として、標準ライブラリの既定（SipHash）とキーをそのままハッシュ値に使う方式（恒等ハッシュ）のどちらを採るかも決める必要があった。

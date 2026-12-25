@@ -31,7 +31,7 @@
 手数の上限を持たない探索は、詰みを上界の値によらず、不詰を無条件の不詰に限って受け取る。
 確定値の保存では、上界は小さいほうへ、下界は大きいほうへ更新し、上界が下界以下になる矛盾が生じたら新しく書いた側を残す。
 4スロットがすべて別の局面の現世代の確定スロットなら保存をあきらめ、統計`MateStats::store_failures`に1を加える。
-反復に依存する値を確定スロットへ保存しないこと、および保存してよい不詰の条件は、[経路表のADR](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)が定める。
+反復に依存する値を確定スロットへ保存しないこと、および保存してよい不詰の条件は、[経路表のADR](archive/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)が定める。
 
 作業スロットの規則は次のとおりである。
 照会は組を1回走査し、確定スロットが求める残り手数の結論を決めていればそれを返し、決めていなければ同じ局面の作業スロットの見積もりを返す。

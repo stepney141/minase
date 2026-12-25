@@ -2,23 +2,23 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月24日。
+置き換え済み。[詰み探索の本手順と余詰手順の復元では、受け方の応手を上限つき不詰の検証が記録した列から受け取り、攻め方の手を、反復規則と履歴の条件なしに、直近の詰み検証の記録表と上界手順から得る](../restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)によって置き換えられた。
 
 ## コンテキスト
 
-[従来の本手順復元のADR](archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)は、本手順の復元（工程3）と余詰手順の復元で、受け方の応手を上限つき不詰の検証が記録した列から受け取り、攻め方の手番では初手を除いて毎回、残り手数以内の詰みを探索核へ照会して検証し直す方式を定めた。
+[従来の本手順復元のADR](reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)は、本手順の復元（工程3）と余詰手順の復元で、受け方の応手を上限つき不詰の検証が記録した列から受け取り、攻め方の手番では初手を除いて毎回、残り手数以内の詰みを探索核へ照会して検証し直す方式を定めた。
 同ADRは、攻め方の詰みの照会は訪問数が小さく省く利益が乏しいと判断していた。
 
 300手を超える長編ではこの判断が成り立たなかった。
 長編の第90図（315手詰）は、最短手数の確定までが8,050,485訪問であるのに対し、本手順の復元に93,764,102訪問を使い、そのうち93,763,943訪問が攻め方手番157回の上限つき詰み検証だった。
-3,257手詰の作品「摩天楼」の残り1,601手の縮小版は、31,771,219訪問で最短手数を確定した後、残りの68,228,781訪問を攻め方手番231回の詰み検証に使い切り、462手まで復元したところで1億訪問の上限に達した（[検証器の軽量化に先立つ診断](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)）。
+3,257手詰の作品「摩天楼」の残り1,601手の縮小版は、31,771,219訪問で最短手数を確定した後、残りの68,228,781訪問を攻め方手番231回の詰み検証に使い切り、462手まで復元したところで1億訪問の上限に達した（[検証器の軽量化に先立つ診断](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)）。
 攻め方手番の照会は2手進むたびに残りの証明木を検証し直しており、その証明木は直前の詰み検証がすでに受け方の全合法応手について確かめたものだった。
 
-エンジンの開発者は、[検証器の軽量化の設計書](../plans/archived/mate-search-verifier-lightening.md)で、直前の詰み検証の結果から攻め方の手を取り出す方式を測った（[候補を単独で比べた測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)）。
+エンジンの開発者は、[検証器の軽量化の設計書](../../plans/archived/mate-search-verifier-lightening.md)で、直前の詰み検証の結果から攻め方の手を取り出す方式を測った（[候補を単独で比べた測定](../../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-candidates.md)）。
 
 ## 決定
 
-エンジンの開発者は、[従来の本手順復元のADR](archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)を置き換える。
+エンジンの開発者は、[従来の本手順復元のADR](reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)を置き換える。
 受け方の応手列の記録と受け取り、残り2手の受け方手番での王手回避を優先する照会、および残り1手の受け方手番の扱いは引き継ぎ、攻め方の手の取得を次のとおり改める。
 
 検証器の記録表`ReuseTable`は、その検証が記録表を使うときだけ検証の開始時に消す。
@@ -42,7 +42,7 @@
 
 上界手順だけを線形にたどる案は採らなかった。
 上限つき不詰の検証が選ぶ受け方の最善の応手は、上界手順の応手と別の枝へ入ることがある。
-第90図では第112手でこれが起き、[2026年12月20日の単独測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-candidates.md)で試した両戦略による復元は、そこで追跡が切れて効果がなかった。
+第90図では第112手でこれが起き、[2026年12月20日の単独測定](../../measurements/mate-search-defence-graphs/mate-search-defence-graphs-candidates.md)で試した両戦略による復元は、そこで追跡が切れて効果がなかった。
 詰み検証は受け方の全合法応手を確かめているので、分岐した先の攻め方の手も記録表に残っており、現局面で引けば取り出せる。
 
 上限つきの詰み検証に受け方の応手列を渡し、その列に沿う枝だけ記録表の再利用を止めて攻め方の手の列を回収する案は実装しなかった。

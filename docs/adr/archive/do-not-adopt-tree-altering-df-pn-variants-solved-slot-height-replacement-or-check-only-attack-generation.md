@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、未展開の子の初期値を $(1, 1)$ とし、子へ渡す最小側の閾値に余裕を持たせた深さ優先証明数探索（df-pn）を行う（[探索核のADR](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
+詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、未展開の子の初期値を $(1, 1)$ とし、子へ渡す最小側の閾値に余裕を持たせた深さ優先証明数探索（df-pn）を行う（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
 攻め方の節点の展開では、`MoveGenerator::generate_moves`で手番側の全合法手を生成してから、相手に残る王駒をすべて取る手と`CheckContext::gives_check`で王手と判定された手だけを残す。
 
 [2026年12月21日の未採用技法の監査](../../audits/mate-search-unadopted-techniques-2026-12-21.md)が挙げた詰将棋ソルバの定番手法のうち未試作の10手法（19候補）について、[未試作の定番手法10件を単独で測る設計書](../../plans/archived/mate-search-untried-techniques.md)に基づき、事前の発動診断（[基準の測定と発動の診断](../../measurements/mate-search-untried-techniques/mate-search-untried-techniques-phase0.md)）と基準コミットからの単独測定（[候補を単独で比べた測定](../../measurements/mate-search-untried-techniques/mate-search-untried-techniques-candidates.md)）を行った。

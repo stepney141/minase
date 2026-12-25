@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[反復規則R1の上限つき不詰の検証は、元の開始局面に履歴がなく照会の根までの局面がすべて相異なるとき、検証中の経路へ戻る着手を閉じ、確かめた下界を最短手数の確定から余詰の検査まで共有する](../close-back-edges-in-distinct-history-r1-bounded-disproof-verification-and-share-verified-lower-bounds-across-shortest-restoration-and-cook-stages.md)によって置き換えられた。決定日は2026年12月23日。
+置き換え済み。[反復規則R1の上限つき不詰の検証は、元の開始局面に履歴がなく照会の根までの局面がすべて相異なるとき、検証中の経路へ戻る着手を閉じ、確かめた下界を最短手数の確定から余詰の検査まで共有する](close-back-edges-in-distinct-history-r1-bounded-disproof-verification-and-share-verified-lower-bounds-across-shortest-restoration-and-cook-stages.md)によって置き換えられた。決定日は2026年12月23日。
 
 ## コンテキスト
 

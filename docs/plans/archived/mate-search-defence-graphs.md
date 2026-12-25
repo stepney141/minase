@@ -291,7 +291,7 @@ $H$ が4,096 MiBのとき、グラフの生成と検査に使えるのはそれ�
 
 [置換表](../../../crates/minase/src/search/mate/tt.rs)の未確定の証明数と反証数について、現行の残り手数別の保存、局面ごとに1件の共有、残り手数を格納先の選択に混ぜて分散する方式を比較する。
 共有する値は探索順を決める見積もりに限る。
-[確定した上界と下界の適用条件](../../adr/archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)と、[閉路に依存する結果の登録制限](../../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)を守る。
+[確定した上界と下界の適用条件](../../adr/archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)と、[閉路に依存する結果の登録制限](../../adr/archive/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)を守る。
 
 グラフを使わずに、縮小版2問を各1億訪問、置換表1,024 MiBで比較し、古典作品集と長編7作品にもかける。
 同じ局面の値を消した回数、確定値を保存できなかった回数、同じしきい値での再訪、到達段階を比べる。

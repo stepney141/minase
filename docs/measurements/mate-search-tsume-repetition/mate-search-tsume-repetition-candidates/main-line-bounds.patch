@@ -1,0 +1,505 @@
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 38e0cb13..e7e1110c 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -951,10 +951,7 @@ impl MateSolver {
+                 query,
+                 &mut result,
+                 &mut root_move,
+-                VerifyTables {
+-                    reuse: &mut self.reuse,
+-                    lower_bound: Some(&mut self.lower_bound),
+-                },
++                VerifyTables::new(&mut self.reuse, Some(&mut self.lower_bound)),
+                 &mut work,
+                 &mut adviser,
+             );
+@@ -969,10 +966,7 @@ impl MateSolver {
+                             recorded,
+                             upper_bound_line: result.upper_bound_moves.as_deref(),
+                         },
+-                        VerifyTables {
+-                            reuse: &mut self.reuse,
+-                            lower_bound: Some(&mut self.lower_bound),
+-                        },
++                        VerifyTables::new(&mut self.reuse, Some(&mut self.lower_bound)),
+                         &mut work,
+                         &mut adviser,
+                         propose_bounded,
+@@ -997,10 +991,7 @@ impl MateSolver {
+                         &result.moves,
+                         scope,
+                         max_ply,
+-                        VerifyTables {
+-                            reuse: &mut self.reuse,
+-                            lower_bound: Some(&mut self.lower_bound),
+-                        },
++                        VerifyTables::new(&mut self.reuse, Some(&mut self.lower_bound)),
+                         &mut work,
+                         &mut adviser,
+                     ),
+@@ -1286,7 +1277,9 @@ fn check_cooks<'a>(
+ 
+     // Replay the main line once, then undo it to check alternatives from the end.
+     referee.with_undos(n as usize, |referee, undos| {
++        let mut main_line_bounds = verifier::MainLineBounds::new(n);
+         for &mv in main_line.iter().take(n as usize) {
++            main_line_bounds.record(referee);
+             let Ok((status, undo)) = referee.play(mv) else {
+                 return unknown(work.contradiction());
+             };
+@@ -1296,6 +1289,7 @@ fn check_cooks<'a>(
+             }
+         }
+ 
++        let mut tables = tables.reborrow().with_main_line(&main_line_bounds);
+         let generator = MoveGenerator::new(referee.rules().moves);
+         let mut unknown_reason = None;
+         for (p, &main_move) in (0..n).zip(main_line).rev() {
+diff --git a/crates/minase/src/search/mate/tests.rs b/crates/minase/src/search/mate/tests.rs
+index 8975d615..76394baf 100644
+--- a/crates/minase/src/search/mate/tests.rs
++++ b/crates/minase/src/search/mate/tests.rs
+@@ -1475,10 +1475,7 @@ fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
+         query_bounded(
+             &mut referee,
+             internal_query(2),
+-            VerifyTables {
+-                reuse: &mut reuse,
+-                lower_bound: Some(&mut solver.lower_bound),
+-            },
++            VerifyTables::new(&mut reuse, Some(&mut solver.lower_bound)),
+             &mut work,
+             &mut adviser,
+         ),
+@@ -1579,10 +1576,7 @@ fn verified_bound_can_be_reused_when_restoring_another_prefix() {
+     let seed = query_internal(
+         &mut fresh,
+         internal_query(3),
+-        VerifyTables {
+-            reuse: &mut ReuseTable::default(),
+-            lower_bound: Some(table),
+-        },
++        VerifyTables::new(&mut ReuseTable::default(), Some(table)),
+         &mut work,
+         &mut RestoreAdvice::default(),
+         propose,
+@@ -1606,10 +1600,7 @@ fn verified_bound_can_be_reused_when_restoring_another_prefix() {
+                 recorded: vec![m0, reply1],
+                 ..RestoreGuide::default()
+             },
+-            VerifyTables {
+-                reuse: &mut ReuseTable::default(),
+-                lower_bound: Some(table),
+-            },
++            VerifyTables::new(&mut ReuseTable::default(), Some(table)),
+             &mut work,
+             &mut RestoreAdvice::default(),
+             propose,
+@@ -1664,10 +1655,7 @@ fn verified_bound_can_be_reused_when_checking_an_alternative() {
+     let seed = query_bounded(
+         &mut fresh,
+         internal_query(2),
+-        VerifyTables {
+-            reuse: &mut ReuseTable::default(),
+-            lower_bound: Some(table),
+-        },
++        VerifyTables::new(&mut ReuseTable::default(), Some(table)),
+         &mut work,
+         &mut adviser,
+     );
+@@ -1698,10 +1686,7 @@ fn verified_bound_can_be_reused_when_checking_an_alternative() {
+             result.moves(),
+             MateCookScope::default(),
+             3,
+-            VerifyTables {
+-                reuse: &mut ReuseTable::default(),
+-                lower_bound: Some(table),
+-            },
++            VerifyTables::new(&mut ReuseTable::default(), Some(table)),
+             &mut work,
+             &mut adviser,
+         );
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 3c7d9138..9ee98687 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1,10 +1,13 @@
++use std::collections::HashMap;
++use std::hash::BuildHasherDefault;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use minase_core::movegen::CheckContext;
+ use minase_core::{Color, GameResult, Move, MoveGenerator, Position, WinReason};
+ 
+ use super::lower_bound::{Guarantee, LowerBoundTable};
+-use super::referee::{MateReferee, MateRules, PlayError, Status, Undo};
++use super::packed::PackedPosition;
++use super::referee::{IdentityHasher, MateReferee, MateRules, PlayError, Status, Undo};
+ use super::reuse::{Lookup, ReuseTable};
+ use super::tt::search_key;
+ use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
+@@ -903,26 +906,75 @@ impl Tree {
+     }
+ }
+ 
++// Only the restored shortest line justifies these bounds, and only within its solve.
++pub(super) struct MainLineBounds {
++    shortest: u32,
++    positions: HashMap<u64, (PackedPosition, u16), BuildHasherDefault<IdentityHasher>>,
++}
++
++impl MainLineBounds {
++    pub(super) fn new(shortest: u32) -> Self {
++        Self {
++            shortest,
++            positions: HashMap::with_capacity_and_hasher(
++                shortest.saturating_sub(1) as usize,
++                BuildHasherDefault::default(),
++            ),
++        }
++    }
++
++    pub(super) fn record(&mut self, referee: &MateReferee) {
++        let ply = referee.ply();
++        if ply != 0 && ply < self.shortest {
++            let position = PackedPosition::new(referee.position());
++            self.positions
++                .insert(position.key, (position, (self.shortest - ply - 1) as u16));
++        }
++    }
++
++    // Lemma 3: P_j rules out mate within N - j - 1 plies on any path of this solve.
++    fn lookup(&self, position: &Position, remaining: u32) -> Option<Guarantee> {
++        let (packed, plies) = self.positions.get(&search_key(position))?;
++        (remaining <= u32::from(*plies) && packed.matches(position))
++            .then_some(Guarantee::Finite(*plies))
++    }
++}
++
+ pub(super) struct VerifyTables<'a> {
+     pub(super) reuse: &'a mut ReuseTable,
+-    pub(super) lower_bound: Option<&'a mut LowerBoundTable>,
++    lower_bound: Option<&'a mut LowerBoundTable>,
++    main_line: Option<&'a MainLineBounds>,
+ }
+ 
+-impl VerifyTables<'_> {
++impl<'a> VerifyTables<'a> {
++    pub(super) fn new(
++        reuse: &'a mut ReuseTable,
++        lower_bound: Option<&'a mut LowerBoundTable>,
++    ) -> Self {
++        Self {
++            reuse,
++            lower_bound,
++            main_line: None,
++        }
++    }
++
++    pub(super) fn with_main_line(mut self, main_line: &'a MainLineBounds) -> Self {
++        self.main_line = Some(main_line);
++        self
++    }
++
+     pub(super) fn reborrow(&mut self) -> VerifyTables<'_> {
+         VerifyTables {
+             reuse: self.reuse,
+             lower_bound: self.lower_bound.as_deref_mut(),
++            main_line: self.main_line,
+         }
+     }
+ }
+ 
+ impl<'a> From<&'a mut ReuseTable> for VerifyTables<'a> {
+     fn from(reuse: &'a mut ReuseTable) -> Self {
+-        Self {
+-            reuse,
+-            lower_bound: None,
+-        }
++        Self::new(reuse, None)
+     }
+ }
+ 
+@@ -954,7 +1006,11 @@ pub(super) fn verify<'a>(
+ 
+ // Traverses the proof or disproof using the records belonging to this verification.
+ fn verify_tree(
+-    VerifyTables { reuse, lower_bound }: VerifyTables<'_>,
++    VerifyTables {
++        reuse,
++        lower_bound,
++        main_line,
++    }: VerifyTables<'_>,
+     reuse_enabled: bool,
+     request: VerifyRequest<'_>,
+     work: &mut Work<'_, '_, '_>,
+@@ -975,6 +1031,7 @@ fn verify_tree(
+     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
+     let disproof_line = disproof_line.filter(|_| bounded_disproof);
+     let mut lower_bound = lower_bound.filter(|_| bounded_disproof);
++    let main_line = main_line.filter(|_| bounded_disproof);
+     let tree = Tree {
+         generator: MoveGenerator::new(game.rules().moves),
+         attacker,
+@@ -1131,6 +1188,8 @@ fn verify_tree(
+         let prefix = frame
+             .line_prefix
+             .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
++        let main_line = main_line.filter(|_| prefix.is_none());
++        let main_line_bound = |position: &Position| main_line?.lookup(position, max_ply - ply);
+         let mut leaf = match game.play(mv) {
+             Ok((Status::Recurrence { ply: target }, undo)) => {
+                 let completion = if proof {
+@@ -1151,10 +1210,18 @@ fn verify_tree(
+                             min_return_depth,
+                         }),
+                     );
+-                    completion.bounded_pass = lower_bound.as_ref().map(|_| BoundedPass {
+-                        guarantee: Guarantee::Unbounded,
+-                        min_return_depth,
+-                    });
++                    // The referee has already ended the branch. A finite bound can
++                    // independently justify the pass without the return dependency.
++                    completion.bounded_pass =
++                        if let Some(guarantee) = main_line_bound(game.position()) {
++                            work.stats.reuses += 1;
++                            Some(BoundedPass::new(guarantee))
++                        } else {
++                            lower_bound.as_ref().map(|_| BoundedPass {
++                                guarantee: Guarantee::Unbounded,
++                                min_return_depth,
++                            })
++                        };
+                     completion
+                 };
+                 game.unplay(undo);
+@@ -1182,15 +1249,20 @@ fn verify_tree(
+         let child = &*game;
+         let mut bounded_pass = None;
+         // The referee's result and the cutoff take precedence over reusing a child.
+-        if leaf.is_none()
+-            && prefix.is_none()
+-            && let Some(table) = lower_bound.as_deref()
+-            && let Some(guarantee) = table.lookup(search_key(child.position()), child.position())
+-            && guarantee >= Guarantee::Finite((max_ply - ply) as u16)
+-        {
+-            work.stats.reuses += 1;
+-            bounded_pass = Some(BoundedPass::new(guarantee));
+-            leaf = Some(Outcome::Passed);
++        if leaf.is_none() {
++            let position = child.position();
++            let guarantee = main_line_bound(position).or_else(|| {
++                lower_bound
++                    .as_deref()
++                    .filter(|_| prefix.is_none())
++                    .and_then(|table| table.lookup(search_key(position), position))
++                    .filter(|&guarantee| guarantee >= Guarantee::Finite((max_ply - ply) as u16))
++            });
++            if let Some(guarantee) = guarantee {
++                work.stats.reuses += 1;
++                bounded_pass = Some(BoundedPass::new(guarantee));
++                leaf = Some(Outcome::Passed);
++            }
+         }
+         if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
+             if !proof && !tree.has_attack(child) {
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index b9dd4847..1e6c3b92 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -3325,10 +3325,7 @@ fn verify_bounded_disproof(
+     let stop = AtomicBool::new(false);
+     let mut work = ledger(&stop, 2_000);
+     let result = verify(
+-        VerifyTables {
+-            reuse: &mut ReuseTable::default(),
+-            lower_bound,
+-        },
++        VerifyTables::new(&mut ReuseTable::default(), lower_bound),
+         request,
+         &mut work,
+         advice,
+@@ -3399,6 +3396,170 @@ fn article_34_cutoff_inside_a_cycle_yields_a_finite_bound() {
+ 
+ const CYCLE_ENTRY_PATH: &[&str] = &["3d1d", "1a2a", "1d2d", "2a1a"];
+ 
++// Supply the stage-3 premise; the verifier is not responsible for proving the
++// shortest length or restoring the main line.
++fn verify_with_main_line(
++    request: VerifyRequest<'_>,
++    main_line: &MainLineBounds,
++    lower_bound: &mut LowerBoundTable,
++    visits: u64,
++    advice: &mut dyn Advice,
++) -> (Verification, MateStats) {
++    let stop = AtomicBool::new(false);
++    let mut work = ledger(&stop, visits);
++    let result = verify(
++        VerifyTables::new(&mut ReuseTable::default(), Some(lower_bound)).with_main_line(main_line),
++        request,
++        &mut work,
++        advice,
++    );
++    (result, work.stats)
++}
++
++#[test]
++fn article_34_a_finite_main_line_bound_removes_the_return_dependency_at_the_boundary() {
++    let diagram = || referee(CHECK_CYCLE_WITH_ENTRY, "L0,P0,E1,E2");
++    let target = played(diagram(), &CYCLE_ENTRY_PATH[..1]);
++    let parent = played(diagram(), CYCLE_ENTRY_PATH);
++    let mut root = played(diagram(), &CYCLE_ENTRY_PATH[..3]);
++    let reply = mv(&root, "2a1a");
++    let returning_check = mv(&parent, "2d1d");
++    let mut returned = played(diagram(), CYCLE_ENTRY_PATH);
++    assert_eq!(
++        returned.play_status(returning_check),
++        Ok(Status::Recurrence { ply: 1 })
++    );
++
++    // Lemma 3 gives five plies at P1 for a seven-ply main line. Reaching P1
++    // takes two moves from the verification root. At six plies left only
++    // the recurrence can close the branch, leaving P1 as a dependency.
++    let mut main_line = MainLineBounds::new(7);
++    main_line.record(&target);
++    for (limit, registered) in [(7, Some(Guarantee::Finite(6))), (8, None)] {
++        let mut table = LowerBoundTable::for_test(16, 144);
++        let (result, _) = verify_with_main_line(
++            bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, limit),
++            &main_line,
++            &mut table,
++            128,
++            &mut Script(CYCLE_REPLIES, Claim::Disproof),
++        );
++        assert_eq!(passed(&result).root_move, Some(reply), "limit {limit}");
++        assert_eq!(bound_at(&table, &parent), registered, "limit {limit}");
++        assert_eq!(bound_at(&table, &target), None, "limit {limit}");
++    }
++}
++
++#[test]
++fn article_34_a_late_main_line_merge_passes_without_expansion_but_not_past_the_bound() {
++    let diagram = || {
++        referee(
++            "12/12/9k2/12/6Q5/12/12/12/12/12/12/K11 b - 1",
++            "L0,P0,E1,E2",
++        )
++    };
++    let target = played(diagram(), &["6e5e", "3c2c"]);
++    let mut root = played(diagram(), &["6e3e", "3c2b", "3e5e"]);
++    let reply = mv(&root, "2b2c");
++    let merged = played(diagram(), &["6e3e", "3c2b", "3e5e", "2b2c"]);
++    assert_eq!(merged.position(), target.position());
++    assert_eq!(merged.status(), Status::Ongoing);
++
++    // P2 on a nine-ply main line has a six-ply guarantee.
++    let mut main_line = MainLineBounds::new(9);
++    main_line.record(&target);
++    for (limit, reuses) in [(1, 0), (6, 1), (7, 1)] {
++        let mut table = LowerBoundTable::for_test(1, 144);
++        let (result, stats) = verify_with_main_line(
++            VerifyRequest {
++                root_witness: Some(reply),
++                ..bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, limit)
++            },
++            &main_line,
++            &mut table,
++            1,
++            &mut Script(&[], Claim::Disproof),
++        );
++        assert_eq!(passed(&result).root_move, Some(reply), "limit {limit}");
++        assert_eq!(stats.reuses(), reuses, "limit {limit}");
++    }
++
++    let mut table = LowerBoundTable::for_test(1, 144);
++    let (result, _) = verify_with_main_line(
++        VerifyRequest {
++            root_witness: Some(reply),
++            ..bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, 8)
++        },
++        &main_line,
++        &mut table,
++        1,
++        &mut Script(&[], Claim::Disproof),
++    );
++    assert!(
++        matches!(
++            result,
++            Verification::Incomplete(Failure {
++                reason: MateReason::NodeBudget,
++                ..
++            })
++        ),
++        "{result:?}"
++    );
++}
++
++#[test]
++fn article_34_recording_a_disproof_path_does_not_use_a_main_line_bound() {
++    let mut root = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &["2d1d"]);
++    let escape = mv(&root, "1a2a");
++    let attacker = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &CHECK_CYCLE_MOVES[..2]);
++    let check = mv(&attacker, "1d2d");
++    let checked_again = played(attacker.snapshot(), &["1d2d"]);
++    let following_reply = mv(&checked_again, "2a1a");
++    let line = [escape, check];
++    let mut main_line = MainLineBounds::new(6);
++    main_line.record(&attacker);
++    let (result, _) = verify_with_main_line(
++        VerifyRequest {
++            disproof_line: Some(DisproofLine {
++                root_attacker_move: None,
++                upper_bound_line: Some(&line),
++            }),
++            ..bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, 4)
++        },
++        &main_line,
++        &mut LowerBoundTable::for_test(8, 144),
++        16,
++        &mut Script(CYCLE_REPLIES, Claim::Disproof),
++    );
++
++    assert_eq!(
++        passed(&result).disproof_line,
++        [escape, check, following_reply]
++    );
++}
++
++#[test]
++fn article_34_a_return_to_the_diagram_is_not_a_main_line_bound_hit() {
++    let diagram = || referee(CHECK_CYCLE, "L0,P0,E1,E2");
++    let mut root = played(diagram(), &CHECK_CYCLE_MOVES[..3]);
++    let returning_reply = mv(&root, "2a1a");
++    let mut main_line = MainLineBounds::new(5);
++    main_line.record(&diagram());
++    let (result, stats) = verify_with_main_line(
++        VerifyRequest {
++            root_witness: Some(returning_reply),
++            ..bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, 2)
++        },
++        &main_line,
++        &mut LowerBoundTable::for_test(1, 144),
++        1,
++        &mut Script(&[], Claim::Disproof),
++    );
++
++    assert_eq!(passed(&result).root_move, Some(returning_reply));
++    assert_eq!(stats.reuses(), 0);
++}
++
+ #[test]
+ fn bounded_lower_bound_must_cover_the_requested_child_horizon() {
+     let mut checked = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &["2d1d"]);
+@@ -3969,10 +4130,7 @@ fn article_34_disproof_return_before_the_verification_root_cannot_supply_either_
+     let mut lower_bound = LowerBoundTable::for_test(16, 144);
+     for claim in [VerifyClaim::UnboundedDisproof, VerifyClaim::BoundedDisproof] {
+         let result = verify(
+-            VerifyTables {
+-                reuse: &mut reuse,
+-                lower_bound: Some(&mut lower_bound),
+-            },
++            VerifyTables::new(&mut reuse, Some(&mut lower_bound)),
+             bounded_request(&mut root, Color::Black, claim, 7),
+             &mut ledger(&stop, 128),
+             &mut Script(CYCLE_REPLIES, Claim::Disproof),

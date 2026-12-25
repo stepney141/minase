@@ -40,6 +40,18 @@ PVノードは、窓の幅が1より大きく、最善の応手列である主�
 疑似利きとは、獅子の捕獲制限などの獅子の特殊規則を考慮せず、駒の動きだけで求めた利きをいう。
 歩兵価値とは、探索用駒価値における歩兵の値であり、探索の係数の多くはこれに対する百分率で表す。
 
+詰み探索の用語は次のとおりである。
+問題図は、詰み探索を始める局面である。
+攻め方は問題図の手番側、受け方はその相手を指す。
+既出局面は、問題図自体と、問題図から現在までに通った局面をいう。
+詰み探索用の審判は、対局の審判を担う型`Game`を内部に保持し、問題図以降の同一局面の再出現を攻め方の失敗と裁定する型`MateReferee`である（[chu-shogi.md](../rules/chu-shogi.md)第34条）。
+探索核は、一部の規則を省略または近似した深さ優先証明数探索（df-pn）で詰みまたは不詰の候補を求める部分である。
+検証器は、その候補を詰み探索用の審判で1手ずつ再生し、結論として確定できるかを確かめる部分である。
+記録表は、検証を通過した局面と詰みまでの手数を検証器が記録し、再生を省くための表である。
+下界表は、指定した手数以内には詰まないと確かめた局面を検証器が記録し、再生を省くための表である。
+本手順は、攻め方が最短で詰め、受け方が最長で逃れる手順である。
+余詰は、本手順上の攻め方の手番で、本手順とは異なる手を指したときに成立する別の詰みである。
+
 中将棋と評価関数の用語は次のとおりである。
 じっとは、獅子などが隣接升へ進んで同じ着手の中で元の升へ戻る非捕獲の着手であり、盤面を変えないが単なる手番の放棄ではない合法な1手である（[chu-shogi.md](../rules/chu-shogi.md)第3条第13項と第6条第4項）。
 規則コードは、L、P、R、またはEで始まる、ローカルルールを選ぶ記号であり、意味はchu-shogi.md第29条から第32条が定める。たとえばE1は、詰みでは終局せず最後の王駒が実際に取られるまで対局を続ける規則である。
@@ -191,7 +203,7 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月10日 [詰み探索は、探索核で近似した標準の深さ優先証明数探索（df-pn）を行い、証明木と反証木を審判層`Game`で検証してから結果を確定する](archive/solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md)（置き換え済み）
 - 2026年12月10日 [詰み探索には16バイト直接マップの世代管理つき専用置換表を持たせ、経路依存の確定値を表へ保存しない](archive/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)（置き換え済み）
 - 2026年12月10日 [詰み探索は`native`に依存しない反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`必須として公開する](archive/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)（置き換え済み）
-- 2026年12月11日 [詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)
+- 2026年12月11日 [詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)（置き換え済み）
 - 2026年12月11日 [詰み探索の16バイト世代管理つき専用置換表では、経路依存の確定値を保存せず、確定値の未使用欄に部分木の手数を記録する](archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)（置き換え済み）
 - 2026年12月11日 [詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)（置き換え済み）
 - 2026年12月11日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)（置き換え済み）
@@ -199,12 +211,12 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月13日 [詰み探索の本手順と余詰手順の復元では、上限つき不詰の検証で記録した受け方の応手列を受け取り、攻め方の手だけを検証し直す](archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)（置き換え済み）
 - 2026年12月14日 [詰み探索の探索核における同一局面の反復は、反復キーをそのままハッシュ値に使う経路表の照会で判定する](archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)（置き換え済み）
 - 2026年12月14日 [詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)
-- 2026年12月14日 [開始局面からの着手履歴を持たない反復規則R1の上限なし詰み検証では、現在の経路上の局面へ戻る攻め方の既知候補を展開しない](skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)
+- 2026年12月14日 [開始局面からの着手履歴を持たない反復規則R1の上限なし詰み検証では、現在の経路上の局面へ戻る攻め方の既知候補を展開しない](archive/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)（置き換え済み）
 - 2026年12月14日 [詰み探索の16バイト専用置換表を4連想・50ビット照合キー・14ビット世代管理とし、確定値の手数と14ビットの打ち切り残り手数を記録する](archive/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)（置き換え済み）
 - 2026年12月15日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)（置き換え済み）
 - 2026年12月16日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)（置き換え済み）
 - 2026年12月16日 [詰み探索の16バイト専用置換表は、局面キーで決まる4連想の組に、詰みの上界と不詰の下界をまとめた確定スロットと、残り手数ごとの作業スロットを置く](archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)（置き換え済み）
-- 2026年12月16日 [詰み探索の探索核は、反復キーをそのままハッシュ値に使う経路表に各局面の初回出現の深さを持たせ、節点の不詰が依存する閉路がその節点以下で閉じる場合に、反復への依存を解消して置換表へ保存する](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)
+- 2026年12月16日 [詰み探索の探索核は、反復キーをそのままハッシュ値に使う経路表に各局面の初回出現の深さを持たせ、節点の不詰が依存する閉路がその節点以下で閉じる場合に、反復への依存を解消して置換表へ保存する](archive/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)（置き換え済み）
 - 2026年12月16日 [最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、および検証器による1手ずつの手順復元で行う](archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)（置き換え済み）
 - 2026年12月20日 [詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)
 - 2026年12月20日 [最短の詰み手数の下界を、別の王手ごとの逃れの集合では証明しない](do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md)
@@ -214,11 +226,19 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月23日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を置換表の8分の1の2面下界表に記録して再利用する](archive/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)（置き換え済み）
 - 2026年12月23日 [詰み探索では探索木を変えるdf-pnの派生手法、確定スロットの高さ置換、および王手専用生成を採らない](archive/do-not-adopt-tree-altering-df-pn-variants-solved-slot-height-replacement-or-check-only-attack-generation.md)（置き換え済み）
 - 2026年12月23日 [詰み探索の攻め方の節点展開では王駒の依存範囲で絞った王手専用生成を使い、探索木を変えるdf-pnの派生手法と確定スロットの高さ置換は採らない](generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md)
-- 2026年12月24日 [詰み検証の攻め方フレームは全王駒捕獲手があればその最初の1手だけを候補にし、その高さ1の局面を置換表の16分の3の記録表に登録しない](verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-r1-subtree-reuse-that-skips-immediate-captures.md)
-- 2026年12月24日 [反復規則R1の上限つき不詰の検証は、元の開始局面に履歴がなく照会の根までの局面がすべて相異なるとき、検証中の経路へ戻る着手を閉じ、確かめた下界を最短手数の確定から余詰の検査まで共有する](close-back-edges-in-distinct-history-r1-bounded-disproof-verification-and-share-verified-lower-bounds-across-shortest-restoration-and-cook-stages.md)
-- 2026年12月24日 [最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、工程をまたいで共有する検証済みの下界、および検証済みの記録からの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-lower-bounds-shared-across-stages.md)
-- 2026年12月24日 [詰み探索の本手順と余詰手順の復元では、受け方の応手を上限つき不詰の検証が記録した列から、攻め方の手を直近の詰み検証の記録表と上界手順から受け取る](restore-principal-mate-lines-from-recorded-defending-replies-and-attacking-moves-of-the-latest-proof-verification.md)
+- 2026年12月24日 [詰み検証の攻め方フレームは全王駒捕獲手があればその最初の1手だけを候補にし、その高さ1の局面を置換表の16分の3の記録表に登録しない](archive/verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-r1-subtree-reuse-that-skips-immediate-captures.md)（置き換え済み）
+- 2026年12月24日 [反復規則R1の上限つき不詰の検証は、元の開始局面に履歴がなく照会の根までの局面がすべて相異なるとき、検証中の経路へ戻る着手を閉じ、確かめた下界を最短手数の確定から余詰の検査まで共有する](archive/close-back-edges-in-distinct-history-r1-bounded-disproof-verification-and-share-verified-lower-bounds-across-shortest-restoration-and-cook-stages.md)（置き換え済み）
+- 2026年12月24日 [最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、工程をまたいで共有する検証済みの下界、および検証済みの記録からの手順復元で行う](archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-lower-bounds-shared-across-stages.md)（置き換え済み）
+- 2026年12月24日 [詰み探索の本手順と余詰手順の復元では、受け方の応手を上限つき不詰の検証が記録した列から、攻め方の手を直近の詰み検証の記録表と上界手順から受け取る](archive/restore-principal-mate-lines-from-recorded-defending-replies-and-attacking-moves-of-the-latest-proof-verification.md)（置き換え済み）
 - 2026年12月24日 [詰み探索は、王駒を取れる駒の根拠を探索核の展開と検証器への候補の案内の両方で使い回し、局面と審判を進めて戻し、記録表は圧縮しない](reuse-the-royal-capture-witness-in-the-mate-core-and-in-verifier-advice-undo-moves-and-keep-reuse-records-uncompressed.md)
+- 2026年12月25日 [詰み探索は、問題図以降の同一局面の再出現を、対局の審判を内側に持つ詰み探索用の審判で攻め方の失敗と裁定する](adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)
+- 2026年12月25日 [詰み探索の公開APIは、対局の`Game`ではなく、問題図の局面と、反復規則を持たない詰み探索用の規則を受け取る](take-the-diagram-position-and-mate-rules-without-a-repetition-rule-in-the-mate-search-api.md)
+- 2026年12月25日 [詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、子へ渡す閾値に余裕を持たせたdf-pnを行い、経路上の局面を再現する攻め方の手を候補から除く](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)
+- 2026年12月25日 [詰み探索の探索核は、問題図を深さ0とする経路表で戻り先の深さを求め、節点の不詰が依存する経路上の局面への復帰がその節点以下で閉じる場合に、その依存を解消して置換表へ保存する](track-diagram-relative-depths-in-the-mate-core-path-table-and-store-disproofs-whose-returns-close-at-or-below-the-node.md)
+- 2026年12月25日 [不詰の検証では、既出局面へ戻る着手を戻り先の深さつきの通過とし、節点より浅い局面への復帰に依存しない下界だけを登録して、最短手数の確定から余詰の検査まで共有する](pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md)
+- 2026年12月25日 [詰み検証は候補を手数の短い順に試し、全王駒捕獲手のある攻め方フレームはその最初の1手だけを候補にし、置換表の16分の3の容量の記録表からは、局面の完全な一致と残り手数だけを条件に部分木を再利用する](verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md)
+- 2026年12月25日 [詰み探索の本手順と余詰手順の復元では、受け方の応手を上限つき不詰の検証が記録した列から受け取り、攻め方の手を、反復規則と履歴の条件なしに、直近の詰み検証の記録表と上界手順から得る](restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)
+- 2026年12月25日 [最短の詰み手数と本手順の特定、および余詰の検査は、上限つきdf-pn、検証済みの上界の受け渡し、工程をまたいで共有する下界、および記録からの手順復元で行い、既出局面への復帰を攻め方の失敗として扱う](determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)
 
 ### 評価関数と教師データ
 

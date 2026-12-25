@@ -2,11 +2,11 @@
 
 ## ステータス
 
-置き換え済み。[詰み検証の攻め方フレームは全王駒捕獲手があればその最初の1手だけを候補にし、その高さ1の局面を置換表の16分の3の記録表に登録しない](../verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-r1-subtree-reuse-that-skips-immediate-captures.md)によって置き換えられた。決定日は2026年12月23日。
+置き換え済み。[詰み検証の攻め方フレームは全王駒捕獲手があればその最初の1手だけを候補にし、その高さ1の局面を置換表の16分の3の記録表に登録しない](verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-r1-subtree-reuse-that-skips-immediate-captures.md)によって置き換えられた。決定日は2026年12月23日。
 
 ## コンテキスト
 
-詰み探索の検証器は、探索核（深さ優先証明数探索、df-pn）が出した詰みの証明木または不詰の反証木を、対局規則の裁定を担う審判層`Game`で再生して確かめる（[探索核のADR](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
+詰み探索の検証器は、探索核（深さ優先証明数探索、df-pn）が出した詰みの証明木または不詰の反証木を、対局規則の裁定を担う審判層`Game`で再生して確かめる（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)）。
 [従来の検証器のADR](verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)は、1手が検証を通れば足りる節点の4段階の候補試行順、置換表の確保バイト数 $H$ の16分の1を上限とする開番地法の記録表（`ReuseTable`）による反復規則`R1`下での部分木の再利用、およびすべての詰み検証で王手回避を優先した上界手順を集計する方式を定めた。
 
 この容量 $H/16$ では、300手を超える長編7作品のうち第60図（1,341手詰）において、置換表1,024 MiB・訪問数上限2億の条件でも最初の詰みの検証が終わらなかった。
@@ -24,7 +24,7 @@
 あわせて下界表の容量を $H/4$ から $H/8$ へ変更し（[下界表のADR](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-a-one-eighth-two-face-table.md)）、置換表 $H$ を含む3つの表の合計上限を $21H/16$ に保つ。
 
 1手が検証を通れば足りる節点（証明の攻め方節点と反証の受け方節点）の4段階の候補試行順は変えない。
-第1段階は受け方に残る王駒を1手ですべて取り切る全王駒捕獲手（攻め方節点のみ）であり、第2段階は詰み探索専用の置換表で探索核の主張と同じ確定値を持つ候補の手数（部分木の高さ）の短い順（[戻り候補見送りのADR](../skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)による見送りを含む）である。
+第1段階は受け方に残る王駒を1手ですべて取り切る全王駒捕獲手（攻め方節点のみ）であり、第2段階は詰み探索専用の置換表で探索核の主張と同じ確定値を持つ候補の手数（部分木の高さ）の短い順（[戻り候補見送りのADR](skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)による見送りを含む）である。
 続く第3段階は根での初回の初手または根以外での残り訪問数上限の半分を使った節点単位の1回の再探索、第4段階は残る候補を1手指した先が終局または候補手なしの葉になるかの直接確認と未完了理由`MateReason::NoWitness`による打ち切りである。
 
 上限つき不詰を除く反復規則`R1`の検証であって、根までの事前履歴に3回以上現れる反復キーがない場合は、置換表の確保バイト数の16分の3（$3H/16$）を上限とする記録表`ReuseTable`で通過済み局面の再生を省く。

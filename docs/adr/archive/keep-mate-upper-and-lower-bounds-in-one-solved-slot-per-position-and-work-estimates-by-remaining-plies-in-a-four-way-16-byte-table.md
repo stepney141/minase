@@ -65,7 +65,7 @@ shtsumeは、確定値を全深さ共通に、未確定値を深さ別のリス�
 世代は、1回の求解の開始時と、詰みを1つ見つける工程から最短手数を求める工程へ移るときに進める。
 127から進めるときは、表全体を空にして世代番号を1へ戻す。
 別の局面の現世代の確定スロットを上書きしないこと、および反復に依存する値を確定スロットへ保存しないことは、旧ADRのまま保つ。
-反復に依存する不詰のうち保存してよいものの条件は、[経路表のADR](../track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)が定める。
+反復に依存する不詰のうち保存してよいものの条件は、[経路表のADR](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)が定める。
 
 ## 検討した代案
 

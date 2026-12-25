@@ -1,0 +1,11 @@
+comparison,condition,from,to,core,side,round,elapsed_us,max_rss_kib,engine_sha256
+final-vs-base,M,request,return,4,base,1,293885457,1341156,8f40bbc87b4ff02b16c0caa7928ac89870028cacf5b39612ce6f54caf8d474ef
+final-vs-base,M,request,return,4,base,2,286039140,1341140,8f40bbc87b4ff02b16c0caa7928ac89870028cacf5b39612ce6f54caf8d474ef
+final-vs-base,M,request,return,4,base,3,276617231,1341300,8f40bbc87b4ff02b16c0caa7928ac89870028cacf5b39612ce6f54caf8d474ef
+final-vs-base,M,request,return,4,base,4,281513240,1341336,8f40bbc87b4ff02b16c0caa7928ac89870028cacf5b39612ce6f54caf8d474ef
+final-vs-base,M,request,return,4,base,5,283641010,1341312,8f40bbc87b4ff02b16c0caa7928ac89870028cacf5b39612ce6f54caf8d474ef
+final-vs-base,M,request,return,4,candidate,1,246105090,1333604,ac4d553d058393f6c50b7de8baf84a64441fa7eb3bc6648deaa4a934324cfb55
+final-vs-base,M,request,return,4,candidate,2,234650661,1333628,ac4d553d058393f6c50b7de8baf84a64441fa7eb3bc6648deaa4a934324cfb55
+final-vs-base,M,request,return,4,candidate,3,233363059,1333664,ac4d553d058393f6c50b7de8baf84a64441fa7eb3bc6648deaa4a934324cfb55
+final-vs-base,M,request,return,4,candidate,4,235223201,1333852,ac4d553d058393f6c50b7de8baf84a64441fa7eb3bc6648deaa4a934324cfb55
+final-vs-base,M,request,return,4,candidate,5,236426501,1333880,ac4d553d058393f6c50b7de8baf84a64441fa7eb3bc6648deaa4a934324cfb55

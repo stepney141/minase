@@ -108,7 +108,7 @@
 ## 結果
 
 作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、検証器の変更だけで`kh62`と`sm48`の最短手数が確定し、最短手数を確定した問題が119問から121問に増え、全問の訪問数の合計が3.80億から2.76億に減った（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
-探索核の変更（[置換表のADR](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](../track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）を合わせた最終ビルドの結果は、[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)にある。
+探索核の変更（[置換表のADR](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）を合わせた最終ビルドの結果は、[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)にある。
 最終測定の全13条件で、探索核の主張と検証器の結果の食い違い（統計`contradictions`）は0件であり、小さな局面を全探索する独立の正解器との照合でも食い違いはなかった。
 
 `MateSolver::new`は、置換表と記録表に加えて、置換表の4分の1の下界表の領域を予約する。

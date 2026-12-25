@@ -66,7 +66,7 @@ rshogiは、最短の証明を軽くするために、推定した手順の局�
 | fmcs 0.03.003 | 置換表の鍵に深さを含める。 | 同じ局面と深さのときに使う。 | 効果の数値は見つからなかった。局面と深さの組ごとに記憶を使う。 |
 
 KomoringHeights v1.1.0は、根から数えた深さで、千日手の開始の深さが節点の深さ以上なら（閉路がその節点より下で閉じているなら）、通常の不詰として置換表へ書く。
-minaseの詰み探索の探索部が閉路の始点で反復への依存を解消する方式（[経路表のADR](../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）は、これと同じ原理である。
+minaseの詰み探索の探索部が閉路の始点で反復への依存を解消する方式（[経路表のADR](../adr/archive/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）は、これと同じ原理である。
 経路を鍵にする方式は、同じ手順で降り直したときにだけ再利用でき、別の経路から同じ局面へ合流したときには再利用できない。
 
 ## 「摩天楼」の公開検証プロジェクトの探索の方式

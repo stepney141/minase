@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[詰み探索の本手順と余詰手順の復元では、受け方の応手を上限つき不詰の検証が記録した列から、攻め方の手を直近の詰み検証の記録表と上界手順から受け取る](../restore-principal-mate-lines-from-recorded-defending-replies-and-attacking-moves-of-the-latest-proof-verification.md)によって置き換えられた。決定日は2026年12月13日。
+置き換え済み。[詰み探索の本手順と余詰手順の復元では、受け方の応手を上限つき不詰の検証が記録した列から、攻め方の手を直近の詰み検証の記録表と上界手順から受け取る](restore-principal-mate-lines-from-recorded-defending-replies-and-attacking-moves-of-the-latest-proof-verification.md)によって置き換えられた。決定日は2026年12月13日。
 
 ## コンテキスト
 
