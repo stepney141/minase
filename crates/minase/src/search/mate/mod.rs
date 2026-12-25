@@ -116,11 +116,21 @@ mod dfpn;
 mod error;
 mod lower_bound;
 mod packed;
+#[expect(
+    clippy::allow_attributes,
+    reason = "the referee is not yet called by the solver"
+)]
+#[allow(
+    dead_code,
+    reason = "the verifier and stage control move onto the referee in the next change"
+)]
+mod referee;
 mod reuse;
 mod tt;
 mod verifier;
 
 pub use error::{MateSolveError, MateSolverError};
+pub use referee::MateRules;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
