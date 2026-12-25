@@ -1,0 +1,1040 @@
+[
+  {
+    "tag": "proto",
+    "regression": {
+      "C": [],
+      "C2": [],
+      "M": [],
+      "P": []
+    },
+    "identical": {
+      "C": {
+        "compared": 676,
+        "differences": 0,
+        "problems": []
+      },
+      "C2": {
+        "compared": 338,
+        "differences": 0,
+        "problems": []
+      }
+    },
+    "diag": {
+      "C": {
+        "diagram_special": 2,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 42,
+        "ret_prefix": 0,
+        "ret_stack": 1180,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 0,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "C2": {
+        "diagram_special": 1,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 38,
+        "ret_prefix": 0,
+        "ret_stack": 2284,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 3798,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 55,
+        "proof_recur_rejects": 356,
+        "proof_frames_recur_passed": 195,
+        "proof_frames_recur_failed": 40,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "M": {
+        "diagram_special": 0,
+        "cook_alts": 4821,
+        "cook_alt_recur": 12,
+        "cook_alt_queries": 4809,
+        "ret_root": 19,
+        "ret_prefix": 183,
+        "ret_stack": 36104,
+        "cook_ret_root": 4,
+        "cook_ret_prefix": 183,
+        "cook_ret_stack": 12233,
+        "lb_refused_stack": 101077,
+        "lb_refused_prefix": 395,
+        "lb_refused_root": 51,
+        "proof_recur_rejects": 202,
+        "proof_frames_recur_passed": 142,
+        "proof_frames_recur_failed": 15,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "P": {
+        "diagram_special": 0,
+        "cook_alts": 3301,
+        "cook_alt_recur": 209,
+        "cook_alt_queries": 3092,
+        "ret_root": 2,
+        "ret_prefix": 124,
+        "ret_stack": 7330,
+        "cook_ret_root": 1,
+        "cook_ret_prefix": 124,
+        "cook_ret_stack": 181,
+        "lb_refused_stack": 41261,
+        "lb_refused_prefix": 2156,
+        "lb_refused_root": 39,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      }
+    },
+    "outcomes": {
+      "C": {
+        "incomplete/node_budget": 1,
+        "passed/none": 671,
+        "rejected/approx_immediate_win": 4
+      },
+      "C2": {
+        "incomplete/node_budget": 1,
+        "passed/none": 335,
+        "rejected/approx_immediate_win": 2
+      },
+      "M": {
+        "passed/none": 121
+      },
+      "P": {
+        "passed/none": 1
+      }
+    },
+    "cond_m": {
+      "base_visits_s": 73171397,
+      "candidate_visits_s": 113884002,
+      "ratio_visits_s": 1.5564005426874656,
+      "passes_visits_s": false,
+      "within_105_visits_s": false,
+      "base_visits_l": 73193339,
+      "candidate_visits_l": 113886879,
+      "ratio_visits_l": 1.5559732696441133,
+      "passes_visits_l": false,
+      "within_105_visits_l": false,
+      "base_total_visits": 87817289,
+      "candidate_total_visits": 120025083,
+      "base_cooks_visits": 14623950,
+      "candidate_cooks_visits": 6138204,
+      "delta_cooks_visits": -8485746,
+      "base_cooks_stage_us": 51971335,
+      "candidate_cooks_stage_us": 23356644,
+      "delta_cooks_stage_us": -28614691,
+      "same_main_line_and_cooks": false,
+      "same_main_line_and_cook_lines": false
+    },
+    "cond_p": {
+      "required_failures": [],
+      "completed": true,
+      "base_visits_shortest": 9347580,
+      "candidate_visits_shortest": 8163458,
+      "ratio_visits_shortest": 0.8733231488791752,
+      "within_105_visits_shortest": true,
+      "candidate_visits": 8205381,
+      "candidate_verifier_positions": 2365432
+    },
+    "conditions": {
+      "1": true,
+      "2": true,
+      "3": false,
+      "4": true,
+      "5": true
+    },
+    "passed": false
+  },
+  {
+    "tag": "protorf",
+    "regression": {
+      "C": [],
+      "C2": [],
+      "M": [],
+      "P": []
+    },
+    "identical": {
+      "C": {
+        "compared": 676,
+        "differences": 0,
+        "problems": []
+      },
+      "C2": {
+        "compared": 338,
+        "differences": 0,
+        "problems": []
+      }
+    },
+    "diag": {
+      "C": {
+        "diagram_special": 2,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 28,
+        "ret_prefix": 0,
+        "ret_stack": 1188,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 0,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "C2": {
+        "diagram_special": 1,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 31,
+        "ret_prefix": 0,
+        "ret_stack": 2266,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 3732,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 354,
+        "proof_frames_recur_passed": 193,
+        "proof_frames_recur_failed": 40,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "M": {
+        "diagram_special": 0,
+        "cook_alts": 4821,
+        "cook_alt_recur": 12,
+        "cook_alt_queries": 4809,
+        "ret_root": 14,
+        "ret_prefix": 183,
+        "ret_stack": 36120,
+        "cook_ret_root": 2,
+        "cook_ret_prefix": 183,
+        "cook_ret_stack": 12233,
+        "lb_refused_stack": 101117,
+        "lb_refused_prefix": 395,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 200,
+        "proof_frames_recur_passed": 140,
+        "proof_frames_recur_failed": 16,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "P": {
+        "diagram_special": 0,
+        "cook_alts": 3301,
+        "cook_alt_recur": 209,
+        "cook_alt_queries": 3092,
+        "ret_root": 2,
+        "ret_prefix": 124,
+        "ret_stack": 7330,
+        "cook_ret_root": 1,
+        "cook_ret_prefix": 124,
+        "cook_ret_stack": 181,
+        "lb_refused_stack": 41269,
+        "lb_refused_prefix": 2156,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      }
+    },
+    "outcomes": {
+      "C": {
+        "incomplete/node_budget": 1,
+        "passed/none": 671,
+        "rejected/approx_immediate_win": 4
+      },
+      "C2": {
+        "incomplete/node_budget": 1,
+        "passed/none": 335,
+        "rejected/approx_immediate_win": 2
+      },
+      "M": {
+        "passed/none": 121
+      },
+      "P": {
+        "passed/none": 1
+      }
+    },
+    "cond_m": {
+      "base_visits_s": 73171397,
+      "candidate_visits_s": 64863570,
+      "ratio_visits_s": 0.8864607300035559,
+      "passes_visits_s": true,
+      "within_105_visits_s": true,
+      "base_visits_l": 73193339,
+      "candidate_visits_l": 64866447,
+      "ratio_visits_l": 0.8862342924401905,
+      "passes_visits_l": true,
+      "within_105_visits_l": true,
+      "base_total_visits": 87817289,
+      "candidate_total_visits": 71004636,
+      "base_cooks_visits": 14623950,
+      "candidate_cooks_visits": 6138189,
+      "delta_cooks_visits": -8485761,
+      "base_cooks_stage_us": 51971335,
+      "candidate_cooks_stage_us": 22944619,
+      "delta_cooks_stage_us": -29026716,
+      "same_main_line_and_cooks": false,
+      "same_main_line_and_cook_lines": false
+    },
+    "cond_p": {
+      "required_failures": [],
+      "completed": true,
+      "base_visits_shortest": 9347580,
+      "candidate_visits_shortest": 8150040,
+      "ratio_visits_shortest": 0.8718876971365851,
+      "within_105_visits_shortest": true,
+      "candidate_visits": 8191963,
+      "candidate_verifier_positions": 2365432
+    },
+    "conditions": {
+      "1": true,
+      "2": true,
+      "3": true,
+      "4": true,
+      "5": true
+    },
+    "passed": true
+  },
+  {
+    "tag": "protoexp",
+    "regression": {
+      "C": [],
+      "C2": [],
+      "M": [],
+      "P": []
+    },
+    "identical": {
+      "C": {
+        "compared": 676,
+        "differences": 0,
+        "problems": []
+      },
+      "C2": {
+        "compared": 338,
+        "differences": 0,
+        "problems": []
+      }
+    },
+    "diag": {
+      "C": {
+        "diagram_special": 2,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 42,
+        "ret_prefix": 0,
+        "ret_stack": 1180,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 0,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "C2": {
+        "diagram_special": 1,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 36,
+        "ret_prefix": 0,
+        "ret_stack": 1953,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 2683,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 41,
+        "proof_recur_rejects": 444,
+        "proof_frames_recur_passed": 222,
+        "proof_frames_recur_failed": 95,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "M": {
+        "diagram_special": 0,
+        "cook_alts": 4871,
+        "cook_alt_recur": 10,
+        "cook_alt_queries": 4861,
+        "ret_root": 19,
+        "ret_prefix": 307,
+        "ret_stack": 35759,
+        "cook_ret_root": 4,
+        "cook_ret_prefix": 307,
+        "cook_ret_stack": 13408,
+        "lb_refused_stack": 100813,
+        "lb_refused_prefix": 1094,
+        "lb_refused_root": 51,
+        "proof_recur_rejects": 589,
+        "proof_frames_recur_passed": 372,
+        "proof_frames_recur_failed": 167,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "P": {
+        "diagram_special": 0,
+        "cook_alts": 3299,
+        "cook_alt_recur": 208,
+        "cook_alt_queries": 3091,
+        "ret_root": 2,
+        "ret_prefix": 123,
+        "ret_stack": 6311,
+        "cook_ret_root": 1,
+        "cook_ret_prefix": 123,
+        "cook_ret_stack": 143,
+        "lb_refused_stack": 36148,
+        "lb_refused_prefix": 2114,
+        "lb_refused_root": 39,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      }
+    },
+    "outcomes": {
+      "C": {
+        "incomplete/node_budget": 1,
+        "passed/none": 671,
+        "rejected/approx_immediate_win": 4
+      },
+      "C2": {
+        "incomplete/node_budget": 1,
+        "passed/none": 335,
+        "rejected/approx_immediate_win": 2
+      },
+      "M": {
+        "passed/none": 121
+      },
+      "P": {
+        "passed/none": 1
+      }
+    },
+    "cond_m": {
+      "base_visits_s": 73171397,
+      "candidate_visits_s": 71734072,
+      "ratio_visits_s": 0.9803567369364289,
+      "passes_visits_s": false,
+      "within_105_visits_s": true,
+      "base_visits_l": 73193339,
+      "candidate_visits_l": 71738753,
+      "ratio_visits_l": 0.9801267981503071,
+      "passes_visits_l": false,
+      "within_105_visits_l": true,
+      "base_total_visits": 87817289,
+      "candidate_total_visits": 81143946,
+      "base_cooks_visits": 14623950,
+      "candidate_cooks_visits": 9405193,
+      "delta_cooks_visits": -5218757,
+      "base_cooks_stage_us": 51971335,
+      "candidate_cooks_stage_us": 38561012,
+      "delta_cooks_stage_us": -13410323,
+      "same_main_line_and_cooks": false,
+      "same_main_line_and_cook_lines": false
+    },
+    "cond_p": {
+      "required_failures": [],
+      "completed": true,
+      "base_visits_shortest": 9347580,
+      "candidate_visits_shortest": 9314156,
+      "ratio_visits_shortest": 0.9964243151703436,
+      "within_105_visits_shortest": true,
+      "candidate_visits": 9353612,
+      "candidate_verifier_positions": 2366854
+    },
+    "conditions": {
+      "1": true,
+      "2": true,
+      "3": true,
+      "4": true,
+      "5": true
+    },
+    "passed": true
+  },
+  {
+    "tag": "noov",
+    "regression": {
+      "C": [],
+      "C2": [],
+      "M": [],
+      "P": []
+    },
+    "identical": {
+      "C": {
+        "compared": 676,
+        "differences": 0,
+        "problems": []
+      },
+      "C2": {
+        "compared": 338,
+        "differences": 0,
+        "problems": []
+      }
+    },
+    "diag": {
+      "C": {
+        "diagram_special": 2,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 42,
+        "ret_prefix": 0,
+        "ret_stack": 1180,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 0,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "C2": {
+        "diagram_special": 1,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 38,
+        "ret_prefix": 0,
+        "ret_stack": 2097,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 3798,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 55,
+        "proof_recur_rejects": 169,
+        "proof_frames_recur_passed": 91,
+        "proof_frames_recur_failed": 16,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "M": {
+        "diagram_special": 0,
+        "cook_alts": 4821,
+        "cook_alt_recur": 12,
+        "cook_alt_queries": 4809,
+        "ret_root": 19,
+        "ret_prefix": 183,
+        "ret_stack": 36102,
+        "cook_ret_root": 4,
+        "cook_ret_prefix": 183,
+        "cook_ret_stack": 12233,
+        "lb_refused_stack": 101077,
+        "lb_refused_prefix": 395,
+        "lb_refused_root": 51,
+        "proof_recur_rejects": 200,
+        "proof_frames_recur_passed": 142,
+        "proof_frames_recur_failed": 15,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "P": {
+        "diagram_special": 0,
+        "cook_alts": 3301,
+        "cook_alt_recur": 209,
+        "cook_alt_queries": 3092,
+        "ret_root": 2,
+        "ret_prefix": 124,
+        "ret_stack": 7330,
+        "cook_ret_root": 1,
+        "cook_ret_prefix": 124,
+        "cook_ret_stack": 181,
+        "lb_refused_stack": 41261,
+        "lb_refused_prefix": 2156,
+        "lb_refused_root": 39,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      }
+    },
+    "outcomes": {
+      "C": {
+        "incomplete/node_budget": 1,
+        "passed/none": 671,
+        "rejected/approx_immediate_win": 4
+      },
+      "C2": {
+        "incomplete/node_budget": 1,
+        "passed/none": 335,
+        "rejected/approx_immediate_win": 2
+      },
+      "M": {
+        "passed/none": 121
+      },
+      "P": {
+        "passed/none": 1
+      }
+    },
+    "cond_m": {
+      "base_visits_s": 73171397,
+      "candidate_visits_s": 65325106,
+      "ratio_visits_s": 0.8927683313194089,
+      "passes_visits_s": true,
+      "within_105_visits_s": true,
+      "base_visits_l": 73193339,
+      "candidate_visits_l": 65327983,
+      "ratio_visits_l": 0.8925400028546313,
+      "passes_visits_l": true,
+      "within_105_visits_l": true,
+      "base_total_visits": 87817289,
+      "candidate_total_visits": 71466187,
+      "base_cooks_visits": 14623950,
+      "candidate_cooks_visits": 6138204,
+      "delta_cooks_visits": -8485746,
+      "base_cooks_stage_us": 51971335,
+      "candidate_cooks_stage_us": 22328742,
+      "delta_cooks_stage_us": -29642593,
+      "same_main_line_and_cooks": false,
+      "same_main_line_and_cook_lines": false
+    },
+    "cond_p": {
+      "required_failures": [],
+      "completed": true,
+      "base_visits_shortest": 9347580,
+      "candidate_visits_shortest": 8163458,
+      "ratio_visits_shortest": 0.8733231488791752,
+      "within_105_visits_shortest": true,
+      "candidate_visits": 8205381,
+      "candidate_verifier_positions": 2365432
+    },
+    "conditions": {
+      "1": true,
+      "2": true,
+      "3": true,
+      "4": true,
+      "5": true
+    },
+    "passed": true
+  },
+  {
+    "tag": "noovrf",
+    "regression": {
+      "C": [],
+      "C2": [],
+      "M": [],
+      "P": []
+    },
+    "identical": {
+      "C": {
+        "compared": 676,
+        "differences": 0,
+        "problems": []
+      },
+      "C2": {
+        "compared": 338,
+        "differences": 0,
+        "problems": []
+      }
+    },
+    "diag": {
+      "C": {
+        "diagram_special": 2,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 28,
+        "ret_prefix": 0,
+        "ret_stack": 1188,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 0,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "C2": {
+        "diagram_special": 1,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 31,
+        "ret_prefix": 0,
+        "ret_stack": 2079,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 3732,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 167,
+        "proof_frames_recur_passed": 89,
+        "proof_frames_recur_failed": 16,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "M": {
+        "diagram_special": 0,
+        "cook_alts": 4821,
+        "cook_alt_recur": 12,
+        "cook_alt_queries": 4809,
+        "ret_root": 14,
+        "ret_prefix": 183,
+        "ret_stack": 36118,
+        "cook_ret_root": 2,
+        "cook_ret_prefix": 183,
+        "cook_ret_stack": 12233,
+        "lb_refused_stack": 101117,
+        "lb_refused_prefix": 395,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 198,
+        "proof_frames_recur_passed": 140,
+        "proof_frames_recur_failed": 16,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "P": {
+        "diagram_special": 0,
+        "cook_alts": 3301,
+        "cook_alt_recur": 209,
+        "cook_alt_queries": 3092,
+        "ret_root": 2,
+        "ret_prefix": 124,
+        "ret_stack": 7330,
+        "cook_ret_root": 1,
+        "cook_ret_prefix": 124,
+        "cook_ret_stack": 181,
+        "lb_refused_stack": 41269,
+        "lb_refused_prefix": 2156,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      }
+    },
+    "outcomes": {
+      "C": {
+        "incomplete/node_budget": 1,
+        "passed/none": 671,
+        "rejected/approx_immediate_win": 4
+      },
+      "C2": {
+        "incomplete/node_budget": 1,
+        "passed/none": 335,
+        "rejected/approx_immediate_win": 2
+      },
+      "M": {
+        "passed/none": 121
+      },
+      "P": {
+        "passed/none": 1
+      }
+    },
+    "cond_m": {
+      "base_visits_s": 73171397,
+      "candidate_visits_s": 64837278,
+      "ratio_visits_s": 0.8861014092706198,
+      "passes_visits_s": true,
+      "within_105_visits_s": true,
+      "base_visits_l": 73193339,
+      "candidate_visits_l": 64840155,
+      "ratio_visits_l": 0.8858750794249187,
+      "passes_visits_l": true,
+      "within_105_visits_l": true,
+      "base_total_visits": 87817289,
+      "candidate_total_visits": 70978344,
+      "base_cooks_visits": 14623950,
+      "candidate_cooks_visits": 6138189,
+      "delta_cooks_visits": -8485761,
+      "base_cooks_stage_us": 51971335,
+      "candidate_cooks_stage_us": 22054860,
+      "delta_cooks_stage_us": -29916475,
+      "same_main_line_and_cooks": false,
+      "same_main_line_and_cook_lines": false
+    },
+    "cond_p": {
+      "required_failures": [],
+      "completed": true,
+      "base_visits_shortest": 9347580,
+      "candidate_visits_shortest": 8150040,
+      "ratio_visits_shortest": 0.8718876971365851,
+      "within_105_visits_shortest": true,
+      "candidate_visits": 8191963,
+      "candidate_verifier_positions": 2365432
+    },
+    "conditions": {
+      "1": true,
+      "2": true,
+      "3": true,
+      "4": true,
+      "5": true
+    },
+    "passed": true
+  },
+  {
+    "tag": "noovexp",
+    "regression": {
+      "C": [],
+      "C2": [],
+      "M": [],
+      "P": []
+    },
+    "identical": {
+      "C": {
+        "compared": 676,
+        "differences": 0,
+        "problems": []
+      },
+      "C2": {
+        "compared": 338,
+        "differences": 0,
+        "problems": []
+      }
+    },
+    "diag": {
+      "C": {
+        "diagram_special": 2,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 42,
+        "ret_prefix": 0,
+        "ret_stack": 1180,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 0,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 0,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "C2": {
+        "diagram_special": 1,
+        "cook_alts": 0,
+        "cook_alt_recur": 0,
+        "cook_alt_queries": 0,
+        "ret_root": 36,
+        "ret_prefix": 0,
+        "ret_stack": 1814,
+        "cook_ret_root": 0,
+        "cook_ret_prefix": 0,
+        "cook_ret_stack": 0,
+        "lb_refused_stack": 2683,
+        "lb_refused_prefix": 0,
+        "lb_refused_root": 41,
+        "proof_recur_rejects": 305,
+        "proof_frames_recur_passed": 177,
+        "proof_frames_recur_failed": 63,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "M": {
+        "diagram_special": 0,
+        "cook_alts": 4871,
+        "cook_alt_recur": 10,
+        "cook_alt_queries": 4861,
+        "ret_root": 19,
+        "ret_prefix": 307,
+        "ret_stack": 35737,
+        "cook_ret_root": 4,
+        "cook_ret_prefix": 307,
+        "cook_ret_stack": 13408,
+        "lb_refused_stack": 100813,
+        "lb_refused_prefix": 1094,
+        "lb_refused_root": 51,
+        "proof_recur_rejects": 567,
+        "proof_frames_recur_passed": 355,
+        "proof_frames_recur_failed": 164,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      },
+      "P": {
+        "diagram_special": 0,
+        "cook_alts": 3299,
+        "cook_alt_recur": 208,
+        "cook_alt_queries": 3091,
+        "ret_root": 2,
+        "ret_prefix": 123,
+        "ret_stack": 6311,
+        "cook_ret_root": 1,
+        "cook_ret_prefix": 123,
+        "cook_ret_stack": 143,
+        "lb_refused_stack": 36148,
+        "lb_refused_prefix": 2114,
+        "lb_refused_root": 39,
+        "proof_recur_rejects": 0,
+        "proof_frames_recur_passed": 0,
+        "proof_frames_recur_failed": 0,
+        "approx_def_rep_rejects": 0,
+        "mate_with_recurring_reply": 0,
+        "recur_over_attacker_win": 0,
+        "recur_over_other_terminal": 0,
+        "key_collisions": 0
+      }
+    },
+    "outcomes": {
+      "C": {
+        "incomplete/node_budget": 1,
+        "passed/none": 671,
+        "rejected/approx_immediate_win": 4
+      },
+      "C2": {
+        "incomplete/node_budget": 1,
+        "passed/none": 335,
+        "rejected/approx_immediate_win": 2
+      },
+      "M": {
+        "passed/none": 121
+      },
+      "P": {
+        "passed/none": 1
+      }
+    },
+    "cond_m": {
+      "base_visits_s": 73171397,
+      "candidate_visits_s": 71725833,
+      "ratio_visits_s": 0.9802441382935466,
+      "passes_visits_s": false,
+      "within_105_visits_s": true,
+      "base_visits_l": 73193339,
+      "candidate_visits_l": 71730514,
+      "ratio_visits_l": 0.9800142332624011,
+      "passes_visits_l": false,
+      "within_105_visits_l": true,
+      "base_total_visits": 87817289,
+      "candidate_total_visits": 81135707,
+      "base_cooks_visits": 14623950,
+      "candidate_cooks_visits": 9405193,
+      "delta_cooks_visits": -5218757,
+      "base_cooks_stage_us": 51971335,
+      "candidate_cooks_stage_us": 38431239,
+      "delta_cooks_stage_us": -13540096,
+      "same_main_line_and_cooks": false,
+      "same_main_line_and_cook_lines": false
+    },
+    "cond_p": {
+      "required_failures": [],
+      "completed": true,
+      "base_visits_shortest": 9347580,
+      "candidate_visits_shortest": 9314156,
+      "ratio_visits_shortest": 0.9964243151703436,
+      "within_105_visits_shortest": true,
+      "candidate_visits": 9353612,
+      "candidate_verifier_positions": 2366854
+    },
+    "conditions": {
+      "1": true,
+      "2": true,
+      "3": true,
+      "4": true,
+      "5": true
+    },
+    "passed": true
+  }
+]
