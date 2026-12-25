@@ -1442,77 +1442,64 @@ fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_b
 fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
     use lower_bound::Guarantee;
 
-    let game = mate_fixture(DETOUR, E2);
-    let mut solver = MateSolver::with_entry_count(256).unwrap();
-    let stop = AtomicBool::new(false);
-    let max_ply = NonZeroU32::new(9).unwrap();
+    // 2c1c mates without E1. Under E1 it merely checks: White gets a reply
+    // before Black can capture the king. So a bound from E1 cannot be reused.
+    let game = mate_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1", E2);
     let position = game.position();
-    let rules = game.rules().into();
-    let key = search_key(position);
+    let rules = MateRules::from(game.rules());
+    let max_ply = NonZeroU32::new(3).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut solver = MateSolver::with_entry_count(1).unwrap();
+    solver.lower_bound = LowerBoundTable::for_test(16, 64);
 
-    let any = solver
-        .solve(
-            position,
-            rules,
-            MateGoal::Any,
-            8_192,
-            max_ply,
-            &stop,
-            &ZeroClock,
-        )
-        .unwrap();
-    assert_upper_bound(&game, &any, any.upper_bound().unwrap());
+    let solve = |solver: &mut MateSolver, goal| {
+        solver
+            .solve(position, rules, goal, 256, max_ply, &stop, &ZeroClock)
+            .unwrap()
+    };
+    assert_upper_bound(&game, &solve(&mut solver, MateGoal::Any), 1);
     assert!(solver.lower_bound.is_empty_for_test());
     assert!(solver.lower_bound.is_untouched_for_test());
 
-    let shortest = solver
-        .solve(
-            position,
-            rules,
-            MateGoal::Shortest,
-            8_192,
-            max_ply,
-            &stop,
-            &ZeroClock,
-        )
-        .unwrap();
-    assert_oracle_main_line(&game, &shortest, 3);
-    assert!(!solver.lower_bound.is_empty_for_test());
-
-    // Mark a stale bound at the root, where verification never records a bound.
-    solver
-        .lower_bound
-        .insert(key, position, Guarantee::Unbounded);
-    let any = solver
-        .solve(
-            position,
-            rules,
-            MateGoal::Any,
-            8_192,
-            max_ply,
-            &stop,
-            &ZeroClock,
-        )
-        .unwrap();
-    assert_upper_bound(&game, &any, any.upper_bound().unwrap());
+    let mut referee = MateReferee::new(position, MateRules { e1: true, ..rules });
+    let check = fixture_move(&game, "2c1c");
+    let (status, undo) = referee.play(check).unwrap();
+    assert_eq!(status, Status::Ongoing);
+    let checked = referee.position().clone();
+    referee.unplay(undo);
+    let mut table = Table::new(1).unwrap();
+    let mut adviser = Dfpn::new(&mut table, Color::Black, rules.moves);
+    let mut reuse = ReuseTable::default();
+    let mut work = internal_work(&stop);
     assert_eq!(
-        solver.lower_bound.lookup(key, position),
-        Some(Guarantee::Unbounded)
+        query_bounded(
+            &mut referee,
+            internal_query(2),
+            VerifyTables {
+                reuse: &mut reuse,
+                lower_bound: Some(&mut solver.lower_bound),
+            },
+            &mut work,
+            &mut adviser,
+        ),
+        InternalAnswer::NoMate {
+            reply: None,
+            line: vec![],
+        }
     );
+    let key = search_key(&checked);
+    let bound = Some(Guarantee::Finite(1));
+    assert_eq!(solver.lower_bound.lookup(key, &checked), bound);
 
-    let shortest = solver
-        .solve(
-            position,
-            rules,
-            MateGoal::Shortest,
-            8_192,
-            max_ply,
-            &stop,
-            &ZeroClock,
-        )
-        .unwrap();
-    assert_oracle_main_line(&game, &shortest, 3);
-    assert_eq!(solver.lower_bound.lookup(key, position), None);
+    assert_upper_bound(&game, &solve(&mut solver, MateGoal::Any), 1);
+    assert_eq!(solver.lower_bound.lookup(key, &checked), bound);
+
+    // A verified one-ply win needs no bounded query for tightening or
+    // restoration. No inserts can evict the E1 record on this solve.
+    let shortest = solve(&mut solver, MateGoal::Shortest);
+    assert_eq!(shortest.shortest(), MateShortest::Exact(1));
+    assert_oracle_main_line(&game, &shortest, 1);
+    assert_eq!(solver.lower_bound.lookup(key, &checked), None);
 }
 
 #[test]
