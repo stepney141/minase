@@ -1,3 +1,17 @@
+## v3.9.0 (2026-12-25)
+
+minase 3.9.0 changes how `go mate` and `MateSolver` treat repeated positions: if a position recurs at or after the position where the mate search starts, by either side's move, that line ends as the attacker's failure (rulebook article 34), whichever repetition rule (`R1`, `R2`, or `R3`) `RuleSet` selects and whatever moves preceded the starting position.
+A returned mating line therefore never repeats a position, and it must be replayed from the complete starting position (the five-field extended SFEN printed by `d`) without earlier game history; replaying it with the earlier moves under the game's repetition rule can reject it.
+In the library, `MateSolver::solve` and `MateSolver::solve_with_callbacks` take a `Position` and the new `MateRules` instead of a `Game`, and `MateSolveError::GameOver` is removed.
+The periodic 2,507-ply problem whose cook inspection did not finish within 100 million visits in 3.8.0 now has its shortest mate confirmed, its principal line restored, and its cook inspection completed in 8,205,381 visits, the median time to solve the 121-problem set through cook inspection (1,024 MiB) falls from 283.64 to 235.22 seconds, and all 338 positions of the fixed corpus give the same result whether or not the earlier moves and the repetition rule are supplied.
+The output format of `go mate`, USI options, startup arguments, alpha-beta search, PV-MCTS, and evaluation are unchanged, and the engine still depends on `minase-core` 0.6.1.
+
+### Features
+
+- **mate:** Add the mate-search referee and rules type
+- **mate:** Adjudicate recurrence in mate search by the mate-search referee (**breaking**)
+- **mate:** Exclude the attacker's returning moves in bounded df-pn search
+
 ## v3.8.0 (2026-12-24)
 
 minase 3.8.0 lets `go mate` and `MateSolver` solve more of the long mate problems and finish shortest-mate determination and cook inspection sooner, and it stops PV-MCTS from treating two-occurrence repetition cutoffs as proofs.
