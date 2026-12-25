@@ -28,12 +28,15 @@ pub(super) enum MateGoalOption {
     ShortestAndCooks,
 }
 
-/// Inputs for an accepted `go mate` request. The normal searcher stays in the session,
-/// but any alpha-beta transposition table has been released.
+/// Inputs for an accepted `go mate` request, without the moves that led to the starting position.
+///
+/// The normal searcher stays in the session, but any alpha-beta transposition table
+/// has been released.
 pub struct MateRequest {
     /// Complete starting position, including lion-capture restrictions and deferred promotions.
     pub position: Position,
-    /// Active mate-search rules, excluding the game repetition rule.
+    /// Active [mate-search rules](MateRules). A return to an earlier position on the
+    /// searched line fails for the attacker regardless of the game's repetition rule.
     pub rules: MateRules,
     /// Search goal selected when the command was received.
     pub goal: MateGoal,
@@ -393,6 +396,7 @@ fn parse_go_mate_config(
 // store_failures, researches, contradictions, reuses, core_us, verify_us, research_us, total_us。
 // verified と core は mate / nomate / unknown。時間はマイクロ秒で、nodes は展開節点数、
 // visits は節点予算を消費した訪問数、reuses は記録表と下界表の命中数を指す。
+// 再出現による通常の終端は reuses にも contradictions にも数えない。
 // verification=passed の reason は none。rejected の理由は、優先順に contradiction,
 // approx_immediate_win, approx_immediate_draw, approx_repetition, approx_max_ply。
 // incomplete の理由の優先順は stopped, timeout, node_budget, max_ply, no_witness。

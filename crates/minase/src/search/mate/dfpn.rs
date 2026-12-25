@@ -246,7 +246,8 @@ impl PathTable {
     }
 
     fn push(&mut self, key: u64) {
-        // The referee stops at the first recurrence, and the core never descends into one.
+        // One depth per key suffices: the referee stops at a recurrence or collision,
+        // and the core never pushes a key already on the path (chu-shogi.md 第34条第2項).
         let previous = self.depths.insert(key, self.depths.len());
         debug_assert_eq!(previous, None);
     }
@@ -465,6 +466,9 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             let undo = position.make_move_unchecked(mv, self.move_rules);
             let child_key = search_key(position);
             let value = if let Some(depth) = self.path.repeat(child_key) {
+                // A recurrence fails for the attacker with or without a usable ply bound.
+                // Omit the attacker's failed move; retain a defender's returning reply
+                // as a disproof child (chu-shogi.md 第34条第2項).
                 if attacking {
                     frame.excluded_path_repetition =
                         shallowest(frame.excluded_path_repetition, Some(depth));

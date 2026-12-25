@@ -44,10 +44,11 @@
 //! integers. Only the `mate` and optional `nodes` pairs are accepted. Changing evaluation
 //! settings in a way that invalidates preparation requires another `isready`.
 //!
-//! A mate search starts from the complete current position without the moves that led to it.
-//! It ignores the `RuleSet` repetition rule: a position recurring on the searched line
-//! ends that line as the attacker's failure. Replay a returned line from the current position
-//! without earlier history.
+//! A mate search starts from the complete current position, including lion-capture restrictions
+//! and deferred promotion rights. It uses neither the earlier moves supplied by `position` nor
+//! the repetition rule in `RuleSet`. If either side returns to the starting position or another
+//! position already seen on the searched line, that line ends as the attacker's failure.
+//! Replay a returned line from the complete starting position without earlier game history.
 //!
 //! Accepting a mate request releases the alpha-beta transposition table, discarding its contents
 //! but retaining the evaluation and histories. `tt` reports that the table is unallocated until
@@ -56,7 +57,8 @@
 //! A completed request emits `info string mate-stats`, then any `info string mate-shortest`
 //! and `info string mate-cook` lines, then `checkmate`. It never emits `bestmove`.
 //! A verified mate returns the move sequence. A verified no-mate result returns `nomate` after
-//! explaining that the search considered only checks and captures of the last royal.
+//! explaining the check-only restriction: the attacker may only give check or capture all
+//! remaining defending royals.
 //! Unverified results and unsupported positions return `timeout` with a reason in the
 //! statistics line. The visit budget applies to search and verification combined.
 //!

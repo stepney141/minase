@@ -39,11 +39,13 @@
 //! The solver does not require an evaluation function or the `native` Cargo feature.
 //!
 //! The core uses depth-first proof-number search, then a referee verifies its claims.
-//! Search starts from a position and [`MateRules`], ignoring any game history and game
-//! repetition rule. If a position seen on the line at or after the starting position
-//! recurs, the line ends as the attacker's failure. A returned mate line never visits
-//! the same position twice; to check it, replay from the searched position without earlier
-//! history.
+//! Search starts from a position and [`MateRules`], without applying terminal adjudication
+//! to the starting position. Earlier game history and the game's repetition rule do not apply.
+//! A legal move by either side that recreates a position on the current line, including the
+//! starting position, ends that line as the attacker's failure. Positions must match in board
+//! layout, side to move, lion-capture restriction, and deferred promotion rights.
+//! The recurrence rule applies to moves played on the line, not to hypothetical replies
+//! examined when adjudicating checkmate.
 //!
 //! Verification can reuse disproofs that do not depend on a return to a position above the
 //! recorded node. It can also reuse a verified mate subtree when the position matches exactly
@@ -103,16 +105,17 @@
 //! ```
 
 // Design decisions:
-// docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
+// docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md
 // docs/adr/generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md
-// docs/adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md
+// docs/adr/track-diagram-relative-depths-in-the-mate-core-path-table-and-store-disproofs-whose-returns-close-at-or-below-the-node.md
 // docs/adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md
-// docs/adr/verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-r1-subtree-reuse-that-skips-immediate-captures.md
-// docs/adr/close-back-edges-in-distinct-history-r1-bounded-disproof-verification-and-share-verified-lower-bounds-across-shortest-restoration-and-cook-stages.md
-// docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
+// docs/adr/verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md
+// docs/adr/pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md
+// docs/adr/adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md
+// docs/adr/take-the-diagram-position-and-mate-rules-without-a-repetition-rule-in-the-mate-search-api.md
 // docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
-// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-lower-bounds-shared-across-stages.md
-// docs/adr/restore-principal-mate-lines-from-recorded-defending-replies-and-attacking-moves-of-the-latest-proof-verification.md
+// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md
+// docs/adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md
 // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
 // docs/adr/reuse-the-royal-capture-witness-in-the-mate-core-and-in-verifier-advice-undo-moves-and-keep-reuse-records-uncompressed.md
 mod dfpn;
@@ -179,13 +182,17 @@ pub enum MateGoal {
     /// the verified proof without determining the shortest mate length.
     #[default]
     Any,
-    /// Determine the shortest mate length in referee plies and restore the principal line.
+    /// Determine the shortest mate length in plies and restore the principal line.
     Shortest,
     /// Determine the shortest mate and its principal line, then look for an alternative attack.
     ShortestAndCooks(MateCookScope),
 }
 
 /// The scope of a cook search along the restored principal mate line.
+///
+/// An alternative shares the principal line up to its first different move. A return
+/// to any position already seen on that line's shared prefix or its new continuation
+/// is a failure for the attacker, even within the extra plies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MateCookScope {
     /// Additional plies to allow beyond the shortest mate length.
@@ -237,7 +244,7 @@ impl MateCookFound {
         self.moves[self.ply as usize]
     }
 
-    /// Returns the length of the returned cook line in referee plies from the original root.
+    /// Returns the number of plies in the cook line, including the shared prefix.
     pub fn plies(&self) -> u32 {
         self.moves.len() as u32
     }
@@ -263,7 +270,7 @@ pub enum MateCook {
     NotRequested,
     /// An alternative mate was verified within the requested scope.
     Found(MateCookFound),
-    /// No alternative mate was found within the requested scope.
+    /// All alternative mates within the requested scope were ruled out.
     None {
         /// The shortest mate length plus the requested extra plies.
         limit: u32,
@@ -358,7 +365,7 @@ pub enum VerificationStatus {
     NotStarted,
 }
 
-/// Why the solver did not return a verified conclusion.
+/// Why the solver could not verify or complete a requested stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MateReason {
     /// The shared visit budget was exhausted.
@@ -373,13 +380,13 @@ pub enum MateReason {
     ApproxImmediateWin,
     /// An immediate draw omitted by the core invalidated the conclusion.
     ApproxImmediateDraw,
-    /// A candidate from the core's path-independent table revisited a position on the
-    /// verified line, or the core counted a defender's returning reply as an escape
-    /// where the referee adjudicated mate.
+    /// A proposed mate revisited an earlier position on the line, or the core counted
+    /// a defender's returning reply as an escape where the referee adjudicated mate.
     ApproxRepetition,
     /// The core's ply cutoff invalidated the conclusion.
     ApproxMaxPly,
-    /// Verification contradicted the core without encountering a known approximation.
+    /// An inconsistency not explained by a known approximation was found, such as
+    /// distinct positions sharing a search key during verification.
     Contradiction,
 }
 
@@ -518,7 +525,10 @@ impl MateStats {
         self.same_threshold_reentries
     }
 
-    /// Returns the number of unexplained contradictions found across all verified branches.
+    /// Returns the number of unexplained inconsistencies found during verification or
+    /// later stages, including search-key collisions detected by the referee.
+    ///
+    /// A line ending normally by recurrence does not count as a contradiction.
     pub fn contradictions(&self) -> u64 {
         self.contradictions
     }
@@ -587,7 +597,8 @@ impl MateResult {
 
     /// Returns the restored principal line, or the latest [upper-bound line](Self::upper_bound_moves)
     /// if no principal line was restored, including with [`MateGoal::Any`].
-    /// The line includes the move that ends the game, which may be a defensive reply.
+    /// The line includes the move that ends it, which may be a defensive reply.
+    /// Replay it from the complete starting position without earlier game history.
     /// Returns an empty slice if no mate was verified.
     pub fn moves(&self) -> &[Move] {
         match (&self.main_line, &self.upper_bound_moves) {
@@ -643,8 +654,8 @@ impl MateResult {
 
     /// Returns the failed verification position's search key, if available.
     ///
-    /// The key includes the board, side to move, lion-capture restriction, and deferred promotion
-    /// rights, all of which are used to identify a recurrence.
+    /// The key incorporates the board, side to move, lion-capture restriction, and deferred
+    /// promotion rights. Recurrence requires equality of the positions, not just of their keys.
     pub fn failure_key(&self) -> Option<u64> {
         self.failure_key
     }
@@ -715,8 +726,8 @@ impl MateSolver {
         })
     }
 
-    /// Searches without progress or polling callbacks. See [`Self::solve_with_callbacks`] for
-    /// the budget, timing, and stop contracts.
+    /// Searches from `position` under `rules`, without progress or polling callbacks.
+    /// See [`Self::solve_with_callbacks`] for recurrence, budgets, timing, and cancellation.
     ///
     /// # Errors
     ///
@@ -766,8 +777,9 @@ impl MateSolver {
 
     /// Searches from `position` under `rules` without changing the input position.
     ///
-    /// Game history and game repetition rules do not apply. A recurrence on the line
-    /// at or after `position` ends that line as the attacker's failure.
+    /// A move by either side that returns to `position` or to any later position already
+    /// seen on the current line ends that line as the attacker's failure. Earlier game
+    /// history and the game's repetition rule do not apply.
     ///
     /// `node_budget` bounds visits across the core, verification, and re-searches. Use `u64::MAX`
     /// for no practical visit limit. `max_ply` counts moves by either side from the root and may
@@ -1333,6 +1345,7 @@ fn check_cooks<'a>(
                             None
                         }
                     }
+                    // A recurrence into the shared prefix ends the alternative before any query.
                     Status::Finished(_) | Status::Recurrence { .. } => None,
                     Status::Ongoing => {
                         let child = InternalQuery {

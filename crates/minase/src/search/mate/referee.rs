@@ -11,8 +11,9 @@ use super::tt::search_key;
 
 /// Rules used by a chu shogi mate search.
 ///
-/// A mate search ignores the game's repetition rule. If a position recurs on the line
-/// at or after the starting position, the line ends as a failure for the attacker.
+/// A mate search does not use a game repetition rule. If either side recreates the
+/// starting position or another position already seen on the current line, the move
+/// remains legal but ends the line as a failure for the attacker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MateRules {
     /// Rules for move generation and position updates.
@@ -121,7 +122,8 @@ pub(super) struct MateReferee {
 
 impl MateReferee {
     pub(super) fn new(position: &Position, rules: MateRules) -> Self {
-        // chu-shogi.md 第34条第1項・第6項。問題図は裁定せず、対局の反復による着手禁止も使わない。
+        // chu-shogi.md 第34条第1項、第6項: start at the diagram and use R1 so the
+        // inner game does not prohibit returning moves.
         let inner_rules = Rules {
             moves: rules.moves,
             exhaustion: rules.exhaustion,
@@ -198,6 +200,9 @@ impl MateReferee {
                 return Err(PlayError::Illegal);
             }
         };
+        // Play stops at the second occurrence of a key, by recurrence or collision.
+        // Even a hypothetical mate reply can only bring the count to three, short of R1's four
+        // (chu-shogi.md 第34条第2項、第5項).
         let status = match inner_status {
             GameStatus::Ongoing => Status::Ongoing,
             GameStatus::Finished(

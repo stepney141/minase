@@ -526,8 +526,8 @@ impl Frame {
         if let Some(plies) = table.lookup(self.key, position).remaining_plies() {
             return Some(Pass::closed(plies));
         }
-        // Defer recording to the ancestor that closes the cycle. A full table
-        // or a collision at insertion does not supply reusable evidence.
+        // Pass the shallowest return depth upward until the disproof no longer depends
+        // on a position above the node. A full table or an insertion collision supplies no record.
         if returns_above { pass } else { None }
     }
 
@@ -970,6 +970,9 @@ fn verify_tree(
         root_witness,
         disproof_line,
     } = request;
+    // Neither table records the verification root: it is the query input, not a child
+    // reached by a move adjudicated here. In particular, the diagram starts without
+    // terminal adjudication (chu-shogi.md 第34条第1項).
     let root_ply = game.ply();
     let proof = claim.advice_claim() == Claim::Proof;
     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
@@ -1133,6 +1136,8 @@ fn verify_tree(
             .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
         let mut leaf = match game.play(mv) {
             Ok((Status::Recurrence { ply: target }, undo)) => {
+                // This is an adjudicated terminal, not a cutoff, table hit, or contradiction
+                // (chu-shogi.md 第34条第2項).
                 let completion = if proof {
                     Completion::new(
                         Outcome::reject(game.position(), Some(MateReason::ApproxRepetition)),
@@ -1238,6 +1243,10 @@ fn verify_tree(
             }
             completed = Some(completion);
         } else {
+            // A recorded proof cannot revisit a shared ancestor. Any other active ancestor
+            // in that proof has a recorded height too large for its own remaining plies,
+            // so a proof reaching it cannot fit here either.
+            // docs/adr/verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md
             if reuse_enabled
                 && let Lookup::Match {
                     next_move,
