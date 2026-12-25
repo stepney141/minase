@@ -1,4 +1,4 @@
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
 use minase_core::position::Undo;
@@ -233,52 +233,35 @@ fn sum(a: u32, b: u32) -> u32 {
 }
 
 #[derive(Default)]
-struct PathEntry {
-    path_count: u32,
-    first_depth: usize,
-}
-
-#[derive(Default)]
 struct PathTable {
-    entries: HashMap<u64, PathEntry, BuildHasherDefault<IdentityHasher>>,
-    len: usize,
+    depths: HashMap<u64, usize, BuildHasherDefault<IdentityHasher>>,
 }
 
 impl PathTable {
     fn reset(&mut self, path_keys: &[u64]) {
-        self.entries.clear();
-        self.len = 0;
+        self.depths.clear();
         for &key in path_keys {
             self.push(key);
         }
     }
 
     fn push(&mut self, key: u64) {
-        let entry = self.entries.entry(key).or_default();
-        if entry.path_count == 0 {
-            entry.first_depth = self.len;
-        }
-        entry.path_count += 1;
-        self.len += 1;
+        // The referee stops at the first recurrence, and the core never descends into one.
+        let previous = self.depths.insert(key, self.depths.len());
+        debug_assert_eq!(previous, None);
     }
 
     fn pop(&mut self, key: u64) {
-        let Entry::Occupied(mut occupied) = self.entries.entry(key) else {
-            unreachable!("a popped repetition key must be registered");
-        };
-        let entry = occupied.get_mut();
-        entry.path_count = entry
-            .path_count
-            .checked_sub(1)
-            .expect("a popped repetition key must be on the path");
-        self.len -= 1;
-        if entry.path_count == 0 {
-            occupied.remove();
-        }
+        let depth = self.depths.remove(&key);
+        debug_assert_eq!(depth, Some(self.depths.len()));
     }
 
     fn repeat(&self, key: u64) -> Option<usize> {
-        self.entries.get(&key).map(|entry| entry.first_depth)
+        self.depths.get(&key).copied()
+    }
+
+    fn tip_depth(&self) -> usize {
+        self.depths.len() - 1
     }
 }
 
@@ -372,7 +355,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             && value
                 .dependencies
                 .repetition
-                .is_some_and(|target| target >= self.path.len - 1)
+                .is_some_and(|target| target >= self.path.tip_depth())
         {
             value.dependencies.repetition = None;
         }
@@ -481,10 +464,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         for &mv in moves.iter() {
             let undo = position.make_move_unchecked(mv, self.move_rules);
             let child_key = search_key(position);
-            // Bounded search still expands attacking moves that return along the path.
-            let value = if !(BOUNDED && attacking)
-                && let Some(depth) = self.path.repeat(child_key)
-            {
+            let value = if let Some(depth) = self.path.repeat(child_key) {
                 if attacking {
                     frame.excluded_path_repetition =
                         shallowest(frame.excluded_path_repetition, Some(depth));
@@ -524,13 +504,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             && (frame.children.is_empty() || (!self.e1 && ply > 0 && all_non_escaping))
         {
             return Err(Report {
-                value: Value {
-                    dependencies: Dependencies {
-                        repetition: frame.excluded_path_repetition,
-                        cutoff: false,
-                    },
-                    ..Value::independent(Record::solved(Claim::Proof, 0))
-                },
+                value: Value::independent(Record::solved(Claim::Proof, 0)),
                 first_move: None,
             });
         }

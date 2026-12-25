@@ -47,24 +47,34 @@ fn article_12_4_advice_restores_both_captures_before_probing_a_sibling() {
 }
 
 #[test]
-fn path_table_preserves_each_key_until_its_last_occurrence_is_popped() {
-    let mut path = PathTable::default();
-    path.reset(&[11, 22, 11, 22]);
-    path.push(22);
+fn article_34_converging_defenses_do_not_repeat_across_siblings() {
+    let referee = capture_referee("1n1n8/12/12/12/12/12/12/12/12/12/9KRl/11k w - 1");
+    let after_pass = |pass| {
+        let mut branch = MateReferee::new(referee.position(), referee.rules());
+        play_open(&mut branch, &[pass]);
+        branch.position().clone()
+    };
+    // Each lion's jitto gives up the turn without changing the board.
+    assert_eq!(after_pass("11a10a11a"), after_pass("9a8a9a"));
 
-    assert_eq!(path.repeat(11), Some(0));
-    assert_eq!(path.repeat(22), Some(1));
-    path.pop(22);
-    assert_eq!(path.repeat(22), Some(1));
-    path.pop(22);
-    assert_eq!(path.repeat(22), Some(1));
-    path.pop(11);
-    assert_eq!(path.repeat(11), Some(0));
-    path.pop(22);
-    assert_eq!(path.repeat(22), None);
-    assert_eq!(path.repeat(11), Some(0));
-    path.pop(11);
-    assert_eq!(path.repeat(11), None);
+    // The lance is blocked by its king. If the king moves, Black can take it
+    // immediately. After any lion move, 2k2l checks, and every reply still
+    // leaves the royal capturable: 2k and 2l are guarded by the black king.
+    let mut table = Table::new(1).unwrap();
+    let mut search = Dfpn::new(&mut table, Black, referee.rules().moves);
+    search.enter_bounded();
+    // Occupy the only slot so the first pass cannot supply a proof to the second.
+    assert!(!search.table.store(
+        search_key(referee.position()),
+        Record::solved(Claim::Proof, 4),
+    ));
+    let stop = AtomicBool::new(false);
+    let mut ledger = work(&stop);
+    ledger.limit = 256;
+    let report = search
+        .search(bounded_request(&referee, 0, 4), &mut ledger)
+        .unwrap();
+    assert_eq!(report.claim(), Some(Claim::Proof));
 }
 
 #[test]
@@ -346,6 +356,16 @@ fn play_open(referee: &mut MateReferee, moves: &[&str]) {
         let mv = usi::parse(referee.position(), text).unwrap();
         assert_eq!(referee.play(mv).unwrap().0, Status::Ongoing, "{text}");
     }
+}
+
+fn play_check(referee: &mut MateReferee, text: &str) -> Status {
+    let position = referee.position();
+    let mv = usi::parse(position, text).unwrap();
+    assert!(
+        position.gives_check(&MoveGenerator::new(referee.rules().moves), mv),
+        "{text}"
+    );
+    referee.play(mv).unwrap().0
 }
 
 const REPLAY_CAPTURE_RULES: Rules = Rules {
@@ -1284,12 +1304,24 @@ fn article_34_unbounded_search_saves_a_cycle_disproof_at_its_start() {
 }
 
 #[test]
-fn article_34_a_disproof_returning_before_a_query_is_not_saved() {
-    let mut referee = capture_referee("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1");
-    play_open(&mut referee, &["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"]);
-    // Only 1a1b evades immediate capture, and it returns to the position at ply 2.
+fn article_34_a_disproof_returning_to_the_diagram_before_a_query_is_not_saved() {
+    let mut referee = capture_referee("10R1/9K1k/11B/12/12/12/12/12/12/12/12/12 b - 1");
+    let diagram = referee.position().clone();
+    assert_eq!(play_check(&mut referee, "2a2b"), Status::Ongoing);
+    play_open(&mut referee, &["1b1a"]);
+    // The query starts here, at diagram ply 2. Re-search its defending
+    // child one ply into the query.
+    assert_eq!(play_check(&mut referee, "2b2a"), Status::Ongoing);
+    let returning = usi::parse(referee.position(), "1a1b").unwrap();
+    assert_eq!(
+        moved(referee.position(), returning, referee.rules().moves),
+        diagram
+    );
+
+    // 1a1b evades immediate capture. It fails the attacker by returning to
+    // the diagram at ply zero, not by running out of plies after the query.
     let key = search_key(referee.position());
-    let mut table = Table::new(16).unwrap();
+    let mut table = Table::new(1).unwrap();
     let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
     let report = search
@@ -1299,18 +1331,14 @@ fn article_34_a_disproof_returning_before_a_query_is_not_saved() {
         )
         .unwrap();
     assert_eq!(report.claim(), Some(Claim::Disproof));
-    assert_eq!(
-        report.first_move,
-        Some(usi::parse(referee.position(), "1a1b").unwrap())
-    );
+    assert_eq!(report.first_move, Some(returning));
+    assert_eq!(report.value.dependencies.repetition, Some(0));
+    assert!(!report.used_max_ply_cutoff());
     assert_eq!(
         table.lookup_bounded(key, 2),
         Some((Record::UNEXPANDED, false))
     );
-    assert_eq!(
-        table.lookup(key).and_then(|record| record.numbers.claim()),
-        None
-    );
+    assert_eq!(table.lookup(key), Some(Record::UNEXPANDED));
 }
 
 #[test]
@@ -1390,91 +1418,229 @@ fn cutoff_disproof_read_from_a_child_stays_bounded_when_saved_at_its_parent() {
     assert_eq!(table.lookup_bounded(parent_key, 4), None);
 }
 
-#[test]
-fn bounded_core_expands_an_attackers_path_return() {
-    let mut referee = capture_referee(ESCAPABLE_CHECK);
-    let start_key = search_key(referee.position());
+fn attack_with_only_a_returning_check() -> (MateReferee, u64) {
+    let mut referee = capture_referee("11k/10L1/9K2/11R/12/12/12/12/12/12/12/12 b - 1");
+    play_open(&mut referee, &["1d1c"]);
+    let checked = referee.position().clone();
     play_open(&mut referee, &["1a2a", "1c2c", "2a1a"]);
-    let returning_check = usi::parse(referee.position(), "2c1c").unwrap();
-    let move_rules = referee.rules().moves;
-    let return_key = search_key(&moved(referee.position(), returning_check, move_rules));
-    assert_eq!(return_key, start_key);
-    let mut table = Table::new(4).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, move_rules);
-    search.enter_bounded();
-    let saved = Record::solved(Claim::Proof, 0);
-    assert!(!search.table.store(return_key, saved));
-    let report = search
-        .search(
-            bounded_request(&referee, 3, 4),
-            &mut work(&AtomicBool::new(false)),
-        )
-        .unwrap();
-    assert_eq!(report.claim(), Some(Claim::Proof));
-    assert_eq!(report.first_move, Some(returning_check));
-    assert_eq!(report.value.dependencies.repetition, None);
-    assert_eq!(table.lookup_bounded(return_key, 0), Some((saved, false)));
+    // The lance on 2b blocks the other rook check, 2c2a. Moving to 1c
+    // gives the only check and reproduces the position after 1d1c.
+    let returning = usi::parse(referee.position(), "2c1c").unwrap();
+    assert_eq!(
+        moved(referee.position(), returning, referee.rules().moves),
+        checked
+    );
+    (referee, search_key(&checked))
 }
 
 #[test]
-fn bounded_core_uncached_attacker_return_stores_only_a_cutoff_disproof() {
-    let mut referee = capture_referee(ESCAPABLE_CHECK);
-    let return_key = search_key(referee.position());
-    play_open(&mut referee, &["1a2a", "1c2c", "2a1a"]);
-    let returning_check = usi::parse(referee.position(), "2c1c").unwrap();
-    let move_rules = referee.rules().moves;
-    assert_eq!(
-        search_key(&moved(referee.position(), returning_check, move_rules)),
-        return_key
-    );
+fn article_34_the_core_excludes_an_attackers_return_even_with_a_cached_proof() {
+    let (referee, return_key) = attack_with_only_a_returning_check();
+    let ply = referee.ply();
+    for bounded in [false, true] {
+        let mut table = Table::new(1).unwrap();
+        let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
+        if bounded {
+            search.enter_bounded();
+        } else {
+            search.table.advance();
+        }
+        // From the returned position, the rook, lance or king can take the
+        // royal after any reply. A proof without the history cannot bypass it.
+        let proof = Record::solved(Claim::Proof, 2);
+        assert!(!search.table.store(return_key, proof));
 
-    let mut table = Table::new(4).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, move_rules);
+        let stop = AtomicBool::new(false);
+        let mut ledger = work(&stop);
+        ledger.limit = 1;
+        let report = search
+            .search(
+                Research::new(&referee, Color::Black, ply, ply + 3, true, bounded),
+                &mut ledger,
+            )
+            .unwrap();
+        assert_eq!(report.claim(), Some(Claim::Disproof), "bounded={bounded}");
+        // The node has no candidates, rather than one disproved child.
+        assert_eq!(report.value.height, Some(0), "bounded={bounded}");
+        assert_eq!(report.value.dependencies.repetition, Some(1));
+        assert!(!report.used_max_ply_cutoff());
+        assert_eq!(table.lookup(return_key), Some(proof));
+    }
+}
+
+#[test]
+fn article_34_a_bounded_query_with_only_returns_does_not_use_its_root_entry() {
+    let (referee, _) = attack_with_only_a_returning_check();
+    let key = search_key(referee.position());
+    // A solved entry could override the history-sensitive result if read.
+    // An estimate could be overwritten by the unexpanded value if written.
+    for saved in [
+        Record::solved(Claim::Disproof, 2),
+        Record::unresolved(Numbers { pn: 2, dn: 3 }),
+    ] {
+        let mut table = Table::new(1).unwrap();
+        let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
+        search.enter_bounded();
+        assert!(!search.table.store(key, saved));
+        let report = search
+            .search(
+                Research::new(&referee, Color::Black, 0, 2, false, true),
+                &mut work(&AtomicBool::new(false)),
+            )
+            .unwrap();
+        assert_eq!(report.claim(), Some(Claim::Disproof), "{saved:?}");
+        assert_eq!(report.value.height, Some(0), "{saved:?}");
+        assert_eq!(report.value.dependencies.repetition, Some(1), "{saved:?}");
+        assert!(!report.used_max_ply_cutoff());
+        assert_eq!(table.lookup_bounded(key, 2), Some((saved, false)));
+    }
+}
+
+#[test]
+fn article_34_an_uncached_attacker_return_saves_no_disproof_of_its_target() {
+    let (referee, return_key) = attack_with_only_a_returning_check();
+    let mut table = Table::new(2).unwrap();
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
+    let ply = referee.ply();
     let report = search
         .search(
-            bounded_request(&referee, 3, 5),
+            bounded_request(&referee, ply, ply + 2),
             &mut work(&AtomicBool::new(false)),
         )
         .unwrap();
     assert_eq!(report.claim(), Some(Claim::Disproof));
-    assert!(report.used_max_ply_cutoff());
-    assert_eq!(report.value.dependencies.repetition, None);
-    let saved = table
-        .lookup_bounded(return_key, 1)
-        .map(|(record, cutoff)| (record.numbers.claim(), cutoff));
-    assert_eq!(saved, Some((Some(Claim::Disproof), true)));
-    assert_eq!(table.lookup_bounded(return_key, 2), None);
+    assert_eq!(report.value.dependencies.repetition, Some(1));
+    assert!(!report.used_max_ply_cutoff());
+    assert_eq!(table.lookup_bounded(return_key, 1), None);
+    assert_eq!(
+        table.lookup_bounded(search_key(referee.position()), 2),
+        Some((Record::UNEXPANDED, false))
+    );
 }
 
 #[test]
-fn articles_21_3_and_34_a_repeating_escape_disproves_mate_without_storing_a_claim() {
-    // Only 1a1b evades capture, and returning makes it an immediate disproof.
-    for codes in [MATE_ON_CHECK, "L0,P0,R1,E1,E2"] {
-        let mut referee =
-            referee_with_rules("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1", codes);
-        play_open(&mut referee, &["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"]);
+fn article_34_an_attackers_excluded_return_resets_the_work_estimate() {
+    let (referee, _) = attack_with_only_a_returning_check();
+    let ply = referee.ply();
+    let key = search_key(referee.position());
+    for bounded in [false, true] {
         let mut table = Table::new(1).unwrap();
         let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
-        search.enter_bounded();
+        if bounded {
+            search.enter_bounded();
+        } else {
+            search.table.advance();
+        }
+        let estimate = Record::unresolved(Numbers { pn: 2, dn: 3 });
+        assert!(!search.table.store(key, estimate));
+
         let report = search
             .search(
-                bounded_request(&referee, 5, 7),
+                Research::new(&referee, Color::Black, ply, ply + 2, true, bounded),
                 &mut work(&AtomicBool::new(false)),
             )
             .unwrap();
-        assert_eq!(report.claim(), Some(Claim::Disproof), "{codes}");
-        assert_eq!(report.value.height, Some(1), "{codes}");
-        assert!(report.value.dependencies.repetition.is_some(), "{codes}");
-        let key = search_key(referee.position());
+        assert_eq!(report.claim(), Some(Claim::Disproof), "bounded={bounded}");
+        assert_eq!(report.value.dependencies.repetition, Some(1));
         assert_eq!(
-            table.lookup(key).and_then(|record| record.numbers.claim()),
-            None
+            table.lookup(key),
+            Some(Record::UNEXPANDED),
+            "bounded={bounded}"
         );
+    }
+}
+
+#[test]
+fn articles_21_3_and_34_a_repeating_escape_is_a_disproof_child() {
+    // Only 1a1b evades capture. By returning to ply 2 it disproves mate
+    // in one ply, even though the attacker could continue without the history.
+    for (codes, bounded) in [
+        ("L0,P0,R1,E1,E2", false),
+        ("L0,P0,R1,E1,E2", true),
+        (MATE_ON_CHECK, true),
+    ] {
+        let mut referee =
+            referee_with_rules("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1", codes);
+        play_open(&mut referee, &["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"]);
+        let returning = usi::parse(referee.position(), "1a1b").unwrap();
+        let mut table = Table::new(1).unwrap();
+        let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
+        if bounded {
+            search.enter_bounded();
+        } else {
+            search.table.advance();
+        }
+        // Model a re-search one ply into a query that started at diagram ply 4.
+        let report = search
+            .search(
+                Research::new(&referee, Color::Black, 1, 3, true, bounded),
+                &mut work(&AtomicBool::new(false)),
+            )
+            .unwrap();
+        let case = (codes, bounded);
+        assert_eq!(report.claim(), Some(Claim::Disproof), "{case:?}");
+        assert_eq!(report.first_move, Some(returning), "{case:?}");
+        assert_eq!(report.value.height, Some(1), "{case:?}");
+        assert_eq!(report.value.dependencies.repetition, Some(2), "{case:?}");
+        assert!(!report.used_max_ply_cutoff(), "{case:?}");
         assert_eq!(
-            table.lookup_bounded(key, 2),
-            Some((Record::UNEXPANDED, false))
+            table.lookup(search_key(referee.position())),
+            Some(Record::UNEXPANDED),
+            "{case:?}"
         );
+    }
+}
+
+#[test]
+fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
+    let sfen = "11k/12/10R1/9K1R/12/12/12/12/12/12/12/12 b - 1";
+    for codes in ["L0,P0,R1,E1,E2", MATE_ON_CHECK] {
+        let mut referee = referee_with_rules(sfen, codes);
+        let diagram = referee.position().clone();
+        assert_eq!(play_check(&mut referee, "2c3c"), Status::Ongoing);
+        play_open(&mut referee, &["1a1b"]);
+        let status = play_check(&mut referee, "3c2c");
+        assert_eq!(
+            status,
+            if referee.rules().e1 {
+                Status::Ongoing
+            } else {
+                Status::Finished(GameResult::Win {
+                    winner: Black,
+                    reason: WinReason::Mate,
+                })
+            }
+        );
+        let returning = usi::parse(referee.position(), "1b1a").unwrap();
+        let after_return = moved(referee.position(), returning, referee.rules().moves);
+        assert_eq!(after_return, diagram);
+        let capture = usi::parse(&after_return, "1d1a").unwrap();
+        assert!(captures_last_royal(&after_return, capture));
+
+        // Article 34 ends the played return before the capture. Without E1
+        // the referee already calls mate, but the core keeps its approximation.
+        for bounded in [false, true] {
+            let mut table = Table::new(1).unwrap();
+            let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
+            if bounded {
+                search.enter_bounded();
+            } else {
+                search.table.advance();
+            }
+            let report = search
+                .search(
+                    Research::new(&referee, Color::Black, 1, 3, true, bounded),
+                    &mut work(&AtomicBool::new(false)),
+                )
+                .unwrap();
+            let case = (codes, bounded);
+            assert_eq!(report.claim(), Some(Claim::Disproof), "{case:?}");
+            assert_eq!(report.first_move, Some(returning), "{case:?}");
+            assert_eq!(report.value.height, Some(1), "{case:?}");
+            assert_eq!(report.value.dependencies.repetition, Some(0), "{case:?}");
+            assert!(!report.used_max_ply_cutoff(), "{case:?}");
+        }
     }
 }
 

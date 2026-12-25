@@ -222,6 +222,44 @@ fn article_21_1_ply_cutoff_neither_uses_nor_erases_a_shallow_proof() {
 }
 
 #[test]
+fn article_21_1_a_bounded_cutoff_disproof_does_not_rule_out_a_later_capture() {
+    // After 2c1c, every reply leaves the royal capturable, but E1 requires
+    // the capture itself. From the checked position that takes two plies.
+    let game = game(BOUNDARY, CAPTURE_END);
+    let check = mv(&game, "2c1c");
+    let mut referee = diagram(&game);
+    assert_eq!(referee.play(check).unwrap().0, Status::Ongoing);
+    let mut table = Table::new(1).unwrap();
+    let mut search = Dfpn::new(&mut table, BLACK, referee.rules().moves);
+    search.enter_bounded();
+    let mut ledger = work(&RUNNING);
+    let ply = referee.ply();
+    let short = search
+        .search(
+            Research::new(&referee, BLACK, ply, ply + 1, false, true),
+            &mut ledger,
+        )
+        .unwrap();
+    assert_eq!(short.claim(), Some(Claim::Disproof));
+    assert!(short.used_max_ply_cutoff());
+    let mut root = game.position().clone();
+    assert_eq!(
+        search.lookup(&mut root, check, 1),
+        Some((Claim::Disproof, 1))
+    );
+    assert_eq!(search.lookup(&mut root, check, 2), None);
+
+    let long = search
+        .search(
+            Research::new(&referee, BLACK, ply, ply + 2, false, true),
+            &mut ledger,
+        )
+        .unwrap();
+    assert_eq!(long.claim(), Some(Claim::Proof));
+    assert!(!long.used_max_ply_cutoff());
+}
+
+#[test]
 fn an_expanded_child_at_the_ply_limit_cannot_reuse_a_shallow_proof() {
     let game = game(BOUNDARY, CAPTURE_END);
     let mut table = Table::new(65_536).unwrap();
