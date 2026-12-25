@@ -61,7 +61,7 @@ pub fn assert_report(report: &Value, network: &Network, samples: &[(Position, Co
         "positions": samples.len(), "removals": total, "terminal_removal_count": terminal,
         "reversals": {
             "total": total, "count": reversed.len(),
-            "fraction": (total != 0).then(|| reversed.len() as f64 / total as f64),
+            "fraction": (total != 0).then_some(reversed.len() as f64 / total as f64),
             "mean_absolute_cp": (!reversed.is_empty()).then(|| reversed.iter().sum::<f64>() / reversed.len() as f64),
             "max_absolute_cp": reversed.into_iter().reduce(f64::max),
         }

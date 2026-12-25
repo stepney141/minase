@@ -44,7 +44,7 @@ impl Validation {
     }
     /// 符号一致率。全局面が引き分けならNone。
     pub fn sign_accuracy(&self) -> Option<f64> {
-        (self.decisive != 0).then(|| self.correct as f64 / self.decisive as f64)
+        (self.decisive != 0).then_some(self.correct as f64 / self.decisive as f64)
     }
     /// 非線形出力の母標準偏差、センチポーン。
     pub fn nonlinear_std_cp(&self) -> f64 {

@@ -282,7 +282,7 @@ pub(crate) fn reversal_statistics(pairs: impl Iterator<Item = (i32, i32)>) -> Re
     Reversals {
         count: wrong.len(),
         total,
-        fraction: (total != 0).then(|| wrong.len() as f64 / total as f64),
+        fraction: (total != 0).then_some(wrong.len() as f64 / total as f64),
         mean_absolute_cp: stats.mean_absolute_cp,
         max_absolute_cp: stats.max_absolute_cp,
     }

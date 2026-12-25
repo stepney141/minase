@@ -126,7 +126,7 @@ pub struct Edge {
 impl Edge {
     /// Returns the mean win probability `value_sum / visits` if this edge has been visited.
     pub fn q(&self) -> Option<f32> {
-        (self.visits > 0).then(|| self.value_sum as f32 / self.visits as f32)
+        (self.visits > 0).then_some(self.value_sum as f32 / self.visits as f32)
     }
 
     // 2回目の出現で打ち切る反復の近似（`ApproximateRepetition`と近似の`Draw`）は親の証明へ伝播させない。

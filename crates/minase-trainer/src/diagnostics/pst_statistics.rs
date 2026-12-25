@@ -78,7 +78,7 @@ impl Outcomes {
             records: self.records,
             games: self.games.len(),
             cp_per_logit,
-            bce_position_mean: (self.records != 0).then(|| self.loss_sum / self.records as f64),
+            bce_position_mean: (self.records != 0).then_some(self.loss_sum / self.records as f64),
             bce_game_mean: (!self.totals.is_empty()).then(|| {
                 self.totals
                     .iter()
@@ -87,7 +87,7 @@ impl Outcomes {
                     / self.totals.len() as f64
             }),
             sign_agreement: (self.eligible != 0)
-                .then(|| self.matches as f64 / self.eligible as f64),
+                .then_some(self.matches as f64 / self.eligible as f64),
             sign_matches: self.matches,
             sign_records: self.eligible,
             sign_excluded: self.excluded,
