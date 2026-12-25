@@ -44,16 +44,21 @@
 //! integers. Only the `mate` and optional `nodes` pairs are accepted. Changing evaluation
 //! settings in a way that invalidates preparation requires another `isready`.
 //!
+//! A mate search starts from the complete current position without the moves that led to it.
+//! It ignores the `RuleSet` repetition rule: a position recurring on the searched line
+//! ends that line as the attacker's failure. Replay a returned line from the current position
+//! without earlier history.
+//!
 //! Accepting a mate request releases the alpha-beta transposition table, discarding its contents
 //! but retaining the evaluation and histories. `tt` reports that the table is unallocated until
 //! it is recreated, for example by the next ordinary `go`. The MCTS tree is unaffected.
 //!
-//! A completed request emits `info string mate-stats` before `checkmate` (followed by
-//! `info string mate-shortest` and, when enabled, `info string mate-cook` for shortest-mate
-//! goals), never `bestmove`. A verified mate returns the move sequence, and a verified no-mate
-//! result returns `nomate` after explaining that the search considered only checks and captures
-//! of the last royal. Unverified results and unsupported positions return `timeout` with a reason
-//! in the statistics line. The visit budget applies to search and verification combined.
+//! A completed request emits `info string mate-stats`, then any `info string mate-shortest`
+//! and `info string mate-cook` lines, then `checkmate`. It never emits `bestmove`.
+//! A verified mate returns the move sequence. A verified no-mate result returns `nomate` after
+//! explaining that the search considered only checks and captures of the last royal.
+//! Unverified results and unsupported positions return `timeout` with a reason in the
+//! statistics line. The visit budget applies to search and verification combined.
 //!
 //! # MultiPV
 //!

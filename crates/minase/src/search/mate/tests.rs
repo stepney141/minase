@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use minase_core::test_util::{position, position_from_codes, sq};
-use minase_core::{Color, PieceCode, PieceKind, Rules};
+use minase_core::{Color, Game, GameStatus, PieceCode, PieceKind, Rules, WinReason};
 
 use super::*;
 use crate::search::alphabeta::royal::{
@@ -35,15 +35,33 @@ fn mate_fixture(sfen: &str, rules: &str) -> Game {
 }
 
 fn internal_fixture(sfen: &str) -> Game {
-    mate_fixture(sfen, "L0,P0,R1,E1,E2")
+    mate_fixture(sfen, E1_E2)
 }
 
-fn internal_query(game: &Game, limit: u32) -> InternalQuery<'_> {
+fn referee(game: &Game) -> MateReferee {
+    MateReferee::new(game.position(), game.rules().into())
+}
+
+fn referee_after(game: &Game, moves: &[Move]) -> MateReferee {
+    let mut referee = referee(game);
+    for &mv in moves {
+        assert_eq!(referee.play(mv).unwrap().0, Status::Ongoing);
+    }
+    referee
+}
+
+fn oracle_line(game: &Game) -> reference::Line {
+    reference::Line::new(game.position(), game.rules().into())
+}
+
+fn shortest_mate_plies(game: &Game, attacker: Color, limit: u32) -> Option<u32> {
+    oracle_line(game).shortest(attacker, limit)
+}
+
+fn internal_query(limit: u32) -> InternalQuery<'static> {
     InternalQuery {
-        game,
         limit,
         attacker: Color::Black,
-        root_history_len: game.repetition_key_history().len(),
         prefer_escaping_reply: false,
         disproof_line: None,
     }
@@ -60,36 +78,42 @@ fn internal_work(stop: &AtomicBool) -> Work<'_, '_, '_> {
     }
 }
 
+fn replay_checking_moves(game: &Game, attacker: Color, line: &[Move]) -> reference::Line {
+    let mut replay = oracle_line(game);
+    for &mv in line {
+        replay.play_checking_move(attacker, mv).unwrap();
+    }
+    replay
+}
+
 fn assert_checking_win(game: &Game, attacker: Color, line: &[Move]) {
-    let generator = MoveGenerator::new(game.rules().moves);
-    let mut replay = game.clone();
-    assert_eq!(
-        line.iter().try_for_each(|&mv| {
-            reference::play_line_move(&mut replay, attacker, mv, &generator)
-        }),
-        Ok(()),
-        "line must stay legal and each attacking move must check or finish by royal capture"
-    );
-    let result = replay.result();
-    assert!(
-        matches!(result, Some(GameResult::Win { winner, .. }) if winner == attacker),
-        "expected an attacker win, got {result:?}"
-    );
+    replay_checking_moves(game, attacker, line).assert_win(attacker);
 }
 
 #[test]
 fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
-    let ongoing = internal_fixture("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
-    let mut attack_win = ongoing.clone();
-    attack_win.resign(Color::White).unwrap();
-    let mut defense_win = ongoing.clone();
-    defense_win.resign(Color::Black).unwrap();
-    let mut draw = ongoing.clone();
-    draw.agree_draw().unwrap();
+    let attack = internal_fixture(CAPTURE_IN_ONE);
+    let defense = internal_fixture("11k/12/12/12/12/12/12/12/12/12/r11/K11 w - 1");
+    let exhaustion = mate_fixture(
+        "11k/11R/12/12/12/12/12/12/12/12/12/K11 w - 1",
+        "L0,P0,R1,E0,E1",
+    );
+    let finish = |game: &Game, text, result| {
+        let mut referee = referee(game);
+        assert_eq!(
+            referee.play(fixture_move(game, text)).unwrap().0,
+            Status::Finished(result)
+        );
+        referee
+    };
+    let capture = |winner| GameResult::Win {
+        winner,
+        reason: WinReason::RoyalCapture,
+    };
     let stop = AtomicBool::new(false);
-    for (game, limit, expected) in [
+    for (mut referee, limit, expected) in [
         (
-            &attack_win,
+            finish(&attack, "1b1a", capture(Color::Black)),
             0,
             InternalAnswer::Mate {
                 first_move: None,
@@ -98,7 +122,7 @@ fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
             },
         ),
         (
-            &defense_win,
+            finish(&defense, "12k12l", capture(Color::White)),
             1,
             InternalAnswer::NoMate {
                 reply: None,
@@ -106,7 +130,13 @@ fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
             },
         ),
         (
-            &draw,
+            finish(
+                &exhaustion,
+                "1a1b",
+                GameResult::Draw {
+                    reason: minase_core::DrawReason::PieceExhaustion,
+                },
+            ),
             1,
             InternalAnswer::NoMate {
                 reply: None,
@@ -114,7 +144,7 @@ fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
             },
         ),
         (
-            &ongoing,
+            referee(&attack),
             0,
             InternalAnswer::NoMate {
                 reply: None,
@@ -124,7 +154,8 @@ fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
     ] {
         let mut work = internal_work(&stop);
         let answer = query_internal(
-            internal_query(game, limit),
+            &mut referee,
+            internal_query(limit),
             &mut ReuseTable::default(),
             &mut work,
             &mut NoAdvice,
@@ -146,7 +177,8 @@ fn articles_21_and_32_internal_query_returns_only_the_existential_root_move() {
     let first = usi::parse(capture.position(), "1b1a").unwrap();
     assert_eq!(
         query_internal(
-            internal_query(&capture, 1),
+            &mut referee(&capture),
+            internal_query(1),
             &mut table,
             &mut work,
             &mut NoAdvice,
@@ -160,13 +192,14 @@ fn articles_21_and_32_internal_query_returns_only_the_existential_root_move() {
     );
 
     let mut checked = internal_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1");
-    checked
-        .play(usi::parse(checked.position(), "2c1c").unwrap())
-        .unwrap();
+    let check = usi::parse(checked.position(), "2c1c").unwrap();
+    let mut referee = referee_after(&checked, &[check]);
+    checked.play(check).unwrap();
     let reply = usi::parse(checked.position(), "1a2b").unwrap();
     assert_eq!(
         query_internal(
-            internal_query(&checked, 1),
+            &mut referee,
+            internal_query(1),
             &mut table,
             &mut work,
             &mut NoAdvice,
@@ -179,7 +212,8 @@ fn articles_21_and_32_internal_query_returns_only_the_existential_root_move() {
     );
 
     let answer = query_internal(
-        internal_query(&checked, 2),
+        &mut referee,
+        internal_query(2),
         &mut table,
         &mut work,
         &mut NoAdvice,
@@ -229,7 +263,8 @@ fn article_32_e1_public_upper_bound_counts_until_referee_adjudication() {
     ] {
         let result = solver
             .solve(
-                &game,
+                game.position(),
+                game.rules().into(),
                 MateGoal::Any,
                 budget,
                 NonZeroU32::new(3).unwrap(),
@@ -274,7 +309,8 @@ fn internal_query_preserves_proposal_rejection_and_incompletion_reasons() {
         let mut work = internal_work(&stop);
         work.limit = budget;
         let answer = query_internal(
-            internal_query(&game, 1),
+            &mut referee(&game),
+            internal_query(1),
             &mut ReuseTable::default(),
             &mut work,
             &mut NoAdvice,
@@ -355,23 +391,15 @@ fn one_mib_solver_respects_table_budget_shares_and_total() {
 #[test]
 fn root_preconditions_are_checked_in_order_before_a_stopped_search() {
     let blocked = blocked_attacker(false);
-    let mut finished = blocked.clone();
-    finished.agree_draw().unwrap();
     let mut solver = MateSolver::with_entry_count(1).unwrap();
     for (case, game, max_ply, expected) in [
         (
-            "over limit and already finished",
-            &finished,
+            "over limit with no defending royal and no legal moves",
+            &blocked,
             MAX_PLY + 1,
             MateSolveError::MaxPlyExceeded {
                 max_ply: MAX_PLY + 1,
             },
-        ),
-        (
-            "finished with no defending royal",
-            &finished,
-            MAX_PLY,
-            MateSolveError::GameOver,
         ),
         (
             "blocked with no defending royal",
@@ -383,7 +411,8 @@ fn root_preconditions_are_checked_in_order_before_a_stopped_search() {
         assert_eq!(
             solver
                 .solve(
-                    game,
+                    game.position(),
+                    game.rules().into(),
                     MateGoal::Any,
                     0,
                     NonZeroU32::new(max_ply).unwrap(),
@@ -404,7 +433,8 @@ fn solve_accepts_the_mate_ply_limit_but_rejects_one_more() {
     let stop = AtomicBool::new(false);
     let mut solve = |max_ply| {
         solver.solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Any,
             0,
             NonZeroU32::new(max_ply).unwrap(),
@@ -440,7 +470,8 @@ fn article_20_root_requires_one_or_two_defending_royals() {
     let mut solver = MateSolver::with_entry_count(1).unwrap();
     let mut solve = |game: &Game, stopped| {
         solver.solve(
-            game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Any,
             0,
             NonZeroU32::MIN,
@@ -484,10 +515,11 @@ fn article_21_1_attacker_without_a_royal_mates_through_a_defender_reply() {
     .unwrap();
     let game = Game::from_position(rules, position);
     assert_eq!(game.position().royal_pieces(Color::Black).popcount(), 0);
-    let result = MateSolver::new(1)
+    let result = MateSolver::with_entry_count(1)
         .unwrap()
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Any,
             10_000,
             NonZeroU32::new(MAX_PLY).unwrap(),
@@ -516,10 +548,12 @@ fn blocked_attacker(defender_has_king: bool) -> Game {
 #[test]
 fn article_23_root_rejects_a_blocked_attacker() {
     let mut solver = MateSolver::with_entry_count(1).unwrap();
+    let game = blocked_attacker(true);
     assert_eq!(
         solver
             .solve(
-                &blocked_attacker(true),
+                game.position(),
+                game.rules().into(),
                 MateGoal::Any,
                 0,
                 NonZeroU32::MIN,
@@ -532,29 +566,28 @@ fn article_23_root_rejects_a_blocked_attacker() {
 }
 
 #[test]
-fn pre_stopped_search_keeps_zero_visits_and_measures_the_solve_interval() {
-    struct Clock(AtomicBool);
+fn pre_stopped_search_keeps_zero_visits_and_reports_elapsed_duration() {
+    struct SteppingClock(AtomicBool);
 
-    impl SearchClock for Clock {
+    impl SearchClock for SteppingClock {
         fn elapsed(&self) -> Duration {
-            Duration::from_millis(if self.0.swap(true, Ordering::Relaxed) {
-                47
-            } else {
-                40
-            })
+            let first = !self.0.swap(true, Ordering::Relaxed);
+            Duration::from_millis(if first { 40 } else { 47 })
         }
     }
 
     let game = mate_fixture(CAPTURE_IN_ONE, E2);
+    let clock = SteppingClock(AtomicBool::new(false));
     let result = MateSolver::with_entry_count(1)
         .unwrap()
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Any,
             100,
             NonZeroU32::MIN,
             &AtomicBool::new(true),
-            &Clock(AtomicBool::new(false)),
+            &clock,
         )
         .unwrap();
     assert_eq!(result.reason(), Some(MateReason::Stopped));
@@ -571,7 +604,8 @@ fn solve_duration_includes_time_spent_accepting_a_conclusion() {
     let result = MateSolver::with_entry_count(1)
         .unwrap()
         .solve_with_callbacks(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             100,
             NonZeroU32::MIN,
@@ -652,6 +686,9 @@ fn article_21_5_lion_takes_both_royals_in_one_move() {
 const CAPTURE_IN_ONE: &str = "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1";
 const DETOUR: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1";
 const E2: &str = "L0,P0,R1,E2";
+const E1_E2: &str = "L0,P0,R1,E1,E2";
+const DEFENDING_RETURN: &str = "5b3p1k/6M5/12/8K1V1/12/12/12/12/12/12/12/12 b - 1";
+const RETURNING_DETOUR: &str = "6+d2vvk/12/11N/12/12/12/12/12/12/12/12/12 b - 1";
 const TIED_FIVE_PLY: &str = "11k/12/12/8R1Q1/12/12/12/12/12/12/12/12 b - 1";
 const SEVEN_PLY_RESTORE: &str = "11k/12/7RQ3/12/12/12/12/12/12/12/12/12 b - 1";
 
@@ -670,29 +707,33 @@ fn fixture_step(game: &Game, text: &str) -> (Move, Game) {
 // it, including all replies at a universal node.
 fn oracle_proposal(request: Research<'_>) -> (Claim, Option<Move>, bool) {
     let Research {
-        game,
+        position,
+        rules,
         attacker,
         ply,
         max_ply,
         ..
     } = request;
+    let game = Game::from_position(
+        Rules {
+            moves: rules.moves,
+            repetition: minase_core::RepetitionRule::R1,
+            e1: rules.e1,
+            exhaustion: rules.exhaustion,
+        },
+        position.clone(),
+    );
     let attacking = game.position().side_to_move() == attacker;
     let claim = if attacking {
         Claim::Proof
     } else {
         Claim::Disproof
     };
-    let generator = MoveGenerator::new(game.rules().moves);
     let witness = game.legal_moves().into_iter().find(|&mv| {
-        let mut child = game.clone();
-        child.play(mv).unwrap();
-        if attacking
-            && !captures_last_royal(game.position(), mv)
-            && !child.position().is_in_check(&generator)
-        {
-            return false;
-        }
-        reference::mates_within(&child, attacker, max_ply - ply - 1) == attacking
+        // Only nominate a candidate; verification replays it against the actual prefix.
+        let mut child = oracle_line(&game);
+        child.play_checking_move(attacker, mv).is_ok()
+            && (child.shortest(attacker, max_ply - ply - 1).is_some() == attacking)
     });
     (claim, witness, false)
 }
@@ -723,7 +764,7 @@ impl Advice for RestoreAdvice<'_> {
         _: &mut Work<'_, '_, '_>,
     ) -> Option<(Claim, Option<Move>, bool)> {
         if let Some((game, reply)) = self.nested_reply
-            && request.game.position() == game.position()
+            && request.position == game.position()
         {
             return Some((Claim::Disproof, Some(reply), false));
         }
@@ -732,6 +773,7 @@ impl Advice for RestoreAdvice<'_> {
 }
 
 fn restore_fixture(
+    referee: &mut MateReferee,
     query: InternalQuery<'_>,
     root_move: Option<Move>,
     recorded: Vec<Move>,
@@ -739,6 +781,7 @@ fn restore_fixture(
     root_proposals: &[(&Game, Move)],
 ) -> Vec<Move> {
     restore_with_records(
+        referee,
         query,
         RestoreGuide {
             root_move,
@@ -750,9 +793,9 @@ fn restore_fixture(
         |request| {
             if let Some(&(_, mv)) = root_proposals
                 .iter()
-                .find(|&&(game, _)| request.game.position() == game.position())
+                .find(|&&(game, _)| request.position == game.position())
             {
-                let claim = if request.game.position().side_to_move() == request.attacker {
+                let claim = if request.position.side_to_move() == request.attacker {
                     Claim::Proof
                 } else {
                     Claim::Disproof
@@ -767,6 +810,7 @@ fn restore_fixture(
 }
 
 fn restore_with_records(
+    referee: &mut MateReferee,
     query: InternalQuery<'_>,
     guide: RestoreGuide<'_>,
     reuse: &mut ReuseTable,
@@ -775,6 +819,7 @@ fn restore_with_records(
 ) -> Result<Vec<Move>, MateReason> {
     let stop = AtomicBool::new(false);
     restore_line(
+        referee,
         query,
         guide,
         reuse,
@@ -795,10 +840,16 @@ fn seven_ply_prefix() -> (Game, [(Move, Game); 3]) {
     (game, [(m0, g1), (reply1, g2), (m2, g3)])
 }
 
-fn restore_proof(game: &Game, limit: u32, mv: Move, reuse: &mut ReuseTable) -> Vec<Move> {
+fn restore_proof(
+    referee: &mut MateReferee,
+    limit: u32,
+    mv: Move,
+    reuse: &mut ReuseTable,
+) -> Vec<Move> {
     let stop = AtomicBool::new(false);
     let answer = query_internal(
-        internal_query(game, limit),
+        referee,
+        internal_query(limit),
         reuse,
         &mut Work {
             limit: 8_192,
@@ -817,7 +868,7 @@ fn restore_proof(game: &Game, limit: u32, mv: Move, reuse: &mut ReuseTable) -> V
 
 fn assert_restored_plies(game: &Game, line: &[Move], plies: u32) {
     assert_eq!(
-        reference::line_remaining_plies(game, Color::Black, line, plies).unwrap(),
+        reference::line_remaining_plies(&oracle_line(game), Color::Black, line, plies).unwrap(),
         (0..=plies).rev().map(Some).collect::<Vec<_>>()
     );
 }
@@ -826,14 +877,16 @@ fn assert_restored_plies(game: &Game, line: &[Move], plies: u32) {
 fn restore_keeps_verified_attack_records_across_a_disproof_and_reply_divergence() {
     let (game, [(m0, g1), (reply, _), _]) = seven_ply_prefix();
     let mut reuse = ReuseTable::with_max_entries(512).unwrap();
-    let upper = restore_proof(&game, 7, m0, &mut reuse);
+    let mut referee = referee(&game);
+    let upper = restore_proof(&mut referee, 7, m0, &mut reuse);
     let alternate = if upper[1] == reply {
         fixture_move(&g1, "1a1b")
     } else {
         reply
     };
     let line = restore_with_records(
-        internal_query(&game, 7),
+        &mut referee,
+        internal_query(7),
         RestoreGuide {
             root_move: Some(m0),
             upper_bound_line: Some(&upper),
@@ -842,9 +895,9 @@ fn restore_keeps_verified_attack_records_across_a_disproof_and_reply_divergence(
         &mut reuse,
         RestoreAdvice::default(),
         |request| {
-            if request.game.position().side_to_move() == Color::Black {
+            if request.position.side_to_move() == Color::Black {
                 Err(MateReason::NodeBudget)
-            } else if request.game.position() == g1.position() {
+            } else if request.position == g1.position() {
                 Ok((Claim::Disproof, Some(alternate), false))
             } else {
                 Ok(oracle_proposal(request))
@@ -863,7 +916,8 @@ fn restore_finishes_with_an_unrecorded_royal_capture_without_requerying() {
     let mut reuse = ReuseTable::with_max_entries(1).unwrap();
 
     let line = restore_with_records(
-        internal_query(&game, 1),
+        &mut referee(&game),
+        internal_query(1),
         RestoreGuide::default(),
         &mut reuse,
         RestoreAdvice::default(),
@@ -879,9 +933,11 @@ fn restore_tracks_only_an_exact_length_upper_line_without_records() {
     let game = internal_fixture(SEVEN_PLY_RESTORE);
     let first = fixture_move(&game, "4c6a");
     let mut reuse = ReuseTable::default();
-    let upper = restore_proof(&game, 7, first, &mut reuse);
+    let mut referee = referee(&game);
+    let upper = restore_proof(&mut referee, 7, first, &mut reuse);
     let line = restore_with_records(
-        internal_query(&game, 7),
+        &mut referee,
+        internal_query(7),
         RestoreGuide {
             root_move: Some(first),
             recorded: vec![first, upper[1]],
@@ -890,7 +946,7 @@ fn restore_tracks_only_an_exact_length_upper_line_without_records() {
         &mut reuse,
         RestoreAdvice::default(),
         |request| {
-            if request.max_ply == 5 && request.game.position().side_to_move() == Color::Black {
+            if request.max_ply == 5 && request.position.side_to_move() == Color::Black {
                 Err(MateReason::NodeBudget)
             } else {
                 Ok(oracle_proposal(request))
@@ -901,9 +957,10 @@ fn restore_tracks_only_an_exact_length_upper_line_without_records() {
     assert_eq!(line[2], upper[2], "first attack in the retained suffix");
     assert_restored_plies(&game, &line, 7);
 
-    assert_eq!(reference::shortest_mate_plies(&game, Color::Black, 1), None);
+    assert_eq!(shortest_mate_plies(&game, Color::Black, 1), None);
     let too_long = restore_with_records(
-        internal_query(&game, 1),
+        &mut referee,
+        internal_query(1),
         RestoreGuide {
             upper_bound_line: Some(&upper),
             ..RestoreGuide::default()
@@ -920,27 +977,31 @@ fn restore_replaces_an_upper_line_after_a_different_reply() {
     let (game, [(first, g1), (reply, g2), (check, _)]) = seven_ply_prefix();
     let mut reuse = ReuseTable::default();
     let alternate = fixture_move(&g1, "1a1b");
-    let mut after_alternate = g1.clone();
-    after_alternate.play(alternate).unwrap();
-    let (_, alternate_check, _) = oracle_proposal(Research {
-        game: &after_alternate,
-        attacker: Color::Black,
-        ply: 0,
-        max_ply: 5,
-        root_history_len: game.repetition_key_history().len(),
-        expand_root: true,
-        bounded: true,
-    });
+    let mut after_alternate = referee_after(&game, &[first, alternate]);
+    let (_, alternate_check, _) = oracle_proposal(Research::new(
+        &after_alternate,
+        Color::Black,
+        0,
+        5,
+        true,
+        true,
+    ));
     let mut old = vec![first, alternate];
     old.extend(restore_proof(
-        &after_alternate,
+        &mut after_alternate,
         5,
         alternate_check.unwrap(),
         &mut reuse,
     ));
-    let fresh = restore_proof(&g2, 5, check, &mut reuse);
+    let fresh = restore_proof(
+        &mut referee_after(&game, &[first, reply]),
+        5,
+        check,
+        &mut reuse,
+    );
     let line = restore_with_records(
-        internal_query(&game, 7),
+        &mut referee(&game),
+        internal_query(7),
         RestoreGuide {
             root_move: Some(first),
             recorded: vec![first, reply, check, fresh[1]],
@@ -949,10 +1010,9 @@ fn restore_replaces_an_upper_line_after_a_different_reply() {
         &mut reuse,
         RestoreAdvice::default(),
         |request| {
-            if request.game.position() == g2.position() {
+            if request.position == g2.position() {
                 Ok((Claim::Proof, Some(check), false))
-            } else if request.max_ply == 3 && request.game.position().side_to_move() == Color::Black
-            {
+            } else if request.max_ply == 3 && request.position.side_to_move() == Color::Black {
                 Err(MateReason::NodeBudget)
             } else {
                 Ok(oracle_proposal(request))
@@ -965,46 +1025,32 @@ fn restore_replaces_an_upper_line_after_a_different_reply() {
 }
 
 #[test]
-fn article_31_restore_rejects_a_record_with_excess_height_or_repeated_history() {
+fn restore_rejects_a_record_with_excess_height() {
     let (game, [(first, _), (reply, g2), (check, _)]) = seven_ply_prefix();
     let unrelated = fixture_move(&g2, "6a6b");
-    let mut repeated = game.clone();
-    for text in ["5c5d", "1a1b", "5d5c", "1b1a"] {
-        repeated = fixture_step(&repeated, text).1;
-    }
-    assert_eq!(
-        repeated.repetition_key_history().first(),
-        repeated.repetition_key_history().last()
-    );
-    for (game, height) in [(&game, 6), (&repeated, 5)] {
-        let mut reuse = ReuseTable::with_max_entries(1).unwrap();
-        reuse.insert(
-            search_key(g2.position()),
-            g2.position(),
-            height,
-            Some(unrelated),
-        );
-        let line = restore_with_records(
-            internal_query(game, 7),
-            RestoreGuide {
-                root_move: Some(first),
-                recorded: vec![first, reply],
-                upper_bound_line: None,
-            },
-            &mut reuse,
-            RestoreAdvice::default(),
-            |request| {
-                if request.game.position() == g2.position() {
-                    Ok((Claim::Proof, Some(check), false))
-                } else {
-                    Ok(oracle_proposal(request))
-                }
-            },
-        )
-        .unwrap();
-        assert_eq!(line[2], check, "rejected record with height {height}");
-        assert_restored_plies(game, &line, 7);
-    }
+    let mut reuse = ReuseTable::with_max_entries(1).unwrap();
+    reuse.insert(search_key(g2.position()), g2.position(), 6, Some(unrelated));
+    let line = restore_with_records(
+        &mut referee(&game),
+        internal_query(7),
+        RestoreGuide {
+            root_move: Some(first),
+            recorded: vec![first, reply],
+            upper_bound_line: None,
+        },
+        &mut reuse,
+        RestoreAdvice::default(),
+        |request| {
+            if request.position == g2.position() {
+                Ok((Claim::Proof, Some(check), false))
+            } else {
+                Ok(oracle_proposal(request))
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(line[2], check);
+    assert_restored_plies(&game, &line, 7);
 }
 
 #[test]
@@ -1024,7 +1070,8 @@ fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_uppe
         .unwrap();
     let upper = [first, reply, check, leaves_check, capture];
     let line = restore_with_records(
-        internal_query(&game, 5),
+        &mut referee(&game),
+        internal_query(5),
         RestoreGuide {
             root_move: Some(first),
             recorded: upper.to_vec(),
@@ -1033,9 +1080,9 @@ fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_uppe
         &mut reuse,
         RestoreAdvice::default(),
         |request| {
-            if request.game.position() == defender.position() {
+            if request.position == defender.position() {
                 Ok((Claim::Disproof, Some(leaves_check), false))
-            } else if request.game.position() == g2.position() {
+            } else if request.position == g2.position() {
                 Err(MateReason::NodeBudget)
             } else {
                 Ok(oracle_proposal(request))
@@ -1048,13 +1095,14 @@ fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_uppe
 }
 
 #[test]
-fn solve_restores_shortest_lines_across_rule_changes() {
+fn article_32_e1_solve_restores_the_shortest_line_with_or_without_e1() {
     let mut solver = MateSolver::with_entry_count(4096).unwrap();
-    for rules in [E2, "L0,P0,R2,E2", "L0,P0,R1,E1,E2"] {
+    for rules in [E2, E1_E2] {
         let game = mate_fixture(DETOUR, rules);
         let result = solver
             .solve(
-                &game,
+                game.position(),
+                game.rules().into(),
                 MateGoal::Shortest,
                 8_192,
                 NonZeroU32::new(5).unwrap(),
@@ -1062,7 +1110,7 @@ fn solve_restores_shortest_lines_across_rule_changes() {
                 &ZeroClock,
             )
             .unwrap();
-        let plies = reference::shortest_mate_plies(&game, Color::Black, 5).unwrap();
+        let plies = shortest_mate_plies(&game, Color::Black, 5).unwrap();
         assert_oracle_main_line(&game, &result, plies);
     }
 }
@@ -1072,14 +1120,12 @@ fn restore_uses_the_recorded_reply_over_an_equally_long_proposed_reply() {
     let (game, [(m0, g1), (reply_line, g2), (m2, _)]) = seven_ply_prefix();
     let (reply_query, after_queried_reply) = fixture_step(&g1, "1a1b");
     for child in [&g2, &after_queried_reply] {
-        assert_eq!(
-            reference::shortest_mate_plies(child, Color::Black, 5),
-            Some(5)
-        );
+        assert_eq!(shortest_mate_plies(child, Color::Black, 5), Some(5));
     }
 
     let line = restore_fixture(
-        internal_query(&game, 7),
+        &mut referee(&game),
+        internal_query(7),
         Some(m0),
         vec![m0, reply_line, m2],
         RestoreAdvice::default(),
@@ -1103,7 +1149,8 @@ fn restore_queries_the_reply_after_the_attack_diverges_or_the_record_ends() {
         vec![m0, reply1],
     ] {
         let line = restore_fixture(
-            internal_query(&game, 7),
+            &mut referee(&game),
+            internal_query(7),
             Some(m0),
             recorded,
             RestoreAdvice::default(),
@@ -1119,7 +1166,8 @@ fn restore_uses_a_reply_recorded_by_an_intermediate_disproof_query() {
     let recorded_reply = fixture_move(&g3, "2b3a");
     let queried_reply = fixture_move(&g3, "2b2a");
     let line = restore_fixture(
-        internal_query(&game, 7),
+        &mut referee(&game),
+        internal_query(7),
         Some(m0),
         vec![],
         RestoreAdvice {
@@ -1141,7 +1189,8 @@ fn articles_21_3_and_22_restore_uses_the_record_at_three_plies_but_not_at_two_or
     let ignores_check = fixture_move(&g3, "1b2c");
     let escapes_check = fixture_move(&g3, "1b2a");
     let line = restore_fixture(
-        internal_query(&game, 5),
+        &mut referee(&game),
+        internal_query(5),
         Some(m0),
         vec![m0, reply1, m2, ignores_check],
         RestoreAdvice::default(),
@@ -1159,24 +1208,19 @@ fn articles_21_3_and_22_restore_uses_the_record_at_three_plies_but_not_at_two_or
         "12/12/12/12/12/12/12/12/10B1/10pK/11L/10pk b - 1",
         "L0,P2,R1,E0,E1",
     );
-    assert_eq!(
-        reference::shortest_mate_plies(&game, Color::Black, 4),
-        Some(4)
-    );
+    assert_eq!(shortest_mate_plies(&game, Color::Black, 4), Some(4));
     let (m0, g1) = fixture_step(&game, "2i3j");
     let (reply, g2) = fixture_step(&g1, "2j2k");
     let (queried_reply, after_queried_reply) = fixture_step(&g1, "2j2k+");
     for child in [&g2, &after_queried_reply] {
-        assert_eq!(
-            reference::shortest_mate_plies(child, Color::Black, 2),
-            Some(2)
-        );
+        assert_eq!(shortest_mate_plies(child, Color::Black, 2), Some(2));
     }
     let (m2, mut g3) = fixture_step(&g2, "3j2k");
     let first_legal = g3.legal_moves()[0];
     let other_legal = g3.legal_moves()[1];
     let line = restore_fixture(
-        internal_query(&game, 4),
+        &mut referee(&game),
+        internal_query(4),
         Some(m0),
         vec![m0, reply, m2, other_legal],
         RestoreAdvice::default(),
@@ -1200,17 +1244,15 @@ fn restore_cook_suffix_records_at_a_four_ply_query_limit() {
         "12/12/12/12/12/12/12/12/8Bp2/10pK/11L/10pk w - 1",
         "L0,P2,R1,E0,E1",
     );
-    assert_eq!(
-        reference::shortest_mate_plies(&game, Color::Black, 5),
-        Some(5)
-    );
+    assert_eq!(shortest_mate_plies(&game, Color::Black, 5), Some(5));
     let (first_reply, g1) = fixture_step(&game, "3i3j");
     let (check, g2) = fixture_step(&g1, "4i3j");
     let recorded_reply = fixture_move(&g2, "2j2k");
     let queried_reply = fixture_move(&g2, "2j2k+");
 
     let line = restore_fixture(
-        internal_query(&game, 5),
+        &mut referee(&game),
+        internal_query(5),
         None,
         vec![],
         RestoreAdvice {
@@ -1227,7 +1269,8 @@ fn shortest_result(game: &Game, entries: usize) -> MateResult {
     MateSolver::with_entry_count(entries)
         .unwrap()
         .solve(
-            game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             8_192,
             NonZeroU32::new(9).unwrap(),
@@ -1248,20 +1291,14 @@ fn assert_upper_bound(game: &Game, result: &MateResult, upper_bound: u32) {
     assert_eq!(result.upper_bound(), Some(upper_bound));
     assert_eq!(result.verified_status(), MateStatus::Mate);
     assert_eq!(result.reason(), None);
-    let attacker = game.position().side_to_move();
-    let mut replay = game.clone();
-    for &mv in line {
-        assert_eq!(replay.result(), None);
-        replay.play(mv).unwrap();
-    }
-    assert!(matches!(replay.result(), Some(GameResult::Win { winner, .. }) if winner == attacker));
+    assert_checking_win(game, game.position().side_to_move(), line);
 }
 
 fn assert_oracle_main_line(game: &Game, result: &MateResult, expected: u32) -> Game {
     assert_eq!(result.main_line(), MateMainLine::Restored, "{result:?}");
     assert_eq!(
         reference::line_remaining_plies(
-            game,
+            &oracle_line(game),
             game.position().side_to_move(),
             result.moves(),
             expected,
@@ -1278,7 +1315,7 @@ fn assert_oracle_main_line(game: &Game, result: &MateResult, expected: u32) -> G
 
 fn assert_oracle_shortest(game: &Game, expected: u32) {
     assert_eq!(
-        reference::shortest_mate_plies(game, game.position().side_to_move(), expected),
+        shortest_mate_plies(game, game.position().side_to_move(), expected),
         Some(expected),
     );
     for entries in [1, 16] {
@@ -1297,7 +1334,7 @@ fn assert_oracle_shortest(game: &Game, expected: u32) {
 fn assert_oracle_long_main_line(game: &Game, expected: u32) {
     let attacker = game.position().side_to_move();
     assert_eq!(
-        reference::shortest_mate_plies(game, attacker, expected),
+        shortest_mate_plies(game, attacker, expected),
         Some(expected)
     );
     for entries in [1, 16] {
@@ -1305,7 +1342,8 @@ fn assert_oracle_long_main_line(game: &Game, expected: u32) {
         for goal in [MateGoal::Shortest, cook_goal(0, false)] {
             let result = solver
                 .solve(
-                    game,
+                    game.position(),
+                    game.rules().into(),
                     goal,
                     8_192,
                     NonZeroU32::new(9).unwrap(),
@@ -1331,51 +1369,29 @@ fn assert_oracle_long_main_line(game: &Game, expected: u32) {
 fn shortest_main_line_stays_optimal_with_multiple_longest_replies() {
     let game = mate_fixture(TIED_FIVE_PLY, E2);
     let (_, checked) = fixture_step(&game, "2d3c");
-    assert_eq!(
-        reference::shortest_mate_plies(&checked, Color::Black, 4),
-        Some(4)
-    );
+    assert_eq!(shortest_mate_plies(&checked, Color::Black, 4), Some(4));
     for reply in ["1a1b", "1a2a"] {
         let (_, child) = fixture_step(&checked, reply);
-        assert_eq!(
-            reference::shortest_mate_plies(&child, Color::Black, 3),
-            Some(3)
-        );
+        assert_eq!(shortest_mate_plies(&child, Color::Black, 3), Some(3));
     }
     assert_oracle_long_main_line(&game, 5);
 }
 
 #[test]
-fn article_31_r1_five_ply_main_line_stays_optimal_despite_a_returning_checking_detour() {
+fn article_34_five_ply_main_line_stays_optimal_despite_a_returning_checking_detour() {
     let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
-    let detour = [
-        "5d5a", "1a2b", "5a5b", "2b1a", "5b5a", "1a2b", "5a5b", "2b2a", "3d5d", "2a3b", "5b3b",
-    ];
-    let mut replay = game.clone();
-    let generator = MoveGenerator::new(game.rules().moves);
-    for (p, text) in detour.into_iter().enumerate() {
-        assert_eq!(replay.status(), GameStatus::Ongoing);
-        let (mv, after) = fixture_step(&replay, text);
-        if replay.position().side_to_move() == Color::Black {
-            assert!(
-                captures_last_royal(replay.position(), mv)
-                    || after.position().is_in_check(&generator),
-                "non-checking attack at ply {p}: {text}"
-            );
-        }
-        replay = after;
+    let mut line = oracle_line(&game);
+    let mut tip = game.clone();
+    for text in ["5d5a", "1a2b", "5a5b", "2b1a"] {
+        let mv = fixture_move(&tip, text);
+        line.play_checking_move(Color::Black, mv).unwrap();
+        tip.play(mv).unwrap();
     }
+    let returns = fixture_move(&tip, "5b5a");
     assert_eq!(
-        replay.repetition_key_history()[1],
-        replay.repetition_key_history()[5]
+        line.play_checking_move(Color::Black, returns),
+        Err(reference::LineError::Recurrence(returns))
     );
-    assert!(matches!(
-        replay.result(),
-        Some(GameResult::Win {
-            winner: Color::Black,
-            ..
-        })
-    ));
     assert_oracle_long_main_line(&game, 5);
 }
 
@@ -1410,10 +1426,7 @@ fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_b
         "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
         "L0,P0,R1,E0,E1",
     );
-    assert_eq!(
-        reference::shortest_mate_plies(&game, Color::Black, 2),
-        Some(2)
-    );
+    assert_eq!(shortest_mate_plies(&game, Color::Black, 2), Some(2));
     for entries in [1, 16] {
         let result = shortest_result(&game, entries);
         assert_upper_bound(&game, &result, 3);
@@ -1426,82 +1439,159 @@ fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_b
 }
 
 #[test]
-fn article_31_shortest_discards_bounds_from_another_ruleset_but_any_does_not() {
+fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
     use lower_bound::Guarantee;
-    use tt::search_key;
 
     let game = mate_fixture(DETOUR, E2);
     let mut solver = MateSolver::with_entry_count(256).unwrap();
     let stop = AtomicBool::new(false);
     let max_ply = NonZeroU32::new(9).unwrap();
+    let position = game.position();
+    let rules = game.rules().into();
+    let key = search_key(position);
 
     let any = solver
-        .solve(&game, MateGoal::Any, 8_192, max_ply, &stop, &ZeroClock)
+        .solve(
+            position,
+            rules,
+            MateGoal::Any,
+            8_192,
+            max_ply,
+            &stop,
+            &ZeroClock,
+        )
         .unwrap();
-    assert_upper_bound(
-        &game,
-        &any,
-        any.upper_bound().expect("any must find a mate"),
-    );
+    assert_upper_bound(&game, &any, any.upper_bound().unwrap());
     assert!(solver.lower_bound.is_empty_for_test());
     assert!(solver.lower_bound.is_untouched_for_test());
 
-    let first = solver
-        .solve(&game, MateGoal::Shortest, 8_192, max_ply, &stop, &ZeroClock)
+    let shortest = solver
+        .solve(
+            position,
+            rules,
+            MateGoal::Shortest,
+            8_192,
+            max_ply,
+            &stop,
+            &ZeroClock,
+        )
         .unwrap();
-    assert_oracle_main_line(&game, &first, 3);
+    assert_oracle_main_line(&game, &shortest, 3);
     assert!(!solver.lower_bound.is_empty_for_test());
 
-    // Mark a bound from the previous search. An R3 solve cannot insert its own bounds.
-    let key = search_key(game.position());
+    // Mark a stale bound at the root, where verification never records a bound.
     solver
         .lower_bound
-        .insert(key, game.position(), Guarantee::Unbounded);
-    assert_eq!(
-        solver.lower_bound.lookup(key, game.position()),
-        Some(Guarantee::Unbounded)
-    );
-    let r3 = mate_fixture(DETOUR, "L0,P0,R3,E2");
+        .insert(key, position, Guarantee::Unbounded);
     let any = solver
-        .solve(&r3, MateGoal::Any, 8_192, max_ply, &stop, &ZeroClock)
+        .solve(
+            position,
+            rules,
+            MateGoal::Any,
+            8_192,
+            max_ply,
+            &stop,
+            &ZeroClock,
+        )
         .unwrap();
-    assert_upper_bound(&r3, &any, any.upper_bound().expect("any must find a mate"));
+    assert_upper_bound(&game, &any, any.upper_bound().unwrap());
     assert_eq!(
-        solver.lower_bound.lookup(key, r3.position()),
+        solver.lower_bound.lookup(key, position),
         Some(Guarantee::Unbounded)
     );
-    let second = solver
-        .solve(&r3, MateGoal::Shortest, 8_192, max_ply, &stop, &ZeroClock)
+
+    let shortest = solver
+        .solve(
+            position,
+            rules,
+            MateGoal::Shortest,
+            8_192,
+            max_ply,
+            &stop,
+            &ZeroClock,
+        )
         .unwrap();
-    assert_oracle_main_line(&r3, &second, 3);
-    assert_eq!(solver.lower_bound.lookup(key, r3.position()), None);
+    assert_oracle_main_line(&game, &shortest, 3);
+    assert_eq!(solver.lower_bound.lookup(key, position), None);
 }
 
 #[test]
-fn article_31_a_verified_bound_can_be_reused_when_restoring_another_prefix() {
+fn shortest_stage_seeds_only_recorded_verified_subtrees() {
+    use tt::Record;
+
+    let game = internal_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1");
+    let mut solver = MateSolver::with_entry_count(32).unwrap();
+    solver.reuse = ReuseTable::with_max_entries(8).unwrap();
+    let stop = AtomicBool::new(false);
+    let result = solver
+        .solve_with_callbacks(
+            game.position(),
+            game.rules().into(),
+            MateGoal::Shortest,
+            256,
+            NonZeroU32::new(3).unwrap(),
+            &stop,
+            &ZeroClock,
+            Some(&mut |progress| {
+                assert_eq!(progress.stage(), Some((MateStage::Exists, 3)));
+                stop.store(true, Ordering::Relaxed);
+            }),
+            None,
+        )
+        .unwrap();
+    assert_upper_bound(&game, &result, 3);
+    let mut checked = game.clone();
+    checked.play(result.moves()[0]).unwrap();
+    assert_eq!(
+        solver
+            .table
+            .lookup_bounded(search_key(checked.position()), 2),
+        Some((Record::solved(Claim::Proof, 2), false)),
+    );
+    let capture_frame = checked
+        .legal_moves()
+        .into_iter()
+        .find_map(|reply| {
+            let mut branch = checked.clone();
+            (branch.play(reply) == Ok(GameStatus::Ongoing) && branch.can_capture_last_royal())
+                .then_some(branch)
+        })
+        .expect("an E1 reply leaves the last royal en prise");
+    assert_eq!(
+        solver
+            .table
+            .lookup_bounded(search_key(capture_frame.position()), 1),
+        None,
+    );
+    assert_eq!(solver.table.lookup(search_key(game.position())), None);
+}
+
+#[test]
+fn verified_bound_can_be_reused_when_restoring_another_prefix() {
     let (game, [(m0, g1), (reply1, g2), (m2, g3)]) = seven_ply_prefix();
     let reply = fixture_move(&g3, "2b3a");
     let mut solver = MateSolver::with_entry_count(256).unwrap();
     let stop = AtomicBool::new(false);
-    let fresh = Game::from_position(g3.rules(), g3.position().clone());
+    let mut fresh = referee(&g3);
     let table = &mut solver.lower_bound;
     let mut work = Work {
         limit: 8_192,
         ..internal_work(&stop)
     };
     let propose = |_: &mut RestoreAdvice<'_>, request: Research<'_>, _: &mut Work<'_, '_, '_>| {
-        if request.game.position() == g3.position() {
+        if request.position == g3.position() {
             Ok((Claim::Disproof, Some(reply), false))
-        } else if request.game.position() == g1.position() {
+        } else if request.position == g1.position() {
             Ok((Claim::Disproof, Some(reply1), false))
-        } else if request.game.position() == g2.position() {
+        } else if request.position == g2.position() {
             Ok((Claim::Proof, Some(m2), false))
         } else {
             Ok(oracle_proposal(request))
         }
     };
     let seed = query_internal(
-        internal_query(&fresh, 3),
+        &mut fresh,
+        internal_query(3),
         VerifyTables {
             reuse: &mut ReuseTable::default(),
             lower_bound: Some(table),
@@ -1522,7 +1612,8 @@ fn article_31_a_verified_bound_can_be_reused_when_restoring_another_prefix() {
             ..internal_work(&stop)
         };
         let line = restore_line(
-            internal_query(&game, 7),
+            &mut referee(&game),
+            internal_query(7),
             RestoreGuide {
                 root_move: Some(m0),
                 recorded: vec![m0, reply1],
@@ -1553,7 +1644,7 @@ fn article_31_a_verified_bound_can_be_reused_when_restoring_another_prefix() {
 }
 
 #[test]
-fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
+fn verified_bound_can_be_reused_when_checking_an_alternative() {
     let game = mate_fixture(DETOUR, E2);
     let result = shortest_result(&game, 256);
     assert_oracle_main_line(&game, &result, 3);
@@ -1568,8 +1659,13 @@ fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
         .expect("the first alternative check");
     let mut checked = game.clone();
     assert_eq!(checked.play(alternative), Ok(GameStatus::Ongoing));
-    assert!(!reference::mates_within(&checked, Color::Black, 2));
-    let fresh = Game::from_position(checked.rules(), checked.position().clone());
+    assert!(!reference::mates_within(
+        checked.position(),
+        checked.rules().into(),
+        Color::Black,
+        2
+    ));
+    let mut fresh = referee(&checked);
     let stop = AtomicBool::new(false);
     let mut solver = MateSolver::with_entry_count(256).unwrap();
     let mut adviser = Dfpn::new(&mut solver.table, Color::Black, game.rules().moves);
@@ -1579,7 +1675,8 @@ fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
     };
     let table = &mut solver.lower_bound;
     let seed = query_bounded(
-        internal_query(&fresh, 2),
+        &mut fresh,
+        internal_query(2),
         VerifyTables {
             reuse: &mut ReuseTable::default(),
             lower_bound: Some(table),
@@ -1609,7 +1706,8 @@ fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
             ..internal_work(&stop)
         };
         let cook = check_cooks(
-            internal_query(&game, 3),
+            &mut referee(&game),
+            internal_query(3),
             result.moves(),
             MateCookScope::default(),
             3,
@@ -1632,7 +1730,7 @@ fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
         with_bound > without_bound,
         "reuses with the verified bound: {with_bound}, without it: {without_bound}"
     );
-    let expected = reference::cooks(&game, result.moves(), 0, false).unwrap();
+    let expected = reference::cooks(&oracle_line(&game), result.moves(), 0, false).unwrap();
     let agrees_with_reference = match &cook {
         MateCook::Found(found) => expected.iter().any(|branch| {
             branch.ply == found.ply()
@@ -1649,130 +1747,107 @@ fn article_31_a_verified_bound_can_be_reused_when_checking_an_alternative() {
 }
 
 #[test]
-fn article_31_stage_two_only_inherits_verified_bounds_from_a_fresh_r1_root() {
-    use tt::{Record, search_key};
-
-    // E1 requires a capture after the defender's replies, so verifying the
-    // first check supplies a reusable proof below (but not at) the root.
-    let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
-    for (rules, has_history, seeds) in [
-        ("L0,P0,R1,E1,E2", false, true),
-        ("L0,P0,R2,E1,E2", false, false),
-        ("L0,P0,R3,E1,E2", false, false),
-        ("L0,P0,R1,E1,E2", true, false),
-    ] {
-        let game = if has_history {
-            fixture_step(
-                &mate_fixture("10k1/9KI1/10R1/12/12/12/12/12/12/12/12/12 w - 1", rules),
-                "2a1a",
-            )
-            .1
-        } else {
-            mate_fixture(sfen, rules)
-        };
-        let mut solver = MateSolver::with_entry_count(32).unwrap();
-        solver.reuse = ReuseTable::with_max_entries(8).unwrap();
-        let stop = AtomicBool::new(false);
-        let result = solver
-            .solve_with_callbacks(
-                &game,
-                MateGoal::Shortest,
-                256,
-                NonZeroU32::new(3).unwrap(),
-                &stop,
-                &ZeroClock,
-                Some(&mut |progress| {
-                    assert_eq!(progress.stage(), Some((MateStage::Exists, 3)));
-                    stop.store(true, Ordering::Relaxed);
-                }),
-                None,
-            )
-            .unwrap();
-        assert_eq!(
-            result.upper_bound(),
-            Some(3),
-            "{rules}, history={has_history}: {result:?}"
-        );
-        let mut checked = game.clone();
-        checked.play(result.moves()[0]).unwrap();
-        let child = search_key(checked.position());
-        assert_eq!(
-            solver.table.lookup_bounded(child, 2),
-            seeds.then_some((Record::solved(Claim::Proof, 2), false)),
-            "{rules}, history={has_history}",
-        );
-        let capture_frame = checked
-            .legal_moves()
-            .into_iter()
-            .find_map(|reply| {
-                let mut branch = checked.clone();
-                (branch.play(reply) == Ok(GameStatus::Ongoing) && branch.can_capture_last_royal())
-                    .then_some(branch)
-            })
-            .expect("an E1 reply leaves the last royal en prise");
-        assert_eq!(
-            solver
-                .table
-                .lookup_bounded(search_key(capture_frame.position()), 1),
-            None,
-            "{rules}, history={has_history}",
-        );
-        // The core's root proof was present before the generation transition, but
-        // the verifier only records non-root subtrees.
-        assert_eq!(solver.table.lookup(search_key(game.position())), None);
-    }
-}
-
-#[test]
-fn article_31_r1_shortest_mate_can_be_found_despite_a_checking_detour() {
-    use minase_core::notation::usi;
-
+fn article_34_shortest_mate_can_be_found_despite_a_checking_detour() {
     let game = mate_fixture(DETOUR, E2);
-    let mut returned = game.clone();
-    for text in ["2d1d", "1a2a", "1d2d", "2a1a", "2d1d"] {
-        let mv = usi::parse(returned.position(), text).unwrap();
-        assert_eq!(returned.play(mv).unwrap(), minase_core::GameStatus::Ongoing);
+    let mut line = oracle_line(&game);
+    let returns = ["2d1d", "1a2a", "1d2d", "2a1a"];
+    let mut tip = game.clone();
+    for text in &returns[..3] {
+        let mv = fixture_move(&tip, text);
+        line.play_checking_move(Color::Black, mv).unwrap();
+        tip.play(mv).unwrap();
     }
+    let mv = fixture_move(&tip, returns[3]);
     assert_eq!(
-        returned.repetition_key_history()[1],
-        returned.repetition_key_history()[5],
+        line.play_checking_move(Color::Black, mv),
+        Err(reference::LineError::Recurrence(mv))
     );
     assert_oracle_shortest(&game, 3);
 }
 
 #[test]
-fn article_31_r2_history_can_forbid_the_shortest_check() {
-    use minase_core::notation::usi;
-
-    let mut game = mate_fixture(
-        "11k/12/11Q/9R2/12/12/12/12/12/12/12/12 w - 1",
-        "L0,P0,R2,E2",
-    );
-    for text in ["1a2a", "1c2d", "2a1a"] {
-        let mv = usi::parse(game.position(), text).unwrap();
-        game.play(mv).unwrap();
+fn article_34_solver_verifies_a_no_mate_that_depends_on_the_defenders_return() {
+    // The vertical mover checks from alternating files. The side mover covers
+    // rank b, the pawn blocks 3a, and the bishop pins the side mover to the king.
+    // Advancing the vertical mover to rank a instead lets White take it.
+    let game = internal_fixture(DEFENDING_RETURN);
+    let mut line = oracle_line(&game);
+    let mut tip = game.clone();
+    for text in ["2d1d", "1a2a", "1d2d"] {
+        let mv = fixture_move(&tip, text);
+        line.play_checking_move(Color::Black, mv).unwrap();
+        tip.play(mv).unwrap();
     }
-    let fresh = Game::from_position(game.rules(), game.position().clone());
-    let forbidden = usi::parse(fresh.position(), "2d1c").unwrap();
-    assert!(fresh.legal_moves().contains(&forbidden));
-    assert!(!game.legal_moves().contains(&forbidden));
-    assert_oracle_shortest(&fresh, 3);
-    assert_oracle_shortest(&game, 5);
+    let returns = fixture_move(&tip, "2a1a");
+    assert_eq!(
+        line.play_checking_move(Color::Black, returns),
+        Err(reference::LineError::Recurrence(returns))
+    );
+
+    let rules = game.rules().into();
+    let max_ply = NonZeroU32::new(7).unwrap();
+    assert_eq!(
+        reference::search(game.position(), rules, max_ply)
+            .unwrap()
+            .0,
+        reference::Reference::Disproved
+    );
+    let result = MateSolver::with_entry_count(1)
+        .unwrap()
+        .solve(
+            game.position(),
+            rules,
+            MateGoal::Any,
+            2_000,
+            max_ply,
+            &AtomicBool::new(false),
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.verified_status(), MateStatus::NoMate, "{result:?}");
+    assert_eq!(result.stats().contradictions(), 0);
+}
+
+#[test]
+fn article_34_solver_disproof_query_accepts_the_return_at_the_limit() {
+    let game = internal_fixture("11k/12/12/10R1/12/12/12/12/12/12/12/K11 b - 1");
+    let mut oracle = oracle_line(&game);
+    let mut referee = referee(&game);
+    for text in ["2d1d", "1a2a", "1d2d"] {
+        let mv = minase_core::notation::usi::parse(referee.position(), text).unwrap();
+        assert_eq!(referee.play(mv).unwrap().0, Status::Ongoing);
+        oracle.play_checking_move(Color::Black, mv).unwrap();
+    }
+    let returns = minase_core::notation::usi::parse(referee.position(), "2a1a").unwrap();
+    assert_eq!(
+        oracle.play_checking_move(Color::Black, returns),
+        Err(reference::LineError::Recurrence(returns))
+    );
+    let stop = AtomicBool::new(false);
+    let mut work = internal_work(&stop);
+    let answers = query_internal(
+        &mut referee,
+        internal_query(1),
+        &mut ReuseTable::default(),
+        &mut work,
+        &mut NoAdvice,
+        |_, _, _| Ok((Claim::Disproof, Some(returns), false)),
+    );
+    assert_eq!(
+        answers,
+        InternalAnswer::NoMate {
+            reply: Some(returns),
+            line: vec![],
+        }
+    );
+    assert_eq!(work.stats.verifier_positions(), 1);
+    assert_eq!(work.stats.contradictions(), 0);
 }
 
 #[test]
 fn article_21_3_main_line_prefers_an_escape_when_two_plies_remain() {
-    use minase_core::{GameStatus, WinReason, notation::usi};
-
     let three = mate_fixture(DETOUR, E2);
-    let mut five = mate_fixture(
-        "11k/12/11Q/9R2/12/12/12/12/12/12/12/12 w - 1",
-        "L0,P0,R2,E2",
-    );
-    for text in ["1a2a", "1c2d", "2a1a"] {
-        five.play(usi::parse(five.position(), text).unwrap())
-            .unwrap();
-    }
+    let five = mate_fixture(TIED_FIVE_PLY, E2);
     for (game, plies) in [(three, 3), (five, 5)] {
         let result = shortest_result(&game, 1);
         let finish = assert_oracle_main_line(&game, &result, plies);
@@ -1805,16 +1880,10 @@ fn article_21_main_line_chooses_the_longest_reply_over_the_first_legal_reply() {
     checked.play(result.moves()[0]).unwrap();
     let mut short = checked.clone();
     short.play(checked.legal_moves()[0]).unwrap();
-    assert_eq!(
-        reference::shortest_mate_plies(&short, Color::Black, 3),
-        Some(1)
-    );
+    assert_eq!(shortest_mate_plies(&short, Color::Black, 3), Some(1));
 
     checked.play(result.moves()[1]).unwrap();
-    assert_eq!(
-        reference::shortest_mate_plies(&checked, Color::Black, 3),
-        Some(3)
-    );
+    assert_eq!(shortest_mate_plies(&checked, Color::Black, 3), Some(3));
 }
 
 #[test]
@@ -1836,18 +1905,12 @@ fn article_22_main_line_avoids_the_first_proofs_detour() {
     let mut after_b = checked.clone();
     assert_eq!(after_b.play(b).unwrap(), GameStatus::Ongoing);
     assert!(!after_b.can_capture_last_royal());
-    assert_eq!(
-        reference::shortest_mate_plies(&after_b, Color::Black, 5),
-        Some(1)
-    );
+    assert_eq!(shortest_mate_plies(&after_b, Color::Black, 5), Some(1));
 
     let mut after_a = checked;
     assert_eq!(after_a.play(a).unwrap(), GameStatus::Ongoing);
     assert!(!after_a.can_capture_last_royal());
-    assert_eq!(
-        reference::shortest_mate_plies(&after_a, Color::Black, 5),
-        Some(3)
-    );
+    assert_eq!(shortest_mate_plies(&after_a, Color::Black, 5), Some(3));
 
     // Taking the pawn gives check and wins on exhaustion against B. Against
     // A, the king could take the lion, so the same move starts the grace turn
@@ -1875,7 +1938,8 @@ fn article_22_main_line_avoids_the_first_proofs_detour() {
     let mut stages = Vec::new();
     let result = solver
         .solve_with_callbacks(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             8_192,
             NonZeroU32::new(5).unwrap(),
@@ -1911,7 +1975,8 @@ fn first_shortest_poll(solver: &mut MateSolver, game: &Game, max_ply: NonZeroU32
     let mut upper_bound = None;
     let result = solver
         .solve_with_callbacks(
-            game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             8_192,
             max_ply,
@@ -1958,7 +2023,8 @@ fn one_ply_upper_bound_is_polled_again_only_for_non_default_goals() {
         let mut stages = Vec::new();
         let result = solver
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 goal,
                 budget,
                 NonZeroU32::MIN,
@@ -2008,7 +2074,8 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
     );
     let interrupted = solver
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             existence_visits + 1,
             max_ply,
@@ -2026,7 +2093,8 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
     let mut stages = Vec::new();
     let complete = solver
         .solve_with_callbacks(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             8_192,
             max_ply,
@@ -2053,7 +2121,8 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
     };
     let after_tightening = solver
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             tightened_visits,
             max_ply,
@@ -2071,7 +2140,8 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
 
     let after_shortest = solver
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             shortest_visits,
             max_ply,
@@ -2092,7 +2162,8 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
 
     let exact_budget = solver
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             complete.stats().visits(),
             max_ply,
@@ -2117,7 +2188,8 @@ fn conclusion_poll_rejects_only_the_conclusion_it_stops() {
     let mut accepted = Vec::new();
     let baseline = solver
         .solve_with_callbacks(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             budget,
             max_ply,
@@ -2163,7 +2235,8 @@ fn conclusion_poll_rejects_only_the_conclusion_it_stops() {
         let rejected = Cell::new(None);
         let result = solver
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 MateGoal::Shortest,
                 budget,
                 max_ply,
@@ -2222,22 +2295,11 @@ fn conclusion_poll_rejects_only_the_conclusion_it_stops() {
             result.upper_bound_moves().unwrap_or_default(),
             "{reject:?}"
         );
-        let mut replay = game.clone();
-        for &mv in result.moves() {
-            replay.play(mv).unwrap();
+        if bound.is_some() {
+            assert_checking_win(&game, Color::Black, result.moves());
+        } else {
+            assert!(result.moves().is_empty(), "{reject:?}");
         }
-        let end = replay.result();
-        assert_eq!(
-            end.map(|outcome| matches!(
-                outcome,
-                GameResult::Win {
-                    winner: Color::Black,
-                    ..
-                }
-            )),
-            bound.map(|_| true),
-            "{reject:?}: {end:?}"
-        );
     }
 }
 
@@ -2256,7 +2318,8 @@ fn shortest_goal_polls_no_mate_before_accepting_it_but_any_does_not() {
         let stop = AtomicBool::new(false);
         let result = solver
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 goal,
                 32,
                 NonZeroU32::MIN,
@@ -2294,7 +2357,8 @@ fn cook_result(game: &Game, extra_plies: u8, count_final_move: bool) -> MateResu
     MateSolver::with_entry_count(1)
         .unwrap()
         .solve(
-            game,
+            game.position(),
+            game.rules().into(),
             cook_goal(extra_plies, count_final_move),
             8_192,
             NonZeroU32::new(12).unwrap(),
@@ -2331,7 +2395,7 @@ fn assert_oracle_cook<'a>(
     assert_eq!(cook.plies(), cook.moves().len() as u32);
     assert!(cook.plies() <= cook.limit());
     let branches = reference::cooks(
-        game,
+        &oracle_line(game),
         result.moves(),
         u32::from(extra_plies),
         count_final_move,
@@ -2347,9 +2411,9 @@ fn assert_oracle_cook<'a>(
         assert_eq!(reference.plies, cook.plies());
     }
 
-    let mut replay = game.clone();
+    let mut replay = oracle_line(game);
     for &mv in &cook.moves()[..=p] {
-        replay.play(mv).unwrap();
+        replay.play_checking_move(attacker, mv).unwrap();
     }
     let suffix = &cook.moves()[p + 1..];
     if cook.line_status() == MateCookLine::Restored {
@@ -2363,9 +2427,9 @@ fn assert_oracle_cook<'a>(
         );
     }
     for &mv in suffix {
-        replay.play(mv).unwrap();
+        replay.play_checking_move(attacker, mv).unwrap();
     }
-    assert!(matches!(replay.result(), Some(GameResult::Win { winner, .. }) if winner == attacker));
+    replay.assert_win(attacker);
     cook
 }
 
@@ -2375,9 +2439,14 @@ fn assert_no_cook(game: &Game, extra_plies: u8, n: u32) {
     assert_eq!(result.main_line(), MateMainLine::Restored);
     assert_eq!(result.stats().contradictions(), 0);
     assert!(
-        reference::cooks(game, result.moves(), u32::from(extra_plies), false)
-            .unwrap()
-            .is_empty()
+        reference::cooks(
+            &oracle_line(game),
+            result.moves(),
+            u32::from(extra_plies),
+            false
+        )
+        .unwrap()
+        .is_empty()
     );
     assert_eq!(
         result.cook(),
@@ -2389,6 +2458,237 @@ fn assert_no_cook(game: &Game, extra_plies: u8, n: u32) {
 }
 
 #[test]
+fn article_34_solver_matches_the_full_width_oracle_with_minimum_tables() {
+    let mut solver = MateSolver::with_entry_count(1).unwrap();
+    let max_ply = NonZeroU32::new(7).unwrap();
+    for (sfen, rules, extension, expected_length, expected_cook) in [
+        (CAPTURE_IN_ONE, E2, 0, Some(1), true),
+        (DETOUR, E2, 0, Some(3), false),
+        (SAME_LENGTH_COOK, E2, 0, Some(3), true),
+        (
+            "11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1",
+            E2,
+            0,
+            None,
+            false,
+        ),
+        (DEFENDING_RETURN, E1_E2, 0, None, false),
+        (RETURNING_DETOUR, E1_E2, 2, Some(1), false),
+    ] {
+        let game = mate_fixture(sfen, rules);
+        let rules = game.rules().into();
+        let attacker = game.position().side_to_move();
+        let (expected, _) = reference::search(game.position(), rules, max_ply).unwrap();
+        let result = solver
+            .solve(
+                game.position(),
+                rules,
+                cook_goal(extension, false),
+                8_192,
+                max_ply,
+                &AtomicBool::new(false),
+                &ZeroClock,
+            )
+            .unwrap();
+        assert_eq!(result.stats().contradictions(), 0, "{sfen}");
+        let expected_status = if let Some(n) = expected_length {
+            assert!(
+                matches!(expected, reference::Reference::Proved(_)),
+                "{sfen}: {expected:?}"
+            );
+            assert_eq!(
+                shortest_mate_plies(&game, attacker, max_ply.get()),
+                Some(n),
+                "{sfen}"
+            );
+            assert_eq!(result.shortest(), MateShortest::Exact(n), "{sfen}");
+            assert_oracle_main_line(&game, &result, n);
+            let cooks = reference::cooks(
+                &oracle_line(&game),
+                result.moves(),
+                u32::from(extension),
+                false,
+            )
+            .unwrap();
+            assert_eq!(!cooks.is_empty(), expected_cook, "{sfen}");
+            match result.cook() {
+                MateCook::Found(cook) if expected_cook => {
+                    assert!(
+                        cooks.iter().any(|branch| {
+                            (branch.ply, branch.mv, branch.plies)
+                                == (cook.ply(), cook.alternative(), cook.plies())
+                        }),
+                        "{sfen}: {cook:?} not among {cooks:?}"
+                    );
+                    assert_checking_win(&game, attacker, cook.moves());
+                }
+                MateCook::None { .. } if !expected_cook => {}
+                got => panic!("{sfen}: expected cook={expected_cook}, got {got:?}"),
+            }
+            MateStatus::Mate
+        } else {
+            assert_eq!(expected, reference::Reference::Disproved, "{sfen}");
+            assert_eq!(result.shortest(), MateShortest::NotRequested, "{sfen}");
+            assert_eq!(result.cook(), &MateCook::NotRequested, "{sfen}");
+            MateStatus::NoMate
+        };
+        assert_eq!(
+            result.verified_status(),
+            expected_status,
+            "{sfen}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn article_34_returning_alternative_consumes_no_cook_query_visits() {
+    let game = mate_fixture("11k/10G1/10P1/12/12/12/12/12/12/12/12/12 b - 1", E2);
+    let mut referee = referee(&game);
+    for text in ["2b1b", "1a2b", "1b1c", "2b1a"] {
+        let mv = minase_core::notation::usi::parse(referee.position(), text).unwrap();
+        assert_eq!(referee.play(mv).unwrap().0, Status::Ongoing, "{text}");
+    }
+    // The Gold on 1c has two checks. Going to 2b mates because the pawn
+    // protects it; going to 1b instead returns to the first checked position.
+    let main = minase_core::notation::usi::parse(referee.position(), "1c2b").unwrap();
+    let alternative = minase_core::notation::usi::parse(referee.position(), "1c1b").unwrap();
+    let generator = MoveGenerator::new(game.rules().moves);
+    let checks: Vec<_> = referee
+        .legal_moves()
+        .into_iter()
+        .filter(|&mv| mv != main && referee.position().gives_check(&generator, mv))
+        .collect();
+    assert_eq!(checks, [alternative]);
+    let (finish, undo) = referee.play(main).unwrap();
+    assert_eq!(
+        finish,
+        Status::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::Mate,
+        })
+    );
+    referee.unplay(undo);
+    let (status, undo) = referee.play(alternative).unwrap();
+    assert_eq!(status, Status::Recurrence { ply: 1 });
+    referee.unplay(undo);
+
+    let stop = AtomicBool::new(false);
+    let mut work = internal_work(&stop);
+    let mut table = Table::new(1).unwrap();
+    let mut adviser = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    for extra_plies in [0, 1, 2] {
+        let visits_before = work.stats.visits();
+        assert_eq!(
+            check_cooks(
+                &mut referee,
+                internal_query(1),
+                &[main],
+                MateCookScope {
+                    extra_plies,
+                    count_final_move: false,
+                },
+                3,
+                &mut ReuseTable::default(),
+                &mut work,
+                &mut adviser,
+            ),
+            MateCook::None {
+                limit: 1 + u32::from(extra_plies),
+                final_move_counted: true,
+            }
+        );
+        assert_eq!(
+            work.stats.visits(),
+            visits_before,
+            "extension {extra_plies}"
+        );
+    }
+}
+
+#[test]
+fn article_34_a_cook_may_use_an_ongoing_future_main_line_position() {
+    // Against 1a1b, the queen can check again from 3b after either first
+    // check. If White answers 1b2c, the queen can finally take the king.
+    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let main = ["3d3a", "1a1b", "3a3b", "1b2c", "3b2c"].map(|text| fixture_move(&game, text));
+    let alternative =
+        ["3d3c", "1a1b", "3c3b", "1b2c", "3b2c"].map(|text| fixture_move(&game, text));
+    for line in [&main, &alternative] {
+        assert_checking_win(&game, Color::Black, line);
+    }
+
+    let mut referee = referee(&game);
+    let mut replay_prefix = |line: &[Move; 5]| {
+        referee.with_undos(4, |referee, undos| {
+            for &mv in &line[..3] {
+                let (status, undo) = referee.play(mv).unwrap();
+                assert_eq!(status, Status::Ongoing, "{mv:?}");
+                undos.push(undo);
+            }
+            let merge = referee.position().clone();
+            // Play a reply so the merged position is no longer the tip.
+            let (status, undo) = referee.play(line[3]).unwrap();
+            assert_eq!(status, Status::Ongoing);
+            undos.push(undo);
+            merge
+        })
+    };
+    // A previous trial of the main prefix must not mark its positions as
+    // seen on the alternative. The merge is ongoing, not a terminal capture.
+    assert_eq!(replay_prefix(&main), replay_prefix(&alternative));
+
+    assert_eq!(shortest_mate_plies(&game, Color::Black, 5), Some(5));
+    let expected = reference::CookBranch {
+        ply: 0,
+        mv: alternative[0],
+        plies: 5,
+    };
+    assert_eq!(
+        reference::cooks(&oracle_line(&game), &main, 0, false).unwrap(),
+        [expected]
+    );
+
+    let stop = AtomicBool::new(false);
+    let mut table = Table::new(1).unwrap();
+    let mut adviser = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut work = Work {
+        limit: 2_000,
+        ..internal_work(&stop)
+    };
+    let cook = check_cooks(
+        &mut referee,
+        internal_query(5),
+        &main,
+        MateCookScope::default(),
+        5,
+        &mut ReuseTable::default(),
+        &mut work,
+        &mut adviser,
+    );
+    let MateCook::Found(cook) = cook else {
+        panic!("expected the merging cook, got {cook:?}");
+    };
+    assert_eq!(cook.ply(), expected.ply);
+    assert_eq!(cook.alternative(), expected.mv);
+    assert_eq!(cook.plies(), expected.plies);
+    assert_eq!(cook.line_status(), MateCookLine::Restored);
+    assert_checking_win(&game, Color::Black, cook.moves());
+}
+
+#[test]
+fn article_34_a_cook_can_merge_into_an_unvisited_main_line_position() {
+    // The kirin can check from 1j or 3l. Against either check the boxed-in
+    // king has no move and the only reply is 12j12k. The kirin then jumps
+    // over a pawn to capture the king at 1l, merging the two lines.
+    let game = internal_fixture("12/12/12/12/12/12/12/12/12/p8O2/10pp/10pk b - 1");
+    let result = cook_result(&game, 0, false);
+    let cook = assert_oracle_cook(&game, &result, 3, 0, false, 0);
+    let main_end = replay_checking_moves(&game, Color::Black, result.moves());
+    let cook_end = replay_checking_moves(&game, Color::Black, cook.moves());
+    assert_eq!(main_end.position(), cook_end.position());
+}
+
+#[test]
 fn same_length_cook_diverges_on_an_attacking_turn_and_deeper_cooks_take_precedence() {
     let game = mate_fixture(SAME_LENGTH_COOK, E2);
     for (count_final_move, ply) in [(false, 0), (true, 2)] {
@@ -2397,10 +2697,107 @@ fn same_length_cook_diverges_on_an_attacking_turn_and_deeper_cooks_take_preceden
         assert_eq!(cook.plies(), 3);
         assert_eq!(cook.line_status(), MateCookLine::Restored);
         assert!(
-            reference::cooks(&game, result.moves(), 0, count_final_move)
+            reference::cooks(&oracle_line(&game), result.moves(), 0, count_final_move)
                 .unwrap()
                 .iter()
                 .any(|branch| branch.ply == 0)
+        );
+    }
+}
+
+fn check_cook_extension(game: &Game, main: &[Move], extension: u8) -> MateCook {
+    let n = u32::try_from(main.len()).unwrap();
+    let mut table = Table::new(1).unwrap();
+    let mut adviser = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let stop = AtomicBool::new(false);
+    let mut work = Work {
+        limit: 8_192,
+        ..internal_work(&stop)
+    };
+    check_cooks(
+        &mut referee(game),
+        internal_query(n),
+        main,
+        MateCookScope {
+            extra_plies: extension,
+            count_final_move: false,
+        },
+        n + 2,
+        &mut ReuseTable::default(),
+        &mut work,
+        &mut adviser,
+    )
+}
+
+#[test]
+fn article_34_cook_stage_accepts_a_nonrecurring_detour_only_at_extension_two() {
+    let game = mate_fixture(DETOUR, E2);
+    let main = ["2d1c", "1a2a", "3d3a"].map(|text| fixture_move(&game, text));
+    for extension in [0, 1, 2] {
+        let cooks =
+            reference::cooks(&oracle_line(&game), &main, u32::from(extension), false).unwrap();
+        let actual = check_cook_extension(&game, &main, extension);
+        if extension < 2 {
+            assert_eq!(cooks, []);
+            assert_eq!(
+                actual,
+                MateCook::None {
+                    limit: 3 + u32::from(extension),
+                    final_move_counted: false,
+                }
+            );
+        } else {
+            let MateCook::Found(cook) = actual else {
+                panic!("expected a five-ply cook, got {actual:?}");
+            };
+            assert_eq!((cook.ply(), cook.limit(), cook.plies()), (2, 5, 5));
+            assert!(cooks.contains(&reference::CookBranch {
+                ply: cook.ply(),
+                mv: cook.alternative(),
+                plies: cook.plies(),
+            }));
+            assert_checking_win(&game, Color::Black, cook.moves());
+        }
+    }
+}
+
+#[test]
+fn article_34_cook_stage_rejects_the_return_even_with_two_extra_plies() {
+    // Only the lion's jitto maintains the check without allowing the king or
+    // another white piece to capture it. The soaring eagle can answer by jitto.
+    let game = internal_fixture(RETURNING_DETOUR);
+    let main = [fixture_move(&game, "1c1a")];
+    let (jitto, after_jitto) = fixture_step(&game, "1c1b1c");
+    let returns = fixture_move(&after_jitto, "6a5b6a");
+    let replies = after_jitto.legal_moves();
+    assert!(replies.contains(&returns));
+    // If we play on instead of closing the return, every reply leaves the
+    // white king available for capture. Only Article 34 spoils this detour.
+    for mv in replies {
+        let mut after = after_jitto.clone();
+        assert_eq!(after.play(mv), Ok(GameStatus::Ongoing));
+        assert!(after.can_capture_last_royal(), "{mv:?}");
+        if mv == returns {
+            assert_eq!(after.position(), game.position());
+        }
+    }
+    let mut line = replay_checking_moves(&game, Color::Black, &[jitto]);
+    assert_eq!(
+        line.play_checking_move(Color::Black, returns),
+        Err(reference::LineError::Recurrence(returns))
+    );
+
+    for extension in [0, 1, 2] {
+        assert_eq!(
+            reference::cooks(&oracle_line(&game), &main, u32::from(extension), false).unwrap(),
+            []
+        );
+        assert_eq!(
+            check_cook_extension(&game, &main, extension),
+            MateCook::None {
+                limit: 1 + u32::from(extension),
+                final_move_counted: true,
+            }
         );
     }
 }
@@ -2417,7 +2814,7 @@ fn extension_finds_a_nonterminal_alternative_at_the_last_attacking_turn() {
         assert_eq!(cook.plies(), 5, "{result:?}");
         assert_eq!(cook.line_status(), MateCookLine::Restored);
         assert!(
-            reference::cooks(&game, result.moves(), 2, count_final_move)
+            reference::cooks(&oracle_line(&game), result.moves(), 2, count_final_move)
                 .unwrap()
                 .iter()
                 .any(|branch| branch.ply == 0 && branch.plies == 5)
@@ -2490,7 +2887,8 @@ fn cooks_unstarted_reports_the_stage_that_stopped_and_never_claims_an_unaccepted
         let result = MateSolver::with_entry_count(1)
             .unwrap()
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 cook_goal(0, false),
                 100,
                 NonZeroU32::MIN,
@@ -2538,19 +2936,11 @@ fn cooks_unstarted_reports_the_stage_that_stopped_and_never_claims_an_unaccepted
             result.moves(),
             result.upper_bound_moves().unwrap_or_default()
         );
-        let mut replay = game.clone();
-        assert_eq!(
-            result
-                .moves()
-                .iter()
-                .try_for_each(|&mv| replay.play(mv).map(|_| ())),
-            Ok(())
-        );
-        let actual_winner = match replay.result() {
-            Some(GameResult::Win { winner, .. }) => Some(winner),
-            _ => None,
-        };
-        assert_eq!(actual_winner, winner);
+        if let Some(winner) = winner {
+            assert_checking_win(&game, winner, result.moves());
+        } else {
+            assert!(result.moves().is_empty());
+        }
     }
 }
 
@@ -2571,7 +2961,8 @@ fn cook_accepted_before_stop_keeps_the_line_and_only_claims_a_length_proved_befo
         let result = MateSolver::with_entry_count(1)
             .unwrap()
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 cook_goal(extra_plies, false),
                 8_192,
                 NonZeroU32::new(12).unwrap(),
@@ -2610,7 +3001,8 @@ fn a_stop_at_the_cooks_acceptance_poll_rejects_both_kinds_of_cook() {
         let result = MateSolver::with_entry_count(1)
             .unwrap()
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 cook_goal(0, false),
                 1_000,
                 NonZeroU32::new(12).unwrap(),
@@ -2652,7 +3044,8 @@ fn cook_limit_equal_to_max_ply_is_searched_but_higher_limit_is_refused() {
         let result = MateSolver::with_entry_count(1)
             .unwrap()
             .solve_with_callbacks(
-                &game,
+                game.position(),
+                game.rules().into(),
                 cook_goal(1, false),
                 100,
                 NonZeroU32::new(max_ply).unwrap(),
@@ -2694,7 +3087,8 @@ fn an_alternative_cut_off_by_the_visit_budget_does_not_prove_absence() {
     let stop = AtomicBool::new(false);
     solver
         .solve_with_callbacks(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Shortest,
             8_192,
             max_ply,
@@ -2710,7 +3104,8 @@ fn an_alternative_cut_off_by_the_visit_budget_does_not_prove_absence() {
         .unwrap();
     let result = solver
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             cook_goal(0, false),
             main_line_visits.unwrap(),
             max_ply,
@@ -2755,32 +3150,6 @@ fn article_22_1_a_checking_alternative_that_awards_defender_victory_is_not_a_coo
 }
 
 #[test]
-fn article_31_r1_a_checking_alternative_that_draws_is_not_a_cook() {
-    use minase_core::{DrawReason, notation::usi};
-
-    let mut game = internal_fixture("11k/12/11+G/12/12/12/12/12/12/12/12/K11 w - 1");
-    let cycle = ["1a2a", "1c1b", "2a1a", "1b1c"];
-    for text in cycle.into_iter().cycle().take(11) {
-        let mv = usi::parse(game.position(), text).unwrap();
-        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
-    }
-    let alternative = usi::parse(game.position(), "1b1c").unwrap();
-    let mut after = game.clone();
-    assert_eq!(
-        after.play(alternative),
-        Ok(GameStatus::Finished(GameResult::Draw {
-            reason: DrawReason::Repetition
-        }))
-    );
-    assert!(
-        after
-            .position()
-            .is_in_check(&MoveGenerator::new(game.rules().moves))
-    );
-    assert_no_cook(&game, 0, 1);
-}
-
-#[test]
 fn an_accepted_cook_is_tightened_from_its_first_witness_to_the_oracle_length() {
     let game = mate_fixture(TIGHTENABLE_COOK, E2);
     let stop = AtomicBool::new(false);
@@ -2788,7 +3157,8 @@ fn an_accepted_cook_is_tightened_from_its_first_witness_to_the_oracle_length() {
     let mut solver = MateSolver::with_entry_count(1).unwrap();
     let interrupted = solver
         .solve_with_callbacks(
-            &game,
+            game.position(),
+            game.rules().into(),
             cook_goal(2, false),
             8_192,
             max_ply,
@@ -2812,7 +3182,8 @@ fn an_accepted_cook_is_tightened_from_its_first_witness_to_the_oracle_length() {
     stop.store(false, Ordering::Relaxed);
     let complete = solver
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             cook_goal(2, false),
             8_192,
             max_ply,
@@ -2850,7 +3221,8 @@ fn cooks_accepts_verified_absence_at_the_visit_limit_with_or_without_alternative
             let mut stages = Vec::new();
             let result = solver
                 .solve_with_callbacks(
-                    &game,
+                    game.position(),
+                    game.rules().into(),
                     cook_goal(0, false),
                     budget,
                     NonZeroU32::new(8).unwrap(),
@@ -2870,7 +3242,7 @@ fn cooks_accepts_verified_absence_at_the_visit_limit_with_or_without_alternative
         assert_eq!(baseline.shortest(), MateShortest::Exact(n));
         assert_oracle_main_line(&game, &baseline, n);
         assert!(
-            reference::cooks(&game, baseline.moves(), 0, false)
+            reference::cooks(&oracle_line(&game), baseline.moves(), 0, false)
                 .unwrap()
                 .is_empty()
         );
@@ -2922,7 +3294,8 @@ fn a_cook_contradicting_the_main_lines_exact_length_is_counted_and_not_accepted(
     // Present a claim that the earliest win takes two plies, but there is a
     // different checking move that the referee adjudicates as an immediate win.
     let cook = check_cooks(
-        internal_query(&game, 2),
+        &mut referee(&game),
+        internal_query(2),
         &[mv],
         MateCookScope::default(),
         2,
@@ -2948,47 +3321,6 @@ fn a_same_length_cook_can_diverge_at_an_intermediate_attacking_turn() {
     let cook = assert_oracle_cook(&game, &result, 5, 0, false, 2);
     assert_eq!(cook.plies(), 5);
     assert_eq!(cook.line_status(), MateCookLine::Restored);
-}
-
-#[test]
-fn article_31_r2_a_cook_can_rejoin_the_main_line_after_a_different_first_check() {
-    use minase_core::notation::usi;
-
-    let mut game = mate_fixture(
-        "12/9Pk1/12/9R2/12/10Q1/12/12/12/12/12/12 w - 1",
-        "L0,P0,R2,E2",
-    );
-    // Past positions rule out checks at 3c and 1c from the root, the retreat
-    // to 2a after either check on file 1, and further checks at 2d and 2f.
-    for text in [
-        "2b1b", "2f5c", "1b1a", "5c3c", "1a1b", "3c2c", "1b2b", "2c2d", "2b1b", "2d1d", "1b2a",
-        "1d2e", "2a1b", "2e1e", "1b2a", "1e1b", "2a1a", "1b1c", "1a2a", "1c2d", "2a1a",
-    ] {
-        let mv = usi::parse(game.position(), text).unwrap();
-        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing), "{text}");
-    }
-
-    let result = cook_result(&game, 0, false);
-    assert_oracle_main_line(&game, &result, 5);
-    let cook = assert_oracle_cook(&game, &result, 5, 0, false, 0);
-    assert_eq!(cook.line_status(), MateCookLine::Restored);
-
-    // The queen checks from 1d or 1e first. Either way, after 1a2b it checks
-    // again from 2e. The other line's visit to that position is not past play.
-    let after_three = |line: &[Move]| {
-        let mut replay = game.clone();
-        for &mv in &line[..3] {
-            assert_eq!(replay.play(mv), Ok(GameStatus::Ongoing));
-        }
-        replay
-    };
-    let main = after_three(result.moves());
-    let alternative = after_three(cook.moves());
-    assert_eq!(main.position(), alternative.position());
-    assert_ne!(
-        main.repetition_key_history(),
-        alternative.repetition_key_history()
-    );
 }
 
 #[test]
@@ -3035,7 +3367,8 @@ fn cook_result_with_stages(game: &Game) -> (MateResult, Vec<(MateStage, u32)>) {
     let result = MateSolver::with_entry_count(1)
         .unwrap()
         .solve_with_callbacks(
-            game,
+            game.position(),
+            game.rules().into(),
             cook_goal(1, false),
             1_000,
             NonZeroU32::new(8).unwrap(),
@@ -3076,13 +3409,12 @@ fn assert_omitted_exhaustion_cook(game: &Game, prefix: &[Move]) {
     let stop = AtomicBool::new(false);
     let mut table = Table::new(1).unwrap();
     let mut adviser = Dfpn::new(&mut table, Color::Black, game.rules().moves);
-    let query = InternalQuery {
-        root_history_len: game.repetition_key_history().len(),
-        ..internal_query(&after, 1)
-    };
+    let mut referee = referee_after(game, prefix);
+    assert_eq!(referee.play(alternative).unwrap().0, Status::Ongoing);
     assert_eq!(
         query_bounded(
-            query,
+            &mut referee,
+            internal_query(1),
             &mut ReuseTable::default(),
             &mut internal_work(&stop),
             &mut adviser
@@ -3132,6 +3464,25 @@ impl MateResult {
             main_line,
             cook,
             reason: None,
+            failure_key: None,
+            stats: MateStats::EMPTY,
+        }
+    }
+
+    pub(crate) fn for_usi_unverified_test(
+        core_status: MateCoreStatus,
+        verification_status: VerificationStatus,
+        reason: MateReason,
+    ) -> Self {
+        Self {
+            core_status,
+            verification_status,
+            moves: Vec::new(),
+            upper_bound_moves: None,
+            shortest: MateShortest::NotRequested,
+            main_line: MateMainLine::NotRequested,
+            cook: MateCook::NotRequested,
+            reason: Some(reason),
             failure_key: None,
             stats: MateStats::EMPTY,
         }

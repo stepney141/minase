@@ -9,9 +9,10 @@ use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rng::XorShift64;
 use minase_core::rules::{ExhaustionRule, parse_rule_set};
 use minase_core::test_util::{position, position_from_codes, sq};
-use minase_core::{Game, GameResult, GameStatus, PieceCode, WinReason};
+use minase_core::{Game, GameResult, GameStatus, PieceCode, Rules, WinReason};
 
 use super::*;
+use crate::search::mate::referee::{MateReferee, Status};
 use crate::search::mate::{MateStats, ZeroClock};
 
 #[test]
@@ -48,62 +49,37 @@ fn article_12_4_advice_restores_both_captures_before_probing_a_sibling() {
 #[test]
 fn path_table_preserves_each_key_until_its_last_occurrence_is_popped() {
     let mut path = PathTable::default();
-    path.reset(&[], &[11, 22, 11, 22]);
+    path.reset(&[11, 22, 11, 22]);
     path.push(22);
 
-    assert_eq!(path.repeat(11), Some(Repeat::Path(0)));
-    assert_eq!(path.repeat(22), Some(Repeat::Path(1)));
+    assert_eq!(path.repeat(11), Some(0));
+    assert_eq!(path.repeat(22), Some(1));
     path.pop(22);
-    assert_eq!(path.repeat(22), Some(Repeat::Path(1)));
+    assert_eq!(path.repeat(22), Some(1));
     path.pop(22);
-    assert_eq!(path.repeat(22), Some(Repeat::Path(1)));
+    assert_eq!(path.repeat(22), Some(1));
     path.pop(11);
-    assert_eq!(path.repeat(11), Some(Repeat::Path(0)));
+    assert_eq!(path.repeat(11), Some(0));
     path.pop(22);
     assert_eq!(path.repeat(22), None);
-    assert_eq!(path.repeat(11), Some(Repeat::Path(0)));
+    assert_eq!(path.repeat(11), Some(0));
     path.pop(11);
     assert_eq!(path.repeat(11), None);
 }
 
 #[test]
-fn path_table_fixed_history_takes_precedence_over_path_occurrences() {
+fn path_table_reset_replaces_the_path() {
     let mut path = PathTable::default();
-    path.reset(&[11, 22], &[22]);
-
-    assert_eq!(path.repeat(11), Some(Repeat::Fixed));
-    assert_eq!(path.repeat(22), Some(Repeat::Fixed));
-    path.push(11);
-    assert_eq!(path.repeat(11), Some(Repeat::Fixed));
-    path.push(22);
-    path.push(11);
-    assert_eq!(path.repeat(11), Some(Repeat::Fixed));
-    assert_eq!(path.repeat(22), Some(Repeat::Fixed));
-    path.pop(11);
-    assert_eq!(path.repeat(11), Some(Repeat::Fixed));
-    path.pop(22);
-    assert_eq!(path.repeat(22), Some(Repeat::Fixed));
-    path.pop(11);
-    assert_eq!(path.repeat(11), Some(Repeat::Fixed));
-    path.pop(22);
-    assert_eq!(path.repeat(22), Some(Repeat::Fixed));
-}
-
-#[test]
-fn path_table_reset_replaces_fixed_history_and_path() {
-    let mut path = PathTable::default();
-    path.reset(&[11], &[22]);
+    path.reset(&[22]);
     path.push(33);
-    assert_eq!(path.repeat(11), Some(Repeat::Fixed));
-    assert_eq!(path.repeat(22), Some(Repeat::Path(0)));
-    assert_eq!(path.repeat(33), Some(Repeat::Path(1)));
+    assert_eq!(path.repeat(22), Some(0));
+    assert_eq!(path.repeat(33), Some(1));
 
-    path.reset(&[44], &[55]);
-    for key in [11, 22, 33] {
+    path.reset(&[55]);
+    for key in [22, 33] {
         assert_eq!(path.repeat(key), None);
     }
-    assert_eq!(path.repeat(44), Some(Repeat::Fixed));
-    assert_eq!(path.repeat(55), Some(Repeat::Path(0)));
+    assert_eq!(path.repeat(55), Some(0));
 }
 
 fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
@@ -239,42 +215,6 @@ fn the_summed_child_threshold_subtracts_siblings_but_not_the_chosen_child() {
 }
 
 #[test]
-fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
-    for code in ["L0,P0,R1,E1,E2", "L0,P0,R3,E1,E2"] {
-        // Only 1a1b escapes and recreates the position after 2b1b.
-        let mut game = game_with_rules("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1", code);
-        for text in ["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"] {
-            let mv = usi::parse(game.position(), text).unwrap();
-            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
-        }
-        let escape = usi::parse(game.position(), "1a1b").unwrap();
-        let key = search_key(game.position());
-        for (root_history_len, dependency, stored) in [
-            (1, Some(2), Record::UNEXPANDED),
-            (4, None, Record::solved(Claim::Disproof, 1)),
-        ] {
-            let mut table = Table::new(4).unwrap();
-            table.advance();
-            let report = Dfpn::new(&mut table, Color::Black, game.rules().moves)
-                .search(
-                    Research {
-                        root_history_len,
-                        bounded: false,
-                        ..bounded_request(&game, 5, 7)
-                    },
-                    &mut work(&AtomicBool::new(false)),
-                )
-                .unwrap();
-            assert_eq!(report.claim(), Some(Claim::Disproof), "{code}");
-            assert_eq!(report.first_move, Some(escape), "{code}");
-            assert_eq!(report.value.height, Some(1), "{code}");
-            assert_eq!(report.value.dependencies.repetition, dependency, "{code}");
-            assert_eq!(table.lookup(key), Some(stored), "{code}");
-        }
-    }
-}
-
-#[test]
 fn minimized_threshold_leaves_room_without_exceeding_the_parent_or_infinity() {
     for (best, second, parent, capped) in [
         (2, 30, 5, Some(5)),
@@ -383,17 +323,29 @@ fn solved_heights_use_the_shortest_witness_or_the_longest_required_child() {
     }
 }
 
-fn capture_game(sfen: &str) -> Game {
-    game_with_rules(sfen, "L0,P0,R1,E1,E2")
+fn capture_referee(sfen: &str) -> MateReferee {
+    referee_with_rules(sfen, "L0,P0,R1,E1,E2")
 }
 
-fn game_with_rules(sfen: &str, codes: &str) -> Game {
+fn referee_with_rules(sfen: &str, codes: &str) -> MateReferee {
+    let (position, rules) = diagram(sfen, codes);
+    MateReferee::new(&position, rules.into())
+}
+
+fn diagram(sfen: &str, codes: &str) -> (Position, Rules) {
     let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
     let position = parse_extended_sfen(sfen, rules.moves)
         .unwrap()
         .restore_position()
         .unwrap();
-    Game::from_position(rules, position)
+    (position, rules)
+}
+
+fn play_open(referee: &mut MateReferee, moves: &[&str]) {
+    for &text in moves {
+        let mv = usi::parse(referee.position(), text).unwrap();
+        assert_eq!(referee.play(mv).unwrap().0, Status::Ongoing, "{text}");
+    }
 }
 
 const REPLAY_CAPTURE_RULES: Rules = Rules {
@@ -432,11 +384,11 @@ fn capture_probe_tree<'a>(
     Tree {
         attacker: game.position().side_to_move().opposite(),
         max_ply: 3,
-        rules: game.rules(),
+        move_rules: game.rules().moves,
+        e1: game.rules().e1,
         generator: MoveGenerator::new(game.rules().moves),
         path,
         captures,
-        resolve_repetition: false,
     }
 }
 
@@ -875,7 +827,8 @@ fn articles_18_and_21_disproof_advice_probes_promoted_and_existing_second_royals
 
 #[test]
 fn article_21_disproof_advice_prefers_reverse_capture_to_unanswered_check() {
-    let game = capture_game(DEFENDER_CAPTURE);
+    let (position, rules) = diagram(DEFENDER_CAPTURE, "L0,P0,R1,E1,E2");
+    let game = Game::from_position(rules, position);
     let reply = usi::parse(game.position(), "12l12a").unwrap();
     assert_eq!(disproof_candidate_height(&game, reply), Some(0));
 }
@@ -918,53 +871,45 @@ const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
 const ESCAPABLE_CHECK: &str = "11k/12/11R/12/12/12/12/12/12/12/12/K11 w - 1";
 const MATE_ON_CHECK: &str = "L0,P0,R1,E2";
 
-fn bounded_request(game: &Game, ply: u32, max_ply: u32) -> Research<'_> {
-    Research {
-        game,
-        attacker: Color::Black,
-        ply,
-        max_ply,
-        root_history_len: game.repetition_key_history().len(),
-        expand_root: true,
-        bounded: true,
-    }
+fn bounded_request(referee: &MateReferee, ply: u32, max_ply: u32) -> Research<'_> {
+    Research::new(referee, Color::Black, ply, max_ply, true, true)
 }
 
-fn bounded_core(game: &Game, ply: u32, max_ply: u32) -> (Report, MateStats) {
+fn bounded_core(referee: &MateReferee, ply: u32, max_ply: u32) -> (Report, MateStats) {
     let mut table = Table::new(1).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
     let stop = AtomicBool::new(false);
     let mut ledger = work(&stop);
     ledger.limit = 128;
     let report = search
-        .search(bounded_request(game, ply, max_ply), &mut ledger)
+        .search(bounded_request(referee, ply, max_ply), &mut ledger)
         .unwrap();
     (report, ledger.stats)
 }
 
 #[test]
 fn article_32_e1_bounded_search_counts_replies_and_capture_only_when_required() {
-    let (report, _) = bounded_core(&game_with_rules(BOUNDARY, MATE_ON_CHECK), 0, 1);
+    let (report, _) = bounded_core(&referee_with_rules(BOUNDARY, MATE_ON_CHECK), 0, 1);
     assert_eq!(report.claim(), Some(Claim::Proof));
     assert_eq!(report.value.height, Some(1));
     assert!(!report.used_max_ply_cutoff());
 
-    let game = capture_game(BOUNDARY);
+    let referee = capture_referee(BOUNDARY);
     for bound in [1, 2] {
-        let (report, _) = bounded_core(&game, 0, bound);
+        let (report, _) = bounded_core(&referee, 0, bound);
         assert_eq!(report.claim(), Some(Claim::Disproof));
         assert!(report.used_max_ply_cutoff());
     }
-    let (report, _) = bounded_core(&game, 0, 3);
+    let (report, _) = bounded_core(&referee, 0, 3);
     assert_eq!(report.claim(), Some(Claim::Proof));
     assert_eq!(report.value.height, Some(3));
 }
 
 #[test]
 fn article_21_3_one_escaping_reply_prevents_mate_at_the_limit() {
-    let game = game_with_rules(ESCAPABLE_CHECK, MATE_ON_CHECK);
-    let (report, stats) = bounded_core(&game, 1, 1);
+    let referee = referee_with_rules(ESCAPABLE_CHECK, MATE_ON_CHECK);
+    let (report, stats) = bounded_core(&referee, 1, 1);
     assert_eq!(report.claim(), Some(Claim::Disproof));
     assert!(report.used_max_ply_cutoff());
     // The defender is evaluated at the limit, with no visit to an attacking reply node.
@@ -974,13 +919,13 @@ fn article_21_3_one_escaping_reply_prevents_mate_at_the_limit() {
 
 #[test]
 fn article_21_4_the_defenders_royal_capture_is_independent_even_at_the_limit() {
-    let game = capture_game(DEFENDER_CAPTURE);
+    let referee = capture_referee(DEFENDER_CAPTURE);
     let mut table = Table::new(1).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
     let report = search
         .search(
-            bounded_request(&game, 1, 1),
+            bounded_request(&referee, 1, 1),
             &mut work(&AtomicBool::new(false)),
         )
         .unwrap();
@@ -988,10 +933,10 @@ fn article_21_4_the_defenders_royal_capture_is_independent_even_at_the_limit() {
     assert!(!report.used_max_ply_cutoff());
     assert_eq!(
         report.first_move,
-        Some(usi::parse(game.position(), "12l12a").unwrap())
+        Some(usi::parse(referee.position(), "12l12a").unwrap())
     );
     assert_eq!(
-        table.lookup_bounded(search_key(game.position()), 4),
+        table.lookup_bounded(search_key(referee.position()), 4),
         Some((Record::solved(Claim::Disproof, 1), false)),
     );
 }
@@ -1005,32 +950,33 @@ const DUAL_ROYAL_MATES: [(&str, &str); 2] = [
 #[test]
 fn articles_8_7_and_20_2_bounded_search_recognizes_one_ply_dual_royal_mates() {
     for (sfen, checking) in DUAL_ROYAL_MATES {
-        let game = game_with_rules(sfen, MATE_ON_CHECK);
-        let mut checked = game.clone();
-        let check = usi::parse(game.position(), checking).unwrap();
+        let mut referee = referee_with_rules(sfen, MATE_ON_CHECK);
+        let check = usi::parse(referee.position(), checking).unwrap();
+        let (status, undo) = referee.play(check).unwrap();
         assert_eq!(
-            checked.play(check),
-            Ok(GameStatus::Finished(GameResult::Win {
+            status,
+            Status::Finished(GameResult::Win {
                 winner: Black,
                 reason: WinReason::Mate,
-            })),
+            }),
             "{checking} in {sfen}"
         );
-        let (leaf, _) = bounded_core(&checked, 1, 1);
+        let (leaf, _) = bounded_core(&referee, 1, 1);
         assert_eq!(leaf.claim(), Some(Claim::Proof), "{checking} in {sfen}");
         assert_eq!(leaf.value.height, Some(0), "{checking} in {sfen}");
         assert!(!leaf.used_max_ply_cutoff(), "{checking} in {sfen}");
 
-        let (report, _) = bounded_core(&game, 0, 1);
+        referee.unplay(undo);
+        let (report, _) = bounded_core(&referee, 0, 1);
         assert_eq!(report.claim(), Some(Claim::Proof), "{sfen}");
         assert_eq!(report.value.height, Some(1), "{sfen}");
     }
 
-    let game = game_with_rules(
+    let referee = referee_with_rules(
         "11k/+e11/12/1R9R/12/12/12/12/12/12/12/6K5 b - 1",
         MATE_ON_CHECK,
     );
-    let (report, _) = bounded_core(&game, 0, 1);
+    let (report, _) = bounded_core(&referee, 0, 1);
     assert_eq!(report.claim(), Some(Claim::Disproof));
     assert!(!report.used_max_ply_cutoff()); // Separate rook attacks do not give check.
 }
@@ -1038,20 +984,16 @@ fn articles_8_7_and_20_2_bounded_search_recognizes_one_ply_dual_royal_mates() {
 #[test]
 fn articles_8_7_and_20_2_unbounded_search_replays_replies_before_a_dual_capture() {
     for (sfen, checking) in DUAL_ROYAL_MATES {
-        let game = game_with_rules(sfen, MATE_ON_CHECK);
-        let mut checked = game.clone();
-        let check = usi::parse(game.position(), checking).unwrap();
-        checked.play(check).unwrap();
+        let mut referee = referee_with_rules(sfen, MATE_ON_CHECK);
+        let check = usi::parse(referee.position(), checking).unwrap();
+        referee.play(check).unwrap();
         let mut table = Table::new(1).unwrap();
         table.advance();
         let stop = AtomicBool::new(false);
         let mut ledger = work(&stop);
         ledger.limit = 1;
-        let report = Dfpn::new(&mut table, Color::Black, game.rules().moves).search(
-            Research {
-                bounded: false,
-                ..bounded_request(&checked, 1, 3)
-            },
+        let report = Dfpn::new(&mut table, Color::Black, referee.rules().moves).search(
+            Research::new(&referee, Color::Black, 1, 3, true, false),
             &mut ledger,
         );
         // The unbounded search still needs to visit the attacking nodes to
@@ -1066,13 +1008,14 @@ fn articles_8_7_and_20_2_unbounded_search_replays_replies_before_a_dual_capture(
 
 #[test]
 fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
-    let game = game_with_rules(
+    let referee = referee_with_rules(
         "10+ek/12/12/10RR/12/12/5p6/12/12/12/12/K11 w - 1",
         MATE_ON_CHECK,
     );
-    let reply = usi::parse(game.position(), "7g7h").unwrap();
-    let child = moved(game.position(), reply, game.rules());
-    let generator = MoveGenerator::new(game.rules().moves);
+    let reply = usi::parse(referee.position(), "7g7h").unwrap();
+    let rules = referee.rules();
+    let child = moved(referee.position(), reply, rules.moves);
+    let generator = MoveGenerator::new(rules.moves);
     let mut moves = Vec::new();
     generator.generate_moves(&child, &mut moves);
     for capture in ["1d1a", "2d2a"] {
@@ -1081,24 +1024,24 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
     assert!(!moves.iter().any(|&mv| captures_last_royal(&child, mv)));
 
     let mut path = PathTable::default();
-    path.reset(&[], game.repetition_key_history());
+    path.reset(referee.path_keys());
     let mut tree = Tree::<true> {
         attacker: Color::Black,
         max_ply: 3,
-        rules: game.rules(),
+        move_rules: rules.moves,
+        e1: rules.e1,
         generator,
         path: &mut path,
         captures: &mut Vec::new(),
-        resolve_repetition: true,
     };
     let frame = tree
         .expand(
-            &mut game.position().clone(),
+            &mut referee.position().clone(),
             &mut moves,
             &Table::new(1).unwrap(),
             1,
             Numbers::UNBOUNDED,
-            search_key(game.position()),
+            search_key(referee.position()),
         )
         .unwrap();
     let escape = frame
@@ -1111,23 +1054,23 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
 
 #[test]
 fn article_21_3_defender_query_root_does_not_use_or_replace_a_cached_mate_leaf() {
-    let game = game_with_rules(BOUNDARY, MATE_ON_CHECK);
-    let checking = usi::parse(game.position(), "2c1c").unwrap();
-    let mut checked = game.clone();
-    checked.play(checking).unwrap();
-    let checked_key = search_key(checked.position());
+    let mut referee = referee_with_rules(BOUNDARY, MATE_ON_CHECK);
+    let mut diagram = referee.position().clone();
+    let checking = usi::parse(&diagram, "2c1c").unwrap();
+    let (_, undo) = referee.play(checking).unwrap();
+    let checked_key = search_key(referee.position());
     let mut table = Table::new(1).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
     let stop = AtomicBool::new(false);
 
     let leaf = search
-        .search(bounded_request(&checked, 1, 1), &mut work(&stop))
+        .search(bounded_request(&referee, 1, 1), &mut work(&stop))
         .unwrap();
     assert_eq!(leaf.claim(), Some(Claim::Proof));
     assert_eq!(leaf.value.height, Some(0));
     assert_eq!(
-        search.lookup(&mut game.position().clone(), checking, 0),
+        search.lookup(&mut diagram, checking, 0),
         Some((Claim::Proof, 0))
     );
 
@@ -1136,7 +1079,7 @@ fn article_21_3_defender_query_root_does_not_use_or_replace_a_cached_mate_leaf()
         .search(
             Research {
                 expand_root: false,
-                ..bounded_request(&checked, 1, 1)
+                ..bounded_request(&referee, 1, 1)
             },
             &mut cached_leaf_work,
         )
@@ -1146,23 +1089,25 @@ fn article_21_3_defender_query_root_does_not_use_or_replace_a_cached_mate_leaf()
 
     // One visit can prove the attacker's query only if it reads the leaf at
     // zero remaining plies instead of trying to expand it again.
+    referee.unplay(undo);
     let mut parent_work = work(&stop);
     parent_work.limit = 1;
     let parent = search
-        .search(bounded_request(&game, 0, 1), &mut parent_work)
+        .search(bounded_request(&referee, 0, 1), &mut parent_work)
         .unwrap();
     assert_eq!(parent.claim(), Some(Claim::Proof));
     assert_eq!(parent.value.height, Some(1));
 
     // With no previous check in this query, Black still needs to take the royal.
+    referee.play(checking).unwrap();
     let root = search
-        .search(bounded_request(&checked, 0, 1), &mut work(&stop))
+        .search(bounded_request(&referee, 0, 1), &mut work(&stop))
         .unwrap();
     assert_eq!(root.claim(), Some(Claim::Disproof));
     assert!(root.used_max_ply_cutoff());
     assert!(root.first_move.is_some());
     let root = search
-        .search(bounded_request(&checked, 0, 2), &mut work(&stop))
+        .search(bounded_request(&referee, 0, 2), &mut work(&stop))
         .unwrap();
     assert_eq!(root.claim(), Some(Claim::Proof));
     assert_eq!(root.value.height, Some(2));
@@ -1181,14 +1126,14 @@ fn bounded_query_root_does_not_store_a_capture_or_an_aggregate_disproof() {
             Claim::Disproof,
         ),
     ] {
-        let game = capture_game(sfen);
-        let key = search_key(game.position());
+        let referee = capture_referee(sfen);
+        let key = search_key(referee.position());
         let mut table = Table::new(1).unwrap();
-        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+        let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
         search.enter_bounded();
         let report = search
             .search(
-                bounded_request(&game, 0, 1),
+                bounded_request(&referee, 0, 1),
                 &mut work(&AtomicBool::new(false)),
             )
             .unwrap();
@@ -1199,26 +1144,23 @@ fn bounded_query_root_does_not_store_a_capture_or_an_aggregate_disproof() {
 
 #[test]
 fn bounded_attacker_query_reads_no_root_entry_even_without_a_witness_request() {
-    let game = capture_game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
-    let key = search_key(game.position());
+    let referee = capture_referee("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let key = search_key(referee.position());
     let mut table = Table::new(1).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
     let old = Record::solved(Claim::Disproof, 0);
     assert!(!search.table.store(key, old));
     let report = search
         .search(
-            Research {
-                expand_root: false,
-                ..bounded_request(&game, 0, 1)
-            },
+            Research::new(&referee, Color::Black, 0, 1, false, true),
             &mut work(&AtomicBool::new(false)),
         )
         .unwrap();
     assert_eq!(report.claim(), Some(Claim::Proof));
     assert_eq!(
         report.first_move,
-        Some(usi::parse(game.position(), "1b1a").unwrap())
+        Some(usi::parse(referee.position(), "1b1a").unwrap())
     );
     assert_eq!(table.lookup(key), Some(old));
 }
@@ -1227,19 +1169,19 @@ fn store_loop_disproof(cutoff: bool) -> Table {
     const ROOT: u64 = 0;
     const START: u64 = 1 << 22;
     const INNER: u64 = 2 << 22;
-    let rules = capture_game(ESCAPABLE_CHECK).rules();
+    let rules = capture_referee(ESCAPABLE_CHECK).rules();
     let mut path = PathTable::default();
-    path.reset(&[], &[ROOT, START, INNER]);
+    path.reset(&[ROOT, START, INNER]);
     let tree = Tree::<true> {
         attacker: Color::Black,
         max_ply: 5,
-        rules,
+        move_rules: rules.moves,
+        e1: rules.e1,
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,
         captures: &mut Vec::new(),
-        resolve_repetition: true,
     };
-    let Some(Repeat::Path(target)) = tree.path.repeat(START) else {
+    let Some(target) = tree.path.repeat(START) else {
         panic!("the original position remains on the path");
     };
     let mut table = Table::new(16).unwrap();
@@ -1249,14 +1191,14 @@ fn store_loop_disproof(cutoff: bool) -> Table {
     let other = if cutoff {
         Value::CUTOFF
     } else {
-        Value::repeated(Some(2))
+        Value::repeated(2)
     };
     // The inner attacking node is disproved only after both attacks fail.
     let inner = Frame {
         key: INNER,
         attacking: true,
         thresholds: Numbers::UNBOUNDED,
-        children: vec![child(0, other), child(1, Value::repeated(Some(target)))],
+        children: vec![child(0, other), child(1, Value::repeated(target))],
         excluded_path_repetition: None,
     };
     let Step::Finished(mut inner) = inner.step() else {
@@ -1306,105 +1248,60 @@ fn a_loop_disproof_that_uses_a_cutoff_is_only_saved_with_a_finite_bound() {
 }
 
 #[test]
-fn article_31_only_fresh_r1_search_saves_a_cycle_disproof_at_its_start() {
+fn article_34_unbounded_search_saves_a_cycle_disproof_at_its_start() {
     const CHECKED: &str = "11k/12/12/11R/12/12/12/12/12/12/12/K11 w - 1";
-    const BEFORE_CHECK: &str = "11k/12/12/9R2/12/12/12/12/12/12/12/K11 b - 1";
-    for (codes, has_prior_history, shareable) in [
-        ("L0,P0,R1,E1,E2", false, true),
-        ("L0,P0,R2,E1,E2", false, false),
-        ("L0,P0,R3,E1,E2", false, false),
-        ("L0,P0,R1,E1,E2", true, false),
-    ] {
-        let mut start = game_with_rules(CHECKED, codes);
-        if has_prior_history {
-            let mut prior = game_with_rules(BEFORE_CHECK, codes);
-            prior
-                .play(usi::parse(prior.position(), "3d1d").unwrap())
-                .unwrap();
-            assert_eq!(prior.position(), start.position());
-            start = prior;
-        }
-        // The defense leaves the rook's file, the rook follows, and the
-        // defense returns. Following again would recreate the checked start.
-        let mut inner = start.clone();
-        inner
-            .play(usi::parse(inner.position(), "1a2a").unwrap())
-            .unwrap();
-        let mut before_return = inner.clone();
-        for mv in ["1d2d", "2a1a"] {
-            before_return
-                .play(usi::parse(before_return.position(), mv).unwrap())
-                .unwrap();
-        }
-        assert_eq!(
-            moved(
-                before_return.position(),
-                usi::parse(before_return.position(), "2d1d").unwrap(),
-                start.rules(),
-            ),
-            *start.position(),
-        );
+    let mut referee = capture_referee(CHECKED);
+    let start = referee.position().clone();
+    // The defense leaves the rook's file, the rook follows, and the
+    // defense returns. Following again would recreate the checked start.
+    play_open(&mut referee, &["1a2a"]);
+    let inner_key = search_key(referee.position());
+    play_open(&mut referee, &["1d2d", "2a1a"]);
+    let returning = usi::parse(referee.position(), "2d1d").unwrap();
+    assert_eq!(
+        moved(referee.position(), returning, referee.rules().moves),
+        start
+    );
+    let referee = MateReferee::new(&start, referee.rules());
 
-        let mut table = Table::new(64).unwrap();
-        table.advance();
-        let mut search = Dfpn::new(&mut table, Color::Black, start.rules().moves);
-        let stop = AtomicBool::new(false);
-        let mut ledger = work(&stop);
-        ledger.limit = 256;
-        let report = search
-            .search(
-                Research {
-                    bounded: false,
-                    ..bounded_request(&start, 0, 16)
-                },
-                &mut ledger,
-            )
-            .unwrap();
-        assert_eq!(
-            report.claim(),
-            Some(Claim::Disproof),
-            "{codes}, prior={has_prior_history}"
-        );
-        let start_record = table.lookup(search_key(start.position())).unwrap();
-        assert_eq!(
-            start_record.numbers.claim(),
-            shareable.then_some(Claim::Disproof),
-            "{codes}, prior={has_prior_history}",
-        );
-        let inner_record = table.lookup(search_key(inner.position())).unwrap();
-        assert_eq!(
-            inner_record.numbers.claim(),
-            None,
-            "{codes}, prior={has_prior_history}"
-        );
-    }
+    let mut table = Table::new(64).unwrap();
+    table.advance();
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
+    let stop = AtomicBool::new(false);
+    let mut ledger = work(&stop);
+    ledger.limit = 256;
+    let report = search
+        .search(
+            Research::new(&referee, Color::Black, 0, 16, true, false),
+            &mut ledger,
+        )
+        .unwrap();
+    assert_eq!(report.claim(), Some(Claim::Disproof));
+    let start_record = table.lookup(search_key(&start)).unwrap();
+    assert_eq!(start_record.numbers.claim(), Some(Claim::Disproof));
+    let inner_record = table.lookup(inner_key).unwrap();
+    assert_eq!(inner_record.numbers.claim(), None);
 }
 
 #[test]
-fn article_31_r1_a_disproof_returning_before_a_query_is_not_saved() {
-    let mut game = capture_game("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1");
-    for text in ["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"] {
-        game.play(usi::parse(game.position(), text).unwrap())
-            .unwrap();
-    }
+fn article_34_a_disproof_returning_before_a_query_is_not_saved() {
+    let mut referee = capture_referee("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1");
+    play_open(&mut referee, &["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"]);
     // Only 1a1b evades immediate capture, and it returns to the position at ply 2.
-    let key = search_key(game.position());
+    let key = search_key(referee.position());
     let mut table = Table::new(16).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     search.enter_bounded();
     let report = search
         .search(
-            Research {
-                root_history_len: 1,
-                ..bounded_request(&game, 1, 3)
-            },
+            bounded_request(&referee, 1, 3),
             &mut work(&AtomicBool::new(false)),
         )
         .unwrap();
     assert_eq!(report.claim(), Some(Claim::Disproof));
     assert_eq!(
         report.first_move,
-        Some(usi::parse(game.position(), "1a1b").unwrap())
+        Some(usi::parse(referee.position(), "1a1b").unwrap())
     );
     assert_eq!(
         table.lookup_bounded(key, 2),
@@ -1418,8 +1315,8 @@ fn article_31_r1_a_disproof_returning_before_a_query_is_not_saved() {
 
 #[test]
 fn a_solved_value_blocked_by_a_full_set_counts_one_store_failure() {
-    let game = capture_game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
-    let key = search_key(game.position());
+    let referee = capture_referee("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let key = search_key(referee.position());
     let mut table = Table::new(16).unwrap();
     table.advance();
     let blockers = [1, 2, 3, 4].map(|i| key ^ (i << 22));
@@ -1427,15 +1324,12 @@ fn a_solved_value_blocked_by_a_full_set_counts_one_store_failure() {
     for blocker in blockers {
         assert!(!table.store(blocker, protected));
     }
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
     let stop = AtomicBool::new(false);
     let mut ledger = work(&stop);
     let report = search
         .search(
-            Research {
-                bounded: false,
-                ..bounded_request(&game, 0, 1)
-            },
+            Research::new(&referee, Color::Black, 0, 1, true, false),
             &mut ledger,
         )
         .unwrap();
@@ -1447,23 +1341,24 @@ fn a_solved_value_blocked_by_a_full_set_counts_one_store_failure() {
     }
 }
 
-fn moved(position: &Position, mv: Move, rules: Rules) -> Position {
+fn moved(position: &Position, mv: Move, rules: MoveRules) -> Position {
     let mut child = position.clone();
-    child.make_move_unchecked(mv, rules.moves);
+    child.make_move_unchecked(mv, rules);
     child
 }
 
 #[test]
 fn cutoff_disproof_read_from_a_child_stays_bounded_when_saved_at_its_parent() {
-    let game = capture_game(ESCAPABLE_CHECK);
-    let escape = usi::parse(game.position(), "1a2a").unwrap();
-    let child_key = search_key(&moved(game.position(), escape, game.rules()));
-    let parent_key = search_key(game.position());
+    let referee = capture_referee(ESCAPABLE_CHECK);
+    let escape = usi::parse(referee.position(), "1a2a").unwrap();
+    let move_rules = referee.rules().moves;
+    let child_key = search_key(&moved(referee.position(), escape, move_rules));
+    let parent_key = search_key(referee.position());
     let mut table = Table::new(16).unwrap();
     table.advance();
     assert!(!table.store(child_key, Record::solved(Claim::Proof, 1)));
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
-    let mut scratch = game.position().clone();
+    let mut search = Dfpn::new(&mut table, Color::Black, move_rules);
+    let mut scratch = referee.position().clone();
     assert_eq!(
         search.lookup(&mut scratch, escape, 2),
         Some((Claim::Proof, 1))
@@ -1482,7 +1377,7 @@ fn cutoff_disproof_read_from_a_child_stays_bounded_when_saved_at_its_parent() {
     let mut ledger = work(&stop);
     ledger.limit = 1;
     let report = search
-        .search(bounded_request(&game, 1, 4), &mut ledger)
+        .search(bounded_request(&referee, 1, 4), &mut ledger)
         .unwrap();
     assert_eq!(report.claim(), Some(Claim::Disproof));
     assert_eq!(report.first_move, Some(escape));
@@ -1496,80 +1391,49 @@ fn cutoff_disproof_read_from_a_child_stays_bounded_when_saved_at_its_parent() {
 }
 
 #[test]
-fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
-    for (codes, root_history_len, expands, dependency) in [
-        ("L0,P0,R1,E1,E2", 1, true, None),
-        ("L0,P0,R1,E1,E2", 2, false, None),
-        ("L0,P0,R2,E1,E2", 1, false, Some(0)),
-        ("L0,P0,R3,E1,E2", 1, false, Some(0)),
-    ] {
-        let mut game = game_with_rules(ESCAPABLE_CHECK, codes);
-        let start_key = search_key(game.position());
-        for text in ["1a2a", "1c2c", "2a1a"] {
-            let mv = usi::parse(game.position(), text).unwrap();
-            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
-        }
-        let returning_check = usi::parse(game.position(), "2c1c").unwrap();
-        let return_key = search_key(&moved(game.position(), returning_check, game.rules()));
-        assert_eq!(return_key, start_key);
-        let mut table = Table::new(4).unwrap();
-        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
-        search.enter_bounded();
-        let saved = Record::solved(Claim::Proof, 0);
-        assert!(!search.table.store(return_key, saved));
-        let report = search
-            .search(
-                Research {
-                    root_history_len,
-                    ..bounded_request(&game, 3, 4)
-                },
-                &mut work(&AtomicBool::new(false)),
-            )
-            .unwrap();
-        let claim = if expands {
-            Claim::Proof
-        } else {
-            Claim::Disproof
-        };
-        let case = format!("{codes}, fixed history length {}", root_history_len - 1);
-        assert_eq!(report.claim(), Some(claim), "{case}");
-        assert_eq!(
-            report.first_move,
-            expands.then_some(returning_check),
-            "{case}"
-        );
-        assert_eq!(report.value.dependencies.repetition, dependency, "{case}");
-        assert_eq!(
-            table.lookup_bounded(return_key, 0),
-            Some((saved, false)),
-            "{case}"
-        );
-    }
+fn bounded_core_expands_an_attackers_path_return() {
+    let mut referee = capture_referee(ESCAPABLE_CHECK);
+    let start_key = search_key(referee.position());
+    play_open(&mut referee, &["1a2a", "1c2c", "2a1a"]);
+    let returning_check = usi::parse(referee.position(), "2c1c").unwrap();
+    let move_rules = referee.rules().moves;
+    let return_key = search_key(&moved(referee.position(), returning_check, move_rules));
+    assert_eq!(return_key, start_key);
+    let mut table = Table::new(4).unwrap();
+    let mut search = Dfpn::new(&mut table, Color::Black, move_rules);
+    search.enter_bounded();
+    let saved = Record::solved(Claim::Proof, 0);
+    assert!(!search.table.store(return_key, saved));
+    let report = search
+        .search(
+            bounded_request(&referee, 3, 4),
+            &mut work(&AtomicBool::new(false)),
+        )
+        .unwrap();
+    assert_eq!(report.claim(), Some(Claim::Proof));
+    assert_eq!(report.first_move, Some(returning_check));
+    assert_eq!(report.value.dependencies.repetition, None);
+    assert_eq!(table.lookup_bounded(return_key, 0), Some((saved, false)));
 }
 
 #[test]
-fn article_31_uncached_r1_return_stores_only_a_cutoff_disproof() {
-    let mut game = capture_game(ESCAPABLE_CHECK);
-    let return_key = search_key(game.position());
-    for text in ["1a2a", "1c2c", "2a1a"] {
-        let mv = usi::parse(game.position(), text).unwrap();
-        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
-    }
-    let returning_check = usi::parse(game.position(), "2c1c").unwrap();
+fn bounded_core_uncached_attacker_return_stores_only_a_cutoff_disproof() {
+    let mut referee = capture_referee(ESCAPABLE_CHECK);
+    let return_key = search_key(referee.position());
+    play_open(&mut referee, &["1a2a", "1c2c", "2a1a"]);
+    let returning_check = usi::parse(referee.position(), "2c1c").unwrap();
+    let move_rules = referee.rules().moves;
     assert_eq!(
-        search_key(&moved(game.position(), returning_check, game.rules())),
+        search_key(&moved(referee.position(), returning_check, move_rules)),
         return_key
     );
 
     let mut table = Table::new(4).unwrap();
-    let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut search = Dfpn::new(&mut table, Color::Black, move_rules);
     search.enter_bounded();
     let report = search
         .search(
-            Research {
-                root_history_len: 1,
-                ..bounded_request(&game, 3, 5)
-            },
+            bounded_request(&referee, 3, 5),
             &mut work(&AtomicBool::new(false)),
         )
         .unwrap();
@@ -1584,37 +1448,25 @@ fn article_31_uncached_r1_return_stores_only_a_cutoff_disproof() {
 }
 
 #[test]
-fn articles_21_3_and_31_a_repeating_escape_changes_mate_but_never_publishes_a_claim() {
-    // Only 1a1b evades the capture. When allowed, that path return prevents the
-    // no-E1 height-zero mate; when R2 forbids it, the mate depends on the path.
-    for (codes, claim, height) in [
-        ("L0,P0,R1,E2", Claim::Disproof, 1),
-        ("L0,P0,R1,E1,E2", Claim::Disproof, 1),
-        ("L0,P0,R2,E2", Claim::Proof, 0),
-        ("L0,P0,R2,E1,E2", Claim::Proof, 2),
-        ("L0,P0,R3,E1,E2", Claim::Disproof, 1),
-    ] {
-        let mut game = game_with_rules("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1", codes);
-        for text in ["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"] {
-            game.play(usi::parse(game.position(), text).unwrap())
-                .unwrap();
-        }
+fn articles_21_3_and_34_a_repeating_escape_disproves_mate_without_storing_a_claim() {
+    // Only 1a1b evades capture, and returning makes it an immediate disproof.
+    for codes in [MATE_ON_CHECK, "L0,P0,R1,E1,E2"] {
+        let mut referee =
+            referee_with_rules("10R1/8K1k1/11B/12/12/12/12/12/12/12/12/12 b - 1", codes);
+        play_open(&mut referee, &["4b3b", "2b1b", "2a2b", "1b1a", "2b2a"]);
         let mut table = Table::new(1).unwrap();
-        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+        let mut search = Dfpn::new(&mut table, Color::Black, referee.rules().moves);
         search.enter_bounded();
         let report = search
             .search(
-                Research {
-                    root_history_len: 1,
-                    ..bounded_request(&game, 5, 7)
-                },
+                bounded_request(&referee, 5, 7),
                 &mut work(&AtomicBool::new(false)),
             )
             .unwrap();
-        assert_eq!(report.claim(), Some(claim), "{codes}");
-        assert_eq!(report.value.height, Some(height), "{codes}");
+        assert_eq!(report.claim(), Some(Claim::Disproof), "{codes}");
+        assert_eq!(report.value.height, Some(1), "{codes}");
         assert!(report.value.dependencies.repetition.is_some(), "{codes}");
-        let key = search_key(game.position());
+        let key = search_key(referee.position());
         assert_eq!(
             table.lookup(key).and_then(|record| record.numbers.claim()),
             None
@@ -1627,72 +1479,30 @@ fn articles_21_3_and_31_a_repeating_escape_changes_mate_but_never_publishes_a_cl
 }
 
 #[test]
-fn article_31_r2_and_r3_attackers_excluded_path_return_resets_the_work_estimate() {
-    for codes in ["L0,P0,R2,E1,E2", "L0,P0,R3,E1,E2"] {
-        let mut game = game_with_rules("11k/12/11R/12/12/12/12/12/12/12/12/K11 w - 1", codes);
-        for text in ["1a2a", "1c2c", "2a1a"] {
-            game.play(usi::parse(game.position(), text).unwrap())
-                .unwrap();
-        }
-        // 2c1c would return to the original checked position. Only 2c2a
-        // remains; leave room in the table for its depth-four cutoff disproof.
-        let key = search_key(game.position());
-        let mut table = Table::new(16).unwrap();
-        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
-        search.enter_bounded();
-        assert!(!search.table.store_bounded(
-            key,
-            1,
-            Record::unresolved(Numbers { pn: 2, dn: 3 }),
-            false,
-        ));
-        let report = search
-            .search(
-                Research {
-                    root_history_len: 1,
-                    ..bounded_request(&game, 3, 4)
-                },
-                &mut work(&AtomicBool::new(false)),
-            )
-            .unwrap();
-        assert_eq!(report.claim(), Some(Claim::Disproof), "{codes}");
-        assert!(report.value.dependencies.repetition.is_some(), "{codes}");
-        assert_eq!(
-            table.lookup(key).and_then(|record| record.numbers.claim()),
-            None
-        );
-        assert_eq!(
-            table.lookup_bounded(key, 1),
-            Some((Record::UNEXPANDED, false))
-        );
-    }
-}
-
-#[test]
 fn articles_21_and_23_captures_and_no_move_positions_record_the_number_of_moves_needed() {
-    let mut stalemate = capture_game("10PK/10PP/8n3/12/12/12/12/12/12/12/12/k11 w - 1");
+    let mut stalemate = capture_referee("10PK/10PP/8n3/12/12/12/12/12/12/12/12/k11 w - 1");
     let move_into_stalemate = usi::parse(stalemate.position(), "4c3c").unwrap();
     assert_eq!(
-        stalemate.play(move_into_stalemate),
-        Ok(GameStatus::Finished(GameResult::Win {
+        stalemate.play(move_into_stalemate).unwrap().0,
+        Status::Finished(GameResult::Win {
             winner: White,
             reason: WinReason::Stalemate,
-        }))
+        })
     );
     let mut moves = Vec::new();
     MoveGenerator::new(stalemate.rules().moves).generate_moves(stalemate.position(), &mut moves);
     assert_eq!(moves, []);
-    for (case, game, attacker, claim, height) in [
+    for (case, referee, attacker, claim, height) in [
         (
             "article 21: attacking royal capture",
-            capture_game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1"),
+            capture_referee("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1"),
             Color::Black,
             Claim::Proof,
             1,
         ),
         (
             "article 21: defending royal capture",
-            capture_game(DEFENDER_CAPTURE),
+            capture_referee(DEFENDER_CAPTURE),
             Color::Black,
             Claim::Disproof,
             1,
@@ -1706,7 +1516,7 @@ fn articles_21_and_23_captures_and_no_move_positions_record_the_number_of_moves_
         ),
         (
             "attacker has no checking or capture moves",
-            capture_game("K11/12/12/12/12/12/12/12/12/12/12/11k b - 1"),
+            capture_referee("K11/12/12/12/12/12/12/12/12/12/12/11k b - 1"),
             Color::Black,
             Claim::Disproof,
             0,
@@ -1714,25 +1524,17 @@ fn articles_21_and_23_captures_and_no_move_positions_record_the_number_of_moves_
     ] {
         let mut table = Table::new(2).unwrap();
         table.advance();
-        let mut dfpn = Dfpn::new(&mut table, attacker, game.rules().moves);
+        let mut dfpn = Dfpn::new(&mut table, attacker, referee.rules().moves);
         let report = dfpn
             .search(
-                Research {
-                    game: &game,
-                    attacker,
-                    max_ply: 1,
-                    ply: 0,
-                    root_history_len: game.repetition_key_history().len(),
-                    expand_root: false,
-                    bounded: false,
-                },
+                Research::new(&referee, attacker, 0, 1, false, false),
                 &mut work(&AtomicBool::new(false)),
             )
             .unwrap();
         assert_eq!(report.claim(), Some(claim), "{case}");
         assert_eq!(report.value.height, Some(height), "{case}");
         assert_eq!(
-            table.lookup(search_key(game.position())),
+            table.lookup(search_key(referee.position())),
             Some(Record::solved(claim, height)),
             "{case}"
         );
@@ -1741,22 +1543,13 @@ fn articles_21_and_23_captures_and_no_move_positions_record_the_number_of_moves_
 
 #[test]
 fn an_unanswered_check_counts_the_reply_and_the_royal_capture() {
-    let mut game = capture_game("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1");
-    game.play(usi::parse(game.position(), "2c1c").unwrap())
-        .unwrap();
+    let mut referee = capture_referee(BOUNDARY);
+    play_open(&mut referee, &["2c1c"]);
     let mut table = Table::new(2).unwrap();
     table.advance();
-    let report = Dfpn::new(&mut table, Color::Black, game.rules().moves)
+    let report = Dfpn::new(&mut table, Color::Black, referee.rules().moves)
         .search(
-            Research {
-                game: &game,
-                attacker: Color::Black,
-                max_ply: 2,
-                ply: 0,
-                root_history_len: game.repetition_key_history().len(),
-                expand_root: false,
-                bounded: false,
-            },
+            Research::new(&referee, Color::Black, 0, 2, false, false),
             &mut work(&AtomicBool::new(false)),
         )
         .unwrap();
@@ -1766,9 +1559,9 @@ fn an_unanswered_check_counts_the_reply_and_the_royal_capture() {
 
 #[test]
 fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
-    let root = capture_game("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1");
+    let root = capture_referee(BOUNDARY);
     let checking = usi::parse(root.position(), "2c1c").unwrap();
-    let mut child = root.clone();
+    let mut child = MateReferee::new(root.position(), root.rules());
     child.play(checking).unwrap();
     let mut table = Table::new(2).unwrap();
     table.advance();
@@ -1777,7 +1570,7 @@ fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
         Record::solved(Claim::Proof, 4),
     );
     let mut dfpn = Dfpn::new(&mut table, Color::Black, root.rules().moves);
-    let defending = capture_game(DEFENDER_CAPTURE);
+    let defending = capture_referee(DEFENDER_CAPTURE);
     let capture = usi::parse(defending.position(), "12l12a").unwrap();
     assert_eq!(
         dfpn.lookup(&mut defending.position().clone(), capture, 0),
@@ -1787,21 +1580,13 @@ fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
         dfpn.lookup(&mut root.position().clone(), checking, 0),
         Some((Claim::Proof, 4))
     );
-    for (game, ply, height) in [(&child, 1, 4), (&root, 0, 5)] {
+    for (referee, ply, height) in [(&child, 1, 4), (&root, 0, 5)] {
         let stop = AtomicBool::new(false);
         let mut ledger = work(&stop);
         ledger.limit = 1;
         let report = dfpn
             .search(
-                Research {
-                    game,
-                    attacker: Color::Black,
-                    max_ply: 5,
-                    ply,
-                    root_history_len: 1,
-                    expand_root: false,
-                    bounded: false,
-                },
+                Research::new(referee, Color::Black, ply, 5, false, false),
                 &mut ledger,
             )
             .unwrap();
@@ -1812,32 +1597,19 @@ fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
 
 #[test]
 fn expanding_a_cached_root_recovers_the_witness_for_either_side() {
-    let rules = minase_core::Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
-    let position = parse_extended_sfen("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1", rules.moves)
-        .unwrap()
-        .restore_position()
-        .unwrap();
-    let game = Game::from_position(rules, position);
-    let witness = usi::parse(game.position(), "1b1a").unwrap();
+    let referee = capture_referee("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let witness = usi::parse(referee.position(), "1b1a").unwrap();
     for (attacker, claim) in [
         (Color::Black, Claim::Proof),
         (Color::White, Claim::Disproof),
     ] {
         let mut table = Table::new(1).unwrap();
         table.advance();
-        table.store(search_key(game.position()), Record::solved(claim, 1));
-        let mut dfpn = Dfpn::new(&mut table, attacker, rules.moves);
+        table.store(search_key(referee.position()), Record::solved(claim, 1));
+        let mut dfpn = Dfpn::new(&mut table, attacker, referee.rules().moves);
         let stop = AtomicBool::new(false);
         let mut ledger = work(&stop);
-        let request = || Research {
-            game: &game,
-            attacker,
-            ply: 1,
-            max_ply: 2,
-            root_history_len: 1,
-            expand_root: false,
-            bounded: false,
-        };
+        let request = || Research::new(&referee, attacker, 1, 2, false, false);
         assert_eq!(
             dfpn.research(request(), &mut ledger),
             Some((claim, None, false))
@@ -1856,19 +1628,13 @@ fn expanding_a_cached_root_recovers_the_witness_for_either_side() {
 }
 
 #[test]
-fn expanding_the_root_excludes_a_cached_proof_that_repeats_the_inherited_path() {
-    let mut game = capture_game("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1");
-    for text in ["1a2a", "1c2c", "2a1a"] {
-        let mv = usi::parse(game.position(), text).unwrap();
-        assert_eq!(game.play(mv), Ok(minase_core::GameStatus::Ongoing));
-    }
-    let repeated = usi::parse(game.position(), "2c1c").unwrap();
-    let alternative = usi::parse(game.position(), "3b2a").unwrap();
-    let child_key = |mv| {
-        let mut child = game.position().clone();
-        child.make_move_unchecked(mv, game.rules().moves);
-        search_key(&child)
-    };
+fn article_34_unbounded_core_excludes_a_cached_proof_that_repeats_the_inherited_path() {
+    let mut referee = capture_referee("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1");
+    play_open(&mut referee, &["1a2a", "1c2c", "2a1a"]);
+    let repeated = usi::parse(referee.position(), "2c1c").unwrap();
+    let alternative = usi::parse(referee.position(), "3b2a").unwrap();
+    let move_rules = referee.rules().moves;
+    let child_key = |mv| search_key(&moved(referee.position(), mv, move_rules));
     let repeated_key = child_key(repeated);
     let alternative_key = child_key(alternative);
     let repeated_proof = Record::solved(Claim::Proof, 1);
@@ -1884,18 +1650,10 @@ fn expanding_the_root_excludes_a_cached_proof_that_repeats_the_inherited_path() 
         assert_eq!(store_failed, cached.map(|_| false));
         assert_eq!(table.lookup(repeated_key), Some(repeated_proof));
         assert_eq!(table.lookup(alternative_key), cached);
-        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+        let mut search = Dfpn::new(&mut table, Color::Black, move_rules);
         let stop = AtomicBool::new(false);
         let result = search.research(
-            Research {
-                game: &game,
-                attacker: Color::Black,
-                ply: 3,
-                max_ply: 5,
-                root_history_len: 1,
-                expand_root: true,
-                bounded: false,
-            },
+            Research::new(&referee, Color::Black, 3, 5, true, false),
             &mut work(&stop),
         );
         assert_eq!(result.map(|(claim, _, _)| claim), Some(expected_claim));

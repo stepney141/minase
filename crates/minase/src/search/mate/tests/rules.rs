@@ -1,35 +1,47 @@
+use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use minase_core::movegen::CheckContext;
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rules::parse_rule_set;
 use minase_core::{
-    DrawReason, GameResult, GameStatus, MoveGenerator, Position, RepetitionRule, WinReason,
-    repetition_key,
+    Color, DrawReason, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule,
+    Rules, WinReason,
 };
 
-use super::*;
+use super::assert_checking_win;
+use crate::search::mate::dfpn::Dfpn;
+use crate::search::mate::referee::{MateReferee, Status};
 use crate::search::mate::reference::{Reference, search};
+use crate::search::mate::reuse::ReuseTable;
+use crate::search::mate::tt::search_key;
 use crate::search::mate::verifier::{
     Advice, Claim, Failure, Research, Verification, Verified, VerifyClaim, VerifyRequest, Work,
     verify,
 };
+use crate::search::mate::{
+    MateCoreStatus, MateGoal, MateProgress, MateReason, MateResult, MateSolver, MateStats,
+    MateStatus, VerificationStatus, ZeroClock,
+};
 
 fn request(
-    game: &Game,
+    referee: &mut MateReferee,
     claim: Claim,
     max_ply: u32,
     cutoff: bool,
     root_witness: Option<Move>,
 ) -> VerifyRequest<'_> {
+    let attacker = referee.position().side_to_move();
     VerifyRequest {
-        game,
-        attacker: game.position().side_to_move(),
+        referee,
+        attacker,
         claim: match claim {
             Claim::Proof => VerifyClaim::UnboundedProof,
             Claim::Disproof => VerifyClaim::UnboundedDisproof,
         },
         max_ply,
         used_max_ply_cutoff: cutoff,
-        root_history_len: game.repetition_key_history().len(),
         prefer_escaping_reply: false,
         root_witness,
         disproof_line: None,
@@ -73,7 +85,24 @@ fn draw(reason: DrawReason) -> GameResult {
 }
 
 fn key(game: &Game) -> u64 {
-    game.position().zobrist() ^ game.position().rights_zobrist()
+    search_key(game.position())
+}
+
+fn diagram(game: &Game) -> MateReferee {
+    MateReferee::new(game.position(), game.rules().into())
+}
+
+fn replay_open(sfen: &str, rules: &str, moves: &[&str]) -> MateReferee {
+    let mut referee = diagram(&game(sfen, rules));
+    for text in moves {
+        assert_eq!(play_mate(&mut referee, text), Status::Ongoing, "{text}");
+    }
+    referee
+}
+
+fn play_mate(referee: &mut MateReferee, text: &str) -> Status {
+    let mv = usi::parse(referee.position(), text).unwrap();
+    referee.play(mv).unwrap().0
 }
 
 fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
@@ -106,8 +135,8 @@ impl Advice for EmptyAdvice {
 fn verified(game: &Game, claim: Claim, max_ply: u32, cutoff: bool) -> (Verification, MateStats) {
     let mut work = work(&RUNNING);
     let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(game, claim, max_ply, cutoff, None),
+        &mut ReuseTable::default(),
+        request(&mut diagram(game), claim, max_ply, cutoff, None),
         &mut work,
         &mut EmptyAdvice,
     );
@@ -115,16 +144,33 @@ fn verified(game: &Game, claim: Claim, max_ply: u32, cutoff: bool) -> (Verificat
 }
 
 fn reference(game: &Game, max_ply: u32) -> Reference {
-    search(game, NonZeroU32::new(max_ply).unwrap()).unwrap().0
+    search(
+        game.position(),
+        game.rules().into(),
+        NonZeroU32::new(max_ply).unwrap(),
+    )
+    .unwrap()
+    .0
+}
+
+fn replay_diagram(game: &Game) -> Game {
+    Game::from_position(
+        Rules {
+            repetition: RepetitionRule::R1,
+            ..game.rules()
+        },
+        game.position().clone(),
+    )
 }
 
 fn proved(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
     let Reference::Proved(line) = reference(game, max_ply) else {
         panic!("reference search did not find the forced win");
     };
-    let mut replay = game.clone();
-    let mut text = Vec::new();
     let attacker = game.position().side_to_move();
+    assert_checking_win(game, attacker, &line);
+    let mut replay = replay_diagram(game);
+    let mut text = Vec::with_capacity(line.len());
     for mv in line {
         if replay.position().side_to_move() != attacker {
             assert_eq!(mv, replay.legal_moves()[0]);
@@ -137,16 +183,24 @@ fn proved(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
 }
 
 fn assert_upper_bound_line(game: &Game, line: &[Move], result: GameResult) -> Vec<String> {
-    let mut replay = game.clone();
-    let mut text = Vec::with_capacity(line.len());
     let attacker = game.position().side_to_move();
     assert!(!line.is_empty());
+    assert_checking_win(game, attacker, line);
+
+    // The oracle checks the supplied line; this replay also inspects alternative
+    // replies and checks the exact adjudication, which the oracle does not expose.
+    let mut replay = replay_diagram(game);
+    let mut earlier = Vec::new();
+    let mut text = Vec::with_capacity(line.len());
     for (ply, &mv) in line.iter().enumerate() {
         if ply + 2 == line.len() && result == win(attacker, WinReason::RoyalCapture) {
             assert_ne!(replay.position().side_to_move(), attacker);
             let escape = replay.legal_moves().into_iter().find(|&reply| {
-                let mut child = replay.clone();
-                child.play(reply).unwrap() == GameStatus::Ongoing && !child.can_capture_last_royal()
+                let (status, undo) = replay.play_with_undo(reply).unwrap();
+                let escapes = earlier.contains(replay.position())
+                    || (status == GameStatus::Ongoing && !replay.can_capture_last_royal());
+                replay.unplay(undo);
+                escapes
             });
             assert_eq!(
                 escape, None,
@@ -154,6 +208,9 @@ fn assert_upper_bound_line(game: &Game, line: &[Move], result: GameResult) -> Ve
             );
         }
         text.push(usi::text_generated(replay.position(), mv));
+        if ply + 2 < line.len() && result == win(attacker, WinReason::RoyalCapture) {
+            earlier.push(replay.position().clone());
+        }
         let expected = if ply + 1 == line.len() {
             GameStatus::Finished(result)
         } else {
@@ -175,10 +232,11 @@ fn disproved(game: &Game, max_ply: u32) {
 }
 
 fn solve(game: &Game, max_ply: u32) -> MateResult {
-    let result = MateSolver::new(1)
+    let result = MateSolver::with_entry_count(1024)
         .unwrap()
         .solve(
-            game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Any,
             8_192,
             NonZeroU32::new(max_ply).unwrap(),
@@ -437,7 +495,8 @@ fn articles_8_1_and_8_7_excludes_separate_attacks_on_two_royals() {
     let result = MateSolver::with_entry_count(1)
         .unwrap()
         .solve(
-            &game,
+            game.position(),
+            game.rules().into(),
             MateGoal::Any,
             2,
             NonZeroU32::MIN,
@@ -497,7 +556,6 @@ fn article_8_1_and_21_3_excludes_nonchecking_mate() {
     // A single-ply search cannot claim mate: the legal checks still have replies.
     assert_eq!(reference(&game, 1), Reference::Unknown);
     solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
-    // With no fixed history, disproof need not wait for the referee's fourth occurrence.
     disproved(&game, 13);
 }
 
@@ -687,8 +745,14 @@ fn article_21_3_d_and_22_8_a_bare_king_can_capture_to_draw() {
     disproved(&game, 3);
     let mut ledger = work(&RUNNING);
     let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(&game, Claim::Proof, 3, false, Some(mv(&game, "3l2k"))),
+        &mut ReuseTable::default(),
+        request(
+            &mut diagram(&game),
+            Claim::Proof,
+            3,
+            false,
+            Some(mv(&game, "3l2k")),
+        ),
         &mut ledger,
         &mut EmptyAdvice,
     );
@@ -741,314 +805,99 @@ fn article_21_3_c_mate_can_depend_on_an_omitted_exhaustion_win() {
 }
 
 #[test]
-fn article_21_3_d_and_31_r1_fourfold_draw_evades_a_geometric_mate() {
-    // The white rook alternates between checking and attacking the blocked pawn.
-    // Black's rook moves also attack a piece, so neither player loses under R1.
-    let pieces = [
-        (sq(0, 0), BLACK, PieceKind::King),
-        (sq(1, 8), BLACK, PieceKind::Rook),
-        (sq(3, 9), BLACK, PieceKind::Rook),
-        (sq(2, 9), BLACK, PieceKind::Pawn),
-        (sq(0, 5), WHITE, PieceKind::Rook),
-        (sq(2, 1), WHITE, PieceKind::GoldGeneral),
-        (sq(1, 11), WHITE, PieceKind::Pawn),
-        (sq(1, 1), WHITE, PieceKind::Pawn),
-        (sq(1, 0), WHITE, PieceKind::Pawn),
-        (sq(7, 9), WHITE, PieceKind::Pawn),
-        (sq(7, 10), WHITE, PieceKind::Pawn),
-        (sq(11, 0), WHITE, PieceKind::King),
-    ];
-    for alternative in [false, true] {
-        let mut pieces = pieces.to_vec();
-        if alternative {
-            pieces.push((sq(4, 0), WHITE, PieceKind::Lion));
-        }
-        let mut game = Game::from_position(rules(E2), position(WHITE, &pieces));
-        for text in [
-            "12g10g", "11d11j", "10g12g", "11j11d", "12g10g", "11d11j", "10g12g", "11j11d",
-            "12g10g", "9c9b",
-        ] {
-            assert_eq!(play(&mut game, text), GameStatus::Ongoing, "{text}");
-        }
-        let mut drawing = game.clone();
-        assert_eq!(play(&mut drawing, "10g12g"), GameStatus::Ongoing);
-        assert_eq!(
-            play(&mut drawing, "9b9c"),
-            GameStatus::Finished(draw(DrawReason::Repetition))
-        );
-        if alternative {
-            // From 10l the lion attacks every square the black king can reach.
-            let mut mated = game.clone();
-            assert_eq!(
-                play(&mut mated, "8l10l"),
-                GameStatus::Finished(win(WHITE, WinReason::Mate))
-            );
-            assert_ne!(proved(&game, 3, win(WHITE, WinReason::Mate))[0], "10g12g");
-            assert_ne!(
-                solver_mate(&game, 3, win(WHITE, WinReason::Mate))[0],
-                "10g12g"
-            );
-        } else {
-            let fresh = Game::from_position(game.rules(), game.position().clone());
-            assert_eq!(proved(&fresh, 1, win(WHITE, WinReason::Mate)), ["10g12g"]);
-            assert_eq!(
-                solver_mate(&fresh, 3, win(WHITE, WinReason::Mate)),
-                ["10g12g"]
-            );
-            disproved(&game, 3);
-            let mut ledger = work(&RUNNING);
-            let result = verify(
-                &mut super::super::ReuseTable::default(),
-                request(&game, Claim::Proof, 3, false, Some(mv(&game, "10g12g"))),
-                &mut ledger,
-                &mut EmptyAdvice,
-            );
-            let stats = ledger.stats;
-            assert_eq!(
-                result,
-                Verification::Rejected(Failure {
-                    reason: MateReason::ApproxImmediateDraw,
-                    key: key(&drawing),
-                })
-            );
-            assert_eq!(stats.contradictions(), 0);
-        }
-    }
-}
-
-#[test]
-fn article_31_r1_and_r3_second_occurrence_does_not_end_a_winning_branch() {
-    let sfen = "11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1";
-    for rules in [CAPTURE_END, "L0,P0,R3,E1,E2"] {
-        let mut game = game(sfen, rules);
-        for text in ["1a2a", "1c2c", "2a1a"] {
-            assert_eq!(play(&mut game, text), GameStatus::Ongoing);
-        }
-        let mut repeated = game.clone();
-        assert_eq!(play(&mut repeated, "2c1c"), GameStatus::Ongoing);
-        assert_eq!(
-            *repeated.repetition_key_history().last().unwrap(),
-            repeated.repetition_key_history()[0]
-        );
-        proved(&game, 3, win(BLACK, WinReason::RoyalCapture));
-        let (result, stats) = verified(&game, Claim::Disproof, 3, false);
-        assert!(matches!(
-            result,
-            Verification::Incomplete(Failure {
-                reason: MateReason::NoWitness,
-                ..
-            })
-        ));
-        assert_eq!(stats.contradictions(), 0);
-        solver_unknown(
-            &game,
-            3,
-            VerificationStatus::Incomplete,
-            MateReason::NoWitness,
-        );
-    }
-}
-
-#[test]
-fn article_31_r2_history_can_remove_the_only_proving_check() {
-    let sfen = "11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1";
-    let mut repeated = game(sfen, "L0,P0,R2,E1,E2");
-    for text in ["1a2a", "1c2c", "2a1a"] {
-        assert_eq!(play(&mut repeated, text), GameStatus::Ongoing);
-    }
-    let fresh = Game::from_position(repeated.rules(), repeated.position().clone());
-    proved(&fresh, 3, win(BLACK, WinReason::RoyalCapture));
-    solver_mate(&fresh, 3, win(BLACK, WinReason::RoyalCapture));
-    let checking = mv(&fresh, "2c1c");
-    assert!(!repeated.legal_moves().contains(&checking));
-    disproved(&repeated, 3);
-    let (result, stats) = verified(&repeated, Claim::Proof, 5, false);
-    assert!(
-        matches!(
-            result,
-            Verification::Incomplete(Failure {
-                reason: MateReason::NoWitness,
-                ..
-            })
-        ),
-        "{result:?}"
+fn article_34_2_attacking_check_that_returns_to_ply_one_is_rejected() {
+    let mut referee = replay_open(
+        "11k/9KI1/12/11R/12/12/12/12/12/12/12/12 b - 1",
+        CAPTURE_END,
+        &["1d1c", "1a2a", "1c2c", "2a1a"],
     );
-    assert_eq!(stats.contradictions(), 0);
-}
-
-#[test]
-fn article_31_r1_r2_r3_defenders_escape_depends_on_the_history() {
-    let sfen = "10R1/9K1k/11B/12/12/12/12/12/12/12/12/12 b - 1";
-    for (rules, legal) in [
-        ("L0,P0,R1,E1,E2", true),
-        ("L0,P0,R2,E1,E2", false),
-        ("L0,P0,R3,E1,E2", true),
-    ] {
-        let mut with_history = game(sfen, rules);
-        for text in ["2a2c", "1b1a"] {
-            assert_eq!(play(&mut with_history, text), GameStatus::Ongoing);
-        }
-        if legal {
-            assert_eq!(reference(&with_history, 3), Reference::Unknown);
-            let (result, stats) = verified(&with_history, Claim::Disproof, 3, false);
-            assert!(matches!(
-                result,
-                Verification::Incomplete(Failure {
-                    reason: MateReason::NoWitness,
-                    ..
-                })
-            ));
-            assert_eq!(stats.contradictions(), 0);
-            solver_unknown(
-                &with_history,
-                3,
-                VerificationStatus::Incomplete,
-                MateReason::MaxPly,
-            );
-        } else {
-            proved(&with_history, 3, win(BLACK, WinReason::RoyalCapture));
-            solver_mate(&with_history, 3, win(BLACK, WinReason::RoyalCapture));
-            let (result, stats) = verified(&with_history, Claim::Disproof, 3, false);
-            assert!(matches!(
-                result,
-                Verification::Incomplete(Failure {
-                    reason: MateReason::NoWitness,
-                    ..
-                })
-            ));
-            assert_eq!(stats.contradictions(), 0);
-        }
-        let mut fresh = Game::from_position(with_history.rules(), with_history.position().clone());
-        assert_eq!(play(&mut fresh, "2c2a"), GameStatus::Ongoing);
-        assert_eq!(play(&mut with_history, "2c2a"), GameStatus::Ongoing);
-        let escape = mv(&fresh, "1a1b");
-        assert!(fresh.legal_moves().contains(&escape));
-        assert_eq!(with_history.legal_moves().contains(&escape), legal);
-        assert_eq!(with_history.position(), fresh.position());
-        assert_eq!(fresh.play(escape), Ok(GameStatus::Ongoing));
-        assert!(!fresh.can_capture_last_royal());
-    }
-}
-
-#[test]
-fn article_23_3_and_31_r2_every_defender_reply_can_be_forbidden() {
-    let mut pieces = vec![
-        (sq(0, 0), BLACK, PieceKind::GoBetween),
-        (sq(11, 11), BLACK, PieceKind::King),
-        (sq(10, 10), BLACK, PieceKind::Pawn),
-        (sq(10, 11), BLACK, PieceKind::Pawn),
-        (sq(11, 10), BLACK, PieceKind::Pawn),
-        (sq(9, 9), WHITE, PieceKind::Lion),
-        (sq(5, 5), WHITE, PieceKind::King),
-    ];
-    pieces.extend((2..=11).map(|rank| (sq(0, rank), BLACK, PieceKind::Pawn)));
-    let rules = rules("L0,P0,R2,E1,E2");
-    let mut game = Game::from_position(rules, position(WHITE, &pieces));
-    assert_eq!(play(&mut game, "3c4c"), GameStatus::Ongoing);
-    assert_eq!(play(&mut game, "12l12k"), GameStatus::Ongoing);
-    let mut with_history = game.clone();
-    assert_eq!(
-        play(&mut with_history, "4c3c"),
-        GameStatus::Finished(win(WHITE, WinReason::Stalemate))
+    let returning_check = usi::parse(referee.position(), "2c1c").unwrap();
+    let returned_key = referee.path_keys()[1];
+    let mut ledger = work(&RUNNING);
+    let result = verify(
+        &mut ReuseTable::default(),
+        VerifyRequest {
+            claim: VerifyClaim::BoundedProof,
+            ..request(&mut referee, Claim::Proof, 1, false, Some(returning_check))
+        },
+        &mut ledger,
+        &mut EmptyAdvice,
     );
-    proved(&game, 1, win(WHITE, WinReason::Stalemate));
-    assert_eq!(
-        solver_mate(&game, 2, win(WHITE, WinReason::Stalemate)),
-        ["4c3c"]
-    );
-    let (result, stats) = verified(&game, Claim::Disproof, 1, false);
     assert_eq!(
         result,
         Verification::Rejected(Failure {
             reason: MateReason::ApproxRepetition,
-            key: key(&with_history),
+            key: returned_key,
         })
     );
-    assert_eq!(stats.contradictions(), 0);
-    let mut fresh = Game::from_position(rules, game.position().clone());
-    assert_eq!(play(&mut fresh, "4c3c"), GameStatus::Ongoing);
-    assert_eq!(fresh.legal_moves(), [mv(&fresh, "12k12l")]);
+    assert_eq!(ledger.stats.contradictions(), 0);
 }
 
 #[test]
-fn article_24_1_d_and_31_r1_only_r1_includes_promotion_rights_in_identity() {
+fn article_34_2_a_defender_return_at_the_limit_completes_a_disproof() {
+    let mut referee = replay_open(
+        "10R1/9K1k/11B/12/12/12/12/12/12/12/12/12 b - 1",
+        CAPTURE_END,
+        &["2a2c", "1b1a", "2c2a"],
+    );
+    let reply = usi::parse(referee.position(), "1a1b").unwrap();
+    assert!(referee.legal_moves().contains(&reply));
+    let mut ledger = work(&RUNNING);
+    let result = verify(
+        &mut ReuseTable::default(),
+        VerifyRequest {
+            attacker: BLACK,
+            ..request(&mut referee, Claim::Disproof, 1, true, Some(reply))
+        },
+        &mut ledger,
+        &mut EmptyAdvice,
+    );
+    assert_eq!(
+        result,
+        Verification::Passed(Verified {
+            disproof_line: vec![],
+            height: 0,
+            root_move: Some(reply),
+            upper_bound_line: vec![],
+        })
+    );
+    assert_eq!(ledger.stats.contradictions(), 0);
+}
+
+#[test]
+fn article_24_1_d_and_34_2_deferred_promotion_distinguishes_an_earlier_position() {
     // The dead lance's deferred right expires on Black's next turn. The
     // checking rook moves only within Black's home ranks, so it cannot promote.
     let sfen = "L11/12/12/12/12/12/12/12/12/11R/9KI1/11k w - 1 12a";
-    let cycle = ["1l2l", "1j2j", "2l1l", "2j1j"];
-    for repetition in [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3] {
-        let setup = game(sfen, "L0,P2,R1,E1,E2");
-        let mut game = Game::from_position(
-            Rules {
-                repetition,
-                ..setup.rules()
-            },
-            setup.position().clone(),
-        );
-        for text in &cycle[..3] {
-            assert_eq!(play(&mut game, text), GameStatus::Ongoing);
-        }
-        let check = mv(&game, cycle[3]);
-        let mut reunited = game.position().clone();
-        reunited.make_move_unchecked(check, game.rules().moves);
-        assert_eq!(reunited.zobrist(), setup.position().zobrist());
-        assert_ne!(reunited.rights_zobrist(), setup.position().rights_zobrist());
-        assert_eq!(
-            repetition_key(repetition, &reunited) == game.repetition_key_history()[0],
-            repetition != RepetitionRule::R1
-        );
-        let check_is_legal = repetition != RepetitionRule::R2;
-        assert_eq!(game.legal_moves().contains(&check), check_is_legal);
-        if check_is_legal {
-            assert_eq!(
-                proved(&game, 3, win(BLACK, WinReason::RoyalCapture))[0],
-                cycle[3]
-            );
-            if repetition == RepetitionRule::R1 {
-                assert_eq!(
-                    solver_mate(&game, 3, win(BLACK, WinReason::RoyalCapture))[0],
-                    cycle[3]
-                );
-            } else {
-                solver_unknown(
-                    &game,
-                    3,
-                    VerificationStatus::Incomplete,
-                    MateReason::NoWitness,
-                );
-            }
-        } else {
-            assert_repetition_blocks_proof(&game);
-        }
-        if repetition == RepetitionRule::R3 {
-            assert_eq!(game.play(check), Ok(GameStatus::Ongoing));
-            for text in cycle.into_iter().chain(cycle[..3].iter().copied()) {
-                assert_eq!(play(&mut game, text), GameStatus::Ongoing);
-            }
-            assert!(!game.legal_moves().contains(&check));
-            assert_repetition_blocks_proof(&game);
-        }
+    let promotion = "L0,P2,R1,E1,E2";
+    let setup = game(sfen, promotion);
+    let mut referee = diagram(&setup);
+    for text in ["1l2l", "1j2j", "2l1l"] {
+        assert_eq!(play_mate(&mut referee, text), Status::Ongoing, "{text}");
     }
-}
-
-fn assert_repetition_blocks_proof(game: &Game) {
-    disproved(game, 3);
-    let (result, stats) = verified(game, Claim::Proof, 3, false);
-    assert!(
-        matches!(
-            result,
-            Verification::Incomplete(Failure {
-                reason: MateReason::NoWitness,
-                ..
-            })
-        ),
-        "{result:?}"
+    let fresh = Game::from_position(setup.rules(), referee.position().clone());
+    for line in [
+        proved(&fresh, 3, win(BLACK, WinReason::RoyalCapture)),
+        solver_mate(&fresh, 3, win(BLACK, WinReason::RoyalCapture)),
+    ] {
+        assert_eq!(line[0], "2j1j");
+    }
+    assert_eq!(play_mate(&mut referee, "2j1j"), Status::Ongoing);
+    assert_eq!(referee.position().zobrist(), setup.position().zobrist());
+    assert_ne!(
+        referee.position().promotion_deferred(),
+        setup.position().promotion_deferred()
     );
-    assert_eq!(stats.contradictions(), 0);
+    // Ply one still had the right, but ply two no longer did.
+    assert_eq!(play_mate(&mut referee, "1l2l"), Status::Ongoing);
+    assert_eq!(
+        play_mate(&mut referee, "1j2j"),
+        Status::Recurrence { ply: 2 }
+    );
 }
 
 #[test]
-fn a_direct_royal_capture_at_the_ply_limit_still_contradicts_a_disproof() {
+fn article_21_1_direct_royal_capture_at_the_ply_limit_contradicts_a_disproof() {
     let game = game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1", CAPTURE_END);
     let mut terminal = game.clone();
     assert_eq!(
@@ -1074,8 +923,8 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     let capture = mv(&game, "1b1a");
     assert_eq!(
         verify(
-            &mut super::super::ReuseTable::default(),
-            request(&game, Claim::Proof, 1, false, None),
+            &mut ReuseTable::default(),
+            request(&mut diagram(&game), Claim::Proof, 1, false, None),
             &mut ledger,
             &mut EmptyAdvice,
         ),
@@ -1091,8 +940,8 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     let mut ledger = work(&RUNNING);
     ledger.limit = 1;
     let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(&game, Claim::Proof, 5, false, None),
+        &mut ReuseTable::default(),
+        request(&mut diagram(&game), Claim::Proof, 5, false, None),
         &mut ledger,
         &mut EmptyAdvice,
     );
@@ -1133,8 +982,8 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
         solver.table.advance();
         let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
         let result = verify(
-            &mut super::super::ReuseTable::default(),
-            request(&game, Claim::Proof, 1, false, None),
+            &mut ReuseTable::default(),
+            request(&mut diagram(&game), Claim::Proof, 1, false, None),
             &mut ledger,
             &mut adviser,
         );
@@ -1164,7 +1013,15 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
         assert_eq!(progress, notification.as_slice(), "visit {boundary}");
         stop.store(false, Ordering::Relaxed);
         let result = solver
-            .solve(&game, MateGoal::Any, 2, NonZeroU32::MIN, &stop, &clock)
+            .solve(
+                game.position(),
+                game.rules().into(),
+                MateGoal::Any,
+                2,
+                NonZeroU32::MIN,
+                &stop,
+                &clock,
+            )
             .unwrap();
         assert_eq!(
             result.verified_status(),
@@ -1199,8 +1056,8 @@ fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
     let mut table = Table(mv(&game, "3b2a"));
     let mut ledger = work(&RUNNING);
     let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(&game, Claim::Proof, 3, false, None),
+        &mut ReuseTable::default(),
+        request(&mut diagram(&game), Claim::Proof, 3, false, None),
         &mut ledger,
         &mut table,
     );
@@ -1242,8 +1099,8 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     let mut table = Table(incomplete);
     let mut ledger = work(&RUNNING);
     let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(&game, Claim::Proof, 1, false, None),
+        &mut ReuseTable::default(),
+        request(&mut diagram(&game), Claim::Proof, 1, false, None),
         &mut ledger,
         &mut table,
     );
@@ -1281,8 +1138,8 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     ledger.limit = 1;
     assert_eq!(
         verify(
-            &mut super::super::ReuseTable::default(),
-            request(&game, Claim::Disproof, 1, true, None),
+            &mut ReuseTable::default(),
+            request(&mut diagram(&game), Claim::Disproof, 1, true, None),
             &mut ledger,
             &mut EmptyAdvice,
         ),
@@ -1294,8 +1151,8 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     let mut ledger = work(&RUNNING);
     ledger.limit = 2;
     let result = verify(
-        &mut super::super::ReuseTable::default(),
-        request(&game, Claim::Disproof, 1, true, None),
+        &mut ReuseTable::default(),
+        request(&mut diagram(&game), Claim::Disproof, 1, true, None),
         &mut ledger,
         &mut EmptyAdvice,
     );
@@ -1313,20 +1170,19 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
 const CHECK_CYCLE: &str = "11k/12/12/10R1/12/12/12/12/12/12/12/K11 b - 1";
 
 #[test]
-fn article_31_r1_a_checking_cycle_closes_a_disproof_before_fourfold_repetition() {
-    let game = game(CHECK_CYCLE, CAPTURE_END);
-    let mut returned = game.clone();
-    for text in ["2d1d", "1a2a", "1d2d", "2a1a"] {
-        assert_eq!(play(&mut returned, text), GameStatus::Ongoing);
-    }
-    assert_eq!(returned.position(), game.position());
-    assert_eq!(reference(&game, 13), Reference::Disproved);
-    let result = solve(&game, 5);
-    assert_eq!(result.verified_status(), MateStatus::NoMate, "{result:?}");
+fn article_34_2_a_checking_cycle_closes_a_disproof_on_the_first_return() {
+    let mut referee = replay_open(CHECK_CYCLE, CAPTURE_END, &["2d1d", "1a2a", "1d2d"]);
+    assert_eq!(
+        play_mate(&mut referee, "2a1a"),
+        Status::Recurrence { ply: 0 }
+    );
+
+    // The cycle is an escape, not a mate, without waiting for a fourth occurrence.
+    disproved(&game(CHECK_CYCLE, CAPTURE_END), 5);
 }
 
 #[test]
-fn article_31_r1_mate_solver_agrees_with_all_decisive_reference_results() {
+fn article_34_mate_solver_agrees_with_all_decisive_reference_results() {
     const CHOICE: &str = "12/11k/12/10R1/12/12/12/12/12/12/12/K11 b - 1";
     const TWO_RETURNS: &str = "11k/12/10R1/12/12/12/12/12/12/12/12/K11 b - 1";
 
@@ -1341,19 +1197,18 @@ fn article_31_r1_mate_solver_agrees_with_all_decisive_reference_results() {
         play(&mut loses, "1d1a"),
         GameStatus::Finished(win(BLACK, WinReason::RoyalCapture))
     );
-    let mut returns = choice.clone();
-    for text in ["2d1d", "1b2a", "1d2d", "2a1b"] {
-        assert_eq!(play(&mut returns, text), GameStatus::Ongoing);
-    }
-    assert_eq!(returns.position(), choice.position());
+    let mut returns = replay_open(CHOICE, CAPTURE_END, &["2d1d", "1b2a", "1d2d"]);
+    assert_eq!(
+        play_mate(&mut returns, "2a1b"),
+        Status::Recurrence { ply: 0 }
+    );
 
-    let two_returns = game(TWO_RETURNS, CAPTURE_END);
     for replies in [["1a2a", "2a1a"], ["1a2b", "2b1a"]] {
-        let mut returns = two_returns.clone();
-        for text in ["2c1c", replies[0], "1c2c", replies[1]] {
-            assert_eq!(play(&mut returns, text), GameStatus::Ongoing);
-        }
-        assert_eq!(returns.position(), two_returns.position());
+        let mut returns = replay_open(TWO_RETURNS, CAPTURE_END, &["2c1c", replies[0], "1c2c"]);
+        assert_eq!(
+            play_mate(&mut returns, replies[1]),
+            Status::Recurrence { ply: 0 }
+        );
     }
 
     let cases = [

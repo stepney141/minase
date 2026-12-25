@@ -30,7 +30,7 @@ impl fmt::Display for MateSolverError {
 /// Allows construction errors to be returned through the standard error interface.
 impl std::error::Error for MateSolverError {}
 
-/// The supplied game or ply limit does not meet the solver's preconditions.
+/// The supplied position or ply limit does not meet the solver's preconditions.
 ///
 /// See [`MateSolver::solve`](super::MateSolver::solve) for an example of an invalid ply limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,14 +40,12 @@ pub enum MateSolveError {
         /// The requested limit, counting moves by both sides.
         max_ply: u32,
     },
-    /// The input game is already over.
-    GameOver,
     /// The defending side has neither one nor two royal pieces.
     InvalidDefenderRoyals {
         /// The number of defending royal pieces at the root.
         count: u32,
     },
-    /// The side to move has no legal move under the rules and history of this game.
+    /// The side to move has no legal move from the starting position.
     NoLegalMoves,
 }
 
@@ -62,7 +60,6 @@ impl fmt::Display for MateSolveError {
                     "mate search ply limit {max_ply} exceeds {MAX_PLY}"
                 )
             }
-            Self::GameOver => formatter.write_str("mate search requires an ongoing game"),
             Self::InvalidDefenderRoyals { count } => write!(
                 formatter,
                 "mate search requires one or two defending royals, found {count}"

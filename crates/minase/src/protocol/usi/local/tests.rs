@@ -899,7 +899,7 @@ fn local_mate_uses_the_limit_that_expires_first() {
 #[test]
 fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
     use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
-    use minase_core::{Game, Rules, notation::sfen::parse_extended_sfen, rules::parse_rule_set};
+    use minase_core::{Rules, notation::sfen::parse_extended_sfen, rules::parse_rule_set};
     use std::{
         num::NonZeroU32,
         sync::atomic::{AtomicBool, Ordering},
@@ -907,14 +907,17 @@ fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
 
     let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E2").unwrap()).unwrap();
     let sfen = DEEP_MATE_SEARCH.strip_prefix("position sfen ").unwrap();
-    let setup = parse_extended_sfen(sfen, rules.moves).unwrap();
-    let game = Game::from_position(rules, setup.restore_position().unwrap());
+    let position = parse_extended_sfen(sfen, rules.moves)
+        .unwrap()
+        .restore_position()
+        .unwrap();
     let stop = AtomicBool::new(false);
     let mut depth = None;
     MateSolver::new(1)
         .unwrap()
         .solve_with_callbacks(
-            &game,
+            &position,
+            rules.into(),
             MateGoal::Any,
             4097,
             NonZeroU32::new(8192).unwrap(),

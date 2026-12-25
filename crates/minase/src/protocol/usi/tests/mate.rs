@@ -48,36 +48,68 @@ fn start_mate(protocol: &mut UsiProtocol, line: &str, output: &mut Vec<u8>) -> M
     request
 }
 
-fn configured_mate_goal(protocol: &mut UsiProtocol) -> crate::search::mate::MateGoal {
+fn mate_request(protocol: &mut UsiProtocol) -> MateRequest {
     let request = start_mate(protocol, "go mate infinite", &mut Vec::new());
     protocol.abandon_mate_search(request.search_id);
-    request.goal
+    request
 }
 
-fn mate_game(rules: &str, sfen: &str) -> Game {
-    let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap()).unwrap();
-    let setup = parse_extended_sfen(sfen, rules.moves).unwrap();
-    Game::from_position(rules, setup.restore_position().unwrap())
+fn configured_mate_goal(protocol: &mut UsiProtocol) -> crate::search::mate::MateGoal {
+    mate_request(protocol).goal
 }
 
-fn replay_mate_line(mut game: Game, checkmate: &str) -> (usize, WinReason) {
+struct MateLineReplay {
+    game: Game,
+    seen: Vec<Position>,
+}
+
+impl MateLineReplay {
+    fn new(request: &MateRequest) -> Self {
+        let rules = Rules {
+            moves: request.rules.moves,
+            exhaustion: request.rules.exhaustion,
+            e1: request.rules.e1,
+            repetition: minase_core::RepetitionRule::R1,
+        };
+        Self {
+            game: Game::from_position(rules, request.position.clone()),
+            seen: vec![request.position.clone()],
+        }
+    }
+
+    fn play(&mut self, text: &str) -> Move {
+        let mv = usi::parse(self.game.position(), text)
+            .unwrap_or_else(|error| panic!("{text}: {error}"));
+        let played = self.game.play(mv);
+        assert!(played.is_ok(), "{text}: {played:?}");
+        let position = self.game.position();
+        // Article 34.2 forbids a winning line from revisiting any complete position.
+        assert!(
+            !self.seen.contains(position),
+            "{text} repeats a position after {} plies",
+            self.seen.len()
+        );
+        self.seen.push(position.clone());
+        mv
+    }
+}
+
+fn replay_mate_line(request: &MateRequest, checkmate: &str) -> (usize, WinReason) {
     let moves = checkmate
         .strip_prefix("checkmate ")
         .unwrap_or_else(|| panic!("expected a checkmate line: {checkmate}"));
     let mut moves = moves.split_whitespace().peekable();
     assert!(moves.peek().is_some(), "{checkmate}");
-    let attacker = game.position().side_to_move();
+    let mut replay = MateLineReplay::new(request);
+    let attacker = request.position.side_to_move();
     let defender = attacker.opposite();
-    let generator = MoveGenerator::new(game.rules().moves);
+    let generator = MoveGenerator::new(request.rules.moves);
     let mut length = 0;
     let mut non_check = None;
     for text in moves {
-        let attacking_move = game.position().side_to_move() == attacker;
-        let mv = usi::parse(game.position(), text)
-            .unwrap_or_else(|error| panic!("{text}: {error}; {checkmate}"));
-        let played = game.play(mv);
-        assert!(played.is_ok(), "{text}: {played:?}; {checkmate}");
-        let position = game.position();
+        let attacking_move = replay.game.position().side_to_move() == attacker;
+        replay.play(text);
+        let position = replay.game.position();
         if attacking_move
             && !position.royal_pieces(defender).is_empty()
             && !position.is_in_check(&generator)
@@ -87,10 +119,10 @@ fn replay_mate_line(mut game: Game, checkmate: &str) -> (usize, WinReason) {
         length += 1;
     }
     assert_eq!(non_check, None, "non-checking attack in {checkmate}");
-    let GameStatus::Finished(GameResult::Win { winner, reason }) = game.status() else {
+    let GameStatus::Finished(GameResult::Win { winner, reason }) = replay.game.status() else {
         panic!(
             "mate line did not end in a win: {checkmate}; {:?}",
-            game.status()
+            replay.game.status()
         );
     };
     assert_eq!(winner, attacker, "{checkmate}");
@@ -265,16 +297,12 @@ fn mate_cook_output_preserves_the_status_and_formats_the_divergence_from_the_bra
         ),
         ""
     );
-    let game = mate_game("L0,P0,R1,E2", sfen);
+    let diagram = mate_request(&mut protocol);
     let line = |texts: &[&str]| {
-        let mut game = game.clone();
+        let mut replay = MateLineReplay::new(&diagram);
         texts
             .iter()
-            .map(|text| {
-                let mv = usi::parse(game.position(), text).unwrap();
-                game.play(mv).unwrap();
-                mv
-            })
+            .map(|text| replay.play(text))
             .collect::<Vec<_>>()
     };
     let main = line(&["2d1c", "1a2a", "3d3a"]);
@@ -404,14 +432,10 @@ fn mate_cook_output_preserves_the_status_and_formats_the_divergence_from_the_bra
     assert_eq!(run(&mut protocol, &format!("position sfen {sfen}")), "");
     let mut output = Vec::new();
     let request = start_mate(&mut protocol, "go mate infinite", &mut output);
-    let mut branch = request.game.clone();
-    let prefix = ["11l11j", "1a2a"].map(|text| {
-        let mv = usi::parse(branch.position(), text).unwrap();
-        branch.play(mv).unwrap();
-        mv
-    });
-    let jitto = usi::parse(branch.position(), "12l11l12l").unwrap();
-    let main = usi::parse(branch.position(), "11j11i").unwrap();
+    let mut branch = MateLineReplay::new(&request);
+    let prefix = ["11l11j", "1a2a"].map(|text| branch.play(text));
+    let jitto = usi::parse(branch.game.position(), "12l11l12l").unwrap();
+    let main = usi::parse(branch.game.position(), "11j11i").unwrap();
     let result = MateResult::for_usi_mate_test(
         [prefix.as_slice(), &[main]].concat(),
         MateShortest::Exact(3),
@@ -448,8 +472,6 @@ fn cook_settings_do_not_change_a_shortest_or_any_goal() {
         run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
         ""
     );
-    let game = mate_game("L0,P0,R1,E2", ROYAL_SFEN);
-    let mv = usi::parse(game.position(), "7g7d").unwrap();
     for (option, goal, shortest, main_line, tail) in [
         (
             "any",
@@ -491,6 +513,7 @@ fn cook_settings_do_not_change_a_shortest_or_any_goal() {
         let mut output = Vec::new();
         let request = start_mate(&mut protocol, "go mate infinite", &mut output);
         assert_eq!(request.goal, goal);
+        let mv = usi::parse(&request.position, "7g7d").unwrap();
         let result =
             MateResult::for_usi_mate_test(vec![mv], shortest, main_line, MateCook::NotRequested);
         protocol
@@ -608,6 +631,102 @@ fn go_mate_requires_adjacent_positive_limits_without_other_go_arguments() {
     ] {
         reject(arguments, &format!("unsupported go argument '{token}'"));
     }
+}
+
+#[cfg(feature = "native")]
+fn request_only_protocol(rules: &str) -> UsiProtocol {
+    // The ready MCTS fixture uses a uniform evaluator instead of loading a network.
+    let mut protocol =
+        UsiProtocol::with_searcher(Searcher::Mcts(search::mcts::Engine::ready_for_test()));
+    let output = run(
+        &mut protocol,
+        &format!("setoption name RuleSet value {rules}\nisready"),
+    );
+    assert_eq!(output.lines().last(), Some("readyok"), "{output}");
+    protocol
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn article_34_1_mate_diagram_is_the_current_position_with_both_temporary_rights() {
+    let mut protocol = request_only_protocol("L1,P1,R1,E2");
+    // A rook captures a lion in the promotion zone without promoting (articles 15 and 30).
+    assert_eq!(
+        run(
+            &mut protocol,
+            "position sfen 11k/12/12/6n5/6R5/12/12/12/12/12/12/K11 b - 1 moves 6e6d",
+        ),
+        ""
+    );
+    let request = mate_request(&mut protocol);
+    let expected = parse_extended_sfen(
+        "11k/12/12/6R5/12/12/12/12/12/12/12/K11 w 6d 2 6d",
+        request.rules.moves,
+    )
+    .unwrap()
+    .restore_position()
+    .unwrap();
+    assert_eq!(request.position, expected);
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn article_34_2_and_6_mate_input_is_independent_of_prior_moves_and_repetition_rule() {
+    let mut protocol = request_only_protocol("L0,P0,R1,E2");
+    assert_eq!(
+        run(
+            &mut protocol,
+            "position sfen 10k1/12/12/12/12/12/12/12/12/12/12/K11 w - 4",
+        ),
+        ""
+    );
+    let baseline = mate_request(&mut protocol);
+
+    for repetition in ["R1", "R2", "R3"] {
+        let mut protocol = request_only_protocol(&format!("L0,P0,{repetition},E2"));
+        for moves in ["12l11l 1a2a 11l12l", "12l12k 1a2a 12k12l"] {
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!("position sfen {DISTANT_KINGS} moves {moves}"),
+                ),
+                "",
+                "{repetition}, {moves}"
+            );
+            let request = mate_request(&mut protocol);
+            assert_eq!(
+                (&request.position, request.rules),
+                (&baseline.position, baseline.rules),
+                "{repetition}, {moves}"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn article_31_r2_ordinary_go_after_mate_request_retains_the_game_history() {
+    let mut protocol = request_only_protocol("L0,P0,R2,E2");
+    assert_eq!(
+        run(
+            &mut protocol,
+            &format!("position sfen {DISTANT_KINGS} moves 12l11l 1a2a 11l12l"),
+        ),
+        ""
+    );
+    let game = protocol.engine().unwrap().game();
+    let history = game.repetition_key_history().to_vec();
+    assert_eq!(history.len(), 4); // Start, plus each of the three played moves.
+    let diagram = mate_request(&mut protocol);
+
+    inspect_go(&mut protocol, "go depth 1", |request| {
+        assert_eq!(request.snapshot.position(), &diagram.position);
+        assert_eq!(request.snapshot.repetition(), search::SearchRepetition::R2);
+        assert_eq!(request.snapshot.history_keys(), history);
+        // White would restore the game's initial position, so R2 prohibits the move.
+        let return_move = usi::parse(request.snapshot.position(), "2a1a").unwrap();
+        assert!(!request.snapshot.root_moves().contains(&return_move));
+    });
 }
 
 #[test]
@@ -830,24 +949,24 @@ fn articles_21_3_and_32_e1_rule_switch_changes_the_verified_sequence() {
         ("L0,P0,R1,E0,E1", WinReason::RoyalCapture),
         ("L0,P0,R1,E2", WinReason::Mate),
     ] {
-        let output = run(
-            &mut protocol,
-            &format!(
-                "setoption name RuleSet value {rules}\nisready\nusinewgame\nposition sfen {sfen}\ngo mate infinite nodes 1000"
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!(
+                    "setoption name RuleSet value {rules}\nisready\nusinewgame\nposition sfen {sfen}"
+                ),
             ),
+            ready_response()
         );
-        assert!(output.starts_with(&ready_response()), "{output}");
+        let request = mate_request(&mut protocol);
+        let output = run(&mut protocol, "go mate infinite nodes 1000");
         let checkmate = output.lines().last().unwrap_or_default();
         assert!(
             assert_mate_reply(&output, checkmate)
                 .starts_with("verified=mate core=mate verification=passed reason=none "),
             "{output}"
         );
-        assert_eq!(
-            replay_mate_line(mate_game(rules, sfen), checkmate).1,
-            expected,
-            "{rules}"
-        );
+        assert_eq!(replay_mate_line(&request, checkmate).1, expected, "{rules}");
     }
 }
 
@@ -876,44 +995,39 @@ fn article_22_1_omitted_immediate_win_rejects_a_disproof() {
 
 #[test]
 fn a_missing_witness_reports_incomplete_and_timeout() {
-    use std::num::NonZeroU32;
-    use std::sync::atomic::AtomicBool;
+    use minase_core::MoveRules;
 
-    use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
+    use crate::search::mate::{
+        MateCoreStatus, MateGoal, MateReason, MateResult, VerificationStatus,
+    };
 
-    let mut protocol = ready();
-    assert_eq!(
-        run(
-            &mut protocol,
-            "setoption name RuleSet value L0,P0,R1,E1,E2\nusinewgame\nposition sfen 11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1 moves 1a2a 1c2c 2a1a",
-        ),
-        ""
+    let move_rules = MoveRules::standard();
+    let position = parse_extended_sfen(ROYAL_SFEN, move_rules)
+        .unwrap()
+        .restore_position()
+        .unwrap();
+    let candidate = usi::parse(&position, "7g7d").unwrap();
+    let result = MateResult::for_usi_unverified_test(
+        MateCoreStatus::Mate(candidate),
+        VerificationStatus::Incomplete,
+        MateReason::NoWitness,
     );
     let mut output = Vec::new();
-    let IdleAction::StartMate(request) = protocol
-        .handle_idle_line("go mate infinite nodes 64", &mut output)
-        .unwrap()
-    else {
-        panic!("the prepared position must start a mate search");
-    };
-    let result = MateSolver::new(1)
-        .unwrap()
-        .solve(
-            &request.game,
-            MateGoal::Any,
-            64,
-            NonZeroU32::new(3).unwrap(),
-            &AtomicBool::new(false),
-            &ZeroClock,
-        )
-        .unwrap();
-    protocol
-        .handle_mate_finished(request.search_id, Ok(result), false, &mut output)
-        .unwrap();
+    super::super::mate::write_result(
+        &mut output,
+        &position,
+        move_rules,
+        &result,
+        MateGoal::Any,
+        false,
+        SearchEnd::Natural,
+    )
+    .unwrap();
+
     let output = std::str::from_utf8(&output).unwrap();
     assert!(
         assert_mate_reply(output, "checkmate timeout")
-            .starts_with("verified=unknown core=nomate verification=incomplete reason=no_witness "),
+            .starts_with("verified=unknown core=mate verification=incomplete reason=no_witness "),
         "{output}"
     );
 }
@@ -948,11 +1062,17 @@ fn finite_eof_reports_stable_stats_for_a_budget_that_cannot_verify_mate() {
     use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
     use std::{num::NonZeroU32, sync::atomic::AtomicBool};
 
-    let root = mate_game("L0,P0,R1,E2", ROYAL_SFEN);
+    let mut protocol = ready();
+    assert_eq!(
+        run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
+        ""
+    );
+    let root = mate_request(&mut protocol);
     let expected = MateSolver::new(1)
         .unwrap()
         .solve(
-            &root,
+            &root.position,
+            root.rules,
             MateGoal::Any,
             1,
             NonZeroU32::new(8192).unwrap(),
@@ -961,7 +1081,6 @@ fn finite_eof_reports_stable_stats_for_a_budget_that_cannot_verify_mate() {
         )
         .unwrap();
     let expected = expected.stats();
-    let mut protocol = ready();
     let stable = ["go mate infinite nodes 1", "go nodes 1 mate infinite"].map(|command| {
         let output = run(
             &mut protocol,
@@ -1115,7 +1234,8 @@ fn mate_completion_after_stop_reports_the_actual_outcome() {
         };
         let result = solver
             .solve(
-                &request.game,
+                &request.position,
+                request.rules,
                 MateGoal::Any,
                 budget,
                 request.max_ply,
@@ -1165,7 +1285,8 @@ fn shortest_completion_keeps_accepted_mate_and_nomate_after_the_deadline() {
         };
         let result = solver
             .solve(
-                &request.game,
+                &request.position,
+                request.rules,
                 request.goal,
                 100,
                 request.max_ply,
@@ -1278,6 +1399,7 @@ fn shortest_reports_multi_ply_mate_and_preserves_the_line_at_the_visit_limit() {
         ),
         ""
     );
+    let diagram = mate_request(&mut protocol);
     let output = run(&mut protocol, "go mate infinite nodes 8192");
     let mut lines = output.lines();
     let exists = lines.next().unwrap();
@@ -1293,10 +1415,7 @@ fn shortest_reports_multi_ply_mate_and_preserves_the_line_at_the_visit_limit() {
     assert!(output.contains("info string mate-stage name=main_line plies=3 "));
     assert!(output.contains("info string mate-shortest status=exact plies=3 line=restored\n"));
     let checkmate = output.lines().last().unwrap();
-    assert_eq!(
-        replay_mate_line(mate_game("L0,P0,R1,E2", DETOUR), checkmate).0,
-        3
-    );
+    assert_eq!(replay_mate_line(&diagram, checkmate).0, 3);
 
     let output = run(&mut protocol, &format!("go mate infinite nodes {budget}"));
     let mut lines = output.lines();
@@ -1317,10 +1436,7 @@ fn shortest_reports_multi_ply_mate_and_preserves_the_line_at_the_visit_limit() {
         )
     );
     let checkmate = lines.next().unwrap();
-    assert_eq!(
-        replay_mate_line(mate_game("L0,P0,R1,E2", DETOUR), checkmate).0,
-        bound
-    );
+    assert_eq!(replay_mate_line(&diagram, checkmate).0, bound);
     assert_eq!(lines.next(), None);
 }
 
@@ -1349,7 +1465,8 @@ fn shortest_stopped_at_first_accepted_mate_returns_that_proof() {
     let result = MateSolver::new(request.hash_size_mib)
         .unwrap()
         .solve_with_callbacks(
-            &request.game,
+            &request.position,
+            request.rules,
             request.goal,
             u64::MAX,
             request.max_ply,
@@ -1389,7 +1506,7 @@ fn shortest_stopped_at_first_accepted_mate_returns_that_proof() {
             "info string mate-shortest status=upper_bound plies={bound} line=upper_bound reason=stopped"
         )
     );
-    assert_eq!(replay_mate_line(request.game, checkmate).0, bound as usize);
+    assert_eq!(replay_mate_line(&request, checkmate).0, bound as usize);
 }
 
 #[test]
@@ -1429,21 +1546,24 @@ fn channel_shortest_stop_preserves_the_mate_already_accepted() {
 
     // The proof is found quickly, but tightening it must rule out other checks
     // by the free king and bishop. Send stop only once existence is reported.
+    let mut protocol = ready();
+    assert_eq!(
+        run(
+            &mut protocol,
+            &format!(
+                "{STOP_AFTER_EXISTS_RULES}\nusinewgame\nsetoption name MateGoal value shortest\nposition sfen {STOP_AFTER_EXISTS_POSITION}"
+            ),
+        ),
+        ""
+    );
+    let diagram = mate_request(&mut protocol);
     let (send, receive) = mpsc::channel();
-    for command in [
-        STOP_AFTER_EXISTS_RULES,
-        "usinewgame",
-        "setoption name MateGoal value shortest",
-        &format!("position sfen {STOP_AFTER_EXISTS_POSITION}"),
-        "go mate infinite",
-    ] {
-        send.send(Ok(command.to_owned())).unwrap();
-    }
+    send.send(Ok("go mate infinite".to_owned())).unwrap();
     let mut writer = StopAfterExists {
         input: Some(send),
         bytes: Vec::new(),
     };
-    ready().run_channel(&receive, &mut writer).unwrap();
+    protocol.run_channel(&receive, &mut writer).unwrap();
     let output = String::from_utf8(writer.bytes).unwrap();
     let mut lines = output
         .lines()
@@ -1493,9 +1613,8 @@ fn channel_shortest_stop_preserves_the_mate_already_accepted() {
         format!("info string mate-shortest {expected}"),
         "{output}"
     );
-    let root = mate_game("L0,P0,R1,E1,E2", STOP_AFTER_EXISTS_POSITION);
     assert_eq!(
-        replay_mate_line(root, lines.next().unwrap_or_default()).0,
+        replay_mate_line(&diagram, lines.next().unwrap_or_default()).0,
         length
     );
     assert_eq!(lines.next(), None);

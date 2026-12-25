@@ -7,15 +7,14 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use minase_core::Move;
-use minase_core::game::Game;
 use minase_core::notation::usi;
+use minase_core::{Move, MoveRules, Position};
 
 use crate::search::SearchClock;
 use crate::search::mate::{
     MAX_PLY, MateCook, MateCookLine, MateCoreStatus, MateGoal, MateMainLine, MateProgress,
-    MateReason, MateResult, MateShortest, MateSolveError, MateSolver, MateSolverError, MateStage,
-    MateStatus, VerificationStatus,
+    MateReason, MateResult, MateRules, MateShortest, MateSolveError, MateSolver, MateSolverError,
+    MateStage, MateStatus, VerificationStatus,
 };
 
 use super::{
@@ -32,8 +31,10 @@ pub(super) enum MateGoalOption {
 /// Inputs for an accepted `go mate` request. The normal searcher stays in the session,
 /// but any alpha-beta transposition table has been released.
 pub struct MateRequest {
-    /// Root game with its active rules and full adjudication history.
-    pub game: Game,
+    /// Complete starting position, including lion-capture restrictions and deferred promotions.
+    pub position: Position,
+    /// Active mate-search rules, excluding the game repetition rule.
+    pub rules: MateRules,
     /// Search goal selected when the command was received.
     pub goal: MateGoal,
     /// Requested mate transposition table size in MiB, from the last accepted `USI_Hash`.
@@ -108,7 +109,8 @@ impl MateRequest {
             }
         };
         let result = solver.solve_with_callbacks(
-            &self.game,
+            &self.position,
+            self.rules,
             self.goal,
             self.nodes.map_or(u64::MAX, NonZeroU64::get),
             self.max_ply,
@@ -204,7 +206,9 @@ impl UsiProtocol {
             write_error(output, &searcher.not_prepared_error().to_string())?;
             return Ok(None);
         }
-        let game = engine.game().clone();
+        let game = engine.game();
+        let position = game.position().clone();
+        let rules = MateRules::from(game.rules());
         let hash_size_mib = searcher.hash_size_mib();
         self.searcher
             .as_mut()
@@ -219,7 +223,8 @@ impl UsiProtocol {
             goal,
         });
         Ok(Some(MateRequest {
-            game,
+            position,
+            rules,
             goal,
             hash_size_mib,
             movetime,
@@ -305,7 +310,16 @@ impl UsiProtocol {
         }
         match result {
             Ok(result) => {
-                write_result(output, self.engine()?.game(), &result, goal, timed_out, end)?
+                let game = self.engine()?.game();
+                write_result(
+                    output,
+                    game.position(),
+                    game.rules().moves,
+                    &result,
+                    goal,
+                    timed_out,
+                    end,
+                )?;
             }
             Err(error) => {
                 let reason = match error {
@@ -314,9 +328,7 @@ impl UsiProtocol {
                         "invalid_defender_royals"
                     }
                     MateSearchError::Solve(MateSolveError::NoLegalMoves) => "no_legal_moves",
-                    MateSearchError::Solve(
-                        MateSolveError::GameOver | MateSolveError::MaxPlyExceeded { .. },
-                    ) => {
+                    MateSearchError::Solve(MateSolveError::MaxPlyExceeded { .. }) => {
                         return Err(io::Error::other(error));
                     }
                 };
@@ -380,7 +392,7 @@ fn parse_go_mate_config(
 // verified, core, verification, reason, visits, nodes, research_nodes, verifier_positions,
 // store_failures, researches, contradictions, reuses, core_us, verify_us, research_us, total_us。
 // verified と core は mate / nomate / unknown。時間はマイクロ秒で、nodes は展開節点数、
-// visits は節点予算を消費した訪問数を指す。
+// visits は節点予算を消費した訪問数、reuses は記録表と下界表の命中数を指す。
 // verification=passed の reason は none。rejected の理由は、優先順に contradiction,
 // approx_immediate_win, approx_immediate_draw, approx_repetition, approx_max_ply。
 // incomplete の理由の優先順は stopped, timeout, node_budget, max_ply, no_witness。
@@ -391,7 +403,8 @@ fn parse_go_mate_config(
 // no_legal_moves のいずれか。取消しでは統計行も出さない。
 pub(super) fn write_result(
     output: &mut dyn Write,
-    game: &Game,
+    position: &Position,
+    move_rules: MoveRules,
     result: &MateResult,
     goal: MateGoal,
     timed_out: bool,
@@ -461,10 +474,10 @@ pub(super) fn write_result(
                 write_shortest(output, result, timed_out, end)?;
             }
             if matches!(goal, MateGoal::ShortestAndCooks(_)) {
-                write_cook(output, game, result.cook(), timed_out, end)?;
+                write_cook(output, position, move_rules, result.cook(), timed_out, end)?;
             }
             write!(output, "checkmate")?;
-            write_mate_moves(output, game, result.moves())
+            write_mate_moves(output, position, move_rules, result.moves())
         }
         MateStatus::NoMate => writeln!(output, "checkmate nomate"),
         MateStatus::Unknown => writeln!(output, "checkmate timeout"),
@@ -501,7 +514,8 @@ fn write_shortest(
 
 fn write_cook(
     output: &mut dyn Write,
-    game: &Game,
+    root: &Position,
+    move_rules: MoveRules,
     cook: &MateCook,
     timed_out: bool,
     end: SearchEnd,
@@ -511,9 +525,9 @@ fn write_cook(
     match cook {
         MateCook::Found(cook) => {
             let ply = cook.ply();
-            let mut position = game.position().clone();
+            let mut position = root.clone();
             for &mv in &cook.moves()[..ply as usize] {
-                position.make_move_unchecked(mv, game.rules().moves);
+                position.make_move_unchecked(mv, move_rules);
             }
             let alternative = usi::text_generated(&position, cook.alternative());
             let (plies_status, line, stop_reason) = match cook.line_status() {
@@ -532,7 +546,7 @@ fn write_cook(
                 write!(output, " reason={}", reason(r))?;
             }
             write!(output, " moves")?;
-            write_mate_moves(output, game, cook.moves())
+            write_mate_moves(output, root, move_rules, cook.moves())
         }
         MateCook::None {
             limit,
@@ -561,13 +575,18 @@ fn write_cook(
     }
 }
 
-fn write_mate_moves(output: &mut dyn Write, game: &Game, line: &[Move]) -> io::Result<()> {
-    let mut position = game.position().clone();
+fn write_mate_moves(
+    output: &mut dyn Write,
+    root: &Position,
+    move_rules: MoveRules,
+    line: &[Move],
+) -> io::Result<()> {
+    let mut position = root.clone();
     let mut moves = line.iter().copied().peekable();
     while let Some(mv) = moves.next() {
         write!(output, " {}", usi::text_generated(&position, mv))?;
         if moves.peek().is_some() {
-            position.make_move_unchecked(mv, game.rules().moves);
+            position.make_move_unchecked(mv, move_rules);
         }
     }
     writeln!(output)

@@ -7,7 +7,7 @@
 //! A verified no-mate result rules out a forced win only under that restriction.
 //!
 //! Use the verified status when acting on a result. The core's status is based on an
-//! approximation of the game rules and may differ from the verified status.
+//! approximation of the mate-search rules and may differ from the verified status.
 //!
 //! Choose a [`MateGoal`] to control how much the solver establishes:
 //!
@@ -38,19 +38,19 @@
 //!
 //! The solver does not require an evaluation function or the `native` Cargo feature.
 //!
-//! The core uses depth-first proof-number search. Verification checks proofs and disproofs
-//! against the game's rules and history. With repetition rule R1, it can reuse verified
-//! subtrees within the repetition bounds. Under R1 with no history before the root,
-//! disproof verification can close branches that return to an ancestor position on the
-//! current path. This applies to both unbounded disproofs and bounded disproofs in the
-//! shortest-length stage, which also records and reuses verified lower bounds.
-//! Unbounded proof verification under the same repetition and history conditions skips
-//! known attacking moves that return to an ongoing ancestor position on the current path.
-//! The core's transposition table keeps solved bounds and working estimates by position.
-//! Bounded searches share only the estimates across remaining ply counts; a solved bound
-//! applies only within its range. The shortest-length stage starts a new generation;
-//! under R1 without prior history it is seeded only with verified mate bounds. The
-//! verifier still checks claims from that table against the game's rules and history.
+//! The core uses depth-first proof-number search, then a referee verifies its claims.
+//! Search starts from a position and [`MateRules`], ignoring any game history and game
+//! repetition rule. If a position seen on the line at or after the starting position
+//! recurs, the line ends as the attacker's failure. A returned mate line never visits
+//! the same position twice; to check it, replay from the searched position without earlier
+//! history.
+//!
+//! Verification can reuse disproofs that do not depend on a return to a position above the
+//! recorded node. It can also reuse a verified mate subtree when the position matches exactly
+//! and the recorded length fits in the remaining plies. Verified lower bounds are shared
+//! across shortest-length searches, principal-line restoration, and cook checking. The
+//! shortest-length stage starts a new transposition-table generation seeded with verified
+//! mate bounds.
 //! The core, verification, and any re-searches share one visit budget.
 //!
 //! # Example
@@ -62,30 +62,33 @@
 //! use std::num::NonZeroU32;
 //! use std::sync::atomic::AtomicBool;
 //! use minase::search::mate::{
-//!     MateCook, MateCookScope, MateGoal, MateMainLine, MateShortest, MateSolver, MateStatus,
-//!     ZeroClock,
+//!     MateCook, MateCookScope, MateGoal, MateMainLine, MateRules, MateShortest, MateSolver,
+//!     MateStatus, ZeroClock,
 //! };
-//! use minase_core::{Game, Rules, notation::sfen::parse_extended_sfen};
+//! use minase_core::{Rules, notation::sfen::parse_extended_sfen};
 //!
-//! let rules = Rules::LISHOGI;
-//! let game = |sfen| {
-//!     let position = parse_extended_sfen(sfen, rules.moves).unwrap().restore_position().unwrap();
-//!     Game::from_position(rules, position)
+//! let rules = MateRules::from(Rules::LISHOGI);
+//! let position = |sfen| {
+//!     parse_extended_sfen(sfen, rules.moves).unwrap().restore_position().unwrap()
 //! };
-//! let capture = game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
-//! let distant_kings = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
+//! let capture = position("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+//! let distant_kings = position("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
 //! let mut solver = MateSolver::new(1)?;
 //! let stop = AtomicBool::new(false);
-//! let result = solver.solve(&capture, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! let result = solver.solve(&capture, rules, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! assert_eq!(result.verified_status(), MateStatus::Mate);
 //! assert_eq!(result.upper_bound(), Some(1));
 //! assert_eq!(result.upper_bound_moves(), Some(result.moves()));
 //!
-//! let result = solver.solve(&distant_kings, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! let result = solver.solve(
+//!     &distant_kings, rules, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock,
+//! )?;
 //! assert_eq!(result.verified_status(), MateStatus::NoMate);
 //! assert!(result.moves().is_empty());
 //!
-//! let result = solver.solve(&capture, MateGoal::Shortest, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! let result = solver.solve(
+//!     &capture, rules, MateGoal::Shortest, 100, NonZeroU32::MIN, &stop, &ZeroClock,
+//! )?;
 //! assert_eq!(result.shortest(), MateShortest::Exact(1));
 //! assert_eq!(result.main_line(), MateMainLine::Restored);
 //!
@@ -93,7 +96,7 @@
 //!     extra_plies: 0,
 //!     count_final_move: false,
 //! });
-//! let result = solver.solve(&capture, goal, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! let result = solver.solve(&capture, rules, goal, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! // The rook can capture with or without promotion, so this one-ply mate has a cook.
 //! assert!(matches!(result.cook(), MateCook::Found(_)));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -116,14 +119,6 @@ mod dfpn;
 mod error;
 mod lower_bound;
 mod packed;
-#[expect(
-    clippy::allow_attributes,
-    reason = "the referee is not yet called by the solver"
-)]
-#[allow(
-    dead_code,
-    reason = "the verifier and stage control move onto the referee in the next change"
-)]
 mod referee;
 mod reuse;
 mod tt;
@@ -133,19 +128,19 @@ pub use error::{MateSolveError, MateSolverError};
 pub use referee::MateRules;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use minase_core::movegen::CheckContext;
-use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator, RepetitionRule};
+use minase_core::{Color, GameResult, Move, MoveGenerator, Position};
 
 use crate::search::alphabeta::royal::captures_last_royal;
 
 use super::SearchClock;
 use dfpn::Dfpn;
 use lower_bound::LowerBoundTable;
+use referee::{MateReferee, Status};
 use reuse::{Lookup, ReuseTable};
 use tt::{Entry, Table, search_key};
 use verifier::{
@@ -327,7 +322,7 @@ pub enum MateStage {
     Cooks,
 }
 
-/// The outcome of the search core, before checking it against the full game rules.
+/// The search core's outcome, before verification under the mate-search rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MateCoreStatus {
     /// The core found a mate, starting with this move.
@@ -338,7 +333,8 @@ pub enum MateCoreStatus {
     Unknown,
 }
 
-/// The conclusion after verification against the full game rules.
+/// The conclusion after verification under [`MateRules`], where a recurrence on the line
+/// counts as the attacker's failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MateStatus {
     /// A check-only forced win was verified.
@@ -377,7 +373,9 @@ pub enum MateReason {
     ApproxImmediateWin,
     /// An immediate draw omitted by the core invalidated the conclusion.
     ApproxImmediateDraw,
-    /// The core's handling of repetition invalidated the conclusion.
+    /// A candidate from the core's path-independent table revisited a position on the
+    /// verified line, or the core counted a defender's returning reply as an escape
+    /// where the referee adjudicated mate.
     ApproxRepetition,
     /// The core's ply cutoff invalidated the conclusion.
     ApproxMaxPly,
@@ -424,12 +422,14 @@ impl MateProgress {
 ///
 /// ```
 /// use std::{num::NonZeroU32, sync::atomic::AtomicBool, time::Duration};
-/// use minase::search::mate::{MateGoal, MateSolver, ZeroClock};
+/// use minase::search::mate::{MateGoal, MateRules, MateSolver, ZeroClock};
 /// use minase_core::{Game, Rules};
 ///
+/// let game = Game::new(Rules::JCSA);
 /// let mut solver = MateSolver::new(1)?;
 /// let result = solver.solve(
-///     &Game::new(Rules::JCSA), MateGoal::Any, 0, NonZeroU32::MIN, &AtomicBool::new(false), &ZeroClock,
+///     game.position(), MateRules::from(game.rules()), MateGoal::Any, 0, NonZeroU32::MIN,
+///     &AtomicBool::new(false), &ZeroClock,
 /// )?;
 /// let stats = result.stats();
 /// assert_eq!(stats.visits(), 0);
@@ -523,10 +523,9 @@ impl MateStats {
         self.contradictions
     }
 
-    /// Returns the number of branches accepted from a recorded verification result.
+    /// Returns the number of hits in the verifier's subtree reuse and lower-bound tables.
     ///
-    /// This does not count branches closed by a move back to an ancestor position on the
-    /// current path.
+    /// Recurrence terminals are not counted.
     pub fn reuses(&self) -> u64 {
         self.reuses
     }
@@ -644,7 +643,8 @@ impl MateResult {
 
     /// Returns the failed verification position's search key, if available.
     ///
-    /// A search key includes deferred promotion rights and is not necessarily a repetition key.
+    /// The key includes the board, side to move, lion-capture restriction, and deferred promotion
+    /// rights, all of which are used to identify a recurrence.
     pub fn failure_key(&self) -> Option<u64> {
         self.failure_key
     }
@@ -724,30 +724,50 @@ impl MateSolver {
     ///
     /// ```
     /// use std::{num::NonZeroU32, sync::atomic::AtomicBool};
-    /// use minase::search::mate::{MAX_PLY, MateGoal, MateSolveError, MateSolver, ZeroClock};
+    /// use minase::search::mate::{MAX_PLY, MateGoal, MateRules, MateSolveError, MateSolver, ZeroClock};
     /// use minase_core::{Game, Rules};
     ///
+    /// let game = Game::new(Rules::JCSA);
     /// let mut solver = MateSolver::new(1)?;
     /// let max_ply = NonZeroU32::new(MAX_PLY + 1).unwrap();
     /// let result = solver.solve(
-    ///     &Game::new(Rules::JCSA), MateGoal::Any, 100, max_ply, &AtomicBool::new(false), &ZeroClock,
+    ///     game.position(), MateRules::from(game.rules()), MateGoal::Any, 100, max_ply,
+    ///     &AtomicBool::new(false), &ZeroClock,
     /// );
     /// assert_eq!(result.unwrap_err(), MateSolveError::MaxPlyExceeded { max_ply: MAX_PLY + 1 });
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The caller supplies a position, rules, goal, independent limits, and a clock."
+    )]
     pub fn solve(
         &mut self,
-        game: &Game,
+        position: &Position,
+        rules: MateRules,
         goal: MateGoal,
         node_budget: u64,
         max_ply: NonZeroU32,
         stop: &AtomicBool,
         clock: &dyn SearchClock,
     ) -> Result<MateResult, MateSolveError> {
-        self.solve_with_callbacks(game, goal, node_budget, max_ply, stop, clock, None, None)
+        self.solve_with_callbacks(
+            position,
+            rules,
+            goal,
+            node_budget,
+            max_ply,
+            stop,
+            clock,
+            None,
+            None,
+        )
     }
 
-    /// Searches from the current position without changing the input game.
+    /// Searches from `position` under `rules` without changing the input position.
+    ///
+    /// Game history and game repetition rules do not apply. A recurrence on the line
+    /// at or after `position` ends that line as the attacker's failure.
     ///
     /// `node_budget` bounds visits across the core, verification, and re-searches. Use `u64::MAX`
     /// for no practical visit limit. `max_ply` counts moves by either side from the root and may
@@ -764,14 +784,14 @@ impl MateSolver {
     ///
     /// # Errors
     ///
-    /// Rejects, in order: a ply limit above [`MAX_PLY`], a finished game, a defender with a royal
-    /// count other than one or two, and an attacker without a legal move. The attacker does not
+    /// Rejects, in order: a ply limit above [`MAX_PLY`], a defender with a royal count other
+    /// than one or two, and an attacker without a legal move at the start. The attacker does not
     /// need a royal piece, so mate problems that omit the attacking king are accepted.
     /// These checks apply even if the stop flag is already set or the visit budget is zero.
     ///
     /// ```
     /// use std::{num::NonZeroU32, sync::atomic::AtomicBool};
-    /// use minase::search::mate::{MateGoal, MateProgress, MateReason, MateSolver, ZeroClock};
+    /// use minase::search::mate::{MateGoal, MateProgress, MateReason, MateRules, MateSolver, ZeroClock};
     /// use minase_core::{Game, Rules};
     ///
     /// let game = Game::new(Rules::JCSA);
@@ -781,7 +801,8 @@ impl MateSolver {
     ///     println!("{} visits, {} expanded in {:?}", p.visits(), p.expanded_nodes(), p.elapsed());
     /// };
     /// let result = solver.solve_with_callbacks(
-    ///     &game, MateGoal::Any, 0, NonZeroU32::MIN, &stop, &ZeroClock, Some(&mut progress), None,
+    ///     game.position(), MateRules::from(game.rules()), MateGoal::Any, 0, NonZeroU32::MIN,
+    ///     &stop, &ZeroClock, Some(&mut progress), None,
     /// )?;
     /// assert_eq!(result.reason(), Some(MateReason::NodeBudget));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -792,7 +813,8 @@ impl MateSolver {
     )]
     pub fn solve_with_callbacks(
         &mut self,
-        game: &Game,
+        position: &Position,
+        rules: MateRules,
         goal: MateGoal,
         node_budget: u64,
         max_ply: NonZeroU32,
@@ -802,7 +824,8 @@ impl MateSolver {
         on_poll: Option<&mut dyn FnMut(u32)>,
     ) -> Result<MateResult, MateSolveError> {
         let started = clock.elapsed();
-        validate_root(game, max_ply)?;
+        let mut referee = MateReferee::new(position, rules);
+        validate_root(&referee, max_ply)?;
         self.table.advance();
         let mut work = Work {
             limit: node_budget,
@@ -812,21 +835,12 @@ impl MateSolver {
             on_progress,
             on_poll,
         };
-        let attacker = game.position().side_to_move();
-        let root_history_len = game.repetition_key_history().len();
-        let mut adviser = Dfpn::new(&mut self.table, attacker, game.rules().moves);
+        let attacker = referee.position().side_to_move();
+        let mut adviser = Dfpn::new(&mut self.table, attacker, rules.moves);
         let max_ply = max_ply.get();
         let core_started = clock.elapsed();
         let report = adviser.search(
-            Research {
-                game,
-                attacker,
-                ply: 0,
-                max_ply,
-                root_history_len,
-                expand_root: false,
-                bounded: false,
-            },
+            Research::new(&referee, attacker, 0, max_ply, false, false),
             &mut work,
         );
         work.stats.core_duration = clock.elapsed().saturating_sub(core_started);
@@ -853,7 +867,7 @@ impl MateSolver {
                     let verification = verify(
                         &mut self.reuse,
                         VerifyRequest {
-                            game,
+                            referee: &mut referee,
                             attacker,
                             claim: match claim {
                                 Claim::Proof => VerifyClaim::UnboundedProof,
@@ -861,7 +875,6 @@ impl MateSolver {
                             },
                             max_ply,
                             used_max_ply_cutoff: report.used_max_ply_cutoff(),
-                            root_history_len,
                             prefer_escaping_reply: false,
                             root_witness: report.first_move,
                             disproof_line: None,
@@ -924,23 +937,24 @@ impl MateSolver {
         if goal != MateGoal::Any
             && let Some(upper_bound) = result.upper_bound()
         {
-            adviser.enter_bounded_with_verified(game, &self.reuse, &mut work);
+            adviser.enter_bounded_with_verified(&self.reuse, &mut work);
             let mut root_move = verified_root_move.expect("the verified root proof has a move");
             let query = InternalQuery {
-                game,
                 attacker,
                 limit: upper_bound - 1,
-                root_history_len,
                 prefer_escaping_reply: false,
                 disproof_line: None,
             };
             self.lower_bound.clear();
             let tightened = tighten_shortest(
+                &mut referee,
                 query,
                 &mut result,
                 &mut root_move,
-                &mut self.reuse,
-                &mut self.lower_bound,
+                VerifyTables {
+                    reuse: &mut self.reuse,
+                    lower_bound: Some(&mut self.lower_bound),
+                },
                 &mut work,
                 &mut adviser,
             );
@@ -948,6 +962,7 @@ impl MateSolver {
                 Ok((n, recorded)) => {
                     result.shortest = MateShortest::Exact(n);
                     result.main_line = match restore_line(
+                        &mut referee,
                         InternalQuery { limit: n, ..query },
                         RestoreGuide {
                             root_move: Some(root_move),
@@ -977,6 +992,7 @@ impl MateSolver {
                     (MateShortest::UpperBound(reason), _)
                     | (_, MateMainLine::UpperBound(reason)) => MateCook::Unstarted(reason),
                     (MateShortest::Exact(n), MateMainLine::Restored) => check_cooks(
+                        &mut referee,
                         InternalQuery { limit: n, ..query },
                         &result.moves,
                         scope,
@@ -1014,26 +1030,25 @@ enum InternalAnswer {
 
 #[derive(Clone, Copy)]
 struct InternalQuery<'a> {
-    game: &'a Game,
     attacker: Color,
     limit: u32,
-    root_history_len: usize,
     prefer_escaping_reply: bool,
     disproof_line: Option<DisproofLine<'a>>,
 }
 
 // Establish the lower bound by verifying bounded df-pn results from the root.
 fn tighten_shortest(
+    referee: &mut MateReferee,
     mut query: InternalQuery<'_>,
     result: &mut MateResult,
     root_move: &mut Move,
-    reuse: &mut ReuseTable,
-    lower_bound: &mut LowerBoundTable,
+    mut tables: VerifyTables<'_>,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> Result<(u32, Vec<Move>), MateReason> {
     while query.limit != 0 {
         match query_internal(
+            referee,
             InternalQuery {
                 disproof_line: Some(DisproofLine {
                     root_attacker_move: Some(*root_move),
@@ -1041,10 +1056,7 @@ fn tighten_shortest(
                 }),
                 ..query
             },
-            VerifyTables {
-                reuse,
-                lower_bound: Some(lower_bound),
-            },
+            tables.reborrow(),
             work,
             adviser,
             propose_bounded,
@@ -1090,6 +1102,7 @@ struct RestoreGuide<'a> {
 }
 
 fn restore_line<'a, A: Advice>(
+    referee: &mut MateReferee,
     query: InternalQuery<'_>,
     guide: RestoreGuide<'_>,
     tables: impl Into<VerifyTables<'a>>,
@@ -1103,7 +1116,6 @@ fn restore_line<'a, A: Advice>(
 ) -> Result<Vec<Move>, MateReason> {
     let mut tables = tables.into();
     let n = query.limit;
-    let mut current = query.game.clone();
     let mut line = Vec::with_capacity(n as usize);
     let mut cursor = 0;
     let RestoreGuide {
@@ -1112,28 +1124,16 @@ fn restore_line<'a, A: Advice>(
         upper_bound_line,
     } = guide;
     let mut upper = upper_bound_line.map(|moves| (0, Cow::Borrowed(moves)));
-    let mut history_keys = (current.rules().repetition == RepetitionRule::R1).then(HashSet::new);
 
-    for remaining in (1..=n).rev() {
-        let attacking = current.position().side_to_move() == query.attacker;
-        let mv = if attacking {
-            let mv = if let Some(mv) = root_move.take() {
-                mv
-            } else {
-                // One occurrence in the prefix, one in the proof tree and one
-                // virtual reply cannot trigger fourfold repetition. The prefix only grows.
-                if history_keys.as_mut().is_some_and(|keys| {
-                    !current.repetition_key_history()[keys.len()..]
-                        .iter()
-                        .all(|&key| keys.insert(key))
-                }) {
-                    history_keys = None;
-                }
-                // If reuse is allowed here, the proof verification in this solve
-                // already reset any recordable table. Older solves' records cannot be read.
-                let position = current.position();
-                let reused = history_keys.as_ref().and_then(|_| {
-                    match tables.reuse.lookup(search_key(position), position) {
+    referee.with_undos(n as usize, |current, undos| {
+        for remaining in (1..=n).rev() {
+            let attacking = current.position().side_to_move() == query.attacker;
+            let mv = if attacking {
+                let mv = if let Some(mv) = root_move.take() {
+                    mv
+                } else {
+                    let position = current.position();
+                    let reused = match tables.reuse.lookup(search_key(position), position) {
                         Lookup::Match {
                             remaining_plies,
                             next_move: Some(mv),
@@ -1144,116 +1144,125 @@ fn restore_line<'a, A: Advice>(
                             .into_iter()
                             .find(|&mv| captures_last_royal(position, mv)),
                         _ => None,
-                    }
-                });
-                if let Some(mv) = reused {
-                    mv
-                } else if let Some((start, moves)) = &upper
-                    && moves.len() == line.len() - start + remaining as usize
-                {
-                    moves[line.len() - start]
-                } else {
-                    match query_internal(
-                        InternalQuery {
-                            game: &current,
-                            limit: remaining,
-                            prefer_escaping_reply: false,
-                            disproof_line: None,
-                            ..query
-                        },
-                        tables.reborrow(),
-                        work,
-                        advice,
-                        &mut propose,
-                    ) {
-                        InternalAnswer::Mate {
-                            first_move: Some(mv),
-                            upper_bound_line,
-                            ..
-                        } => {
-                            upper = Some((line.len(), Cow::Owned(upper_bound_line)));
-                            mv
+                    };
+                    if let Some(mv) = reused {
+                        mv
+                    } else if let Some((start, moves)) = &upper
+                        && moves.len() == line.len() - start + remaining as usize
+                    {
+                        moves[line.len() - start]
+                    } else {
+                        match query_internal(
+                            current,
+                            InternalQuery {
+                                limit: remaining,
+                                prefer_escaping_reply: false,
+                                disproof_line: None,
+                                ..query
+                            },
+                            tables.reborrow(),
+                            work,
+                            advice,
+                            &mut propose,
+                        ) {
+                            InternalAnswer::Mate {
+                                first_move: Some(mv),
+                                upper_bound_line,
+                                ..
+                            } => {
+                                upper = Some((line.len(), Cow::Owned(upper_bound_line)));
+                                mv
+                            }
+                            InternalAnswer::Unknown(reason) => return Err(reason),
+                            _ => return Err(work.contradiction()),
                         }
-                        InternalAnswer::Unknown(reason) => return Err(reason),
-                        _ => return Err(work.contradiction()),
                     }
+                };
+                // The recorded attacking move is only a marker, not a verified proof.
+                if recorded.get(cursor) == Some(&mv) {
+                    cursor += 1;
+                } else {
+                    recorded.clear();
+                    cursor = 0;
                 }
-            };
-            // The recorded attacking move is only a marker, not a verified proof.
-            if recorded.get(cursor) == Some(&mv) {
+                mv
+            } else if remaining >= 3
+                && let Some(&mv) = recorded.get(cursor)
+            {
                 cursor += 1;
-            } else {
+                mv
+            } else if remaining >= 2 {
                 recorded.clear();
                 cursor = 0;
-            }
-            mv
-        } else if remaining >= 3
-            && let Some(&mv) = recorded.get(cursor)
-        {
-            cursor += 1;
-            mv
-        } else if remaining >= 2 {
-            recorded.clear();
-            cursor = 0;
-            let query_limit = remaining - 1;
-            match query_internal(
-                InternalQuery {
-                    game: &current,
-                    limit: query_limit,
-                    prefer_escaping_reply: remaining == 2,
-                    disproof_line: (query_limit >= 4).then_some(DisproofLine {
-                        root_attacker_move: None,
-                        upper_bound_line: None,
-                    }),
-                    ..query
-                },
-                tables.reborrow(),
-                work,
-                advice,
-                &mut propose,
-            ) {
-                InternalAnswer::NoMate {
-                    reply: Some(mv),
-                    line,
-                } => {
-                    if query_limit >= 4 {
-                        if line.first() != Some(&mv) {
-                            return Err(work.contradiction());
+                let query_limit = remaining - 1;
+                match query_internal(
+                    current,
+                    InternalQuery {
+                        limit: query_limit,
+                        prefer_escaping_reply: remaining == 2,
+                        disproof_line: (query_limit >= 4).then_some(DisproofLine {
+                            root_attacker_move: None,
+                            upper_bound_line: None,
+                        }),
+                        ..query
+                    },
+                    tables.reborrow(),
+                    work,
+                    advice,
+                    &mut propose,
+                ) {
+                    InternalAnswer::NoMate {
+                        reply: Some(mv),
+                        line,
+                    } => {
+                        if query_limit >= 4 {
+                            if line.first() != Some(&mv) {
+                                return Err(work.contradiction());
+                            }
+                            recorded = line;
+                            cursor = 1;
                         }
-                        recorded = line;
-                        cursor = 1;
+                        mv
                     }
-                    mv
+                    InternalAnswer::Unknown(reason) => return Err(reason),
+                    _ => return Err(work.contradiction()),
                 }
-                InternalAnswer::Unknown(reason) => return Err(reason),
-                _ => return Err(work.contradiction()),
-            }
-        } else {
-            *current
-                .legal_moves()
-                .first()
-                .ok_or_else(|| work.contradiction())?
-        };
-        let status = current.play(mv).map_err(|_| work.contradiction())?;
-        if let Some((start, moves)) = &upper
-            && moves.get(line.len() - start) != Some(&mv)
-        {
-            upper = None;
-        }
-        line.push(mv);
-        if let GameStatus::Finished(result) = status {
-            if remaining != 1
-                || !matches!(result, GameResult::Win { winner, .. } if winner == query.attacker)
+            } else {
+                *current
+                    .legal_moves()
+                    .first()
+                    .ok_or_else(|| work.contradiction())?
+            };
+            let (status, undo) = current.play(mv).map_err(|_| work.contradiction())?;
+            undos.push(undo);
+            if let Some((start, moves)) = &upper
+                && moves.get(line.len() - start) != Some(&mv)
             {
-                return Err(work.contradiction());
+                upper = None;
             }
-            return Ok(line);
+            line.push(mv);
+            match status {
+                Status::Ongoing => {}
+                Status::Finished(GameResult::Win { winner, .. })
+                    if remaining == 1 && winner == query.attacker =>
+                {
+                    return Ok(line);
+                }
+                Status::Finished(_) | Status::Recurrence { .. } => {
+                    return Err(work.contradiction());
+                }
+            }
         }
-    }
-    Err(work.contradiction())
+        Err(work.contradiction())
+    })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Cook scope extends the query limit but still respects the solve's overall ply limit."
+)]
 fn check_cooks<'a>(
+    referee: &mut MateReferee,
     query: InternalQuery<'_>,
     main_line: &[Move],
     scope: MateCookScope,
@@ -1275,134 +1284,136 @@ fn check_cooks<'a>(
         return unknown(MateReason::MaxPly);
     }
 
-    // Replay the main line once, then undo it to check alternatives from the end
-    // without keeping a separate referee and move history for each turn.
-    let mut game = query.game.clone();
-    let mut undos = Vec::with_capacity(n as usize);
-    for &mv in main_line.iter().take(n as usize) {
-        let Ok((_, undo)) = game.play_with_undo(mv) else {
-            return unknown(work.contradiction());
-        };
-        undos.push(undo);
-    }
-
-    let generator = MoveGenerator::new(query.game.rules().moves);
-    let mut unknown_reason = None;
-    for ((p, &main_move), undo) in (0..n).zip(main_line).zip(undos).rev() {
-        // Restore the referee state before this move, including the original history.
-        game.unplay(undo);
-        if game.position().side_to_move() != query.attacker
-            || (p + 1 == n && scope.extra_plies == 0 && !final_move_counted)
-        {
-            continue;
+    // Replay the main line once, then undo it to check alternatives from the end.
+    referee.with_undos(n as usize, |referee, undos| {
+        for &mv in main_line.iter().take(n as usize) {
+            let Ok((status, undo)) = referee.play(mv) else {
+                return unknown(work.contradiction());
+            };
+            undos.push(undo);
+            if matches!(status, Status::Recurrence { .. }) {
+                return unknown(work.contradiction());
+            }
         }
-        let mut checks = CheckContext::default();
-        for mv in game.legal_moves() {
-            if mv == main_move
-                || !(captures_last_royal(game.position(), mv)
-                    || checks.gives_check(game.position(), &generator, mv))
+
+        let generator = MoveGenerator::new(referee.rules().moves);
+        let mut unknown_reason = None;
+        for (p, &main_move) in (0..n).zip(main_line).rev() {
+            referee.unplay(undos.pop().expect("the main-line move was replayed"));
+            if referee.position().side_to_move() != query.attacker
+                || (p + 1 == n && scope.extra_plies == 0 && !final_move_counted)
             {
                 continue;
             }
-            let Ok((status, undo)) = game.play_with_undo(mv) else {
-                return unknown(work.contradiction());
-            };
-            let found = match status {
-                GameStatus::Finished(GameResult::Win { winner, .. })
-                    if winner == query.attacker =>
+            let mut checks = CheckContext::default();
+            for mv in referee.legal_moves() {
+                if mv == main_move
+                    || !(captures_last_royal(referee.position(), mv)
+                        || checks.gives_check(referee.position(), &generator, mv))
                 {
-                    if p + 1 != n {
-                        return unknown(work.contradiction());
-                    }
-                    if final_move_counted {
-                        if !work.accept(n, Some(MateStage::Cooks)) {
-                            return unknown(MateReason::Stopped);
-                        }
-                        Some((MateCookLine::Restored, Vec::new()))
-                    } else {
-                        None
-                    }
+                    continue;
                 }
-                GameStatus::Finished(_) => None,
-                GameStatus::Ongoing => {
-                    let child = InternalQuery {
-                        game: &game,
-                        limit: limit - p - 1,
-                        disproof_line: None,
-                        ..query
-                    };
-                    match query_bounded(child, tables.reborrow(), work, adviser) {
-                        InternalAnswer::NoMate { .. } => None,
-                        InternalAnswer::Unknown(
-                            reason @ (MateReason::Stopped | MateReason::NodeBudget),
-                        ) => {
-                            return unknown(reason);
+                let Ok((status, undo)) = referee.play(mv) else {
+                    return unknown(work.contradiction());
+                };
+                undos.push(undo);
+                let found = match status {
+                    Status::Finished(GameResult::Win { winner, .. })
+                        if winner == query.attacker =>
+                    {
+                        if p + 1 != n {
+                            return unknown(work.contradiction());
                         }
-                        InternalAnswer::Unknown(reason) => {
-                            if unknown_reason.is_none_or(|old| priority(reason) > priority(old)) {
-                                unknown_reason = Some(reason);
-                            }
-                            None
-                        }
-                        InternalAnswer::Mate {
-                            upper_bound,
-                            upper_bound_line,
-                            ..
-                        } => {
-                            let lower = (n - p - 1).max(1);
-                            if !(lower..=child.limit).contains(&upper_bound) {
-                                return unknown(work.contradiction());
-                            }
+                        if final_move_counted {
                             if !work.accept(n, Some(MateStage::Cooks)) {
                                 return unknown(MateReason::Stopped);
                             }
-                            Some(complete_cook(
-                                InternalQuery {
-                                    limit: upper_bound,
-                                    ..child
-                                },
-                                lower,
-                                upper_bound_line,
-                                tables.reborrow(),
-                                work,
-                                adviser,
-                            ))
+                            Some((MateCookLine::Restored, Vec::new()))
+                        } else {
+                            None
                         }
                     }
-                }
-            };
-            let Some((line_status, suffix)) = found else {
-                game.unplay(undo);
-                continue;
-            };
-            let prefix = &main_line[..p as usize];
-            let mut moves = Vec::with_capacity(prefix.len() + 1 + suffix.len());
-            moves.extend_from_slice(prefix);
-            moves.push(mv);
-            moves.extend(suffix);
-            return MateCook::Found(MateCookFound {
+                    Status::Finished(_) | Status::Recurrence { .. } => None,
+                    Status::Ongoing => {
+                        let child = InternalQuery {
+                            limit: limit - p - 1,
+                            disproof_line: None,
+                            ..query
+                        };
+                        match query_bounded(referee, child, tables.reborrow(), work, adviser) {
+                            InternalAnswer::NoMate { .. } => None,
+                            InternalAnswer::Unknown(
+                                reason @ (MateReason::Stopped | MateReason::NodeBudget),
+                            ) => return unknown(reason),
+                            InternalAnswer::Unknown(reason) => {
+                                if unknown_reason.is_none_or(|old| priority(reason) > priority(old))
+                                {
+                                    unknown_reason = Some(reason);
+                                }
+                                None
+                            }
+                            InternalAnswer::Mate {
+                                upper_bound,
+                                upper_bound_line,
+                                ..
+                            } => {
+                                let lower = (n - p - 1).max(1);
+                                if !(lower..=child.limit).contains(&upper_bound) {
+                                    return unknown(work.contradiction());
+                                }
+                                if !work.accept(n, Some(MateStage::Cooks)) {
+                                    return unknown(MateReason::Stopped);
+                                }
+                                Some(complete_cook(
+                                    referee,
+                                    InternalQuery {
+                                        limit: upper_bound,
+                                        ..child
+                                    },
+                                    lower,
+                                    upper_bound_line,
+                                    tables.reborrow(),
+                                    work,
+                                    adviser,
+                                ))
+                            }
+                        }
+                    }
+                };
+                referee.unplay(undos.pop().expect("the alternative move was played"));
+                let Some((line_status, suffix)) = found else {
+                    continue;
+                };
+                let prefix = &main_line[..p as usize];
+                let mut moves = Vec::with_capacity(prefix.len() + 1 + suffix.len());
+                moves.extend_from_slice(prefix);
+                moves.push(mv);
+                moves.extend(suffix);
+                return MateCook::Found(MateCookFound {
+                    limit,
+                    final_move_counted,
+                    ply: p,
+                    line_status,
+                    moves,
+                });
+            }
+        }
+
+        if let Some(reason) = unknown_reason {
+            unknown(reason)
+        } else if work.accept(n, Some(MateStage::Cooks)) {
+            MateCook::None {
                 limit,
                 final_move_counted,
-                ply: p,
-                line_status,
-                moves,
-            });
+            }
+        } else {
+            unknown(MateReason::Stopped)
         }
-    }
-
-    if let Some(reason) = unknown_reason {
-        unknown(reason)
-    } else if work.accept(n, Some(MateStage::Cooks)) {
-        MateCook::None {
-            limit,
-            final_move_counted,
-        }
-    } else {
-        unknown(MateReason::Stopped)
-    }
+    })
 }
 
 fn complete_cook(
+    referee: &mut MateReferee,
     mut query: InternalQuery<'_>,
     lower: u32,
     mut line: Vec<Move>,
@@ -1412,6 +1423,7 @@ fn complete_cook(
 ) -> (MateCookLine, Vec<Move>) {
     while query.limit > lower {
         match query_bounded(
+            referee,
             InternalQuery {
                 limit: query.limit - 1,
                 disproof_line: None,
@@ -1445,6 +1457,7 @@ fn complete_cook(
         }
     }
     match restore_line(
+        referee,
         query,
         RestoreGuide {
             upper_bound_line: Some(&line),
@@ -1465,12 +1478,13 @@ fn complete_cook(
 }
 
 fn query_bounded<'a>(
+    referee: &mut MateReferee,
     query: InternalQuery<'_>,
     tables: impl Into<VerifyTables<'a>>,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> InternalAnswer {
-    query_internal(query, tables, work, adviser, propose_bounded)
+    query_internal(referee, query, tables, work, adviser, propose_bounded)
 }
 
 fn propose_bounded(
@@ -1485,6 +1499,7 @@ fn propose_bounded(
 }
 
 fn query_internal<'a, A: Advice>(
+    referee: &mut MateReferee,
     query: InternalQuery<'_>,
     tables: impl Into<VerifyTables<'a>>,
     work: &mut Work<'_, '_, '_>,
@@ -1496,45 +1511,31 @@ fn query_internal<'a, A: Advice>(
     ) -> Result<(Claim, Option<Move>, bool), MateReason>,
 ) -> InternalAnswer {
     let InternalQuery {
-        game,
         attacker,
         limit,
-        root_history_len,
         prefer_escaping_reply,
         disproof_line,
     } = query;
-    if let Some(result) = game.result() {
-        return if matches!(result, GameResult::Win { winner, .. } if winner == attacker) {
-            InternalAnswer::Mate {
+    match referee.status() {
+        Status::Finished(GameResult::Win { winner, .. }) if winner == attacker => {
+            return InternalAnswer::Mate {
                 first_move: None,
                 upper_bound: 0,
                 upper_bound_line: Vec::new(),
-            }
-        } else {
-            InternalAnswer::NoMate {
+            };
+        }
+        Status::Ongoing if limit != 0 => {}
+        Status::Ongoing | Status::Finished(_) | Status::Recurrence { .. } => {
+            return InternalAnswer::NoMate {
                 reply: None,
                 line: Vec::new(),
-            }
-        };
-    }
-    if limit == 0 {
-        return InternalAnswer::NoMate {
-            reply: None,
-            line: Vec::new(),
-        };
+            };
+        }
     }
     let core_started = work.clock.elapsed();
     let candidate = propose(
         advice,
-        Research {
-            game,
-            attacker,
-            ply: 0,
-            max_ply: limit,
-            root_history_len,
-            expand_root: true,
-            bounded: true,
-        },
+        Research::new(referee, attacker, 0, limit, true, true),
         work,
     );
     work.stats.core_duration += work.clock.elapsed().saturating_sub(core_started);
@@ -1545,7 +1546,7 @@ fn query_internal<'a, A: Advice>(
     let verification = verify(
         tables,
         VerifyRequest {
-            game,
+            referee,
             attacker,
             claim: match claim {
                 Claim::Proof => VerifyClaim::BoundedProof,
@@ -1553,7 +1554,6 @@ fn query_internal<'a, A: Advice>(
             },
             max_ply: limit,
             used_max_ply_cutoff,
-            root_history_len,
             prefer_escaping_reply,
             root_witness,
             disproof_line,
@@ -1590,21 +1590,18 @@ fn entry_count(size_mib: usize) -> Result<usize, MateSolverError> {
     Ok(1 << count.ilog2())
 }
 
-fn validate_root(game: &Game, max_ply: NonZeroU32) -> Result<(), MateSolveError> {
+fn validate_root(referee: &MateReferee, max_ply: NonZeroU32) -> Result<(), MateSolveError> {
     let max_ply = max_ply.get();
     if max_ply > MAX_PLY {
         return Err(MateSolveError::MaxPlyExceeded { max_ply });
     }
-    if game.result().is_some() {
-        return Err(MateSolveError::GameOver);
-    }
-    let position = game.position();
+    let position = referee.position();
     let attacker = position.side_to_move();
     let count = position.royal_pieces(attacker.opposite()).popcount();
     if !matches!(count, 1 | 2) {
         return Err(MateSolveError::InvalidDefenderRoyals { count });
     }
-    if game.legal_moves().is_empty() {
+    if referee.legal_moves().is_empty() {
         return Err(MateSolveError::NoLegalMoves);
     }
     Ok(())

@@ -38,7 +38,7 @@ impl From<Rules> for MateRules {
 
 // Search keys are already mixed Zobrist values.
 #[derive(Default)]
-struct IdentityHasher(u64);
+pub(super) struct IdentityHasher(u64);
 
 impl Hasher for IdentityHasher {
     fn finish(&self) -> u64 {
@@ -239,6 +239,20 @@ impl MateReferee {
         Ok((self.status, Undo(undo)))
     }
 
+    // Restore the current position even when the replay abandons its remaining moves.
+    pub(super) fn with_undos<T>(
+        &mut self,
+        capacity: usize,
+        replay: impl FnOnce(&mut Self, &mut Vec<Undo>) -> T,
+    ) -> T {
+        let mut undos = Vec::with_capacity(capacity);
+        let result = replay(self, &mut undos);
+        for undo in undos.into_iter().rev() {
+            self.unplay(undo);
+        }
+        result
+    }
+
     pub(super) fn unplay(&mut self, undo: Undo) {
         let left = self.ply();
         self.inner.unplay(undo.0);
@@ -250,5 +264,7 @@ impl MateReferee {
     }
 }
 
+#[cfg(test)]
+pub(super) mod test_support;
 #[cfg(test)]
 mod tests;

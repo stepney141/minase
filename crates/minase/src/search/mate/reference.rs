@@ -1,8 +1,11 @@
 use std::num::NonZeroU32;
 
-use minase_core::{Color, Game, GameError, GameResult, Move, MoveGenerator, WinReason};
+use minase_core::{
+    Color, Game, GameError, GameResult, GameStatus, GameUndo, Move, MoveGenerator, Position,
+    RepetitionRule, Rules, WinReason,
+};
 
-use super::{MateSolveError, validate_root};
+use super::{MateReferee, MateRules, MateSolveError, validate_root};
 use crate::search::alphabeta::royal::captures_last_royal;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -13,42 +16,141 @@ pub(super) enum Reference {
 }
 
 // Counts the root and every replayed child, including moves examined and found not to give check.
-pub(super) fn search(game: &Game, max_ply: NonZeroU32) -> Result<(Reference, u64), MateSolveError> {
-    validate_root(game, max_ply)?;
-    let generator = MoveGenerator::new(game.rules().moves);
+pub(super) fn search(
+    position: &Position,
+    rules: MateRules,
+    max_ply: NonZeroU32,
+) -> Result<(Reference, u64), MateSolveError> {
+    // Share only the public input checks, not the mate referee's recurrence logic.
+    validate_root(&MateReferee::new(position, rules), max_ply)?;
+    let mut line = Line::new(position, rules);
+    let generator = MoveGenerator::new(rules.moves);
     let mut visits = 1;
     let result = visit(
-        game,
+        &mut line,
         &generator,
-        game.position().side_to_move(),
+        position.side_to_move(),
         max_ply.get(),
         &mut visits,
     );
     Ok((result, visits))
 }
 
+// Article 34: compare complete positions, without the search's hashes or path table.
+// The current position is not itself in `ancestors` until we play its child.
+#[derive(Clone)]
+pub(super) struct Line {
+    game: Game,
+    ancestors: Vec<Position>,
+}
+
+impl Line {
+    pub(super) fn new(position: &Position, rules: MateRules) -> Self {
+        Self {
+            game: Game::from_position(
+                Rules {
+                    moves: rules.moves,
+                    repetition: RepetitionRule::R1,
+                    e1: rules.e1,
+                    exhaustion: rules.exhaustion,
+                },
+                position.clone(),
+            ),
+            ancestors: Vec::new(),
+        }
+    }
+
+    pub(super) fn position(&self) -> &Position {
+        self.game.position()
+    }
+
+    fn play(&mut self, mv: Move) -> Result<(GameStatus, GameUndo), GameError> {
+        let previous = self.position().clone();
+        let played = self.game.play_with_undo(mv)?;
+        self.ancestors.push(previous);
+        Ok(played)
+    }
+
+    fn unplay(&mut self, undo: GameUndo) {
+        self.game.unplay(undo);
+        self.ancestors.pop();
+    }
+
+    fn recurs(&self) -> bool {
+        self.ancestors.contains(self.position())
+    }
+
+    fn outcome(&self, attacker: Color) -> Option<bool> {
+        // Royal capture removes material and therefore cannot recur.
+        if self.recurs() {
+            return Some(false);
+        }
+        self.game
+            .result()
+            .map(|result| matches!(result, GameResult::Win { winner, .. } if winner == attacker))
+    }
+
+    pub(super) fn play_checking_move(
+        &mut self,
+        attacker: Color,
+        mv: Move,
+    ) -> Result<(), LineError> {
+        let generator = MoveGenerator::new(self.game.rules().moves);
+        self.play_line_move(attacker, mv, &generator)
+    }
+
+    pub(super) fn assert_win(&self, attacker: Color) {
+        assert_eq!(
+            self.outcome(attacker),
+            Some(true),
+            "expected a non-recurrent attacker win, got {:?}",
+            self.game.result()
+        );
+    }
+
+    fn play_line_move(
+        &mut self,
+        attacker: Color,
+        mv: Move,
+        generator: &MoveGenerator,
+    ) -> Result<(), LineError> {
+        let attacking = self.position().side_to_move() == attacker;
+        self.play(mv).map_err(LineError::RejectedMove)?;
+        if self.recurs() {
+            return Err(LineError::Recurrence(mv));
+        }
+        if attacking && !is_attack_candidate(&self.game, attacker, generator) {
+            return Err(LineError::NonCheckingAttack(mv));
+        }
+        Ok(())
+    }
+
+    pub(super) fn shortest(&mut self, attacker: Color, max_ply: u32) -> Option<u32> {
+        let generator = MoveGenerator::new(self.game.rules().moves);
+        (0..=max_ply).find(|&limit| bounded_mate(self, attacker, limit, &generator))
+    }
+}
+
 fn visit(
-    game: &Game,
+    line: &mut Line,
     generator: &MoveGenerator,
     attacker: Color,
     remaining: u32,
     visits: &mut u64,
 ) -> Reference {
-    match game.result() {
-        Some(GameResult::Win { winner, .. }) if winner == attacker => {
-            return Reference::Proved(Vec::new());
-        }
-        Some(_) => return Reference::Disproved,
+    match line.outcome(attacker) {
+        Some(true) => return Reference::Proved(Vec::new()),
+        Some(false) => return Reference::Disproved,
         None => {}
     }
     if remaining == 0 {
         return Reference::Unknown;
     }
 
-    let attacking = game.position().side_to_move() == attacker;
+    let attacking = line.position().side_to_move() == attacker;
     let mut first_reply = Vec::new();
     let mut unknown = false;
-    let mut moves = game.legal_moves();
+    let mut moves = line.game.legal_moves();
     if !attacking && moves.is_empty() {
         // An ongoing defender node without a move is still a win under Article 23.
         return Reference::Proved(Vec::new());
@@ -56,20 +158,20 @@ fn visit(
     if attacking
         && let Some(index) = moves
             .iter()
-            .position(|&mv| captures_last_royal(game.position(), mv))
+            .position(|&mv| captures_last_royal(line.position(), mv))
     {
         moves.swap(0, index);
     }
     for (index, mv) in moves.into_iter().enumerate() {
-        let mut child = game.clone();
         *visits += 1;
-        child
-            .play(mv)
-            .expect("the referee must accept its own legal move");
-        if attacking && !is_attack_candidate(&child, attacker, generator) {
-            continue;
-        }
-        match visit(&child, generator, attacker, remaining - 1, visits) {
+        let (_, undo) = line.play(mv).expect("the game must accept its legal move");
+        let child = if !attacking || is_attack_candidate(&line.game, attacker, generator) {
+            visit(line, generator, attacker, remaining - 1, visits)
+        } else {
+            Reference::Disproved
+        };
+        line.unplay(undo);
+        match child {
             Reference::Proved(mut line) if attacking || index == 0 => {
                 line.insert(0, mv);
                 if attacking {
@@ -100,84 +202,67 @@ fn is_attack_candidate(child: &Game, attacker: Color, generator: &MoveGenerator)
     ) || child.position().is_in_check(generator)
 }
 
-fn legal_child(game: &Game, mv: Move) -> Game {
-    let mut child = game.clone();
-    child
-        .play(mv)
-        .expect("the referee must accept its own legal move");
-    child
-}
-
 // Unlike `search`, a position still ongoing at the bound is a disproof of this
 // bounded proposition, not an unknown result.
-pub(super) fn mates_within(game: &Game, attacker: Color, limit: u32) -> bool {
-    let generator = MoveGenerator::new(game.rules().moves);
-    bounded_mate(game, attacker, limit, &generator)
+pub(super) fn mates_within(
+    position: &Position,
+    rules: MateRules,
+    attacker: Color,
+    limit: u32,
+) -> bool {
+    bounded_mate(
+        &mut Line::new(position, rules),
+        attacker,
+        limit,
+        &MoveGenerator::new(rules.moves),
+    )
 }
 
-fn bounded_mate(game: &Game, attacker: Color, limit: u32, generator: &MoveGenerator) -> bool {
-    if let Some(result) = game.result() {
-        return matches!(result, GameResult::Win { winner, .. } if winner == attacker);
+fn bounded_mate(line: &mut Line, attacker: Color, limit: u32, generator: &MoveGenerator) -> bool {
+    if let Some(won) = line.outcome(attacker) {
+        return won;
     }
     if limit == 0 {
         return false;
     }
 
-    let mut children = game
-        .legal_moves()
-        .into_iter()
-        .map(|mv| legal_child(game, mv));
-    if game.position().side_to_move() == attacker {
-        children.any(|child| {
-            is_attack_candidate(&child, attacker, generator)
-                && bounded_mate(&child, attacker, limit - 1, generator)
-        })
-    } else {
-        children.all(|child| bounded_mate(&child, attacker, limit - 1, generator))
+    let attacking = line.position().side_to_move() == attacker;
+    for mv in line.game.legal_moves() {
+        let (_, undo) = line.play(mv).expect("the game must accept its legal move");
+        let won = (!attacking || is_attack_candidate(&line.game, attacker, generator))
+            && bounded_mate(line, attacker, limit - 1, generator);
+        line.unplay(undo);
+        if won == attacking {
+            return won;
+        }
     }
-}
-
-pub(super) fn shortest_mate_plies(game: &Game, attacker: Color, max_ply: u32) -> Option<u32> {
-    (0..=max_ply).find(|&limit| mates_within(game, attacker, limit))
+    !attacking
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum LineError {
     RejectedMove(GameError),
+    Recurrence(Move),
     NonCheckingAttack(Move),
     NotAnAttackerWin(Option<GameResult>),
 }
 
-pub(super) fn play_line_move(
-    game: &mut Game,
-    attacker: Color,
-    mv: Move,
-    generator: &MoveGenerator,
-) -> Result<(), LineError> {
-    let attacking = game.position().side_to_move() == attacker;
-    game.play(mv).map_err(LineError::RejectedMove)?;
-    if attacking && !is_attack_candidate(game, attacker, generator) {
-        return Err(LineError::NonCheckingAttack(mv));
-    }
-    Ok(())
-}
-
 pub(super) fn line_remaining_plies(
-    game: &Game,
+    start: &Line,
     attacker: Color,
     line: &[Move],
     max_ply: u32,
 ) -> Result<Vec<Option<u32>>, LineError> {
-    let generator = MoveGenerator::new(game.rules().moves);
-    let mut current = game.clone();
+    let generator = MoveGenerator::new(start.game.rules().moves);
+    let mut current = start.clone();
     let mut remaining = max_ply;
     let mut plies = Vec::with_capacity(line.len() + 1);
     for &mv in line {
-        plies.push(shortest_mate_plies(&current, attacker, remaining));
-        play_line_move(&mut current, attacker, mv, &generator)?;
+        plies.push(current.shortest(attacker, remaining));
+        current.play_line_move(attacker, mv, &generator)?;
         remaining = remaining.saturating_sub(1);
     }
-    plies.push(shortest_mate_plies(&current, attacker, remaining));
+    plies.push(current.shortest(attacker, remaining));
     Ok(plies)
 }
 
@@ -189,41 +274,42 @@ pub(super) struct CookBranch {
 }
 
 pub(super) fn cooks(
-    game: &Game,
+    start: &Line,
     main_line: &[Move],
     extra_plies: u32,
     count_final_move: bool,
 ) -> Result<Vec<CookBranch>, LineError> {
-    let attacker = game.position().side_to_move();
-    let generator = MoveGenerator::new(game.rules().moves);
+    let attacker = start.position().side_to_move();
+    let generator = MoveGenerator::new(start.game.rules().moves);
     let n_shortest = u32::try_from(main_line.len()).expect("main line length must fit in u32");
     let limit = n_shortest
         .checked_add(extra_plies)
         .expect("cook ply limit must fit in u32");
     let count_final_move = count_final_move || n_shortest == 1;
-    let mut current = game.clone();
+    let mut current = start.clone();
     let mut branches = Vec::new();
 
     for (ply, &main_move) in (0..n_shortest).zip(main_line) {
         if current.position().side_to_move() == attacker {
             for mv in current
+                .game
                 .legal_moves()
                 .into_iter()
                 .filter(|&mv| mv != main_move)
             {
-                let after = legal_child(&current, mv);
-                if !is_attack_candidate(&after, attacker, &generator) {
-                    continue;
-                }
-                let remaining = match after.result() {
-                    Some(GameResult::Win { winner, .. })
-                        if winner == attacker && count_final_move =>
-                    {
-                        Some(0)
+                let (_, undo) = current
+                    .play(mv)
+                    .expect("the game must accept its legal move");
+                let remaining = if is_attack_candidate(&current.game, attacker, &generator) {
+                    match current.outcome(attacker) {
+                        Some(true) if count_final_move => Some(0),
+                        Some(_) => None,
+                        None => current.shortest(attacker, limit - ply - 1),
                     }
-                    Some(_) => None,
-                    None => shortest_mate_plies(&after, attacker, limit - ply - 1),
+                } else {
+                    None
                 };
+                current.unplay(undo);
                 if let Some(remaining) = remaining {
                     branches.push(CookBranch {
                         ply,
@@ -233,12 +319,11 @@ pub(super) fn cooks(
                 }
             }
         }
-        play_line_move(&mut current, attacker, main_move, &generator)?;
+        current.play_line_move(attacker, main_move, &generator)?;
     }
 
-    let result = current.result();
-    if !matches!(result, Some(GameResult::Win { winner, .. }) if winner == attacker) {
-        return Err(LineError::NotAnAttackerWin(result));
+    if current.outcome(attacker) != Some(true) {
+        return Err(LineError::NotAnAttackerWin(current.game.result()));
     }
     Ok(branches)
 }
@@ -248,11 +333,12 @@ mod tests {
     use minase_core::notation::{sfen::parse_extended_sfen, usi};
     use minase_core::rules::parse_rule_set;
     use minase_core::{
-        Game, GameError, GameResult, GameStatus, IllegalMoveCause, Move, Rules, WinReason,
+        Color, GameError, GameResult, GameStatus, IllegalMoveCause, Move, MoveGenerator, Rules,
+        WinReason,
     };
 
     use super::{
-        CookBranch, LineError, cooks, line_remaining_plies, mates_within, shortest_mate_plies,
+        CookBranch, Line, LineError, Reference, bounded_mate, cooks, line_remaining_plies, visit,
     };
 
     const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
@@ -260,17 +346,49 @@ mod tests {
     const E2: &str = "L0,P0,R1,E2";
     const CAPTURE_END: &str = "L0,P0,R1,E1,E2";
 
-    fn game(sfen: &str, codes: &str) -> Game {
+    fn game(sfen: &str, codes: &str) -> Line {
         let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
         let position = parse_extended_sfen(sfen, rules.moves)
             .unwrap()
             .restore_position()
             .unwrap();
-        Game::from_position(rules, position)
+        Line::new(&position, rules.into())
     }
 
-    fn mv(game: &Game, text: &str) -> Move {
-        usi::parse(game.position(), text).unwrap()
+    fn mv(line: &Line, text: &str) -> Move {
+        usi::parse(line.position(), text).unwrap()
+    }
+
+    fn mates_within(line: &Line, attacker: Color, limit: u32) -> bool {
+        let generator = MoveGenerator::new(line.game.rules().moves);
+        bounded_mate(&mut line.clone(), attacker, limit, &generator)
+    }
+
+    fn shortest_mate_plies(line: &Line, attacker: Color, limit: u32) -> Option<u32> {
+        line.clone().shortest(attacker, limit)
+    }
+
+    #[test]
+    fn article_34_2_a_check_returning_at_the_ply_limit_ends_the_line() {
+        let mut line = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+        for text in ["5d5a", "1a2b", "5a5b", "2b1a"] {
+            let mv = mv(&line, text);
+            assert_eq!(line.play_checking_move(Black, mv), Ok(()));
+        }
+        let returns = mv(&line, "5b5a");
+        assert_eq!(
+            line.play_checking_move(Black, returns),
+            Err(LineError::Recurrence(returns))
+        );
+        assert_eq!(line.position(), &line.ancestors[1]);
+        assert_eq!(line.game.result(), None);
+        let generator = MoveGenerator::new(line.game.rules().moves);
+        assert_eq!(
+            visit(&mut line, &generator, Black, 0, &mut 0),
+            Reference::Disproved
+        );
+        assert!(!mates_within(&line, Black, 0));
+        assert!(!mates_within(&line, Black, 3));
     }
 
     #[test]
@@ -279,7 +397,7 @@ mod tests {
         let mut drawn = won.clone();
         let finishing_move = mv(&won, "2c1c");
         assert_eq!(
-            won.play(finishing_move),
+            won.play(finishing_move).map(|(status, _)| status),
             Ok(GameStatus::Finished(GameResult::Win {
                 winner: Black,
                 reason: WinReason::Mate,
@@ -290,7 +408,7 @@ mod tests {
         assert!(!mates_within(&won, White, 0));
         assert!(!mates_within(&won, White, 2));
 
-        drawn.agree_draw().unwrap();
+        drawn.game.agree_draw().unwrap();
         assert!(!mates_within(&drawn, Black, 0));
         assert!(!mates_within(&drawn, Black, 2));
     }
@@ -361,7 +479,7 @@ mod tests {
         );
         let separate_attack = mv(&root, "11d12d");
         let mut after = root.clone();
-        assert_eq!(after.play(separate_attack), Ok(GameStatus::Ongoing));
+        assert_eq!(after.game.play(separate_attack), Ok(GameStatus::Ongoing));
         assert_eq!(
             line_remaining_plies(&root, Black, &[separate_attack], 2),
             Err(LineError::NonCheckingAttack(separate_attack))
@@ -377,7 +495,7 @@ mod tests {
         let root = game("9R1R/12/12/12/12/12/12/12/12/12/pp8pp/+ep8pk b - 1", E2);
         let mut after = root.clone();
         assert_eq!(
-            after.play(mv(&root, "3a12a")),
+            after.game.play(mv(&root, "3a12a")),
             Ok(GameStatus::Finished(GameResult::Win {
                 winner: Black,
                 reason: WinReason::Stalemate,
@@ -393,7 +511,7 @@ mod tests {
         let root = game(NONCHECKING_MATE, E2);
         let mut after = root.clone();
         assert_eq!(
-            after.play(mv(&root, "3b2b")),
+            after.game.play(mv(&root, "3b2b")),
             Ok(GameStatus::Finished(GameResult::Win {
                 winner: Black,
                 reason: WinReason::Mate,
@@ -427,7 +545,7 @@ mod tests {
     fn defenders_turn_retains_original_attacker() {
         let mut after = game(BOUNDARY, CAPTURE_END);
         let check = mv(&after, "2c1c");
-        assert_eq!(after.play(check), Ok(GameStatus::Ongoing));
+        assert_eq!(after.play(check).unwrap().0, GameStatus::Ongoing);
         assert!(!mates_within(&after, Black, 1));
         assert!(mates_within(&after, Black, 2));
         assert_eq!(shortest_mate_plies(&after, Black, 3), Some(2));

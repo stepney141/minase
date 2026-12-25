@@ -12,7 +12,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn root(&self) -> Game {
+    fn replay(&self) -> Game {
         let mut game = game(self.sfen, self.rules);
         for text in self.moves.split_whitespace() {
             assert_eq!(
@@ -26,8 +26,8 @@ impl Fixture {
     }
 }
 
-// Full replay selected the SFEN immediately after the last capture, promotion, or
-// pawn/lance move before each root. R1 starts a new reversible interval there.
+// The recorded SFEN and moves reconstruct the diagram, including any transient
+// rights. Only the resulting position becomes part of the mate-search line.
 // Self-play sources give the archive's time control, pair number, and game index.
 const FIXTURES: &[Fixture] = &[
     Fixture {
@@ -83,8 +83,10 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
     let mut tiny_confirmed = 0;
     let mut tiny_store_failures = 0;
     for fixture in FIXTURES {
-        let game = fixture.root();
-        let evidence = match reference(&game, depth.get()) {
+        let game = fixture.replay();
+        let position = game.position();
+        let rules = game.rules().into();
+        let evidence = match search(position, rules, depth).unwrap().0 {
             Reference::Proved(_) => MateStatus::Mate,
             Reference::Disproved => MateStatus::NoMate,
             Reference::Unknown => panic!("{}: reference search did not resolve it", fixture.source),
@@ -92,7 +94,15 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
         assert_eq!(evidence, fixture.expected, "{}", fixture.source);
         let run = |solver: &mut MateSolver| {
             solver
-                .solve(&game, MateGoal::Any, 20_000, depth, &RUNNING, &ZeroClock)
+                .solve(
+                    position,
+                    rules,
+                    MateGoal::Any,
+                    20_000,
+                    depth,
+                    &RUNNING,
+                    &ZeroClock,
+                )
                 .unwrap()
         };
         let reused = run(&mut small);
@@ -131,25 +141,9 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
                 "{}: {result:?}",
                 fixture.source
             );
-            let winner = if actual == MateStatus::Mate {
-                let mut replay = game.clone();
-                result
-                    .moves()
-                    .iter()
-                    .try_for_each(|&mv| replay.play(mv).map(|_| ()))
-                    .map(|()| match replay.result() {
-                        Some(GameResult::Win { winner, .. }) => Some(winner),
-                        _ => None,
-                    })
-            } else {
-                Ok(None)
-            };
-            assert_eq!(
-                winner,
-                Ok((actual == MateStatus::Mate).then_some(game.position().side_to_move())),
-                "{}: {result:?}",
-                fixture.source
-            );
+            if actual == MateStatus::Mate {
+                super::super::assert_checking_win(&game, position.side_to_move(), result.moves());
+            }
         }
     }
     assert!(
