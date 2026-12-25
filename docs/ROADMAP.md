@@ -200,6 +200,7 @@
 | テストの棚卸し監査が見つけた契約違反を修正する | [plans/test-audit-contract-fixes.md](plans/test-audit-contract-fixes.md) | 起案 | |
 | テストが判断のある段を直接検査できるように本番コードの境界を整える | [plans/test-audit-boundaries.md](plans/test-audit-boundaries.md) | 起案 | |
 | 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/archived/mate-search-verifier-lightening.md](plans/archived/mate-search-verifier-lightening.md) | 完了（一部不採用） | 2026年12月24日 |
+| 詰み探索の反復の裁定を、同一局面の再出現を攻め方の失敗とする規則に固定する | [plans/mate-search-tsume-repetition.md](plans/mate-search-tsume-repetition.md) | 起案 | |
 
 ## 現在地
 
@@ -287,6 +288,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
+- [詰み探索の反復の裁定を固定する計画](plans/mate-search-tsume-repetition.md)は起案の状態である。詰み探索の反復の裁定を、対局用の反復規則によらず、問題図以降の同一局面の再出現を攻め方の失敗とする規則に固定する。着手の前に、詰みの判定で調べる仮の応手をこの規則で数えるかどうかを利用者が確定する必要がある。
 
 ### 合法手生成と対局ハーネス
 
