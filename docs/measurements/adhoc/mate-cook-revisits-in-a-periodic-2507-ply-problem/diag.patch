@@ -1,0 +1,98 @@
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -1243,6 +1243,12 @@
+     Err(work.contradiction())
+ }
+ 
++// Diagnostic counters: stack returns, lookups below a repeat, pre-root revisits,
++// lookups on the recorded line, misses, insufficient guarantees, hits, and
++// bounded disproof verifications that ran without the lower-bound table.
++pub(super) static DIAG: [std::sync::atomic::AtomicU64; 8] =
++    [const { std::sync::atomic::AtomicU64::new(0) }; 8];
++
+ fn check_cooks<'a>(
+     query: InternalQuery<'_>,
+     main_line: &[Move],
+@@ -1294,6 +1300,25 @@
+             {
+                 continue;
+             }
++            eprintln!(
++                "COOKDIAG p={p} limit={} visits={} nodes={} vpos={} res={} resn={} reuses={} t_us={} ret={} below={} coll={} line={} miss={} insuf={} hit={} notable={}",
++                limit - p - 1,
++                work.stats.visits,
++                work.stats.expanded_nodes,
++                work.stats.verifier_positions,
++                work.stats.researches,
++                work.stats.research_nodes,
++                work.stats.reuses,
++                work.clock.elapsed().as_micros(),
++                DIAG[0].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[1].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[2].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[3].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[4].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[5].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[6].load(std::sync::atomic::Ordering::Relaxed),
++                DIAG[7].load(std::sync::atomic::Ordering::Relaxed)
++            );
+             let Ok((status, undo)) = game.play_with_undo(mv) else {
+                 return unknown(work.contradiction());
+             };
+@@ -1314,6 +1339,16 @@
+                     }
+                 }
+                 GameStatus::Finished(_) => None,
++                GameStatus::Ongoing
++                    if std::env::var_os("COOK_SKIP_REPEAT").is_some()
++                        && game
++                            .repetition_key_history()
++                            .split_last()
++                            .is_some_and(|(key, earlier)| earlier.contains(key)) =>
++                {
++                    eprintln!("COOKSKIP p={p}");
++                    None
++                }
+                 GameStatus::Ongoing => {
+                     let child = InternalQuery {
+                         game: &game,
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -815,13 +815,27 @@
+         room: u32,
+         recording_line: bool,
+     ) -> Option<BoundedPass> {
++        use std::sync::atomic::Ordering::Relaxed;
++        let d = &super::DIAG;
+         if let Ancestor::Return(depth) = self.ancestor {
++            d[0].fetch_add(1, Relaxed);
+             return Some(BoundedPass {
+                 min_return_depth: Some(depth),
+                 unrecordable: self.below_repeat,
+                 ..BoundedPass::new(Guarantee::Unbounded)
+             });
+         }
++        if self.repeated_path() {
++            d[if self.below_repeat { 1 } else { 2 }].fetch_add(1, Relaxed);
++        } else if recording_line {
++            d[3].fetch_add(1, Relaxed);
++        } else {
++            match table.lookup(self.key, position) {
++                None => d[4].fetch_add(1, Relaxed),
++                Some(g) if g < Guarantee::Finite(room as u16) => d[5].fetch_add(1, Relaxed),
++                Some(_) => d[6].fetch_add(1, Relaxed),
++            };
++        }
+         if !self.repeated_path()
+             && !recording_line
+             && let Some(guarantee) = table.lookup(self.key, position)
+@@ -1231,6 +1245,9 @@
+                 }
+             }
+     });
++    if bounded_disproof && lower_bound.is_none() {
++        super::DIAG[7].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    }
+     let proof_back_edge_enabled = proof_back_edge_enabled(root_game, claim);
+     let tree = Tree {
+         generator: MoveGenerator::new(root_game.rules().moves),
