@@ -2251,6 +2251,7 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
         let MateExamination::Examined(report) = result.examination() else {
             panic!("{result:?}");
         };
+        assert_eq!(result.moves(), oracle.lines[oracle.principal].moves);
         assert_eq!(report.examined(), MateExaminedRange::Complete);
         let expected = reference::notes_for_line(
             game.position(),
@@ -2359,6 +2360,182 @@ fn article_24_1_examination_retains_completed_notes_with_different_table_sizes()
 }
 
 #[test]
+fn article_24_1_solver_reselects_and_reannotates_against_full_width_oracle() {
+    use reference::CheckCondition::AllRoyals;
+    use reference::examination::NoteKind;
+
+    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let rules = game.rules().into();
+    let oracle = reference::examine(game.position(), rules, AllRoyals, 5, 0).unwrap();
+    let expected_main = &oracle.lines[oracle.principal].moves;
+    let solve = |entries: usize, goal| {
+        MateSolver::with_entry_count(entries)
+            .unwrap()
+            .solve(
+                game.position(),
+                rules,
+                goal,
+                8192,
+                NonZeroU32::new(9).unwrap(),
+                &AtomicBool::new(false),
+                &ZeroClock,
+            )
+            .unwrap()
+    };
+    let provisional = solve(4096, MateGoal::Shortest);
+    let goal = MateGoal::Examine { extra_plies: 0 };
+    let result = solve(4096, goal);
+    assert_ne!(provisional.moves(), expected_main);
+    assert_eq!(result.moves(), expected_main);
+    let MateExamination::Examined(report) = result.examination() else {
+        panic!("{result:?}")
+    };
+    assert!(report.is_complete(), "{report:?}");
+    let oracle_notes = &oracle.notes;
+    assert_eq!(
+        (
+            report.not_same_length(),
+            report.shorter_variation(),
+            report.final_unescaping()
+        ),
+        (
+            oracle_notes.not_same_length,
+            oracle_notes.short_variations,
+            oracle_notes.ignored_final_replies
+        )
+    );
+    assert_eq!(report.notes().len(), oracle_notes.entries.len());
+    for (actual, expected) in report.notes().iter().zip(&oracle_notes.entries) {
+        assert_eq!(
+            (actual.ply() as usize, actual.alternative()),
+            (expected.ply, expected.mv)
+        );
+        let suffix = expected.continuation[1..].to_vec();
+        let merge =
+            |ply: Option<usize>| ply.map_or(MateMerge::None, |ply| MateMerge::Earliest(ply as u32));
+        let expected = match expected.kind {
+            NoteKind::Cook => MateNoteKind::Cook { moves: suffix },
+            NoteKind::NonUnique { merge } => MateNoteKind::NonLimiting {
+                merge: merge as u32,
+                explored: true,
+                moves: suffix,
+            },
+            NoteKind::Variation { merge: ply } => MateNoteKind::Variation {
+                merge: merge(ply),
+                moves: suffix,
+            },
+            NoteKind::PenultimateVariation {
+                merge: ply,
+                escapes,
+            } => MateNoteKind::FinalReplyVariation {
+                merge: merge(ply),
+                escaping: escapes,
+                moves: suffix,
+            },
+            NoteKind::FinalCook => MateNoteKind::FinalMoveCook,
+            kind => panic!("unexpected note at extension zero: {kind:?}"),
+        };
+        assert_eq!(actual.kind(), &expected);
+    }
+    assert!(!report.notes().is_empty());
+    let larger = solve(65536, goal);
+    assert_eq!(larger.moves(), result.moves());
+    assert_eq!(larger.examination(), result.examination());
+}
+
+#[test]
+fn article_21_solver_extends_the_selected_line_with_verified_upper_bounds() {
+    use reference::CheckCondition::AllRoyals;
+    use reference::examination::NoteKind;
+
+    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let rules = game.rules().into();
+    let oracle = reference::examine(game.position(), rules, AllRoyals, 5, 2).unwrap();
+    let solve = |goal| {
+        MateSolver::with_entry_count(4096)
+            .unwrap()
+            .solve(
+                game.position(),
+                rules,
+                goal,
+                8192,
+                NonZeroU32::new(9).unwrap(),
+                &AtomicBool::new(false),
+                &ZeroClock,
+            )
+            .unwrap()
+    };
+    let provisional = solve(MateGoal::Shortest);
+    let result = solve(MateGoal::Examine { extra_plies: 2 });
+    assert_ne!(provisional.moves(), result.moves());
+    assert_eq!(result.moves(), oracle.lines[oracle.principal].moves);
+    let MateExamination::Examined(report) = result.examination() else {
+        panic!("{result:?}")
+    };
+    assert!(report.is_complete(), "{report:?}");
+    let expected_order: Vec<_> = oracle
+        .notes
+        .entries
+        .iter()
+        .map(|note| {
+            (
+                note.ply,
+                note.mv,
+                matches!(note.kind, NoteKind::LongCook { .. }),
+            )
+        })
+        .collect();
+    let actual_order: Vec<_> = report
+        .notes()
+        .iter()
+        .map(|note| {
+            (
+                note.ply() as usize,
+                note.alternative(),
+                matches!(note.kind(), MateNoteKind::LongerCook { .. }),
+            )
+        })
+        .collect();
+    assert_eq!(actual_order, expected_order);
+    assert!(
+        actual_order
+            .windows(2)
+            .any(|pair| pair[0].0 == pair[1].0 && pair[0].2 != pair[1].2),
+        "fixture must interleave both lengths at one turn"
+    );
+    let expected: Vec<_> = oracle
+        .notes
+        .entries
+        .iter()
+        .filter_map(|note| match note.kind {
+            NoteKind::LongCook { plies } => Some((note.ply, note.mv, plies)),
+            _ => None,
+        })
+        .collect();
+    assert!(!expected.is_empty());
+    let actual: Vec<_> = report
+        .notes()
+        .iter()
+        .filter_map(|note| match note.kind() {
+            MateNoteKind::LongerCook { plies, moves } => {
+                Some((note.ply() as usize, note.alternative(), *plies, moves))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(actual.len(), expected.len());
+    for ((ply, mv, bound, moves), (p, expected_mv, shortest)) in actual.into_iter().zip(expected) {
+        assert_eq!((ply, mv), (p, expected_mv));
+        assert!((shortest..=oracle.plies + 2 - p as u32 - 1).contains(&bound));
+        let mut line = result.moves()[..p].to_vec();
+        line.push(mv);
+        assert!(moves.len() <= bound as usize);
+        line.extend(moves);
+        assert_checking_win(&game, Color::Black, &line);
+    }
+}
+
+#[test]
 fn article_21_examination_extension_matches_oracle_without_clamping() {
     use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
@@ -2402,7 +2579,11 @@ fn article_21_examination_extension_matches_oracle_without_clamping() {
             MateLonger::Skipped(MateExaminationReason::Search(MateReason::MaxPly)),
         ),
     ] {
-        let report = search(extra, max_ply);
+        let (report, selected) = search(extra, max_ply);
+        let main = selected
+            .as_deref()
+            .expect("the complete graph selects the principal line");
+        assert_eq!(main, oracle.lines[oracle.principal].moves);
         assert_eq!(report.examined(), MateExaminedRange::Complete);
         assert_eq!(report.longer(), coverage);
         let oracle_extra = if matches!(coverage, MateLonger::Skipped(_)) {
@@ -2415,7 +2596,7 @@ fn article_21_examination_extension_matches_oracle_without_clamping() {
             rules,
             AllRoyals,
             &oracle,
-            &main,
+            main,
             u32::from(oracle_extra),
         )
         .unwrap();
@@ -2494,7 +2675,8 @@ fn article_21_examination_checks_budget_even_for_immediate_finishes() {
             (1, 65536),
             &mut work,
             |_, _, _| panic!("no query is needed for a final move"),
-        );
+        )
+        .0;
         assert_eq!(
             report.examined(),
             MateExaminedRange::Partial {
@@ -2536,7 +2718,8 @@ fn article_21_examination_interrupted_during_defense_retains_the_completed_suffi
         (5, 65536),
         &mut work,
         |_, _, _| panic!("neither of the final two turns needs a query"),
-    );
+    )
+    .0;
     assert_eq!(work.stats.visits(), 10);
     assert!(
         report.notes().is_empty(),
@@ -2587,7 +2770,8 @@ fn article_8_4_white_attack_does_not_count_unfinished_defensive_replies() {
                 reply: None,
                 line: vec![],
             },
-        );
+        )
+        .0;
         if finished {
             assert_eq!(report.examined(), MateExaminedRange::Complete);
             assert_eq!(report.final_unescaping(), 2);
@@ -2611,16 +2795,11 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
     use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
 
-    for (sfen, rule_set, max_ply, escaping_final) in [
-        (
-            "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1",
-            E1_E2,
-            3,
-            false,
-        ),
-        ("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2, 7, false),
-        (TIED_FIVE_PLY, E2, 9, false),
-        ("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2, 9, true),
+    for (sfen, rule_set, max_ply) in [
+        ("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1", E1_E2, 3),
+        ("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2, 7),
+        (TIED_FIVE_PLY, E2, 9),
+        ("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2, 9),
     ] {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();
@@ -2640,6 +2819,11 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
         let MateExamination::Examined(report) = result.examination() else {
             panic!("{sfen}: {result:?}")
         };
+        assert_eq!(
+            result.moves(),
+            oracle.lines[oracle.principal].moves,
+            "{sfen}"
+        );
         assert_eq!(report.examined(), MateExaminedRange::Complete);
         let expected = reference::notes_for_line(
             game.position(),
@@ -2694,14 +2878,6 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
             })
             .collect();
         assert_eq!(actual, expected, "{sfen}");
-        if escaping_final {
-            assert!(
-                actual
-                    .iter()
-                    .any(|&(_, _, escaping, _)| escaping == Some(true)),
-                "{sfen}: {actual:?}"
-            );
-        }
     }
 }
 

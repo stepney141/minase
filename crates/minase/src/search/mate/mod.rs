@@ -904,7 +904,7 @@ impl MateSolver {
                             reuse: &mut self.reuse,
                             lower_bound: Some(&mut self.lower_bound),
                         };
-                        examination::examine(
+                        let (report, selected) = examination::examine(
                             &mut referee,
                             &result.moves,
                             extra_plies,
@@ -923,7 +923,11 @@ impl MateSolver {
                                     &mut adviser,
                                 )
                             },
-                        )
+                        );
+                        if let Some(line) = selected {
+                            result.moves = line;
+                        }
+                        report
                     });
             }
         }

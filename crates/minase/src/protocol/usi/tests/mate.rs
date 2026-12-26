@@ -359,6 +359,13 @@ fn examination_summary_requires_all_coverage_and_reports_why_it_never_started() 
         (selected, complete, true, MateLonger::Off, "complete"),
         (
             selected,
+            complete,
+            true,
+            MateLonger::Skipped(MateExaminationReason::Search(MateReason::MaxPly)),
+            "partial",
+        ),
+        (
+            selected,
             MateExaminedRange::Partial {
                 from: 1,
                 reason: MateExaminationReason::Search(MateReason::NodeBudget),
@@ -395,6 +402,24 @@ fn examination_summary_requires_all_coverage_and_reports_why_it_never_started() 
             [0; 3],
         );
         let text = write(MateExamination::Examined(report), MateMainLine::Restored);
+        let (selection, reason) = match selection {
+            MateSelection::Selected => ("selection=selected", "selection_reason=none"),
+            MateSelection::Provisional(MateExaminationReason::GraphLimit) => {
+                ("selection=provisional", "selection_reason=graph_limit")
+            }
+            other => panic!("unexpected selection fixture: {other:?}"),
+        };
+        assert_eq!(
+            text.split_whitespace().skip(4).take(2).collect::<Vec<_>>(),
+            [selection, reason],
+            "{text}"
+        );
+        if matches!(longer, MateLonger::Skipped(_)) {
+            assert!(
+                text.contains(" longer=skipped longer_from=1 longer_reason=max_ply "),
+                "{text}"
+            );
+        }
         assert_eq!(
             text.split_whitespace().nth(3),
             Some(format!("status={expected}").as_str()),

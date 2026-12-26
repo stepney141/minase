@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use minase_core::{Move, PieceCode, Position};
+use minase_core::{Color, Move, PieceCode, Position};
+
+mod score;
+use score::{FinishScore, finish_score};
 
 use super::{MateExaminationReason as Reason, MateMerge, MateUndecidedReason};
 use crate::search::mate::packed::PositionIdentity;
@@ -15,6 +18,7 @@ pub(super) struct Counts {
     pub(super) not_same_length: u32,
     pub(super) shorter: u32,
     pub(super) final_unescaping: u32,
+    pub(super) final_escaping: bool,
 }
 
 struct Node {
@@ -33,23 +37,28 @@ struct Node {
 pub(super) struct Edge {
     pub(super) mv: Move,
     pub(super) to: Id,
+    pub(super) order: u16,
 }
 
 type Unknown = (Move, MateUndecidedReason);
 
 // The fixed charge includes the node record, two index slots (each a key,
-// collision-chain head, and control byte), and one order index and summary.
-// On x64 the charges are 154 bytes per node, 1 per occupied square, 12
+// collision-chain head, and control byte), one order index, and the merge
+// and best-path summaries. On x64 the charges are 166 bytes per node,
+// 1 per occupied square, 12
 // per edge, and 6 per unresolved candidate. The flat arrays grow in 4 KiB
 // increments (rounded down to whole elements).
-pub(super) const NODE_BYTES: usize =
-    size_of::<Node>() + 2 * (size_of::<(u64, Id)>() + 1) + size_of::<Id>() + size_of::<Summary>();
+pub(super) const NODE_BYTES: usize = size_of::<Node>()
+    + 2 * (size_of::<(u64, Id)>() + 1)
+    + size_of::<Id>()
+    + size_of::<Summary>()
+    + size_of::<Best>();
 pub(super) const PIECE_BYTES: usize = size_of::<PieceCode>();
 pub(super) const EDGE_BYTES: usize = size_of::<Edge>();
 pub(super) const UNKNOWN_BYTES: usize = size_of::<Unknown>();
 const _: () = assert!(NODE_BYTES <= 184 && EDGE_BYTES <= 48 && PIECE_BYTES == 1);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(NODE_BYTES == 154 && EDGE_BYTES == 12 && UNKNOWN_BYTES == 6);
+const _: () = assert!(NODE_BYTES == 166 && EDGE_BYTES == 12 && UNKNOWN_BYTES == 6);
 
 pub(super) struct Graph {
     index: HashMap<u64, Id>,
@@ -141,11 +150,20 @@ impl Graph {
         node.unknown = unknown..unknown;
     }
 
-    pub(super) fn add_edge(&mut self, from: Id, mv: Move, to: Id) -> Result<(), Reason> {
+    pub(super) fn add_generated_edge(
+        &mut self,
+        from: Id,
+        mv: Move,
+        to: Id,
+        order: usize,
+    ) -> Result<(), Reason> {
         let end = index(self.edges.len() + 1)?;
         self.charge(EDGE_BYTES)?;
         reserve(&mut self.edges, 1);
-        self.edges.push(Edge { mv, to });
+        // Even a two-step piece has at most 144 destinations plus 8 * 8
+        // adjacent paths per origin, with at most two promotion choices.
+        let order = u16::try_from(order).expect("generation order fits in 16 bits");
+        self.edges.push(Edge { mv, to, order });
         self.nodes[from as usize].edges.end = end;
         Ok(())
     }
@@ -198,16 +216,99 @@ impl Graph {
         self.nodes[id as usize].remaining
     }
 
+    pub(super) fn is_unknown(&self, id: Id, mv: Move) -> bool {
+        let range = &self.nodes[id as usize].unknown;
+        self.unknown[range.start as usize..range.end as usize]
+            .iter()
+            .any(|&(candidate, _)| candidate == mv)
+    }
+
     pub(super) fn edges(&self, id: Id) -> &[Edge] {
         let range = &self.nodes[id as usize].edges;
         &self.edges[range.start as usize..range.end as usize]
     }
 
-    pub(super) fn summarize(&self, n: u32) -> Summaries {
+    fn leaf_first(&self) -> Vec<Id> {
         let mut order: Vec<_> = (0..self.nodes.len() as Id).collect();
         order.sort_unstable_by_key(|&id| self.remaining(id));
+        order
+    }
+
+    pub(super) fn best_paths(&self, attacker: Color) -> BestPaths {
+        let mut best = vec![
+            Best {
+                score: FinishScore::WORST,
+                next: NONE
+            };
+            self.nodes.len()
+        ];
+        let order = self.leaf_first();
+        for &id in &order {
+            let node = &self.nodes[id as usize];
+            if node.remaining == 0 {
+                let pieces = node
+                    .identity
+                    .occupied_squares()
+                    .zip(self.pieces[node.piece_start as usize..].iter().copied());
+                best[id as usize].score = finish_score(pieces, attacker);
+            } else {
+                let mut chosen = best[id as usize];
+                for (index, edge) in self.edges(id).iter().enumerate() {
+                    let child = best[edge.to as usize];
+                    if child.score < chosen.score {
+                        chosen = Best {
+                            score: child.score,
+                            next: index as u32,
+                        };
+                    }
+                }
+                best[id as usize] = chosen;
+            }
+        }
+        BestPaths {
+            by_node: best,
+            order,
+        }
+    }
+
+    pub(super) fn choose(
+        &self,
+        root: Id,
+        best: &BestPaths,
+    ) -> Option<(Vec<Move>, Vec<Option<Id>>)> {
+        if self
+            .nodes
+            .iter()
+            .any(|node| !node.scanned || !node.unknown.is_empty())
+        {
+            return None;
+        }
+        let n = self.remaining(root) as usize;
+        let mut line = Vec::with_capacity(n);
+        let mut principal = Vec::with_capacity(n + 1);
+        let mut id = root;
+        principal.push(Some(id));
+        while let Some(edge) = self.preferred_edge(id, best) {
+            line.push(edge.mv);
+            id = edge.to;
+            principal.push(Some(id));
+        }
+        debug_assert_eq!(line.len(), n);
+        Some((line, principal))
+    }
+
+    pub(super) fn mark_principal(&mut self, principal: &[Option<Id>]) {
+        for node in &mut self.nodes {
+            node.main = false;
+        }
+        for &id in principal.iter().flatten() {
+            self.nodes[id as usize].main = true;
+        }
+    }
+
+    pub(super) fn summarize(&self, n: u32, best: &BestPaths) -> Summaries {
         let mut summaries = vec![Summary::default(); self.nodes.len()];
-        for id in order {
+        for &id in &best.order {
             let node = &self.nodes[id as usize];
             if node.main {
                 summaries[id as usize] = Summary {
@@ -235,12 +336,17 @@ impl Graph {
         Summaries(summaries)
     }
 
-    // Phase 5 replaces this choice for branches that do not merge.
-    fn preferred_edge(&self, id: Id) -> Option<&Edge> {
-        self.edges(id).first()
+    fn preferred_edge(&self, id: Id, best: &BestPaths) -> Option<&Edge> {
+        self.edges(id).get(best.by_node[id as usize].next as usize)
     }
 
-    pub(super) fn suffix(&self, mut id: Id, summaries: &Summaries, main: &[Move]) -> Vec<Move> {
+    pub(super) fn suffix(
+        &self,
+        mut id: Id,
+        summaries: &Summaries,
+        main: &[Move],
+        best: &BestPaths,
+    ) -> Vec<Move> {
         let mut suffix = Vec::with_capacity(self.remaining(id) as usize);
         let merge = summaries.0[id as usize].merge;
         if merge != NONE {
@@ -255,13 +361,24 @@ impl Graph {
             }
             suffix.extend_from_slice(&main[merge as usize..]);
         } else {
-            while let Some(edge) = self.preferred_edge(id) {
+            while let Some(edge) = self.preferred_edge(id, best) {
                 suffix.push(edge.mv);
                 id = edge.to;
             }
         }
         suffix
     }
+}
+
+#[derive(Clone, Copy)]
+struct Best {
+    score: FinishScore,
+    next: u32,
+}
+
+pub(super) struct BestPaths {
+    by_node: Vec<Best>,
+    order: Vec<Id>,
 }
 
 fn reserve<T>(array: &mut Vec<T>, additional: usize) {
@@ -342,6 +459,10 @@ mod tests {
     };
 
     impl Graph {
+        fn add_edge(&mut self, from: Id, mv: Move, to: Id) -> Result<(), Reason> {
+            self.add_generated_edge(from, mv, to, self.edges(from).len())
+        }
+
         pub(in crate::search::mate::examination) fn used_for_test(&self, capacity: usize) -> usize {
             capacity - self.budget
         }
@@ -507,7 +628,13 @@ mod tests {
                 ),
             ];
             assert_eq!(
-                annotate_graph(&graph, &[p0, p1, p2, p3, p4].map(Some), &main, &mut notes),
+                annotate_graph(
+                    &graph,
+                    &[p0, p1, p2, p3, p4].map(Some),
+                    &main,
+                    &mut notes,
+                    &graph.best_paths(Color::Black)
+                ),
                 (!interrupted, false)
             );
             assert_eq!(
@@ -547,7 +674,12 @@ mod tests {
         graph.finish(root, Counts::default());
         assert_eq!(graph.edges(root)[0].to, terminal);
         assert_eq!(graph.remaining(terminal), 0);
-        assert_eq!(graph.summarize(1).merge(terminal), MateMerge::Earliest(1));
+        assert_eq!(
+            graph
+                .summarize(1, &graph.best_paths(Color::Black))
+                .merge(terminal),
+            MateMerge::Earliest(1)
+        );
     }
 
     #[test]
@@ -574,8 +706,172 @@ mod tests {
         assert_eq!([edge, unknown], [(Err(Reason::GraphLimit), true); 2]);
     }
 
+    fn finish(black: PieceKind, white: PieceKind, distance: u8, extra: bool) -> Position {
+        let mut builder = PositionBuilder::new(Color::Black);
+        builder
+            .put(sq(0, 0), PieceCode::new(Color::Black, black).unwrap())
+            .unwrap();
+        builder
+            .put(
+                sq(distance, 0),
+                PieceCode::new(Color::White, white).unwrap(),
+            )
+            .unwrap();
+        if extra {
+            builder
+                .put(
+                    sq(1, 0),
+                    PieceCode::new(Color::Black, PieceKind::Pawn).unwrap(),
+                )
+                .unwrap();
+        }
+        builder.finish().unwrap()
+    }
+
     #[test]
-    fn graph_witness_ties_and_nonmerging_paths_follow_generation_order() {
+    fn selection_compares_terminal_positions_in_priority_order() {
+        use PieceKind::{Bishop, CopperGeneral, GoldGeneral, Rook, SilverGeneral};
+
+        let base = || finish(Rook, SilverGeneral, 3, false);
+        // Equal dimensions except for the named field; then three conflicting adjacent
+        // priorities. Each tuple gives the independently expected chosen edge.
+        let cases = [
+            (
+                finish(Rook, SilverGeneral, 3, true),
+                base(),
+                Color::Black,
+                1,
+            ),
+            (
+                base(),
+                finish(Rook, SilverGeneral, 2, false),
+                Color::Black,
+                1,
+            ),
+            (
+                finish(Bishop, SilverGeneral, 3, false),
+                base(),
+                Color::Black,
+                1,
+            ),
+            (
+                base(),
+                finish(Rook, CopperGeneral, 3, false),
+                Color::Black,
+                1,
+            ),
+            (
+                finish(Rook, SilverGeneral, 2, true),
+                base(),
+                Color::Black,
+                1,
+            ),
+            (
+                base(),
+                finish(Bishop, SilverGeneral, 2, false),
+                Color::Black,
+                1,
+            ),
+            (
+                base(),
+                finish(Bishop, CopperGeneral, 3, false),
+                Color::Black,
+                0,
+            ),
+            (base(), base(), Color::Black, 0),
+            (base(), finish(Rook, GoldGeneral, 3, false), Color::White, 1),
+        ];
+        let mut chosen_edges = Vec::new();
+        let mut expected_edges = Vec::new();
+        for (first, second, attacker, expected) in cases {
+            let mut graph = Graph::new(8192);
+            let mut diagram = PositionBuilder::new(attacker);
+            diagram
+                .put(sq(0, 8), PieceCode::new(attacker, GoldGeneral).unwrap())
+                .unwrap();
+            let root = graph.intern(&diagram.finish().unwrap(), 1, true).unwrap();
+            let children =
+                [&first, &second].map(|position| graph.intern(position, 0, false).unwrap());
+            let moves = [1, 2].map(|file| Move {
+                from: sq(0, 8),
+                mid: None,
+                to: sq(file, 8),
+                promote: false,
+            });
+            graph.begin(root);
+            for (mv, child) in moves.into_iter().zip(children) {
+                graph.add_edge(root, mv, child).unwrap();
+            }
+            graph.finish(root, Counts::default());
+            let (line, principal) = graph.choose(root, &graph.best_paths(attacker)).unwrap();
+            assert_eq!(principal[0], Some(root));
+            assert_eq!(line.len(), 1);
+            let chosen = moves.iter().position(|&mv| mv == line[0]).unwrap();
+            assert_eq!(principal[1], Some(children[chosen]));
+            chosen_edges.push(chosen);
+            expected_edges.push(expected);
+        }
+        assert_eq!(chosen_edges, expected_edges);
+    }
+
+    #[test]
+    fn selection_follows_the_best_suffix_after_a_merge_and_requires_all_candidates() {
+        use PieceKind::{Bishop, Rook, SilverGeneral};
+
+        let mut graph = Graph::new(8192);
+        let mut node = |file, remaining| {
+            graph
+                .intern(&position(file, false), remaining, false)
+                .unwrap()
+        };
+        let root = node(0, 3);
+        let a = node(1, 2);
+        let b = node(2, 2);
+        let shared = node(3, 1);
+        let poor = graph
+            .intern(&finish(Bishop, SilverGeneral, 3, false), 0, false)
+            .unwrap();
+        let good = graph
+            .intern(&finish(Rook, SilverGeneral, 3, false), 0, false)
+            .unwrap();
+        let [x, y, z, w] = [1, 2, 3, 4].map(|file| Move {
+            from: sq(0, 8),
+            mid: None,
+            to: sq(file, 8),
+            promote: false,
+        });
+        for (id, edges) in [
+            (root, &[(x, a), (y, b)][..]),
+            (a, &[(x, shared)]),
+            (b, &[(x, shared)]),
+            (shared, &[(z, poor), (w, good)]),
+        ] {
+            graph.begin(id);
+            for &(mv, to) in edges {
+                graph.add_edge(id, mv, to).unwrap();
+            }
+            if id != b {
+                graph.finish(id, Counts::default());
+            }
+        }
+        let best = graph.best_paths(Color::Black);
+        assert_eq!(graph.choose(root, &best), None);
+        graph.finish(b, Counts::default());
+        assert_eq!(
+            graph.choose(root, &best),
+            Some((
+                vec![x, x, w],
+                vec![Some(root), Some(a), Some(shared), Some(good)]
+            ))
+        );
+        graph
+            .add_unknown(b, y, MateUndecidedReason::NoWitness)
+            .unwrap();
+        assert_eq!(graph.choose(root, &best), None);
+    }
+
+    #[test]
+    fn graph_witness_uses_generation_order_at_merges_and_score_elsewhere() {
         let mut graph = Graph::new(8192);
         let mut node = |file, remaining, main| {
             graph
@@ -587,8 +883,20 @@ mod tests {
         let second = node(2, 1, false);
         let terminal = node(3, 0, true);
         let nonmerging = node(4, 1, false);
-        let end_a = node(5, 0, false);
-        let end_b = node(6, 0, false);
+        let end_a = graph
+            .intern(
+                &finish(PieceKind::Bishop, PieceKind::SilverGeneral, 3, false),
+                0,
+                false,
+            )
+            .unwrap();
+        let end_b = graph
+            .intern(
+                &finish(PieceKind::Rook, PieceKind::SilverGeneral, 3, false),
+                0,
+                false,
+            )
+            .unwrap();
         let moves = [1, 2, 3, 4].map(|file| Move {
             from: sq(0, 8),
             mid: None,
@@ -608,15 +916,16 @@ mod tests {
             }
             graph.finish(id, Counts::default());
         }
-        let summary = graph.summarize(2);
+        let summary = graph.summarize(2, &graph.best_paths(Color::Black));
         assert_eq!(summary.merge(from), MateMerge::Earliest(2));
         assert_eq!(summary.merge(nonmerging), MateMerge::None);
+        let best = graph.best_paths(Color::Black);
         assert_eq!(
             (
-                graph.suffix(from, &summary, &moves[..2]),
-                graph.suffix(nonmerging, &summary, &moves[..2])
+                graph.suffix(from, &summary, &moves[..2], &best),
+                graph.suffix(nonmerging, &summary, &moves[..2], &best)
             ),
-            (vec![a, c], vec![b]),
+            (vec![a, c], vec![a]),
         );
     }
 
@@ -664,12 +973,15 @@ mod tests {
             graph.finish(id, Counts::default());
         }
         let line = [late, late, late, early, last];
-        let summary = graph.summarize(5);
+        let summary = graph.summarize(5, &graph.best_paths(Color::Black));
         assert_eq!(summary.merge(terminal), MateMerge::Earliest(5));
         assert_eq!(summary.merge(side), MateMerge::Earliest(5));
         assert_eq!(summary.merge(main), MateMerge::Earliest(3));
         assert_eq!(summary.merge(branch), MateMerge::Earliest(3));
-        assert_eq!(graph.suffix(branch, &summary, &line), [early, early, last]);
+        assert_eq!(
+            graph.suffix(branch, &summary, &line, &graph.best_paths(Color::Black)),
+            [early, early, last]
+        );
         assert_eq!(summary.merge(dead), MateMerge::None);
         assert_eq!(summary.merge(unknown), MateMerge::Unknown);
         assert_eq!(summary.merge(unexpanded), MateMerge::Unknown);
@@ -677,6 +989,11 @@ mod tests {
         graph.begin(unexpanded);
         graph.add_edge(unexpanded, late, shared).unwrap();
         graph.finish(unexpanded, Counts::default());
-        assert_eq!(graph.summarize(5).merge(unknown), MateMerge::Found(5));
+        assert_eq!(
+            graph
+                .summarize(5, &graph.best_paths(Color::Black))
+                .merge(unknown),
+            MateMerge::Found(5)
+        );
     }
 }

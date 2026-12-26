@@ -24,6 +24,10 @@ impl PositionIdentity {
         self.occupied.popcount() as usize
     }
 
+    pub(super) fn occupied_squares(&self) -> impl Iterator<Item = Square> + use<> {
+        self.occupied.into_iter()
+    }
+
     // Bitboard iteration yields occupied squares in ascending order.
     pub(super) fn pieces<'a>(
         &self,

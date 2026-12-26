@@ -496,7 +496,7 @@ fn expand_defense_replies<E: From<MateReason>>(
         Option<&minase_core::Position>,
         &mut Work<'_, '_, '_>,
     ) -> Result<(), E>,
-) -> Result<DefenseCounts, E> {
+) -> Result<(DefenseCounts, bool), E> {
     let main = main.into();
     let attacker = referee.position().side_to_move().opposite();
     let generator = MoveGenerator::new(referee.rules().moves);
@@ -597,7 +597,7 @@ fn expand_defense_replies<E: From<MateReason>>(
             work,
         )?;
     }
-    Ok(counts)
+    Ok((counts, has_escaping))
 }
 
 fn backwards<E: From<MateReason>>(
@@ -711,7 +711,7 @@ fn expand_graph_node(
                 is_main,
                 work,
             )?;
-            graph.add_edge(id, mv, child)?;
+            graph.add_generated_edge(id, mv, child, order)?;
         }
         Ok::<_, MateExaminationReason>(())
     };
@@ -735,9 +735,10 @@ fn expand_graph_node(
     } else {
         let replies = referee.legal_moves();
         expand_defense_replies(referee, replies, remaining, main, work, query, send).map(
-            |defense| {
+            |(defense, final_escaping)| {
                 counts.shorter = defense.shorter as u32;
                 counts.final_unescaping = defense.final_unescaping as u32;
+                counts.final_escaping = final_escaping;
             },
         )
     };
@@ -814,8 +815,9 @@ fn annotate_graph(
     principal: &[Option<graph::Id>],
     line: &[Move],
     notes: &mut [(usize, MateNote)],
+    best: &graph::BestPaths,
 ) -> (bool, bool) {
-    let summary = graph.summarize(line.len() as u32);
+    let summary = graph.summarize(line.len() as u32, best);
     for (_, note) in notes {
         let Some(id) = principal[note.ply as usize] else {
             continue;
@@ -829,7 +831,7 @@ fn annotate_graph(
         };
         let merge = summary.merge(edge.to);
         let explored = matches!(merge, MateMerge::Earliest(_) | MateMerge::None);
-        let suffix = || graph.suffix(edge.to, &summary, line);
+        let suffix = || graph.suffix(edge.to, &summary, line, best);
         match &mut note.kind {
             MateNoteKind::SameLengthAttack { moves } => match merge {
                 MateMerge::Earliest(ply) => {
@@ -869,6 +871,43 @@ fn annotate_graph(
     summary.coverage(graph, principal)
 }
 
+fn selected_notes(
+    graph: &graph::Graph,
+    principal: &[Option<graph::Id>],
+    line: &[Move],
+    notes: &mut Vec<(usize, MateNote)>,
+) {
+    let n = line.len();
+    notes.clear();
+    for (p, &main) in line.iter().enumerate() {
+        let id = principal[p].expect("a selected line has all its graph nodes");
+        let remaining = n - p;
+        for edge in graph.edges(id).iter().filter(|edge| edge.mv != main) {
+            let kind = match (p % 2, remaining) {
+                (0, 1) => MateNoteKind::FinalMoveCook,
+                (0, _) => MateNoteKind::SameLengthAttack { moves: Vec::new() },
+                (_, 2) => MateNoteKind::FinalReplyVariation {
+                    merge: MateMerge::Unknown,
+                    escaping: graph.counts(id).final_escaping,
+                    moves: Vec::new(),
+                },
+                _ => MateNoteKind::Variation {
+                    merge: MateMerge::Unknown,
+                    moves: Vec::new(),
+                },
+            };
+            notes.push(
+                Candidate {
+                    ply: p as u32,
+                    order: usize::from(edge.order),
+                    mv: edge.mv,
+                }
+                .note(kind),
+            );
+        }
+    }
+}
+
 pub(super) fn examine(
     referee: &mut MateReferee,
     main_line: &[Move],
@@ -876,7 +915,7 @@ pub(super) fn examine(
     (max_ply, graph_budget): (u32, usize),
     work: &mut Work<'_, '_, '_>,
     query: impl FnMut(&mut MateReferee, u32, &mut Work<'_, '_, '_>) -> InternalAnswer,
-) -> MateExaminationReport {
+) -> (MateExaminationReport, Option<Vec<Move>>) {
     examine_graph(
         referee,
         main_line,
@@ -888,18 +927,22 @@ pub(super) fn examine(
     )
 }
 
-fn examine_graph(
+struct GraphScan {
+    from: u32,
+    notes: Vec<(usize, MateNote)>,
+    principal: Vec<Option<graph::Id>>,
+    examined: MateExaminedRange,
+    branches: Result<(), MateExaminationReason>,
+}
+
+fn scan_graph(
     referee: &mut MateReferee,
     main_line: &[Move],
-    extra_plies: u8,
-    max_ply: u32,
     graph: &mut graph::Graph,
     work: &mut Work<'_, '_, '_>,
     mut query: impl FnMut(&mut MateReferee, u32, &mut Work<'_, '_, '_>) -> InternalAnswer,
-) -> MateExaminationReport {
+) -> GraphScan {
     let n = main_line.len() as u32;
-    let limit = n + u32::from(extra_plies);
-    let extend = extra_plies != 0 && limit <= max_ply;
     let attacker = referee.position().side_to_move();
     let mut from = n;
     let mut notes = Vec::new();
@@ -944,43 +987,91 @@ fn examine_graph(
             Ok(())
         })
     });
+    GraphScan {
+        from,
+        notes,
+        principal,
+        examined,
+        branches,
+    }
+}
+
+fn examine_graph(
+    referee: &mut MateReferee,
+    main_line: &[Move],
+    extra_plies: u8,
+    max_ply: u32,
+    graph: &mut graph::Graph,
+    work: &mut Work<'_, '_, '_>,
+    mut query: impl FnMut(&mut MateReferee, u32, &mut Work<'_, '_, '_>) -> InternalAnswer,
+) -> (MateExaminationReport, Option<Vec<Move>>) {
+    let n = main_line.len() as u32;
+    let limit = n + u32::from(extra_plies);
+    let attacker = referee.position().side_to_move();
+    let GraphScan {
+        from,
+        mut notes,
+        mut principal,
+        examined,
+        branches,
+    } = scan_graph(referee, main_line, graph, work, &mut query);
+    let best = graph.best_paths(attacker);
+    let mut stopped = branches.err();
+    let selected = if stopped.is_none() {
+        let root = principal[0].expect("a completed principal scan has a diagram node");
+        graph.choose(root, &best).and_then(|(line, chosen)| {
+            if work.accept(n, Some(MateStage::Selected)) {
+                graph.mark_principal(&chosen);
+                selected_notes(graph, &chosen, &line, &mut notes);
+                principal = chosen;
+                Some(line)
+            } else {
+                stopped = Some(MateReason::Stopped.into());
+                None
+            }
+        })
+    } else {
+        None
+    };
+    let selection = if selected.is_some() {
+        MateSelection::Selected
+    } else {
+        MateSelection::Provisional(stopped.unwrap_or(MateExaminationReason::Undecided))
+    };
+    let main_line = selected.as_deref().unwrap_or(main_line);
     let (branches_complete, graph_complete) =
-        annotate_graph(graph, &principal, main_line, &mut notes);
-    let branches_complete = branches_complete && scan.is_ok();
-    let graph_complete = graph_complete && scan.is_ok();
+        annotate_graph(graph, &principal, main_line, &mut notes, &best);
+    let branches_complete = branches_complete && examined == MateExaminedRange::Complete;
+    let graph_complete = graph_complete && examined == MateExaminedRange::Complete;
     let mut additional = Vec::new();
-    let mut stop_reason = branches.err();
     let longer = if extra_plies == 0 {
         MateLonger::Off
-    } else if !extend {
-        MateLonger::Skipped(MateExaminationReason::Search(MateReason::MaxPly))
-    } else if let Err(reason) = branches {
+    } else if let Some(reason) = stopped.filter(|&reason| {
+        reason != MateExaminationReason::GraphLimit || examined != MateExaminedRange::Complete
+    }) {
         MateLonger::Skipped(reason)
+    } else if limit > max_ply {
+        MateLonger::Skipped(MateReason::MaxPly.into())
     } else {
         let mut from = n;
         let mut undecided = false;
-        // The same-length findings are in reverse ply order and generation order per node.
-        let mut unvisited = notes.as_slice();
         let extension: Result<(), MateReason> =
             backwards(referee, main_line, work, |referee, ply, main, work| {
                 if let Some(reason) = work.interruption() {
                     return Err(reason);
                 }
-                let (at_ply, rest) = unvisited.split_at(
-                    unvisited
-                        .iter()
-                        .take_while(|(_, note)| note.ply == ply)
-                        .count(),
-                );
-                unvisited = rest;
                 if referee.position().side_to_move() == attacker {
-                    let mut excluded = at_ply.iter().peekable();
+                    let id =
+                        principal[ply as usize].expect("the same-length scan reached this node");
+                    let mut best = graph.edges(id).iter().peekable();
                     visit_attacks(
                         referee,
                         work,
                         |order, mv| {
-                            let noted = excluded.next_if(|(prior, _)| *prior == order).is_some();
-                            mv != main && !noted
+                            let edge = best
+                                .next_if(|edge| usize::from(edge.order) == order)
+                                .is_some();
+                            mv != main && !edge && !graph.is_unknown(id, mv)
                         },
                         |referee, order, mv, status, work| {
                             if let Some(kind) = classify_longer(
@@ -1012,13 +1103,10 @@ fn examine_graph(
                 reason: MateExaminationReason::Undecided,
             },
             Ok(()) => MateLonger::Complete,
-            Err(reason) => {
-                stop_reason = Some(reason.into());
-                MateLonger::Partial {
-                    from,
-                    reason: MateExaminationReason::Search(reason),
-                }
-            }
+            Err(reason) => MateLonger::Partial {
+                from,
+                reason: reason.into(),
+            },
         }
     };
     notes.append(&mut additional);
@@ -1033,19 +1121,20 @@ fn examine_graph(
             total.final_unescaping += counts.final_unescaping;
             total
         });
-    MateExaminationReport {
-        selection: MateSelection::Provisional(
-            stop_reason.unwrap_or(MateExaminationReason::Undecided),
-        ),
-        examined,
-        branches_complete,
-        graph_complete,
-        longer,
-        notes: notes.into_iter().map(|(_, note)| note).collect(),
-        not_same_length: counts.not_same_length as usize,
-        shorter_variation: counts.shorter as usize,
-        final_unescaping: counts.final_unescaping as usize,
-    }
+    (
+        MateExaminationReport {
+            selection,
+            examined,
+            branches_complete,
+            graph_complete,
+            longer,
+            notes: notes.into_iter().map(|(_, note)| note).collect(),
+            not_same_length: counts.not_same_length as usize,
+            shorter_variation: counts.shorter as usize,
+            final_unescaping: counts.final_unescaping as usize,
+        },
+        selected,
+    )
 }
 
 fn classify_longer(
@@ -1177,6 +1266,18 @@ mod tests {
                 Ok(())
             },
         )
+        .map(|(counts, _)| counts)
+    }
+
+    fn examine(
+        referee: &mut MateReferee,
+        main: &[Move],
+        extra_plies: u8,
+        limits: (u32, usize),
+        work: &mut Work<'_, '_, '_>,
+        query: impl FnMut(&mut MateReferee, u32, &mut Work<'_, '_, '_>) -> InternalAnswer,
+    ) -> MateExaminationReport {
+        super::examine(referee, main, extra_plies, limits, work, query).0
     }
 
     fn work(stop: &AtomicBool, limit: u64) -> Work<'_, '_, '_> {
@@ -1281,7 +1382,20 @@ mod tests {
                 assert!(stages.is_empty());
             } else {
                 assert_eq!(report.examined(), MateExaminedRange::Complete);
-                assert_eq!(stages, [(MateStage::Examined, 3)]);
+                let expected = if unknown {
+                    &[(MateStage::Examined, 3)][..]
+                } else {
+                    &[(MateStage::Examined, 3), (MateStage::Selected, 3)]
+                };
+                assert_eq!(stages, expected);
+                assert_eq!(
+                    report.selection(),
+                    if unknown {
+                        MateSelection::Provisional(MateExaminationReason::Undecided)
+                    } else {
+                        MateSelection::Selected
+                    }
+                );
                 assert_eq!(
                     report.notes().iter().any(|note| matches!(
                         note.kind(),
@@ -1294,6 +1408,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn selection_stage_is_emitted_only_when_selection_is_accepted() {
+        let (mut referee, main) = branching_line();
+        let stop = AtomicBool::new(false);
+        let mut stages = Vec::new();
+        let mut progress = |p: super::super::MateProgress| stages.extend(p.stage());
+        let mut polls = 0;
+        let mut poll = |_| {
+            polls += 1;
+            stop.store(polls == 2, Ordering::Relaxed);
+        };
+        let mut work = Work {
+            on_poll: Some(&mut poll),
+            on_progress: Some(&mut progress),
+            ..work(&stop, 4096)
+        };
+        let (report, selected) = super::examine(
+            &mut referee,
+            &main,
+            1,
+            (6, 65536),
+            &mut work,
+            |after, limit, _| oracle_query(after, limit),
+        );
+        let stopped = MateExaminationReason::Search(MateReason::Stopped);
+        assert_eq!(stages, [(MateStage::Examined, 5)]);
+        assert!(selected.is_none());
+        assert!(report.graph_complete());
+        assert_eq!(report.selection(), MateSelection::Provisional(stopped));
+        assert_eq!(report.longer(), MateLonger::Skipped(stopped));
+        assert!(report.notes().iter().any(|note| note.ply() == 0
+            && note.alternative() == usi::parse(referee.position(), "3d3c").unwrap()
+            && matches!(note.kind(), MateNoteKind::NonLimiting { .. })));
     }
 
     #[test]
@@ -1319,7 +1468,7 @@ mod tests {
             },
         );
         let reason = MateExaminationReason::Search(MateReason::Stopped);
-        assert_eq!(report.selection(), MateSelection::Provisional(reason));
+        assert_eq!(report.selection(), MateSelection::Selected);
         assert_eq!(report.longer(), MateLonger::Partial { from: 1, reason });
         let [note] = report.notes() else {
             panic!("{report:?}")
@@ -1380,7 +1529,7 @@ mod tests {
             } else {
                 let reason = MateExaminationReason::Search(MateReason::Contradiction);
                 assert_eq!(report.longer(), MateLonger::Partial { from: 3, reason });
-                assert_eq!(report.selection(), MateSelection::Provisional(reason));
+                assert_eq!(report.selection(), MateSelection::Selected);
                 assert_eq!(work.stats.contradictions(), 1);
                 assert!(report.notes().is_empty());
             }
@@ -1412,7 +1561,7 @@ mod tests {
             let mut polls = 0;
             let mut poll = |_| {
                 polls += 1;
-                stop.store(refuse && polls == 2, Ordering::Relaxed);
+                stop.store(refuse && polls == 3, Ordering::Relaxed);
             };
             let mut work = Work {
                 on_poll: Some(&mut poll),
@@ -1452,7 +1601,7 @@ mod tests {
             let mut polls = 0;
             let mut poll = |_| {
                 polls += 1;
-                stop.store(polls == 2 && stop_at_acceptance, Ordering::Relaxed);
+                stop.store(polls == 3 && stop_at_acceptance, Ordering::Relaxed);
             };
             let mut work = Work {
                 on_poll: Some(&mut poll),
@@ -1804,15 +1953,74 @@ mod tests {
     }
 
     #[test]
+    fn article_21_extension_skips_candidates_unresolved_at_the_shortest_length() {
+        let (mut referee, main) = three_ply();
+        let unresolved = usi::parse(referee.position(), "2d1d").unwrap();
+        let (status, undo) = referee.play(unresolved).unwrap();
+        assert_eq!(status, Status::Ongoing);
+        let key = referee.path_keys()[1];
+        referee.unplay(undo);
+
+        let stop = AtomicBool::new(false);
+        let mut extended = Vec::new();
+        let (report, selected) = super::examine(
+            &mut referee,
+            &main,
+            2,
+            (5, 65536),
+            &mut work(&stop, 256),
+            |after, limit, _| {
+                if after.ply() == 1 {
+                    let child = after.path_keys()[1];
+                    if limit == 2 && child == key {
+                        return InternalAnswer::Unknown(MateReason::NoWitness);
+                    }
+                    if limit == 4 {
+                        extended.push(child);
+                    }
+                }
+                no_mate()
+            },
+        );
+        assert_eq!(
+            report.selection(),
+            MateSelection::Provisional(MateExaminationReason::Undecided)
+        );
+        assert!(selected.is_none());
+        assert_eq!(report.longer(), MateLonger::Complete);
+        let unknown = report
+            .notes()
+            .iter()
+            .find(|note| note.ply() == 0 && note.alternative() == unresolved)
+            .unwrap();
+        assert_eq!(
+            unknown.kind(),
+            &MateNoteKind::Undecided {
+                scope: MateQueryScope::SameLength,
+                reason: MateUndecidedReason::NoWitness,
+            }
+        );
+        assert!(!extended.is_empty());
+        assert!(!extended.contains(&key));
+    }
+
+    #[test]
     fn article_21_extension_skips_root_edges_despite_later_defender_notes() {
         use super::super::reference::{self, CheckCondition::AllRoyals};
         let (mut referee, main) = branching_line();
-        let alternative = usi::parse(referee.position(), "3d3c").unwrap();
         let root = referee.position().clone();
         let rules = referee.rules();
         let root_moves =
             reference::attack_candidates(&reference::Line::new(&root, rules), AllRoyals);
         let oracle = reference::examine(&root, rules, AllRoyals, 5, 0).unwrap();
+        let chosen = &oracle.lines[oracle.principal].moves;
+        assert_ne!(chosen, &main);
+        let selected_keys = referee.with_undos(chosen.len(), |referee, undos| {
+            for &mv in chosen {
+                undos.push(referee.play(mv).unwrap().1);
+            }
+            referee.path_keys().to_vec()
+        });
         let mut expected = Vec::new();
         for mv in root_moves {
             let (status, undo) = referee.play(mv).unwrap();
@@ -1824,32 +2032,43 @@ mod tests {
         assert!(!expected.is_empty());
         let stop = AtomicBool::new(false);
         let mut extended = Vec::new();
-        let report = examine(
+        let mut deeper = 0;
+        let (report, selected) = super::examine(
             &mut referee,
             &main,
             2,
             (7, 65536),
             &mut work(&stop, 4096),
             |after, limit, _| {
-                if after.ply() == 1 && limit == 6 {
-                    extended.push(after.path_keys()[1]);
+                let ply = after.ply();
+                if ply % 2 == 1 && limit + ply == 7 {
+                    assert_eq!(
+                        &after.path_keys()[..ply as usize],
+                        &selected_keys[..ply as usize]
+                    );
+                    if ply == 1 {
+                        extended.push(after.path_keys()[1]);
+                    } else {
+                        deeper += 1;
+                    }
                 }
                 oracle_query(after, limit)
             },
         );
         assert!(report.notes().iter().any(|note| note.ply() == 0
-            && note.alternative() == alternative
             && matches!(
                 note.kind(),
-                MateNoteKind::NonLimiting { explored: true, .. }
+                MateNoteKind::NonLimiting { explored: true, .. } | MateNoteKind::Cook { .. }
             )));
-        assert!(report.notes().iter().any(|note| note.ply() == 3
+        assert!(report.notes().iter().any(|note| note.ply() > 0
             && matches!(
                 note.kind(),
                 MateNoteKind::FinalReplyVariation { .. } | MateNoteKind::Variation { .. }
             )));
         assert_eq!(report.longer(), MateLonger::Complete);
         assert_eq!(extended, expected);
+        assert_eq!(selected.as_deref(), Some(chosen.as_slice()));
+        assert!(deeper > 0);
     }
 
     fn oracle_query(after: &MateReferee, limit: u32) -> InternalAnswer {
@@ -1948,11 +2167,9 @@ mod tests {
             let stop = AtomicBool::new(false);
             let root_key = referee.path_keys()[0];
             let mut graph = graph::Graph::new(1 << 20);
-            let report = examine_graph(
+            let mut scan = scan_graph(
                 &mut referee,
                 &main,
-                0,
-                n,
                 &mut graph,
                 &mut work(&stop, 8192),
                 |after, limit, _| {
@@ -1962,7 +2179,18 @@ mod tests {
                     oracle_query(after, limit)
                 },
             );
-            assert!(report.branches_complete(), "{sfen}: {report:?}");
+            assert_eq!(scan.branches, Ok(()), "{sfen}");
+            assert_eq!(
+                annotate_graph(
+                    &graph,
+                    &scan.principal,
+                    &main,
+                    &mut scan.notes,
+                    &graph.best_paths(Color::Black)
+                ),
+                (true, true),
+                "{sfen}",
+            );
 
             fn paths(
                 graph: &graph::Graph,
@@ -1991,16 +2219,18 @@ mod tests {
             let expected =
                 reference::notes_for_line(&root, rules.into(), AllRoyals, &oracle, &main, 0)
                     .unwrap();
-            assert_eq!(report.notes().len(), expected.entries.len(), "{sfen}");
-            for (actual, expected) in report.notes().iter().zip(expected.entries) {
+            scan.notes
+                .sort_unstable_by_key(|(order, note)| (note.ply, *order));
+            assert_eq!(scan.notes.len(), expected.entries.len(), "{sfen}");
+            for ((_, actual), expected) in scan.notes.iter().zip(expected.entries) {
                 assert_eq!(
                     (actual.ply as usize, actual.alternative),
                     (expected.ply, expected.mv)
                 );
-                let (merge, suffix) = match &actual.kind {
+                let suffix = match &actual.kind {
                     MateNoteKind::Cook { moves } => {
                         assert_eq!(expected.kind, NoteKind::Cook);
-                        (None, moves)
+                        moves
                     }
                     MateNoteKind::NonLimiting {
                         merge,
@@ -2013,12 +2243,12 @@ mod tests {
                                 merge: *merge as usize
                             }
                         );
-                        (Some(*merge as usize), moves)
+                        moves
                     }
                     MateNoteKind::Variation { merge, moves } => {
                         let ply = merge_ply(*merge);
                         assert_eq!(expected.kind, NoteKind::Variation { merge: ply });
-                        (ply, moves)
+                        moves
                     }
                     MateNoteKind::FinalReplyVariation {
                         merge,
@@ -2033,7 +2263,7 @@ mod tests {
                                 escapes: *escaping
                             }
                         );
-                        (ply, moves)
+                        moves
                     }
                     MateNoteKind::FinalMoveCook => {
                         assert_eq!(expected.kind, NoteKind::FinalCook);
@@ -2041,9 +2271,7 @@ mod tests {
                     }
                     kind => panic!("{sfen}: {kind:?}"),
                 };
-                if merge.is_some() {
-                    assert_eq!(suffix, &expected.continuation[1..], "{sfen}");
-                }
+                assert_eq!(suffix, &expected.continuation[1..], "{sfen}");
                 let mut actual = main[..expected.ply].to_vec();
                 actual.push(expected.mv);
                 actual.extend(suffix);
@@ -2190,7 +2418,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let mut examined_at = None;
         let mut progress = |p: super::super::MateProgress| {
-            if p.stage().is_some() {
+            if p.stage() == Some((MateStage::Examined, 5)) {
                 examined_at = Some(p.visits());
             }
         };
@@ -2208,7 +2436,7 @@ mod tests {
         );
         let visits = examined_at.unwrap();
         let mut graph = graph::Graph::new(65536);
-        let with_visit_limit = examine_graph(
+        let (with_visit_limit, _) = examine_graph(
             &mut referee,
             &main,
             0,
@@ -2218,25 +2446,31 @@ mod tests {
             |after, limit, _| oracle_query(after, limit),
         );
         let mut space_limited = work(&stop, 4096);
-        let with_graph_limit = examine(
+        let (with_graph_limit, selected) = super::examine(
             &mut referee,
             &main,
-            0,
-            (5, graph.used_for_test(65536)),
+            2,
+            (7, graph.used_for_test(65536)),
             &mut space_limited,
             |after, limit, _| oracle_query(after, limit),
         );
         assert!(space_limited.stats.visits() > visits);
+        assert!(selected.is_none());
         assert_eq!(with_graph_limit.examined(), MateExaminedRange::Complete);
         assert_eq!(
             with_graph_limit.selection(),
             MateSelection::Provisional(MateExaminationReason::GraphLimit)
         );
         assert_eq!(
-            with_graph_limit.notes().len(),
+            with_graph_limit
+                .notes()
+                .iter()
+                .filter(|note| !matches!(note.kind(), MateNoteKind::LongerCook { .. }))
+                .count(),
             with_visit_limit.notes().len()
         );
         assert!(!with_graph_limit.branches_complete());
+        assert_eq!(with_graph_limit.longer(), MateLonger::Complete);
     }
 
     #[test]
@@ -2288,7 +2522,7 @@ mod tests {
             on_progress: Some(&mut progress),
             ..work(&stop, 4096)
         };
-        let full = examine(
+        examine(
             &mut referee,
             &main,
             0,
@@ -2296,9 +2530,8 @@ mod tests {
             &mut measuring,
             |after, limit, _| oracle_query(after, limit),
         );
-        assert!(full.branches_complete());
         let mut work = work(&stop, examined_at.unwrap() + 1);
-        let report = examine(
+        let (report, selected) = super::examine(
             &mut referee,
             &main,
             0,
@@ -2320,12 +2553,33 @@ mod tests {
             },
         );
         assert_eq!(report.examined(), MateExaminedRange::Complete);
+        assert!(selected.is_none());
         assert_eq!(
             report.selection(),
             MateSelection::Provisional(MateExaminationReason::Search(MateReason::NodeBudget))
         );
         assert!(!report.branches_complete());
-        assert_eq!(report.notes().len(), full.notes().len());
+        let expected = reference::notes_for_line(
+            referee.position(),
+            referee.rules(),
+            AllRoyals,
+            &oracle,
+            &main,
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            report
+                .notes()
+                .iter()
+                .map(|note| (note.ply() as usize, note.alternative()))
+                .collect::<Vec<_>>(),
+            expected
+                .entries
+                .iter()
+                .map(|note| (note.ply, note.mv))
+                .collect::<Vec<_>>(),
+        );
         let alt = usi::parse(referee.position(), "3d3c").unwrap();
         let note = report
             .notes()
