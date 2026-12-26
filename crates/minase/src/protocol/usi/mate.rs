@@ -12,9 +12,10 @@ use minase_core::{Move, MoveRules, Position};
 
 use crate::search::SearchClock;
 use crate::search::mate::{
-    MAX_PLY, MateCook, MateCookLine, MateCoreStatus, MateGoal, MateMainLine, MateProgress,
-    MateReason, MateResult, MateRules, MateShortest, MateSolveError, MateSolver, MateSolverError,
-    MateStage, MateStatus, VerificationStatus,
+    MAX_PLY, MateCoreStatus, MateExamination, MateExaminationReason, MateExaminedRange, MateGoal,
+    MateLonger, MateMainLine, MateMerge, MateNoteKind, MateProgress, MateQueryScope, MateReason,
+    MateResult, MateRules, MateSelection, MateShortest, MateSolveError, MateSolver,
+    MateSolverError, MateStage, MateStatus, VerificationStatus,
 };
 
 use super::{
@@ -25,7 +26,19 @@ use super::{
 pub(super) enum MateGoalOption {
     Any,
     Shortest,
-    ShortestAndCooks,
+    Examine,
+}
+
+fn parse_mate_goal(value: &str) -> Option<MateGoalOption> {
+    if value.eq_ignore_ascii_case("any") {
+        Some(MateGoalOption::Any)
+    } else if value.eq_ignore_ascii_case("shortest") {
+        Some(MateGoalOption::Shortest)
+    } else if value.eq_ignore_ascii_case("examine") {
+        Some(MateGoalOption::Examine)
+    } else {
+        None
+    }
 }
 
 /// Inputs for an accepted `go mate` request, without the moves that led to the starting position.
@@ -132,17 +145,13 @@ impl UsiProtocol {
         value: Option<&str>,
         output: &mut dyn Write,
     ) -> io::Result<()> {
-        self.mate_goal = match value {
-            Some(value) if value.eq_ignore_ascii_case("any") => MateGoalOption::Any,
-            Some(value) if value.eq_ignore_ascii_case("shortest") => MateGoalOption::Shortest,
-            Some(value) if value.eq_ignore_ascii_case("shortest_and_cooks") => {
-                MateGoalOption::ShortestAndCooks
-            }
-            Some(value) => {
-                return write_error(output, &format!("invalid MateGoal value '{value}'"));
-            }
-            None => return write_error(output, "MateGoal requires a value"),
+        let Some(value) = value else {
+            return write_error(output, "MateGoal requires a value");
         };
+        let Some(goal) = parse_mate_goal(value) else {
+            return write_error(output, &format!("invalid MateGoal value '{value}'"));
+        };
+        self.mate_goal = goal;
         Ok(())
     }
 
@@ -154,27 +163,13 @@ impl UsiProtocol {
         let Some(value) = value else {
             return write_error(output, "MateCookExtraPlies requires a value");
         };
-        let Some(value) = parse_spin(value, 0, usize::from(u8::MAX)) else {
+        let Some(extra_plies) = parse_spin(value, 0, usize::from(u8::MAX)) else {
             return write_error(
                 output,
                 "MateCookExtraPlies must be an integer from 0 to 255",
             );
         };
-        self.mate_cook_scope.extra_plies = value as u8;
-        Ok(())
-    }
-
-    pub(super) fn set_mate_cook_final_move(
-        &mut self,
-        value: Option<&str>,
-        output: &mut dyn Write,
-    ) -> io::Result<()> {
-        self.mate_cook_scope.count_final_move = match value {
-            Some(value) if value.eq_ignore_ascii_case("true") => true,
-            Some(value) if value.eq_ignore_ascii_case("false") => false,
-            Some(_) => return write_error(output, "MateCookFinalMove must be true or false"),
-            None => return write_error(output, "MateCookFinalMove requires a value"),
-        };
+        self.mate_extra_plies = extra_plies as u8;
         Ok(())
     }
 
@@ -182,7 +177,9 @@ impl UsiProtocol {
         match self.mate_goal {
             MateGoalOption::Any => MateGoal::Any,
             MateGoalOption::Shortest => MateGoal::Shortest,
-            MateGoalOption::ShortestAndCooks => MateGoal::ShortestAndCooks(self.mate_cook_scope),
+            MateGoalOption::Examine => MateGoal::Examine {
+                extra_plies: self.mate_extra_plies,
+            },
         }
     }
 
@@ -255,18 +252,7 @@ impl UsiProtocol {
             let elapsed = progress.elapsed();
             let visits = progress.visits();
             if let Some((stage, plies)) = progress.stage() {
-                let name = match stage {
-                    MateStage::Exists => "exists",
-                    MateStage::UpperBound => "upper",
-                    MateStage::Shortest => "shortest",
-                    MateStage::MainLine => "main_line",
-                    MateStage::Cooks => "cooks",
-                };
-                writeln!(
-                    output,
-                    "info string mate-stage name={name} plies={plies} visits={visits} time_us={}",
-                    elapsed.as_micros()
-                )?;
+                write_stage(output, stage, plies, visits, elapsed)?;
             } else {
                 writeln!(
                     output,
@@ -477,11 +463,11 @@ pub(super) fn write_result(
             if goal != MateGoal::Any {
                 write_shortest(output, result, timed_out, end)?;
             }
-            if matches!(goal, MateGoal::ShortestAndCooks(_)) {
-                write_cook(output, position, move_rules, result.cook(), timed_out, end)?;
+            if matches!(goal, MateGoal::Examine { .. }) {
+                write_examination(output, position, move_rules, result, timed_out, end)?;
             }
             write!(output, "checkmate")?;
-            write_mate_moves(output, position, move_rules, result.moves())
+            write_mate_moves(output, position.clone(), move_rules, result.moves())
         }
         MateStatus::NoMate => writeln!(output, "checkmate nomate"),
         MateStatus::Unknown => writeln!(output, "checkmate timeout"),
@@ -516,76 +502,191 @@ fn write_shortest(
     )
 }
 
-fn write_cook(
+pub(super) fn write_stage(
+    output: &mut dyn Write,
+    stage: MateStage,
+    plies: u32,
+    visits: u64,
+    elapsed: Duration,
+) -> io::Result<()> {
+    let name = match stage {
+        MateStage::Exists => "exists",
+        MateStage::UpperBound => "upper",
+        MateStage::Shortest => "shortest",
+        MateStage::MainLine => "main_line",
+        MateStage::Examined => "examined",
+        MateStage::Selected => "selected",
+    };
+    writeln!(
+        output,
+        "info string mate-stage name={name} plies={plies} visits={visits} time_us={}",
+        elapsed.as_micros()
+    )
+}
+
+pub(super) fn write_examination(
     output: &mut dyn Write,
     root: &Position,
     move_rules: MoveRules,
-    cook: &MateCook,
+    result: &MateResult,
     timed_out: bool,
     end: SearchEnd,
 ) -> io::Result<()> {
-    let final_move = |counted| if counted { "counted" } else { "skipped" };
     let reason = |reason| stage_reason(reason, timed_out, end);
-    match cook {
-        MateCook::Found(cook) => {
-            let ply = cook.ply();
-            let mut position = root.clone();
-            for &mv in &cook.moves()[..ply as usize] {
-                position.make_move_unchecked(mv, move_rules);
-            }
-            let alternative = usi::text_generated(&position, cook.alternative());
-            let (plies_status, line, stop_reason) = match cook.line_status() {
-                MateCookLine::Restored => ("exact", "restored", None),
-                MateCookLine::ExactLengthUpperBoundLine(r) => ("exact", "upper_bound", Some(r)),
-                MateCookLine::UpperBound(r) => ("upper_bound", "upper_bound", Some(r)),
-            };
-            write!(
+    let examination_reason = |why| match why {
+        None => "none",
+        Some(MateExaminationReason::Search(r)) => reason(r),
+        Some(MateExaminationReason::GraphLimit) => "graph_limit",
+        Some(MateExaminationReason::Undecided) => "undecided",
+    };
+    let report = match result.examination() {
+        MateExamination::Examined(report) => report,
+        MateExamination::NotStarted(why) => {
+            return writeln!(
                 output,
-                "info string mate-cook status=found limit={} final_move={} ply={ply} move={alternative} plies={} plies_status={plies_status} line={line}",
-                cook.limit(),
-                final_move(cook.final_move_counted()),
-                cook.plies()
-            )?;
-            if let Some(r) = stop_reason {
-                write!(output, " reason={}", reason(r))?;
-            }
-            write!(output, " moves")?;
-            write_mate_moves(output, root, move_rules, cook.moves())
+                "info string mate-notes status=not_started reason={}",
+                reason(*why)
+            );
         }
-        MateCook::None {
-            limit,
-            final_move_counted,
-        } => writeln!(
+        MateExamination::NotRequested => {
+            return Err(io::Error::other(
+                "verified mate lacks an examination outcome",
+            ));
+        }
+    };
+    let mut position = root.clone();
+    let mut p = 0;
+    let mut counts = [0; 8];
+    let names = [
+        "variation",
+        "final_reply_variation",
+        "cook",
+        "non_limiting",
+        "same_length_attack",
+        "final_move_cook",
+        "longer_cook",
+        "undecided",
+    ];
+    for note in report.notes() {
+        let ply = note.ply();
+        while p < ply {
+            position.make_move_unchecked(result.moves()[p as usize], move_rules);
+            p += 1;
+        }
+        let alternative = usi::text_generated(&position, note.alternative());
+        let (index, merge, moves) = match note.kind() {
+            MateNoteKind::Variation { merge, moves } => (0, Some(*merge), moves.as_slice()),
+            MateNoteKind::FinalReplyVariation { merge, moves, .. } => {
+                (1, Some(*merge), moves.as_slice())
+            }
+            MateNoteKind::Cook { moves } => (2, Some(MateMerge::None), moves.as_slice()),
+            MateNoteKind::NonLimiting {
+                merge,
+                explored,
+                moves,
+            } => {
+                let merge = if *explored {
+                    MateMerge::Earliest(*merge)
+                } else {
+                    MateMerge::Found(*merge)
+                };
+                (3, Some(merge), moves.as_slice())
+            }
+            MateNoteKind::SameLengthAttack { moves } => {
+                (4, Some(MateMerge::Unknown), moves.as_slice())
+            }
+            MateNoteKind::FinalMoveCook => (5, None, &[][..]),
+            MateNoteKind::LongerCook { moves, .. } => (6, None, moves.as_slice()),
+            MateNoteKind::Undecided { .. } => (7, None, &[][..]),
+        };
+        counts[index] += 1;
+        let kind = names[index];
+        write!(
             output,
-            "info string mate-cook status=none limit={limit} final_move={}",
-            final_move(*final_move_counted)
-        ),
-        MateCook::Unknown {
-            limit,
-            final_move_counted,
-            reason: r,
-        } => writeln!(
-            output,
-            "info string mate-cook status=unknown limit={limit} final_move={} reason={}",
-            final_move(*final_move_counted),
-            reason(*r)
-        ),
-        MateCook::Unstarted(r) => writeln!(
-            output,
-            "info string mate-cook status=unknown reason={}",
-            reason(*r)
-        ),
-        MateCook::NotRequested => Err(io::Error::other("verified mate lacks cook outcome")),
+            "info string mate-note kind={kind} ply={ply} move={alternative}"
+        )?;
+        match merge {
+            None => {}
+            Some(MateMerge::None) => write!(output, " merge=none explored=true")?,
+            Some(MateMerge::Unknown) => write!(output, " merge=unknown explored=false")?,
+            Some(MateMerge::Earliest(j)) => write!(output, " merge={j} explored=true")?,
+            Some(MateMerge::Found(j)) => write!(output, " merge={j} explored=false")?,
+        }
+        match note.kind() {
+            MateNoteKind::FinalReplyVariation { escaping, .. } => {
+                write!(output, " escaping={escaping}")?
+            }
+            MateNoteKind::LongerCook { plies, .. } => write!(output, " plies={plies}")?,
+            MateNoteKind::Undecided { scope, reason: why } => {
+                let scope = match scope {
+                    MateQueryScope::SameLength => "same_length",
+                    MateQueryScope::Longer => "longer",
+                };
+                write!(output, " scope={scope} reason={}", reason((*why).into()))?;
+            }
+            _ => {}
+        }
+        if moves.is_empty() {
+            writeln!(output)?;
+        } else {
+            write!(output, " moves")?;
+            let mut child = position.clone();
+            child.make_move_unchecked(note.alternative(), move_rules);
+            write_mate_moves(output, child, move_rules, moves)?;
+        }
     }
+
+    let n = result.moves().len() as u32;
+    let status = if report.is_complete() {
+        "complete"
+    } else {
+        "partial"
+    };
+    let (selection, selection_reason) = match report.selection() {
+        MateSelection::Selected => ("selected", None),
+        MateSelection::Provisional(reason) => ("provisional", Some(reason)),
+    };
+    let (examined_from, examined_reason) = match report.examined() {
+        MateExaminedRange::Complete => (0, None),
+        MateExaminedRange::Partial { from, reason } => (from, Some(reason)),
+    };
+    let branches = if report.branches_complete() {
+        "complete"
+    } else {
+        "partial"
+    };
+    let (longer, longer_from, longer_reason) = match report.longer() {
+        MateLonger::Off => ("off", n, None),
+        MateLonger::Complete => ("complete", 0, None),
+        MateLonger::Partial { from, reason } => ("partial", from, Some(reason)),
+        MateLonger::Skipped(reason) => ("skipped", n, Some(reason)),
+    };
+    write!(
+        output,
+        "info string mate-notes status={status} selection={selection} selection_reason={} examined_from={} examined_reason={} branches={branches} longer={longer} longer_from={longer_from} longer_reason={}",
+        examination_reason(selection_reason),
+        examined_from,
+        examination_reason(examined_reason),
+        examination_reason(longer_reason),
+    )?;
+    for (name, count) in names.into_iter().zip(counts) {
+        write!(output, " {name}={count}")?;
+    }
+    writeln!(
+        output,
+        " not_same_length={} shorter_variation={} final_unescaping={}",
+        report.not_same_length(),
+        report.shorter_variation(),
+        report.final_unescaping()
+    )
 }
 
 fn write_mate_moves(
     output: &mut dyn Write,
-    root: &Position,
+    mut position: Position,
     move_rules: MoveRules,
     line: &[Move],
 ) -> io::Result<()> {
-    let mut position = root.clone();
     let mut moves = line.iter().copied().peekable();
     while let Some(mv) = moves.next() {
         write!(output, " {}", usi::text_generated(&position, mv))?;

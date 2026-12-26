@@ -391,7 +391,6 @@ pub(super) enum LineError {
     RejectedMove(GameError),
     Recurrence(Move),
     NonCheckingAttack(Move),
-    NotAnAttackerWin(Option<GameResult>),
 }
 
 pub(super) fn line_remaining_plies(
@@ -413,68 +412,6 @@ pub(super) fn line_remaining_plies(
     Ok(plies)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CookBranch {
-    pub(super) ply: u32,
-    pub(super) mv: Move,
-    pub(super) plies: u32,
-}
-
-pub(super) fn cooks(
-    start: &Line,
-    main_line: &[Move],
-    extra_plies: u32,
-    count_final_move: bool,
-) -> Result<Vec<CookBranch>, LineError> {
-    let attacker = start.position().side_to_move();
-    let generator = MoveGenerator::new(start.game.rules().moves);
-    let n_shortest = u32::try_from(main_line.len()).expect("main line length must fit in u32");
-    let limit = n_shortest
-        .checked_add(extra_plies)
-        .expect("cook ply limit must fit in u32");
-    let count_final_move = count_final_move || n_shortest == 1;
-    let mut current = start.clone();
-    let mut branches = Vec::new();
-
-    for (ply, &main_move) in (0..n_shortest).zip(main_line) {
-        if current.position().side_to_move() == attacker {
-            for mv in current
-                .game
-                .legal_moves()
-                .into_iter()
-                .filter(|&mv| mv != main_move)
-            {
-                let (_, undo) = current
-                    .play(mv)
-                    .expect("the game must accept its legal move");
-                let remaining = if is_attack_candidate(&current.game, attacker, &generator) {
-                    match current.outcome(attacker) {
-                        Some(true) if count_final_move => Some(0),
-                        Some(_) => None,
-                        None => current.shortest(attacker, limit - ply - 1),
-                    }
-                } else {
-                    None
-                };
-                current.unplay(undo);
-                if let Some(remaining) = remaining {
-                    branches.push(CookBranch {
-                        ply,
-                        mv,
-                        plies: ply + 1 + remaining,
-                    });
-                }
-            }
-        }
-        current.play_line_move(attacker, main_move, &generator)?;
-    }
-
-    if current.outcome(attacker) != Some(true) {
-        return Err(LineError::NotAnAttackerWin(current.game.result()));
-    }
-    Ok(branches)
-}
-
 mod tests {
     use minase_core::Color::{Black, White};
     use minase_core::notation::{sfen::parse_extended_sfen, usi};
@@ -484,9 +421,7 @@ mod tests {
         WinReason,
     };
 
-    use super::{
-        CookBranch, Line, LineError, Reference, bounded_mate, cooks, line_remaining_plies, visit,
-    };
+    use super::{Line, LineError, Reference, bounded_mate, line_remaining_plies, visit};
 
     mod fixed {
         include!("reference/fixed.rs");
@@ -733,97 +668,5 @@ mod tests {
             line_remaining_plies(&root, Black, &[nonchecking], 1),
             Err(LineError::NonCheckingAttack(nonchecking))
         );
-    }
-
-    #[test]
-    fn cooks_rejects_line_ending_before_adjudication() {
-        let root = game(BOUNDARY, CAPTURE_END);
-        assert_eq!(
-            cooks(&root, &[mv(&root, "2c1c")], 0, false),
-            Err(LineError::NotAnAttackerWin(None))
-        );
-    }
-
-    #[test]
-    fn one_ply_mate_always_counts_alternative_finish() {
-        let root = game("11k/9G2/10R1/8R3/12/12/12/12/12/12/12/12 b - 1", E2);
-        let main_line = [mv(&root, "2c1c")];
-        let branch = CookBranch {
-            ply: 0,
-            mv: mv(&root, "4d1d"),
-            plies: 1,
-        };
-        for count_final_move in [false, true] {
-            assert!(
-                cooks(&root, &main_line, 0, count_final_move)
-                    .unwrap()
-                    .contains(&branch)
-            );
-        }
-    }
-
-    #[test]
-    fn same_length_cook_before_final_move_needs_no_extension() {
-        // Either rook move uncovers the queen's check along 4d–1a; the rook
-        // and queen can finish in one more attacking move against any reply.
-        let root = game("11k/10R1/12/8Q3/12/12/12/12/12/12/12/12 b - 1", E2);
-        let main_line = ["2b2c", "1a1b", "4d1d"].map(|text| mv(&root, text));
-        assert!(
-            cooks(&root, &main_line, 0, false)
-                .unwrap()
-                .contains(&CookBranch {
-                    ply: 0,
-                    mv: mv(&root, "2b3b"),
-                    plies: 3,
-                })
-        );
-    }
-
-    #[test]
-    fn alternative_finish_in_three_ply_mate_is_optional() {
-        // Only 3a2a forces mate within three plies; White can escape to 1b.
-        // Against 1a2b, either promoted attacker can capture the king.
-        let root = game("9+P1k/12/10+G1/12/12/12/12/12/12/12/12/12 b - 1", E2);
-        let main_line = ["3a2a", "1a2b", "2a2b"].map(|text| mv(&root, text));
-        assert!(cooks(&root, &main_line, 0, false).unwrap().is_empty());
-        assert_eq!(
-            cooks(&root, &main_line, 0, true).unwrap(),
-            [CookBranch {
-                ply: 2,
-                mv: mv(&root, "2c2b"),
-                plies: 3,
-            }]
-        );
-    }
-
-    #[test]
-    fn five_ply_cook_of_three_ply_mate_needs_two_extra_plies() {
-        // 2d1c leaves only 1a2a as an escape and 3d3a then mates.
-        // 2d1d lets the king escape to 2a or 2b and needs a further check
-        // (1d2c against 1a2a, for example) before the last attacking move.
-        let root = game("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
-        let main_line = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
-        assert_eq!(
-            line_remaining_plies(&root, Black, &main_line, 3).unwrap(),
-            [Some(3), Some(2), Some(1), Some(0)]
-        );
-        assert!(cooks(&root, &main_line, 0, false).unwrap().is_empty());
-        assert!(cooks(&root, &main_line, 1, false).unwrap().is_empty());
-
-        // On the last attacking turn, 1c2c lets the king escape back to 1a,
-        // where 3d1d mates. This is not an alternative immediate finish.
-        for count_final_move in [false, true] {
-            let branches = cooks(&root, &main_line, 2, count_final_move).unwrap();
-            assert!(branches.contains(&CookBranch {
-                ply: 0,
-                mv: mv(&root, "2d1d"),
-                plies: 5,
-            }));
-            assert!(branches.contains(&CookBranch {
-                ply: 2,
-                mv: mv(&root, "1c2c"),
-                plies: 5,
-            }));
-        }
     }
 }

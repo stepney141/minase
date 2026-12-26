@@ -216,10 +216,12 @@ minaseが返す手順には、問題図を含めて同じ局面が2回現れな�
 
 要求ごとに、詰み探索の置換表、記録表、および下界表の3つを新しく確保し、応答後にすべて解放する。
 各表の役割と容量は次のとおりであり、3つの表の合計は最大で`USI_Hash`の16分の21倍になる。
+オプション`MateGoal`が`examine`のときは、これに最善手順のグラフ（「[検討（examine）](#検討examine)」の節）が加わり、合計は最大で`USI_Hash`の16分の23倍になる。
 
 - **置換表**：詰み探索で使う置換表。容量は`USI_Hash`の大きさである。
 - **記録表**：検証済みの局面の結果を記録する表。容量は置換表の確保バイト数の16分の3を上限とする。
-- **下界表**：手数の上限つきの不詰の検証で確かめた局面を記録する表。容量は置換表の確保バイト数の8分の1とする。実際に書き込むのはオプション`MateGoal`が`shortest`または`shortest_and_cooks`のときに最短の手数を確かめる工程だけであり、既定の`any`では実メモリを使わない。
+- **下界表**：手数の上限つきの不詰の検証で確かめた局面を記録する表。容量は置換表の確保バイト数の8分の1とする。実際に書き込むのはオプション`MateGoal`が`shortest`または`examine`のときだけであり、既定の`any`では実メモリを使わない。
+- **最善手順のグラフ**：`examine`が作る、双方が最善を尽くす手順をすべて合わせたグラフ。保持量は置換表の確保バイト数の8分の1を上限とし、使った分だけ確保する。
 
 `USI_Hash`分の置換表を二重に確保しないように、要求を受理した時点でαβ探索の通常の置換表を解放する。
 通常の探索で溜めた置換表の内容はここで失われ、次の通常の`go`、`isready`、または`setoption name USI_Hash`を処理するときに、直近に受理した`USI_Hash`の大きさで確保し直す。
@@ -237,7 +239,7 @@ minaseが返す手順には、問題図を含めて同じ局面が2回現れな�
 
 #### 探索目標（MateGoal）
 
-探索する目標は、`go mate`を受信した時点のオプション`MateGoal`（`any`、`shortest`、または`shortest_and_cooks`、既定は`any`）で選ぶ。
+探索する目標は、`go mate`を受信した時点のオプション`MateGoal`（`any`、`shortest`、または`examine`、既定は`any`）で選ぶ。
 検証を通過した詰みの木で受け方が最も長く粘る枝の手順を、以下では**上界の手順**と呼ぶ。
 終局直前の受け方の手番で同じ手数の応手が複数あるときは、どの目標でも、直後の1手で残る王駒をすべて取られない王手回避手を優先する。
 
@@ -249,10 +251,58 @@ minaseが返す手順には、問題図を含めて同じ局面が2回現れな�
 復元では、攻め方の手番では残り手数以内の詰みを検証して手を選び、受け方の手番では直前の不詰検証で記録した応手を使う。
 ただし、その記録が途切れた場合と残り2手の手番では改めて検証した不詰の応手を使い、残り1手の手番では最初の合法手を使う。
 
-`shortest_and_cooks`では、本手順を復元した後に、本手順に現れる攻め方の手番を終局に近い側から逆順にたどる。
-各手番で、本手順と異なる攻め方の候補手から根より通算`N + n`手以内に詰む別の手順（余詰）がないかを検査する。
-ここで`N`は最短の手数、`n`はオプション`MateCookExtraPlies`で指定する延長手数である。
-最終手だけが異なる即時の勝ち（最終手の別解）は、オプション`MateCookFinalMove`が`true`のときと最短の手数`N`が1のときに限って余詰に数え、既定では数えない。
+`examine`では、`shortest`と同じ処理で最短の手数`N`を確定して本手順を復元した後に、検討を行う。
+検討は、本手順と同じ手数で詰む別の手順がどこにどれだけあるかを調べる処理であり、内容は次の節にある。
+
+#### 検討（examine）
+
+以下で、本手順を問題図から`p`手進めた局面を`P_p`と書く。
+**最善の手**は、攻め方については残り手数以内に詰む手、受け方については詰みを最も長く引き延ばす応手である。
+受け方の応手のうち、指した後に攻め方が次の1手で受け方の残る王駒をすべて取れるものを**逃れにならない応手**、そうでないものを**逃れになる応手**と呼ぶ。
+受け方の最後の応手（残り2手の局面の応手）では、逃れになる応手が1つでもあれば、逃れにならない応手を最善の手に含めない。
+
+検討は、`shortest`の方式で復元した手順を**暫定の本手順**として、次の順に進む。
+
+1. 暫定の本手順上の局面を、終局の側から問題図の側へ順に調べる。各局面で、攻め方の手番では王手と残る王駒をすべて取る手のすべてについて、受け方の手番では全合法手について、最善の手かどうかを、手数の上限つきの探索と検証で決める。
+2. 本手順以外の最善の手の先の局面を、1と同じ方法で、調べていない最善の手がなくなるまで調べる。1と2で調べた局面を節点、最善の手を辺とするグラフを、**最善手順のグラフ**と呼ぶ。同じ局面（盤上の全駒、手番、獅子を取った升、および成りを保留している駒の升がすべて同じ局面）は、どの手順で届いても1つの節点になる。
+3. グラフが完成したら、問題図から詰上がりまでのグラフ上の全経路のうち、詰上がりの図を次の4つの基準で順に比べて、最も優先されるものを本手順に選ぶ。1つ目は盤上の駒の総数が少ないこと、2つ目は駒のある範囲を囲む長方形の升の数が少ないこと、3つ目は攻め方の駒の値の和が大きいこと、4つ目は受け方の駒の値の和が小さいことである。4つとも等しいときは、問題図からの着手列を各局面の合法手の生成順で比べて、先になるものを選ぶ。
+4. オプション`MateCookExtraPlies`の延長手数`n`が1以上なら、本手順（グラフが完成しなかったときは暫定の本手順）上の攻め方の手番`P_p`で、最短の手数`N`と同じ手数では詰まない候補手のそれぞれについて、指した後の局面から`N + n - p - 1`手以内に詰むかを調べる。
+
+3の駒の値は、駒の種類の番号の2倍に、成駒なら5を足した値である。
+番号は歩兵の1から、仲人、香車、反車、猛豹、銅将、銀将、金将、盲虎、横行、竪行、角行、飛車、龍馬、龍王、麒麟、鳳凰、奔王、獅子、醉象の順に1ずつ増えて、王将と玉将が21である。
+成駒は成る前の駒の番号で数える。
+
+3の本手順の選択の結果は、探索の経過と置換表の容量によらない。
+
+グラフが完成しなかったとき（訪問数の上限、時間切れ、`stop`、グラフの保持量の上限、または結論を決められなかった候補手が残ったとき）は、本手順を選ばず、暫定の本手順とそれに対する注記を返す。
+調べ終えていない範囲は、集計の行（`mate-notes`）で示す。
+調べ終えていない候補手を、別の手順が存在しないと読める形では返さない。
+
+本手順上の局面`P_p`から出る本手順以外の候補手は、次の表のとおりに分類する。
+表の上の8種類は、**注記**として1件ずつ報告し、`kind`の値で区別する。
+下の3種類は、件数だけを報告する。
+**合流**は、本手順と別の手を指した後の最善の手順が、本手順と同じ手数で、本手順上の局面`P_j`（`p < j ≦ N`）と同じ局面になることをいう。
+合流する最善の経路が1本でもあれば合流とする。
+
+| 分類（注記は`kind`の値） | 付く候補手 | 報告 |
+|---|---|---|
+| `variation`（変化） | 受け方の手番の最善の手のうち、本手順の応手でないもの。次の最終手前変化に当たるものを除く。 | 個別。合流の有無を添える。 |
+| `final_reply_variation`（最終手前変化） | 手順が攻め方の手で終わるときの、最後の受け方の手番（残り2手）の最善の手のうち、本手順の応手でないもの。 | 個別。合流の有無と、逃れになる応手かどうかを添える。 |
+| `cook`（余詰） | 攻め方の手番（残り2手以上）の最善の手のうち、本手順の手でなく、本手順へ合流しないと確定したもの。 | 個別。 |
+| `non_limiting`（非限定） | 攻め方の手番（残り2手以上）の最善の手のうち、本手順の手でなく、本手順へ合流する経路が見つかったもの。 | 個別。合流した時点の手数を添える。 |
+| `same_length_attack`（同手数の別の手） | 攻め方の手番（残り2手以上）の最善の手のうち、本手順の手でなく、合流の有無が決まっていないもの。 | 個別。 |
+| `final_move_cook`（最終手余詰） | 攻め方の最終手の手番（残り1手）で、指した時点で攻め方の勝ちになる、本手順の手でない手。 | 個別。 |
+| `longer_cook`（長い余詰） | 攻め方の手番の、同手数では詰まない手のうち、延長した手数以内に詰むと検証されたもの。 | 個別。手数の上界を添える。 |
+| `undecided`（結論が不明の候補手） | 最善の手かどうかを決められなかった候補手と、同手数では詰まないと確定した後の、延長した手数の照会で結論を決められなかった候補手。 | 個別。どちらの照会かと、理由を添える。 |
+| 同手数では詰まない手 | 攻め方の候補手のうち、同手数では詰まないと確定したもの。 | 件数だけ。 |
+| 短い変化 | 受け方の応手のうち、本手順より早く詰むもの。最後の応手より前で王手を放置する応手を含む。 | 件数だけ。 |
+| 最後の応手で王手を放置するもの | 受け方の残り2手の手番で、逃れになる応手がほかにあるために最善の手に含めなかった、逃れにならない応手。 | 件数だけ。 |
+
+余詰と非限定の区別は、返した本手順に対するものである。
+攻め方の別の手の後で、受け方が別の最善の応手を選ぶと本手順へ戻らない場合があっても、戻る経路が1本でもあれば非限定とする。
+成と不成だけが違う手と、獅子などが経由升で駒を取るかどうかだけが違う手も、この定義だけで分類する。
+長い余詰は、合流の判定の対象にしない。
+作品が完全かどうかの判定は行わない。
 
 #### 進捗と応答の形式
 
@@ -265,14 +315,15 @@ minaseが返す手順には、問題図を含めて同じ局面が2回現れな�
 | `upper` | より短い詰みを見つけて上界を更新したとき | その時点の上界手数 |
 | `shortest` | 最短の手数を確定したとき（上界1から追加探索なしで確定した場合を含む） | 確定した最短の手数`N` |
 | `main_line` | 本手順を復元したとき | 確定した最短の手数`N` |
-| `cooks` | 余詰の検査を終えたとき（余詰あり、または範囲内に余詰なしが確定したとき） | 確定した最短の手数`N` |
+| `examined` | 検討で、暫定の本手順上の全局面の走査を、途中で止まらずに問題図まで終えたとき（結論が不明の候補手が残っていても出す） | 確定した最短の手数`N` |
+| `selected` | 検討で、最善手順のグラフが完成し、本手順を選んだとき | 確定した最短の手数`N` |
 
-`checkmate`を返すときは、その前に探索結果と探索量を表す統計の行`info string mate-stats ...`を1行出す（目標が`shortest`や`shortest_and_cooks`の詰みでは、下の表のとおり`mate-stats`と`checkmate`の間に`mate-shortest`や`mate-cook`が入る）。
+`checkmate`を返すときは、その前に探索結果と探索量を表す統計の行`info string mate-stats ...`を1行出す（下の表のとおり、`mate-stats`と`checkmate`の間に、目標が`shortest`の詰みでは`mate-shortest`が、`examine`の詰みでは`mate-shortest`、`mate-note`、および`mate-notes`が入る）。
 応答は次の3種類のいずれかであり、`bestmove`は返さない。
 
 | 結果 | 出力 |
 |---|---|
-| 検証後の詰み | `info string mate-stats ...`を出し、目標が`shortest`なら`info string mate-shortest ...`を1行、`shortest_and_cooks`なら`info string mate-shortest ...`と`info string mate-cook ...`を1行ずつ続けた後に、`checkmate <着手1> <着手2> ...`を出す。手順は審判層が攻め方の勝ちを裁定した着手までを含むため、通常は攻め方の手で終わる奇数長になるが、受け方の着手で駒枯れなどの勝ち裁定が成立する場合は偶数長になる。 |
+| 検証後の詰み | `info string mate-stats ...`を出し、目標が`shortest`または`examine`なら`info string mate-shortest ...`を1行、さらに`examine`なら`info string mate-note ...`を注記の件数だけと`info string mate-notes ...`を1行続けた後に、`checkmate <着手1> <着手2> ...`を出す。手順は審判層が攻め方の勝ちを裁定した着手までを含むため、通常は攻め方の手で終わる奇数長になるが、受け方の着手で駒枯れなどの勝ち裁定が成立する場合は偶数長になる。 |
 | 検証後の不詰 | 探索範囲を示す`info string mate search considers checks and captures of the last royal only`と`info string mate-stats ...`に続けて`checkmate nomate`を出す。攻め方の候補手を王手と1手で受け方の残る王駒をすべて取り切る捕獲に限っているため、王手以外の着手を含めた場合に勝ち手順がないことまでは保証しない。 |
 | 検証後の不明、対象外の局面、または置換表の確保失敗 | 探索を実行した場合は`info string mate-stats ...`（`verified=unknown`）を、根の局面が前提を満たさない場合または置換表の確保に失敗した場合は`info string mate-stats error=<理由>`を出し、続けて`checkmate timeout`を出す。探索核で不詰（反証）を得ても、その反証木の検証を通過しなければ`timeout`とする。 |
 
@@ -342,28 +393,53 @@ info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown>
 詰みの検証ではその枝を棄却し、攻め方の手番の節点であれば、ほかの候補手を引き続き試す。
 既出局面との一致によるこの打ち切りは、記録表や下界表からの再利用ではないため、`reuses`には含めない。
 
-#### 最短手数と余詰の報告（mate-shortestとmate-cook）
+#### 最短手数の報告（mate-shortest）
 
-目標が`shortest`または`shortest_and_cooks`で最初の詰みを受理したときは、後の工程が時間切れ、`stop`、または訪問数の上限で止まっても、受理済みの結論を取り消さずに`verified=mate`の統計行と`checkmate <手順>`を返す。
+目標が`shortest`または`examine`で最初の詰みを受理したときは、後の工程が時間切れ、`stop`、または訪問数の上限で止まっても、受理済みの結論を取り消さずに`verified=mate`の統計行と`checkmate <手順>`を返す。
 統計行の直後に出す`info string mate-shortest`の形式は、到達した段階に応じて次の3通りのいずれかになる。
 
-- **最短手数を確定し本手順も復元したとき**：`info string mate-shortest status=exact plies=<N> line=restored`。続く`checkmate`の行は本手順である。
+- **最短手数を確定し本手順も復元したとき**：`info string mate-shortest status=exact plies=<N> line=restored`。続く`checkmate`の行は本手順である。目標が`examine`のときは、`mate-notes`の行の`selection`が`selected`なら4つの基準で選んだ本手順、`provisional`なら暫定の本手順である。
 - **最短手数が未確定で上界`<U>`にとどまったとき**：`info string mate-shortest status=upper_bound plies=<U> line=upper_bound reason=<理由>`。続く`checkmate`の行は長さ`<U>`の検証済み手順である。
-- **最短手数`<N>`は確定したが本手順の復元が途中で止まったとき**：`info string mate-shortest status=exact plies=<N> line=upper_bound reason=<理由>`。続く`checkmate`の行は、本手順の復元未完了による長さ`<N>`の検証済み手順である。
+- **最短手数`<N>`は確定したが本手順の復元が途中で止まったとき**：`info string mate-shortest status=exact plies=<N> line=upper_bound reason=<理由>`。続く`checkmate`の行は、本手順の復元が途中で止まったので、その時点で得ていた長さ`<N>`の検証済み手順である。
 
 `checkmate`の手順の長さが最短の手数と保証されるのは`status=exact`のときに限り、手順が本手順と保証されるのは`line=restored`のときに限る。
-`mate-shortest`および下の`mate-cook`に出る`reason=<理由>`の値名は、`mate-stats`の`reason`（`timeout`、`stopped`、`node_budget`、`max_ply`、`no_witness`、`contradiction`、および`approx_*`）と同じである。
+`mate-shortest`の`reason`、下の`mate-note`の`reason`、および`mate-notes`の理由の欄（`selection_reason`、`examined_reason`、`longer_reason`、および検討を始めなかったときの`reason`）に出る値名は、`mate-stats`の`reason`（`timeout`、`stopped`、`node_budget`、`max_ply`、`no_witness`、`contradiction`、および`approx_*`）と同じである。
+`mate-notes`には、これに加えて、グラフの保持量の上限に達したことを表す`graph_limit`と、結論が不明の候補手が残ったことを表す`undecided`が出る。
 
-目標が`shortest_and_cooks`で最初の詰みを受理したときは、`info string mate-shortest`の直後に次のいずれかの`info string mate-cook`を1行出す。
+#### 検討の報告（mate-noteとmate-notes）
 
-- **余詰が見つかったとき**：`info string mate-cook status=found limit=<N+n> final_move=<counted|skipped> ply=<p> move=<別の手> plies=<余詰の手数> plies_status=<exact|upper_bound> line=<restored|upper_bound> [reason=<理由>] moves <余詰の着手列>`。`limit`は`N + n`の合計手数、`<p>`は本手順と共有する先頭の着手数、`<別の手>`はその局面から分岐する攻め方の候補手である。`moves`の後は根から始まる長さ`<余詰の手数>`の検証済み手順であり、`plies_status`または`line`が`upper_bound`のときにだけ`moves`の前に`reason=<理由>`が付く。
-- **検査範囲に余詰がなかったとき**：`info string mate-cook status=none limit=<N+n> final_move=<counted|skipped>`を出す。
-- **本手順の復元後に余詰の検査結果が不明で終わったとき**：`info string mate-cook status=unknown limit=<N+n> final_move=<counted|skipped> reason=<理由>`を出す。`N + n`が最大手数8,192を超えて検査を行わなかった場合の`reason=max_ply`を含む。
-- **最短手数の確定または本手順の復元が終わらず余詰の検査を始めなかったとき**：`info string mate-cook status=unknown reason=<前の工程が止まった理由>`を出す。
+目標が`examine`で最初の詰みを受理したときは、`info string mate-shortest`の後に、個別に報告する注記ごとの`info string mate-note`の行を0行以上と、集計の`info string mate-notes`の行を1行出す。
+注記は、返した本手順（`checkmate`の行の手順）に対するものであり、分岐までの手数`<p>`の小さい順、同じ局面の中では合法手の生成順に並べる。
 
-`final_move`は、最終手の別解を余詰に数える設定（`MateCookFinalMove`が`true`、または`N`が1）のときに`counted`、数えない設定のときに`skipped`になる。
-余詰の有無は返した本手順についての結論である。
-したがって、`status=none`であっても、通算`N + n`手を超える余詰、受け方の同手数の別の応手を選んだ先の余詰、および`final_move=skipped`で除外した最終手の別解がないことは意味しない。
+```text
+info string mate-note kind=<種類> ply=<p> move=<分岐の着手> [merge=<j|none|unknown> explored=<true|false>] [escaping=<true|false>] [plies=<上界>] [scope=<same_length|longer> reason=<理由>] [moves <分岐の後の着手列>]
+```
+
+- `kind`は、「[検討（examine）](#検討examine)」の節の表の、個別に報告する8種類のいずれかである。
+- `ply`は、本手順を問題図から何手進めた局面で分かれるかを表す`<p>`（0始まり）であり、`move`はその局面で本手順の第`p + 1`手に代えて指す手である。
+- `merge`と`explored`は、`variation`、`final_reply_variation`、`cook`、`non_limiting`、および`same_length_attack`に付く。`explored`は、分岐の先の局面をすべて調べ終えたかどうかである。`merge=<j>`は、分岐の後の最善の手順が、問題図から`j`手の時点で本手順上の局面`P_j`と同じ局面になることを表す。`explored=true`のとき、`<j>`は最小の値であり、`merge=none`は合流しないことが確定したことを表す。`explored=false`のとき、`<j>`は最小とは限らず、合流が見つかっていなければ`merge=unknown`になる。
+- `escaping`は`final_reply_variation`だけに付き、逃れになる応手なら`true`である。
+- `plies`は`longer_cook`だけに付き、分岐の手を指した後の局面からの、検証済みの詰み手数の上界である。正確な手数とは限らない。
+- `scope`と`reason`は`undecided`だけに付く。`scope=same_length`は、最善の手かどうか（同手数で詰むかどうか）を決められなかったことを表す。`scope=longer`は、同手数では詰まないと確定したが、延長した手数の照会で結論を決められなかったことを表し、この候補手は`not_same_length`の件数にも数える。
+- `moves`の後は、分岐の手を指した後の着手列であり、本手順の先頭`<p>`手、分岐の手、この着手列の順に並べると、問題図から攻め方の勝ちで終わる検証済みの手順になる。`variation`、`final_reply_variation`、`cook`、`non_limiting`、および`same_length_attack`では、この手順の長さは`N`である。`explored=true`のときの着手列は、最善手順のグラフから決まり、探索の経過と置換表の容量によらない。合流する場合は最も早い合流点までの経路のうち生成順で先のものをたどって、その後は本手順をたどり、合流しない場合は分岐の先から本手順の選択と同じ基準で選んだ手順をたどる。`explored=false`のときは、攻め方の別の手には検証が返した手順を付け、受け方の別の応手には`moves`を付けない。`longer_cook`の着手列は検証が返した手順であり、長さは`plies`以下である。`final_move_cook`と`undecided`には`moves`を付けない。
+
+```text
+info string mate-notes status=<complete|partial> selection=<selected|provisional> selection_reason=<none|理由> examined_from=<p> examined_reason=<none|理由> branches=<complete|partial> longer=<off|complete|partial|skipped> longer_from=<p> longer_reason=<none|理由> variation=<件数> final_reply_variation=<件数> cook=<件数> non_limiting=<件数> same_length_attack=<件数> final_move_cook=<件数> longer_cook=<件数> undecided=<件数> not_same_length=<件数> shorter_variation=<件数> final_unescaping=<件数>
+```
+
+- `status`は、検討のすべてが終わったときに限って`complete`になる。条件は、同手数の判定を本手順上の全局面で終え（`examined_from=0`）、すべての分岐の先を調べ終え（`branches=complete`）、本手順を4つの基準で選び（`selection=selected`）、延長手数が1以上なら長い余詰の照会も終えた（`longer=complete`）ことである。検討を始めて、この条件を満たさなかったときは`partial`になる。検討を始めなかったときの`not_started`は、下の段落で述べる。
+- `selection`は、返した本手順が4つの基準で選んだものなら`selected`、暫定の本手順なら`provisional`であり、`provisional`のときは`selection_reason`に選べなかった理由が入る。
+- `examined_from=<p>`は、本手順上の局面のうち`P_p`から終局の側について、同手数の判定を終えたことを表す。0なら全局面で終えており、`N`なら1局面も終えていない。途中で止まったときは`examined_reason`に理由が入る。
+- `branches`は、本手順から外れた先の局面をすべて調べ終えたなら`complete`である。
+- `longer`は、延長手数が0なら`off`、長い余詰の照会を全局面で終えて結論が不明の候補手もないなら`complete`、途中で止まったか、`scope=longer`の結論が不明の候補手が残ったなら`partial`、行わなかったなら`skipped`である。`longer_from=<p>`は、`P_p`から終局の側について照会を試み終えたことを表し、`off`と`skipped`では`N`になる。全局面で試み終えたが結論が不明の候補手が残ったときは、`longer=partial longer_from=0 longer_reason=undecided`になる。`N + n`が最大手数8,192を超えるときは、照会を行わずに`longer=skipped longer_reason=max_ply`とする。本手順を選べなかったときは、暫定の本手順に対して照会を行う。
+- `variation`から`undecided`までの8つは、同じ`kind`の`mate-note`の行の数である。
+- `not_same_length`、`shorter_variation`、および`final_unescaping`は、件数だけを報告する3種類（同手数では詰まない手、短い変化、および最後の応手で王手を放置するもの）の数であり、返した本手順上の、調べ終えた局面についての合計である。
+
+最短手数の確定または本手順の復元が終わらず、検討を始めなかったときは、`mate-note`の行を出さず、`info string mate-notes status=not_started reason=<前の工程が止まった理由>`を出す。
+
+注記と件数は、返した本手順についての結論である。
+`status=partial`のときは、注記が0件であっても、調べ終えていない範囲に別の手順がないとは限らない。
+`status=complete`であっても、通算`N + n`手を超える余詰はあり得る。
 
 ### gameoverとquit
 
@@ -408,9 +484,8 @@ minaseは`usi`への応答で次のオプションを宣言する。
 | `DrawValueWhite` | spin、−28,999〜28,999 | 0 | 探索を始める局面（根）が後手番のときに引き分けへ与える評価値。単位は根の手番側から見たcpである。 |
 | `EvalFile` | string | `<empty>`（未設定） | αβ探索だけが宣言する。評価関数NNUEのネットのファイルのパス。指定は必須であり、`isready`で読む。相対パスはエンジンの作業ディレクトリから解決する。 |
 | `MultiPV` | spin、1〜35,856 | 1 | 探索を始める局面（根）の上位何手の読み筋を出すか。2以上なら、`info`の行に順位を付けて複数の読み筋を出す（「[複数の読み筋](#複数の読み筋)」の節）。 |
-| `MateGoal` | combo、`any`、`shortest`、`shortest_and_cooks` | `any` | `go mate`が求める結論の範囲。`any`は最初の詰みまたは不詰の検証、`shortest`は最短の詰み手数の確定と本手順の復元、`shortest_and_cooks`は加えて本手順上の余詰の検査を行う（「[go mate](#go-mate)」の節）。値は大文字と小文字を区別しない。 |
-| `MateCookExtraPlies` | spin、0〜255 | 0 | `MateGoal`が`shortest_and_cooks`のときに、最短の手数`N`より何手長い余詰まで調べるか（延長手数`n`）を指定する。それ以外の目標では使わない。 |
-| `MateCookFinalMove` | check、`true`か`false` | `false` | `MateGoal`が`shortest_and_cooks`で最短の手数`N`が2以上のときに、最終手だけが異なる詰みを余詰に数えるかどうかを指定する（`N`が1のときは設定によらず数える）。値は大文字と小文字を区別しない。 |
+| `MateGoal` | combo、`any`、`shortest`、`examine` | `any` | `go mate`が求める結論の範囲。`any`は最初の詰みまたは不詰の検証、`shortest`は最短の詰み手数の確定と本手順の復元、`examine`は加えて、同手数の変化と余詰の列挙、非限定の分類、および詰上がりの基準による本手順の選択を行う（「[go mate](#go-mate)」の節）。値は大文字と小文字を区別しない。 |
+| `MateCookExtraPlies` | spin、0〜255 | 0 | `MateGoal`が`examine`のときに、最短の手数`N`より何手長い余詰まで調べるか（延長手数`n`）を指定する。それ以外の目標では使わない。 |
 | `NnModel` | string | `<empty>`（未設定） | MCTSだけが宣言する。ネットのONNX形式のファイルのパス。指定は必須であり、相対パスはエンジンの作業ディレクトリから解決する。 |
 | `NnCpPerLogit` | string | `<empty>`（未設定） | MCTSだけが宣言する。探索値をセンチポーンで出すときと、引き分けの評価値を勝率へ換算するときに使う勝率尺度（1ロジットあたりのcp）。正の有限の実数で指定する。指定は必須であり、`isready`で検査する。 |
 | `NnBackend` | combo、`tensorrt`、`cuda`、`cpu` | `tensorrt` | MCTSだけが宣言する。推論の実行プロバイダ。 |

@@ -55,7 +55,7 @@
 //! it is recreated, for example by the next ordinary `go`. The MCTS tree is unaffected.
 //!
 //! A completed request emits `info string mate-stats`, then any `info string mate-shortest`
-//! and `info string mate-cook` lines, then `checkmate`. It never emits `bestmove`.
+//! and `info string mate-note` and `info string mate-notes` lines, then `checkmate`.
 //! A verified mate returns the move sequence. A verified no-mate result returns `nomate` after
 //! explaining the check-only restriction: the attacker may only give check or capture all
 //! remaining defending royals.
@@ -159,7 +159,7 @@ pub struct UsiProtocol {
     /// 次に開始する探索へ割り当てる識別子。
     next_search_id: u64,
     mate_goal: mate::MateGoalOption,
-    mate_cook_scope: search::mate::MateCookScope,
+    mate_extra_plies: u8,
     /// 根の手番側から見たcpに適用する投了閾値。条件は[`Self::should_resign`]に従う。
     resign_value: i32,
     /// 根が先手番のときに使う、根の手番側から見た引き分けの評価値(cp)。
@@ -354,7 +354,7 @@ impl UsiProtocol {
             accepted_position: None,
             next_search_id: 1,
             mate_goal: mate::MateGoalOption::Any,
-            mate_cook_scope: search::mate::MateCookScope::default(),
+            mate_extra_plies: 0,
             resign_value: DEFAULT_RESIGN_VALUE,
             draw_value_black: search::DRAW_SCORE,
             draw_value_white: search::DRAW_SCORE,
@@ -867,9 +867,8 @@ impl UsiProtocol {
     /// option name DrawValueBlack type spin default 0 min -28999 max 28999
     /// option name DrawValueWhite type spin default 0 min -28999 max 28999
     /// option name MultiPV type spin default 1 min 1 max 35856
-    /// option name MateGoal type combo default any var any var shortest var shortest_and_cooks
+    /// option name MateGoal type combo default any var any var shortest var examine
     /// option name MateCookExtraPlies type spin default 0 min 0 max 255
-    /// option name MateCookFinalMove type check default false
     /// ```
     ///
     /// 上の探索オプションはαβ探索の場合である。MCTSは`Threads`の上限を1とし、
@@ -953,15 +952,11 @@ impl UsiProtocol {
         )?;
         writeln!(
             output,
-            "option name MateGoal type combo default any var any var shortest var shortest_and_cooks"
+            "option name MateGoal type combo default any var any var shortest var examine"
         )?;
         writeln!(
             output,
             "option name MateCookExtraPlies type spin default 0 min 0 max 255"
-        )?;
-        writeln!(
-            output,
-            "option name MateCookFinalMove type check default false"
         )?;
         #[cfg(feature = "tuning")]
         {
@@ -1008,9 +1003,8 @@ impl UsiProtocol {
     /// `ResignValue`はASCII数字だけの1〜99,999、`ByoyomiMargin`はASCII数字だけの0〜60,000 msである。
     /// この2値は先頭ゼロを許すが、符号、小数点、指数表記を許さない。
     /// `MultiPV`は1〜35,856の整数を受け付け、次の探索へ渡す。置換表、history表、およびMCTSの探索木は保つ。
-    /// `MateGoal`は大小文字を区別せず`any`、`shortest`、`shortest_and_cooks`を受理する。
-    /// `MateCookExtraPlies`は0〜255の整数、`MateCookFinalMove`は大小文字を区別しない真偽値である。
-    /// 余詰の2つの設定は`MateGoal`が`shortest_and_cooks`のときだけ`go mate`に適用する。
+    /// `MateGoal`は大小文字を区別せず`any`、`shortest`、`examine`を受理する。
+    /// `MateCookExtraPlies`は0〜255の整数で、`examine`のときだけ適用する。
     /// `DrawValueBlack`と`DrawValueWhite`は先頭の`-`を1つ許すASCII数字の列で、絶対値が28,999以下である。
     /// 先頭ゼロを許す。
     /// 値が変わった受理では置換表とhistory表を空にする。
@@ -1039,7 +1033,6 @@ impl UsiProtocol {
     /// | `MultiPV` | `MultiPV requires a value`を返す。 | `MultiPV must be an integer from 1 to 35856`を返す。 |
     /// | `MateGoal` | `MateGoal requires a value`を返す。 | `invalid MateGoal value '<値>'`を返す。 |
     /// | `MateCookExtraPlies` | `MateCookExtraPlies requires a value`を返す。 | `MateCookExtraPlies must be an integer from 0 to 255`を返す。 |
-    /// | `MateCookFinalMove` | `MateCookFinalMove requires a value`を返す。 | `MateCookFinalMove must be true or false`を返す。 |
     ///
     /// `tuning`ビルドでは起動した探索方式の係数表だけを受け付け、`Tune_`名は大文字小文字を区別する。
     /// 最初の`go`を受信するか`bench`を実行すると変更を拒否する。係数表と変更の固定はプロセス全体で共有するため、1プロセスにつき1セッションを前提とする。
@@ -1114,8 +1107,6 @@ impl UsiProtocol {
             self.set_mate_goal(value, output)
         } else if name.eq_ignore_ascii_case("MateCookExtraPlies") {
             self.set_mate_cook_extra_plies(value, output)
-        } else if name.eq_ignore_ascii_case("MateCookFinalMove") {
-            self.set_mate_cook_final_move(value, output)
         } else if let Some(option) = self
             .searcher
             .as_ref()
@@ -3033,9 +3024,8 @@ mod tests {
             "option name DrawValueBlack type spin default 0 min -28999 max 28999",
             "option name DrawValueWhite type spin default 0 min -28999 max 28999",
             "option name MultiPV type spin default 1 min 1 max 35856",
-            "option name MateGoal type combo default any var any var shortest var shortest_and_cooks",
+            "option name MateGoal type combo default any var any var shortest var examine",
             "option name MateCookExtraPlies type spin default 0 min 0 max 255",
-            "option name MateCookFinalMove type check default false",
         ];
         let names: HashSet<_> = ordered
             .iter()
