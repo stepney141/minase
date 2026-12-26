@@ -1481,25 +1481,56 @@ fn engine_args_require_a_commit_for_new_sessions_and_params() {
         ),
         (&["spsa", "params"][..], &[][..]),
     ] {
-        let parse = |engine| {
+        let parse = |engine, extra: Option<&str>| {
             Arguments::try_parse_from(
                 prefix
                     .iter()
                     .copied()
-                    .chain(["--engine", engine, "--engine-args", "--search mcts"])
+                    .chain(["--engine", engine])
+                    .chain(extra.into_iter().flat_map(|value| ["--engine-args", value]))
                     .chain(suffix.iter().copied()),
             )?
             .parse_engine_args()
         };
-        assert_eq!(parse("commit:abc").unwrap(), ["--search", "mcts"]);
-        let error = parse("./engine").unwrap_err();
-        assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
-        assert!(
-            error
-                .to_string()
-                .contains("--engine-args requires --engine commit:<revision>")
-        );
+        for engine in ["commit:abc", "./engine"] {
+            assert!(
+                parse(engine, None).unwrap().is_empty(),
+                "{prefix:?} {engine}"
+            );
+        }
+        for (extra, expected) in [
+            ("", &[][..]),
+            (" \t ", &[][..]),
+            ("--search mcts", &["--search", "mcts"][..]),
+            ("  --search   mcts  ", &["--search", "mcts"][..]),
+        ] {
+            assert_eq!(
+                parse("commit:abc", Some(extra)).unwrap(),
+                expected,
+                "{prefix:?} {extra:?}"
+            );
+        }
+        for extra in ["--search mcts", "", "   "] {
+            let error = parse("./engine", Some(extra)).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{prefix:?} {extra:?}"
+            );
+            assert!(
+                error
+                    .to_string()
+                    .contains("--engine-args requires --engine commit:<revision>")
+            );
+        }
     }
+    assert!(
+        Arguments::try_parse_from(["spsa", "--resume", "run"])
+            .unwrap()
+            .parse_engine_args()
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1622,6 +1653,7 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
     if let Some(run) = std::env::var_os(CHILD) {
         let m = storage::read_manifest(Path::new(&run)).unwrap();
         let player = restore_engine(&m).unwrap();
+        assert_eq!(player.args, ["--protocol", "usi", "--search", "mcts"]);
         let EngineIdentity::Commit { hash, .. } = &m.engine else {
             panic!("expected a commit engine");
         };
@@ -1630,7 +1662,7 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
             EngineIdentity::Commit {
                 hash: hash.clone(),
                 sha256: sha256_file(&player.path).unwrap(),
-                args: Vec::new(),
+                args: vec!["--search".into(), "mcts".into()],
                 working_directory: std::env::current_dir().unwrap(),
             }
         );
@@ -1674,7 +1706,7 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
     m.engine = EngineIdentity::Commit {
         hash,
         sha256: digest.clone(),
-        args: Vec::new(),
+        args: vec!["--search".into(), "mcts".into()],
         working_directory: fs::canonicalize(&repository.0).unwrap(),
     };
     m.engine_sha256 = "0".repeat(64);
@@ -1748,6 +1780,29 @@ fn resume_commit_identity_includes_hash_arguments_and_working_directory() {
         assert_eq!(
             engine::check_engine_identity(&m, &resolved, &m.engine_sha256),
             expected
+        );
+    }
+
+    let m = manifest_with_engine_args();
+    let rebuilt_sha256 = "c".repeat(64);
+    for (args, expected) in [
+        (Vec::new(), Err(ResumeError::EngineIdentityMismatch)),
+        (
+            vec!["--search".into(), "alphabeta".into()],
+            Err(ResumeError::EngineIdentityMismatch),
+        ),
+        (vec!["--search".into(), "mcts".into()], Ok(())),
+    ] {
+        let resolved = EngineIdentity::Commit {
+            hash: "a".repeat(40),
+            sha256: rebuilt_sha256.clone(),
+            args,
+            working_directory: cwd.clone(),
+        };
+        assert_eq!(
+            engine::check_engine_identity(&m, &resolved, &rebuilt_sha256),
+            expected,
+            "{resolved:?}"
         );
     }
 }
