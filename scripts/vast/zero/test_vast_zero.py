@@ -470,6 +470,76 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             tracker.record_download(1)
         self.assertEqual((tracker.uploaded, tracker.downloaded), (1000, 2000))
 
+    def test_transfer_journal_load_requires_all_four_nonnegative_integers_within_caps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal_path = Path(tmp) / "transfers.json"
+            for uploaded, downloaded in ((0, 0), (40, 150), (100, 200)):
+                with self.subTest(valid=(uploaded, downloaded)):
+                    journal_path.write_text(
+                        json.dumps(
+                            {
+                                "upload_bytes_cap": 100,
+                                "download_bytes_cap": 200,
+                                "uploaded": uploaded,
+                                "downloaded": downloaded,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    loaded = rental.TransferJournal.load(journal_path)
+                    self.assertEqual(
+                        (
+                            loaded.tracker.upload_bytes_cap,
+                            loaded.tracker.download_bytes_cap,
+                            loaded.tracker.uploaded,
+                            loaded.tracker.downloaded,
+                        ),
+                        (100, 200, uploaded, downloaded),
+                    )
+
+            valid = {
+                "upload_bytes_cap": 100,
+                "download_bytes_cap": 200,
+                "uploaded": 10,
+                "downloaded": 20,
+            }
+            invalid_payloads = [
+                ("syntax", "{corrupt-json"),
+                *(
+                    (f"missing_{key}", json.dumps({k: v for k, v in valid.items() if k != key}))
+                    for key in valid
+                ),
+                ("negative_uploaded", json.dumps({**valid, "uploaded": -1})),
+                ("negative_downloaded", json.dumps({**valid, "downloaded": -1})),
+                ("negative_upload_cap", json.dumps({**valid, "upload_bytes_cap": -1, "uploaded": 0})),
+                ("negative_download_cap", json.dumps({**valid, "download_bytes_cap": -1, "downloaded": 0})),
+                ("uploaded_over_cap", json.dumps({**valid, "uploaded": 101})),
+                ("downloaded_over_cap", json.dumps({**valid, "downloaded": 201})),
+                ("root_list", "[]"),
+                ("root_null", "null"),
+                ("extra_field", json.dumps({**valid, "extra": 0})),
+                ("bool_cap", json.dumps({**valid, "upload_bytes_cap": True, "uploaded": 0})),
+                ("bool_total", json.dumps({**valid, "downloaded": False})),
+                ("float_total", json.dumps({**valid, "uploaded": 0.0})),
+                ("string_total", json.dumps({**valid, "downloaded": "0"})),
+                ("null_total", json.dumps({**valid, "uploaded": None})),
+            ]
+            for label, payload in invalid_payloads:
+                with self.subTest(invalid=label):
+                    journal_path.write_text(payload, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        rental.TransferJournal.load(journal_path)
+
+            for bad_kwargs in (
+                {"upload_bytes_cap": True, "download_bytes_cap": 10},
+                {"upload_bytes_cap": 10, "download_bytes_cap": 10, "uploaded": False},
+                {"upload_bytes_cap": 10, "download_bytes_cap": 10, "uploaded": -1},
+                {"upload_bytes_cap": 10, "download_bytes_cap": 10, "downloaded": 11},
+            ):
+                with self.subTest(direct_tracker=bad_kwargs):
+                    with self.assertRaises(ValueError):
+                        zero_vast.TransferTracker(**bad_kwargs)
+
     def test_reconcile_labeled_instances_salvages_destroys_and_notifies_on_destroy_failure(self):
         instances = [
             {"id": 77, "label": "minase-loop-runA-b0001"},
@@ -862,6 +932,8 @@ class RentalBranchTests(unittest.TestCase):
         self.records = []
         self.notifications = []
         self.cycles = []
+        self.salvage_calls = 0
+        self.replay_hook = None
         self.recovered = self.directory / "salvage/result"
         self.recovery_error = None
         self.kind = dict(base_cycles_dir="cycles-loop-rl3-base", branch_from=1,
@@ -890,8 +962,11 @@ class RentalBranchTests(unittest.TestCase):
             def upload_replay(self, _root, paths, **_kwargs):
                 self.journal.record("upload", sum(path.stat().st_size for path in paths))
                 remote_case.events.append("replay uploaded")
+                if remote_case.replay_hook is not None:
+                    remote_case.replay_hook()
 
             def salvage(self, _root, destination, _label):
+                remote_case.salvage_calls += 1
                 if remote_case.recovery_error is not None:
                     raise remote_case.recovery_error
                 data = b"retained output"
@@ -928,13 +1003,14 @@ class RentalBranchTests(unittest.TestCase):
             ledger.write(json.dumps(dict(cycle=cycle, machine=dict(vast_instance=self.instance))) + "\n")
         return subprocess.CompletedProcess(command, 0)
 
-    def run_branch(self, *, notify=None):
+    def run_branch(self, *, notify=None, may_continue=None):
         return rental.run_branch(
             repo=REPO_ROOT, root=self.az, directory=self.directory, commit=COMMIT,
             kind=self.kind, branch=self.branch, harness=Path("/bin/true"),
             record=lambda info: self.records.append(info.copy()),
             notify=self.notifications.append if notify is None else notify,
-            run_deadline=100_000, may_continue=lambda: True,
+            run_deadline=100_000,
+            may_continue=(lambda: True) if may_continue is None else may_continue,
         )
 
     def test_missing_offer_leaves_no_rental_charge(self):
@@ -969,10 +1045,38 @@ class RentalBranchTests(unittest.TestCase):
         self.assertEqual(self.events, ["replay uploaded", "salvaged", ("stop", 555), ("destroy", 555)])
         self.assertEqual(self.recovered.read_bytes(), b"retained output")
 
-    def test_corrupt_transfer_journal_uses_reserved_cost_even_if_notification_fails(self):
+    def _invalid_transfer_journal_payloads(self):
+        cap = 125_000_000
+        return (
+            ("syntax", "{corrupt-json"),
+            ("missing_field", json.dumps({"upload_bytes_cap": cap, "download_bytes_cap": cap})),
+            (
+                "negative_total",
+                json.dumps(
+                    {
+                        "upload_bytes_cap": cap,
+                        "download_bytes_cap": cap,
+                        "uploaded": 0,
+                        "downloaded": -1,
+                    }
+                ),
+            ),
+            (
+                "exceeds_cap",
+                json.dumps(
+                    {
+                        "upload_bytes_cap": cap,
+                        "download_bytes_cap": cap,
+                        "uploaded": 0,
+                        "downloaded": cap + 1,
+                    }
+                ),
+            ),
+        )
+
+    def test_corrupt_transfer_journal_stops_without_recovery_or_deletion_even_if_notification_fails(self):
         before_worker = []
         self.branch.rental["offer"]["storage_cost"] = 0.36
-        destroy = vast_common.destroy
 
         def corrupt(command, **_kwargs):
             before_worker.extend(self.events)
@@ -980,28 +1084,128 @@ class RentalBranchTests(unittest.TestCase):
             (self.directory / "transfers.json").write_text("{corrupt-json", encoding="utf-8")
             return subprocess.CompletedProcess(command, 1)
 
-        def destroy_after_two_hours(instance):
-            self.now += 7200
-            destroy(instance)
-
         def failing_notify(message):
             self.notifications.append(message)
             raise RuntimeError("notify command failed")
 
         self.worker.side_effect = corrupt
-        with (
-            redirect_stderr(io.StringIO()) as errors,
-            mock.patch.object(vast_common, "destroy", side_effect=destroy_after_two_hours),
-        ):
+        with redirect_stderr(io.StringIO()) as errors:
             result = self.run_branch(notify=failing_notify)
         self.assertIn("notify command failed", errors.getvalue())
         self.assertEqual(before_worker, ["replay uploaded"])
-        self.assertEqual(self.events[-2:], [("stop", 555), ("destroy", 555)])
-        self.assertTrue(result["destroyed"])
-        # $1.00 running, $0.10 stopped disk, and $0.25 reserved transfer.
-        self.assertAlmostEqual(result["actual_cost_usd"], 1.35, places=12)
+        self.assertEqual(self.salvage_calls, 0)
+        self.assertFalse(self.recovered.exists())
+        self.assertEqual(self.events, ["replay uploaded", ("stop", 555)])
+        self.assertFalse(result["destroyed"])
+        self.assertIsNone(result["actual_cost_usd"])
+        self.assertGreaterEqual(len(self.notifications), 1)
         self.assertTrue(self.records)
         self.assertTrue(self.records[-1].get("journal_corrupt"))
+
+    def test_unreadable_transfer_journal_after_jobs_start_skips_recovery_and_leaves_cost_unset(self):
+        for case_name, payload in self._invalid_transfer_journal_payloads():
+            with self.subTest(journal_case=case_name):
+                self.directory = self.root / f"after-{case_name}"
+                self.events.clear()
+                self.records.clear()
+                self.notifications.clear()
+                self.salvage_calls = 0
+
+                def corrupt_during_job(command, _payload=payload, **_kwargs):
+                    self.now += 3600
+                    (self.directory / "transfers.json").write_text(_payload, encoding="utf-8")
+                    return subprocess.CompletedProcess(command, 1)
+
+                self.worker.side_effect = corrupt_during_job
+                result = self.run_branch()
+                self.assertEqual(self.salvage_calls, 0)
+                self.assertFalse((self.directory / "salvage").exists())
+                self.assertEqual(self.events, ["replay uploaded", ("stop", 555)])
+                self.assertFalse(result["destroyed"])
+                self.assertIsNone(result["actual_cost_usd"])
+                self.assertGreaterEqual(len(self.notifications), 1)
+                self.assertTrue(self.records)
+                self.assertTrue(self.records[-1].get("journal_corrupt"))
+                self.assertTrue(result["held_reason"])
+
+    def test_transient_transfer_journal_read_failure_after_cycle_is_retained_through_cleanup(self):
+        original_load = rental.TransferJournal.load
+        injected = False
+
+        def fail_once_after_first_cycle(path):
+            nonlocal injected
+            if self.cycles == [2] and not injected:
+                injected = True
+                raise OSError("transient journal read error")
+            return original_load(path)
+
+        with mock.patch.object(rental.TransferJournal, "load", side_effect=fail_once_after_first_cycle):
+            result = self.run_branch()
+        self.assertEqual(self.cycles, [2])
+        self.assertEqual(self.salvage_calls, 0)
+        self.assertFalse(self.recovered.exists())
+        self.assertEqual(self.events, ["replay uploaded", ("stop", 555)])
+        self.assertFalse(result["destroyed"])
+        self.assertIsNone(result["actual_cost_usd"])
+        self.assertGreaterEqual(len(self.notifications), 1)
+        self.assertIn("transient journal read error", result["held_reason"])
+        self.assertTrue(self.records[-1].get("journal_corrupt"))
+
+    def test_unreadable_transfer_journal_at_cleanup_after_clean_loop_exit_holds_branch(self):
+        def stop_after_first_cycle_with_corrupt_journal():
+            if len(self.cycles) == 1:
+                (self.directory / "transfers.json").write_text("{corrupt-json", encoding="utf-8")
+                return False
+            return True
+
+        result = self.run_branch(may_continue=stop_after_first_cycle_with_corrupt_journal)
+        self.assertEqual(self.cycles, [2])
+        self.assertEqual(self.salvage_calls, 0)
+        self.assertFalse(self.recovered.exists())
+        self.assertEqual(self.events, ["replay uploaded", ("stop", 555)])
+        self.assertFalse(result["destroyed"])
+        self.assertIsNone(result["actual_cost_usd"])
+        self.assertGreaterEqual(len(self.notifications), 1)
+        self.assertIn("training interrupted", result["held_reason"])
+        self.assertIn("transfer journal unavailable", result["held_reason"])
+        self.assertTrue(self.records[-1].get("journal_corrupt"))
+
+    def test_unreadable_transfer_journal_before_jobs_start_skips_recovery_and_settles_at_transfer_cap(self):
+        self.branch.rental["offer"]["storage_cost"] = 0.36
+        destroy = vast_common.destroy
+
+        def destroy_after_two_hours(instance):
+            self.now += 7200
+            destroy(instance)
+
+        with mock.patch.object(vast_common, "destroy", side_effect=destroy_after_two_hours):
+            for case_name, payload in self._invalid_transfer_journal_payloads():
+                with self.subTest(journal_case=case_name):
+                    self.directory = self.root / f"before-{case_name}"
+                    self.events.clear()
+                    self.records.clear()
+                    self.notifications.clear()
+                    self.salvage_calls = 0
+                    self.worker.reset_mock()
+
+                    def corrupt_before_job(_payload=payload):
+                        self.now += 3600
+                        (self.directory / "transfers.json").write_text(_payload, encoding="utf-8")
+                        raise RuntimeError("replay upload interrupted before cycle start")
+
+                    self.replay_hook = corrupt_before_job
+                    result = self.run_branch()
+                    self.worker.assert_not_called()
+                    self.assertEqual(self.salvage_calls, 0)
+                    self.assertFalse((self.directory / "salvage").exists())
+                    self.assertEqual(self.events, ["replay uploaded", ("stop", 555), ("destroy", 555)])
+                    self.assertTrue(result["destroyed"])
+                    # $1.00 running, $0.10 stopped disk, and $0.25 reserved transfer cap.
+                    self.assertAlmostEqual(result["actual_cost_usd"], 1.35, places=12)
+                    self.assertIn("replay upload interrupted before cycle start", result["held_reason"])
+                    self.assertIn("transfer journal unavailable", result["held_reason"])
+                    self.assertTrue(self.records)
+                    self.assertTrue(self.records[-1].get("journal_corrupt"))
 
     def test_recovery_failure_stops_without_deleting_the_instance(self):
         self.recovery_error = ValueError("salvage SHA-256 mismatch")

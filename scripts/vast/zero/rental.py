@@ -43,7 +43,12 @@ class TransferJournal:
 
     @classmethod
     def load(cls, path):
-        return cls(path, zero_vast.TransferTracker(**json.loads(path.read_text(encoding="utf-8"))))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.keys() != {
+            "upload_bytes_cap", "download_bytes_cap", "uploaded", "downloaded",
+        }:
+            raise ValueError("transfer journal must contain exactly the four transfer fields")
+        return cls(path, zero_vast.TransferTracker(**data))
 
     def save(self):
         with tempfile.NamedTemporaryFile(mode="w", dir=self.path.parent, delete=False) as output:
@@ -226,7 +231,7 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
     actual = None
     jobs_started = False
     salvaged = False
-    journal_corrupt = False
+    journal_error = None
     ready = False
     preserved = True
     try:
@@ -300,9 +305,8 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
                 raise zero_vast.TransferCapExceededError("cycle transfer cap exceeded")
             try:
                 journal = TransferJournal.load(journal_path)
-            except Exception:
-                journal_corrupt = True
-                rental["journal_corrupt"] = True
+            except Exception as error:
+                journal_error = error
                 raise
             remote.journal = journal
             result.check_returncode()
@@ -330,15 +334,22 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
             rental["transfer_cap_exceeded"] = True
             _safe_notify(notify, reason)
     finally:
-        try:
-            journal = TransferJournal.load(journal_path)
-        except Exception as error:
-            journal_corrupt = True
+        if journal_error is None:
+            try:
+                journal = TransferJournal.load(journal_path)
+            except Exception as error:
+                journal_error = error
+        if journal_error is not None:
+            journal = None
             rental["journal_corrupt"] = True
-            _safe_notify(notify, f"Vast instance {instance}: transfer journal unavailable: {error}")
+            journal_message = f"Vast instance {instance}: transfer journal unavailable: {journal_error}"
+            if reason and reason != str(journal_error):
+                reason = f"{reason}; {journal_message}"
+            else:
+                reason = journal_message
         if remote is not None:
             remote.journal = journal
-        if ready and preserved:
+        if ready and preserved and journal_error is None:
             try:
                 if time.time() >= self_stop and common.instance(instance, 60)["actual_status"] not in ("stopped", "exited"):
                     _safe_notify(notify, f"Vast instance {instance}: self-stop unconfirmed")
@@ -364,13 +375,15 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
             record(rental)
         except Exception as error:
             _safe_notify(notify, f"Vast instance {instance}: cleanup record failed: {error}")
+        if journal_error is not None:
+            _safe_notify(notify, journal_message)
         if salvaged or not jobs_started:
             try:
                 common.destroy(instance)
                 destroyed = True
                 actual = zero_vast.compute_actual_vast_cost(
                     offer, started=started, stopped_at=stopped_at, destroyed_at=time.time(),
-                    disk_gb=kind["disk_gb"], transfer_cost_usd=quote["transfer_cap_usd"] if journal_corrupt else journal.cost(offer),
+                    disk_gb=kind["disk_gb"], transfer_cost_usd=quote["transfer_cap_usd"] if journal_error is not None else journal.cost(offer),
                 )
                 rental.update(phase="destroyed", actual_cost_usd=actual)
                 record(rental)

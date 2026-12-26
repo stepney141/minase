@@ -885,6 +885,344 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertEqual(loop_runner.run_ledger.derive_state().pending_vast_intents, {})
         self.assertAlmostEqual(loop_runner.status()["remaining_vast_usd"], 58.97499999, places=12)
 
+    def test_unreadable_transfer_journal_after_jobs_start_keeps_shared_budget_reservation_open(self):
+        from scripts.vast.zero import rental as vast_rental
+
+        offer = make_offer(dph_total=1.0, storage_cost=0.36, inet_down_cost=1.0, inet_up_cost=1.0)
+        training_kind = self._training_kind_for_small_series()
+        run_name = "ledger-missing-totals"
+        shared = ledger.SharedLedger(self.root / "shared-missing-totals.jsonl")
+        run_ledger = ledger.RunLedger(self.root / "run-missing-totals.jsonl")
+        branch_dir = self.root / "branch-dir-missing-totals"
+        missing_totals_payload = json.dumps({"upload_bytes_cap": 125_000_000, "download_bytes_cap": 125_000_000})
+        salvage_calls = []
+        stopped_ids = []
+        destroyed_ids = []
+        notifications = []
+
+        class FakeRemote:
+            def __init__(self, _host, _port, journal):
+                self.journal = journal
+
+            def shell(self, _command, **_kwargs):
+                return ""
+
+            def upload(self, paths, _destination, **_kwargs):
+                self.journal.record("upload", sum(path.stat().st_size for path in paths))
+
+            def upload_replay(self, _root, paths, **_kwargs):
+                self.journal.record("upload", sum(path.stat().st_size for path in paths))
+
+            def salvage(self, _root, _destination, _label):
+                salvage_calls.append("salvage")
+
+        def corrupt_worker(command, **_kwargs):
+            (branch_dir / "transfers.json").write_text(missing_totals_payload, encoding="utf-8")
+            return subprocess.CompletedProcess(command, 1)
+
+        def rent_via_real_run_branch(branch):
+            res = vast_rental.run_branch(
+                repo=REPO_ROOT,
+                root=self.az,
+                directory=branch_dir,
+                commit=COMMIT,
+                kind=training_kind.settings,
+                branch=branch,
+                harness=Path("/bin/true"),
+                record=lambda info: run_ledger.append(
+                    {"event_type": "training_branch_updated", "branch_id": branch.branch_id, "rental": info.copy()}
+                ),
+                notify=notifications.append,
+                run_deadline=100_000,
+                may_continue=lambda: True,
+            )
+            return runner.VastBranchRunResult(**res)
+
+        coord = runner.TrainingBranchCoordinator(
+            run_name=run_name,
+            alphazero_root=self.az,
+            commit=COMMIT,
+            kind=training_kind,
+            run_ledger=run_ledger,
+            shared_ledger=shared,
+            run_vast_budget_usd=60.0,
+            external_rl3_spent_usd=0.0,
+            offers_fn=lambda: [offer],
+            session_fn=lambda: [],
+            rent_fn=rent_via_real_run_branch,
+            eval_fn=lambda *_args: (_ for _ in ()).throw(AssertionError("must not evaluate held branch")),
+            can_rent=lambda: True,
+        )
+        with (
+            mock.patch.object(zero_vast, "check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch.object(vast_rental.time, "time", return_value=1_000.0),
+            mock.patch("scripts.vast.common.common.create", return_value=701),
+            mock.patch("scripts.vast.common.common.wait_running"),
+            mock.patch("scripts.vast.common.common.ssh_address", return_value=("127.0.0.1", 2222)),
+            mock.patch("scripts.vast.common.common.wait_ssh"),
+            mock.patch("scripts.vast.common.common.instance", return_value={"end_date": 100_000, "actual_status": "running"}),
+            mock.patch("scripts.vast.common.common.stop", side_effect=stopped_ids.append),
+            mock.patch("scripts.vast.common.common.destroy", side_effect=destroyed_ids.append),
+            mock.patch.object(vast_rental, "Remote", FakeRemote),
+            mock.patch.object(vast_rental.subprocess, "run", side_effect=corrupt_worker),
+        ):
+            coord.run_all()
+
+        reservation_id = f"{run_name}:control-1"
+        reservations = shared._reservations()
+        self.assertIn(reservation_id, reservations)
+        owner, reserved_amount, settled_actual = reservations[reservation_id]
+        self.assertEqual(owner, run_name)
+        self.assertGreater(reserved_amount, 0.0)
+        self.assertIsNone(settled_actual)
+        self.assertAlmostEqual(
+            shared.available_vast_budget(
+                run_name=run_name, run_budget_usd=60.0, external_rl3_spent_usd=0.0,
+            ),
+            60.0 - reserved_amount,
+            places=12,
+        )
+        state = run_ledger.derive_state()
+        self.assertIn(reservation_id, state.pending_vast_intents)
+        self.assertEqual(state.training_branches["control-1"].verdict, "held")
+        self.assertEqual(salvage_calls, [])
+        self.assertEqual(stopped_ids, [701])
+        self.assertEqual(destroyed_ids, [])
+        self.assertGreaterEqual(len(notifications), 1)
+
+    def test_startup_recovery_after_jobs_start_with_unreadable_transfer_journal_stops_without_salvage_or_settlement(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
+        missing_totals_payload = json.dumps({"upload_bytes_cap": 10_000, "download_bytes_cap": 10_000})
+        real_subprocess_run = subprocess.run
+        for idx, status_name in enumerate(("running", "stopped")):
+            with self.subTest(instance_status=status_name):
+                ws_name = f"rec-after-{status_name}"
+                run_name = f"recafter{status_name[0]}"
+                loop_runner = self._build_started_training_loop_runner(ws_name, run_name)
+                loop_runner.config["notify_cmd"] = "/bin/notify-stub"
+                notifications = []
+
+                def intercept_notify(args, *pargs, **kwargs):
+                    if args and args[0] == "/bin/notify-stub":
+                        notifications.append(args[1])
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    return real_subprocess_run(args, *pargs, **kwargs)
+
+                branch_dir = loop_runner.directory / "training/b0001"
+                branch_dir.mkdir(parents=True, exist_ok=True)
+                (branch_dir / "transfers.json").write_text(missing_totals_payload, encoding="utf-8")
+
+                reservation_id = f"{run_name}:b0001"
+                label = f"minase-loop-{run_name}-b0001"
+                instance_id = 800 + idx
+                loop_runner.shared_ledger.reserve_vast_budget(
+                    reservation_id=reservation_id,
+                    run_name=run_name,
+                    amount_usd=20.0,
+                    run_budget_usd=60.0,
+                    external_rl3_spent_usd=0.0,
+                )
+                loop_runner.run_ledger.append(
+                    {
+                        "event_type": "training_branch_registered",
+                        "branch_id": "b0001",
+                        "settings": loop_runner.kind_defs["training"].settings["control_settings"],
+                        "generation_seed_offset": 15_000_000,
+                        "train_seed_base": 5_000_000,
+                    }
+                )
+                loop_runner.run_ledger.append(
+                    {
+                        "event_type": "intent_vast_create",
+                        "reservation_id": reservation_id,
+                        "label": label,
+                        "branch_id": "b0001",
+                    }
+                )
+                loop_runner.run_ledger.append(
+                    {
+                        "event_type": "training_branch_updated",
+                        "branch_id": "b0001",
+                        "verdict": "renting",
+                        "rental": {
+                            "label": label,
+                            "instance_id": instance_id,
+                            "offer": offer,
+                            "phase": "network_checked",
+                            "jobs_started": True,
+                            "started": 1000.0,
+                            **({"stopped_at": 2800.0} if status_name == "stopped" else {}),
+                            "self_stop": 20000,
+                            "transfer": {"upload_bytes_cap": 10_000, "download_bytes_cap": 10_000},
+                            "quote": {"transfer_cap_usd": 0.10, "total_usd": 20.0},
+                        },
+                    }
+                )
+                stopped_ids = []
+                destroyed_ids = []
+                salvage_calls = []
+                live_instance = {"id": instance_id, "label": label, "actual_status": status_name}
+                with (
+                    mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [live_instance])),
+                    mock.patch("scripts.vast.common.common.copy", side_effect=lambda *a, **k: salvage_calls.append(("copy", a))),
+                    mock.patch("scripts.vast.common.common.ssh_address", side_effect=lambda *a, **k: salvage_calls.append(("ssh", a)) or ("127.0.0.1", 2222)),
+                    mock.patch("scripts.vast.zero.rental.Remote.salvage", side_effect=lambda *a, **k: salvage_calls.append(("remote_salvage", a))),
+                    mock.patch("scripts.vast.common.common.stop", side_effect=stopped_ids.append),
+                    mock.patch("scripts.vast.common.common.destroy", side_effect=destroyed_ids.append),
+                    mock.patch.object(runner.subprocess, "run", side_effect=intercept_notify),
+                    mock.patch("time.time", return_value=4600.0),
+                ):
+                    loop_runner.reconcile_startup()
+
+                self.assertEqual(salvage_calls, [])
+                self.assertEqual(stopped_ids, [instance_id] if status_name == "running" else [])
+                self.assertEqual(destroyed_ids, [])
+                self.assertGreaterEqual(len(notifications), 1)
+                status = loop_runner.status()
+                self.assertEqual(status["status"], "needs_investigation")
+                self.assertEqual(status["vast_reserved_usd"], 20.0)
+                self.assertEqual(status["vast_spent_usd"], 0.0)
+                self.assertAlmostEqual(status["remaining_vast_usd"], 40.0, places=12)
+                self.assertIn(reservation_id, loop_runner.run_ledger.derive_state().pending_vast_intents)
+
+    def test_startup_recovery_before_jobs_start_with_unreadable_transfer_journal_deletes_and_settles_at_transfer_cap(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=100.0, inet_up_cost=100.0)
+        missing_totals_payload = json.dumps({"upload_bytes_cap": 10_000, "download_bytes_cap": 10_000})
+        loop_runner = self._build_started_training_loop_runner("rec-before-missing", "recbefore")
+        branch_dir = loop_runner.directory / "training/b0001"
+        branch_dir.mkdir(parents=True, exist_ok=True)
+        (branch_dir / "transfers.json").write_text(missing_totals_payload, encoding="utf-8")
+
+        reservation_id = "recbefore:b0001"
+        label = "minase-loop-recbefore-b0001"
+        instance_id = 850
+        loop_runner.shared_ledger.reserve_vast_budget(
+            reservation_id=reservation_id,
+            run_name="recbefore",
+            amount_usd=20.0,
+            run_budget_usd=60.0,
+            external_rl3_spent_usd=0.0,
+        )
+        loop_runner.run_ledger.append(
+            {
+                "event_type": "training_branch_registered",
+                "branch_id": "b0001",
+                "settings": loop_runner.kind_defs["training"].settings["control_settings"],
+                "generation_seed_offset": 15_000_000,
+                "train_seed_base": 5_000_000,
+            }
+        )
+        loop_runner.run_ledger.append(
+            {
+                "event_type": "intent_vast_create",
+                "reservation_id": reservation_id,
+                "label": label,
+                "branch_id": "b0001",
+            }
+        )
+        loop_runner.run_ledger.append(
+            {
+                "event_type": "training_branch_updated",
+                "branch_id": "b0001",
+                "verdict": "renting",
+                "rental": {
+                    "label": label,
+                    "instance_id": instance_id,
+                    "offer": offer,
+                    "phase": "network_checked",
+                    "jobs_started": False,
+                    "started": 1000.0,
+                    "self_stop": 20000,
+                    "transfer": {"upload_bytes_cap": 10_000, "download_bytes_cap": 10_000},
+                    "quote": {"transfer_cap_usd": 0.25, "total_usd": 20.0},
+                },
+            }
+        )
+        salvage_calls = []
+        stopped_ids = []
+        destroyed_ids = []
+        live_instance = {"id": instance_id, "label": label, "actual_status": "running"}
+        with (
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [live_instance])),
+            mock.patch("scripts.vast.common.common.copy", side_effect=lambda *a, **k: salvage_calls.append(("copy", a))),
+            mock.patch("scripts.vast.zero.rental.Remote.salvage", side_effect=lambda *a, **k: salvage_calls.append(("remote_salvage", a))),
+            mock.patch("scripts.vast.common.common.stop", side_effect=stopped_ids.append),
+            mock.patch("scripts.vast.common.common.destroy", side_effect=destroyed_ids.append),
+            mock.patch("time.time", return_value=4600.0),
+        ):
+            loop_runner.reconcile_startup()
+
+        self.assertEqual(salvage_calls, [])
+        self.assertEqual(stopped_ids, [instance_id])
+        self.assertEqual(destroyed_ids, [instance_id])
+        status = loop_runner.status()
+        # 1 hour running at $2.00/h + 0 hours stopped + $0.25 reserved transfer cap = $2.25.
+        self.assertEqual(status["vast_reserved_usd"], 0.0)
+        self.assertAlmostEqual(status["vast_spent_usd"], 2.25, places=12)
+        self.assertAlmostEqual(status["remaining_vast_usd"], 57.75, places=12)
+        self.assertEqual(loop_runner.run_ledger.derive_state().pending_vast_intents, {})
+
+    def test_startup_recovery_of_already_salvaged_rental_deletes_and_settles_at_cap_despite_corrupt_journal(self):
+        offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
+        loop_runner = self._build_started_training_loop_runner("rec-salvaged-corrupt", "recsalv")
+        branch_dir = loop_runner.directory / "training/control-2"
+        branch_dir.mkdir(parents=True, exist_ok=True)
+        (branch_dir / "transfers.json").write_text("{corrupt-json", encoding="utf-8")
+        loop_runner.shared_ledger.reserve_vast_budget(
+            reservation_id="recsalv:control-2",
+            run_name="recsalv",
+            amount_usd=20.0,
+            run_budget_usd=60.0,
+            external_rl3_spent_usd=0.0,
+        )
+        loop_runner.run_ledger.append(
+            {
+                "event_type": "training_branch_registered",
+                "branch_id": "control-2",
+                "settings": loop_runner.kind_defs["training"].settings["control_settings"],
+                "generation_seed_offset": 11_000_000,
+                "train_seed_base": 2_000_000,
+            }
+        )
+        loop_runner.run_ledger.append(
+            {
+                "event_type": "intent_vast_create",
+                "reservation_id": "recsalv:control-2",
+                "label": "minase-loop-recsalv-control-2",
+                "branch_id": "control-2",
+            }
+        )
+        loop_runner.run_ledger.append(
+            {
+                "event_type": "training_branch_updated",
+                "branch_id": "control-2",
+                "verdict": "renting",
+                "rental": {
+                    "label": "minase-loop-recsalv-control-2",
+                    "instance_id": 905,
+                    "offer": offer,
+                    "phase": "salvaged",
+                    "jobs_started": True,
+                    "started": 1000.0,
+                    "stopped_at": 4600.0,
+                    "self_stop": 20000,
+                    "quote": {"transfer_cap_usd": 0.10, "total_usd": 20.0},
+                },
+            }
+        )
+        destroyed_ids = []
+        stopped_instance = {"id": 905, "label": "minase-loop-recsalv-control-2", "actual_status": "stopped"}
+        with (
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [stopped_instance])),
+            mock.patch("scripts.vast.common.common.copy", side_effect=AssertionError("must not copy salvaged instance")),
+            mock.patch("scripts.vast.common.common.ssh_address", side_effect=AssertionError("must not SSH into salvaged instance")),
+            mock.patch("scripts.vast.common.common.destroy", side_effect=lambda i: destroyed_ids.append(i)),
+            mock.patch("time.time", return_value=40600.0),
+        ):
+            loop_runner.reconcile_startup()
+        self.assertEqual(destroyed_ids, [905])
+        self.assertAlmostEqual(loop_runner.status()["remaining_vast_usd"], 57.40)
+
     def test_recovery_deletes_salvaged_stopped_rental_without_ssh_and_settles_cost(self):
         offer = make_offer(dph_total=2.0, storage_cost=0.36, inet_down_cost=0.01, inet_up_cost=0.01)
         loop_runner = self._build_started_training_loop_runner("rec-ws", "rec1")
