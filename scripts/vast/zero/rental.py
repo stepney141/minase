@@ -21,6 +21,7 @@ def list_offers(*, disk_gb: int = 100):
     rows = json.loads(common.call(
         60, "search", "offers",
         "reliability>0.98 verified=true rentable=true direct_port_count>=1 cuda_vers>=13.0 pcie_bw>=20 "
+        "gpu_ram>=16 compute_cap>=800 dlperf>=64 "
         f"num_gpus<=4 cpu_cores_effective>=8 cpu_ram>=32 disk_space>={disk_gb}",
         "--storage", str(disk_gb), "-o", "dph", "--type", "on-demand", "--raw", "--limit", "200",
     ))

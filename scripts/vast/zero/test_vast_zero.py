@@ -97,6 +97,9 @@ def make_offer(**overrides) -> dict:
         "id": 1001,
         "gpu_name": "RTX_4090",
         "num_gpus": 4,
+        "gpu_ram": 24564,
+        "compute_cap": 890,
+        "dlperf": 380.0,
         "reliability2": 0.995,
         "verification": "verified",
         "rentable": True,
@@ -340,14 +343,19 @@ class ReservationTests(unittest.TestCase):
 
 class OfferSelectionTests(unittest.TestCase):
     def test_filters_technical_specs_without_gpu_name_and_sorts_by_hourly_price(self):
-        good_1gpu_l40s = make_offer(
-            id=1, gpu_name="L40S", num_gpus=1, cpu_cores_effective=8.0, cpu_ram=32768, dph_total=0.95,
+        good_boundary_1gpu = make_offer(
+            id=1, gpu_name="RTX_5080", num_gpus=1, gpu_ram=16000, compute_cap=800, dlperf=64.0,
+            cpu_cores_effective=8.0, cpu_ram=32768, dph_total=0.95,
         )
         good_2gpu_5090 = make_offer(
             id=2, gpu_name="RTX_5090", num_gpus=2, cpu_cores_effective=16.0, cpu_ram=65536, dph_total=1.40,
         )
         good_4gpu_4090 = make_offer(
             id=3, gpu_name="RTX_4090", num_gpus=4, cpu_cores_effective=32.0, cpu_ram=131072, dph_total=1.20,
+        )
+        good_1gpu_a100_low_fp32_flops = make_offer(
+            id=4, gpu_name="A100_SXM4", num_gpus=1, gpu_ram=40960, compute_cap=800, dlperf=95.5,
+            total_flops=15.6, cpu_cores_effective=8.0, cpu_ram=32768, dph_total=1.10,
         )
         bad_offers = [
             make_offer(id=10, num_gpus=3),
@@ -363,16 +371,40 @@ class OfferSelectionTests(unittest.TestCase):
             make_offer(id=20, num_gpus=4, cpu_ram=131071),
             make_offer(id=21, pcie_bw=19.9),
             make_offer(id=22, duration=6.0 * 3600 - 1),
+            make_offer(id=23, gpu_ram=15999),
+            make_offer(id=24, compute_cap=799),
+            make_offer(id=25, dlperf=63.99),
         ]
         selected = zero_vast.select_offers(
-            [good_2gpu_5090, *bad_offers, good_4gpu_4090, good_1gpu_l40s],
+            [good_2gpu_5090, *bad_offers, good_4gpu_4090, good_1gpu_a100_low_fp32_flops, good_boundary_1gpu],
             available_budget_usd=50.0,
             estimated_branch_hours=3.0,
             disk_gb=100,
             upload_bytes_cap=1_000_000_000,
             download_bytes_cap=1_000_000_000,
         )
-        self.assertEqual([offer["id"] for offer, _ in selected], [1, 3, 2])
+        self.assertEqual([offer["id"] for offer, _ in selected], [1, 4, 3, 2])
+
+    def test_rejects_missing_boolean_or_nonfinite_gpu_capability_fields(self):
+        good = make_offer(id=1, dph_total=1.0)
+        for field in ("gpu_ram", "compute_cap", "dlperf"):
+            missing = make_offer(id=10, dph_total=0.2)
+            del missing[field]
+            cases = [("missing", missing)] + [
+                (repr(bad_value), make_offer(id=11, dph_total=0.2, **{field: bad_value}))
+                for bad_value in (True, "99999", float("nan"), float("inf"), float("-inf"))
+            ]
+            for label, invalid_offer in cases:
+                with self.subTest(field=field, case=label):
+                    selected = zero_vast.select_offers(
+                        [invalid_offer, good],
+                        available_budget_usd=50.0,
+                        estimated_branch_hours=3.0,
+                        disk_gb=100,
+                        upload_bytes_cap=1_000_000_000,
+                        download_bytes_cap=1_000_000_000,
+                    )
+                    self.assertEqual([offer["id"] for offer, _ in selected], [1])
 
     def test_offer_missing_transfer_price_is_not_selected(self):
         good = make_offer(id=1, dph_total=1.0)
@@ -721,7 +753,7 @@ class LifecycleAndSafetyTests(unittest.TestCase):
         self.assertCountEqual(args[2].split(), (
             "reliability>0.98", "verified=true", "rentable=true", "direct_port_count>=1",
             "cuda_vers>=13.0", "pcie_bw>=20", "num_gpus<=4", "cpu_cores_effective>=8",
-            "cpu_ram>=32", "disk_space>=120",
+            "cpu_ram>=32", "disk_space>=120", "gpu_ram>=16", "compute_cap>=800", "dlperf>=64",
         ))
         options = args[3:]
         self.assertEqual(options.count("--raw"), 1)

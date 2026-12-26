@@ -104,10 +104,49 @@ class TrainingKindConfigTests(unittest.TestCase):
         self.assertEqual(training.commit_types, ())
         self.assertEqual(training.allowed_paths, ())
         self.assertEqual(training.settings["cycles_per_branch"], 10)
+        self.assertEqual(training.settings["estimated_branch_hours"], 9.0)
         self.assertEqual(training.settings["branch_from"], 100)
         self.assertEqual(training.settings["screening_pairs"], 100)
         self.assertEqual(training.settings["ranking_pairs"], 400)
         self.assertEqual(training.settings["top_branches_to_extend"], 2)
+
+    def test_training_kind_enforces_18h_vast_duration_and_per_gpu_16gb_ram(self):
+        training = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
+        short_duration = make_offer(id=101, duration=18.0 * 3600 - 1, dph_total=0.40)
+        multi_gpu_12gb_each = make_offer(
+            id=102,
+            num_gpus=2,
+            gpu_ram=12288,
+            gpu_total_ram=24576,
+            compute_cap=860,
+            dlperf=72.0,
+            cpu_cores_effective=16.0,
+            cpu_ram=65536,
+            duration=18.0 * 3600,
+            dph_total=0.35,
+        )
+        valid_16gb_single = make_offer(
+            id=103,
+            num_gpus=1,
+            gpu_ram=16303,
+            compute_cap=1200,
+            dlperf=68.5,
+            cpu_cores_effective=8.0,
+            cpu_ram=32768,
+            duration=18.0 * 3600,
+            dph_total=0.50,
+        )
+        selected = zero_vast.select_offers(
+            [short_duration, multi_gpu_12gb_each, valid_16gb_single],
+            available_budget_usd=30.0,
+            estimated_branch_hours=training.settings["estimated_branch_hours"],
+            disk_gb=training.settings["disk_gb"],
+            upload_bytes_cap=1_000_000_000,
+            download_bytes_cap=1_000_000_000,
+        )
+        self.assertEqual([offer["id"] for offer, _ in selected], [103])
+        self.assertEqual(selected[0][1].max_runtime_hours, 18.0)
+        self.assertEqual(selected[0][1].self_stop_hours, 17.5)
 
     def test_training_kind_rejects_missing_required_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

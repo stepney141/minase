@@ -277,11 +277,14 @@ def select_offers(offers, *, available_budget_usd, estimated_branch_hours, disk_
                 and int(str(offer["driver_version"]).split(".")[0]) >= 580
                 and offer["disk_space"] >= disk_gb and offer["cpu_cores_effective"] >= 8 * gpus
                 and offer["cpu_ram"] >= 32 * 1024 * gpus and offer["pcie_bw"] >= 20
+                and offer["gpu_ram"] >= 16000 and offer["compute_cap"] >= 800
+                and offer["dlperf"] >= 64
                 and offer["duration"] >= 2 * estimated_branch_hours * 3600
             )
             numeric = [offer[key] for key in (
                 "id", "reliability2", "direct_port_count", "cuda_max_good", "disk_space",
                 "cpu_cores_effective", "cpu_ram", "pcie_bw", "duration", "dph_total",
+                "gpu_ram", "compute_cap", "dlperf",
                 "storage_cost", "inet_down_cost", "inet_up_cost",
             )] + [offer.get("inet_down", 0), offer.get("inet_up", 0)]
             if not eligible or not all(type(n) in (int, float) and math.isfinite(n) for n in numeric):
