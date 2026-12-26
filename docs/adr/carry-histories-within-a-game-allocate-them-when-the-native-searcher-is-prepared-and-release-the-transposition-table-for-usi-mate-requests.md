@@ -22,7 +22,7 @@ CECPで起動した実行ファイルは、USI用の探索器を先に作って�
 この定めは、`setoption`が表をその場で確保することを前提にしている。
 
 今回加える状態の背景は、詰み探索の間のメモリの使用量と、通常の置換表を解放したときの準備状態の扱いである。
-USIの`go mate`は、要求ごとに`USI_Hash`の容量の詰み探索専用の置換表を確保する（[公開APIのADR](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)）。
+USIの`go mate`は、要求ごとに`USI_Hash`の容量の詰み探索専用の置換表を確保する（[公開APIのADR](archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)）。
 12月3日のADRの時点の実装は、`isready`または`setoption name USI_Hash`で確保した通常の置換表を持ったまま、詰み探索の表を別に確保していた。
 `USI_Hash`に4,096 MiBを指定すると、詰み探索が使わない通常の置換表4,096 MiBと詰み探索の表が同時にメモリを占める。
 また、`go mate`を受理するかの判定と、`setoption`の実行後に`isready`の完了状態を維持するかの判定は、どちらも探索器の準備完了（評価ネットと通常の置換表の両方があること）を条件にしていた。

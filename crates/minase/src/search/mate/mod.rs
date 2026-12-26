@@ -99,7 +99,7 @@
 //! ```
 
 // Design decisions:
-// docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md
+// docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-returning-attacks-under-a-selectable-check-condition.md
 // docs/adr/generate-checking-moves-by-royal-dependency-filter-and-reject-tree-altering-df-pn-variants.md
 // docs/adr/track-diagram-relative-depths-in-the-mate-core-path-table-and-store-disproofs-whose-returns-close-at-or-below-the-node.md
 // docs/adr/keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md
@@ -107,8 +107,8 @@
 // docs/adr/pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md
 // docs/adr/adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md
 // docs/adr/take-the-diagram-position-and-mate-rules-without-a-repetition-rule-in-the-mate-search-api.md
-// docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
-// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md
+// docs/adr/expose-iterative-mate-search-up-to-8192-plies-with-examination-across-native-and-wasm-usi-behind-isready.md
+// docs/adr/examine-a-shortest-mate-by-expanding-the-best-line-graph-classifying-alternatives-by-merging-and-selecting-the-main-line-by-the-finishing-position.md
 // docs/adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md
 // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
 // docs/adr/reuse-the-royal-capture-witness-in-the-mate-core-and-in-verifier-advice-undo-moves-and-keep-reuse-records-uncompressed.md

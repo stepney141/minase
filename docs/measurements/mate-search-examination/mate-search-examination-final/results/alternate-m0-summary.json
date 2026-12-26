@@ -1,0 +1,117 @@
+{
+ "condition": "M0",
+ "goal": "shortest",
+ "budget": "infinite nodes 60000000",
+ "core": 4,
+ "start": "request",
+ "end": "return",
+ "replay": {
+  "base": "diagram",
+  "candidate": "diagram"
+ },
+ "sha256": {
+  "base": "8f5481191f8129f1d208643707ea4ee80752ae9fdb20b1c4af248ee965dafd6f",
+  "candidate": "10ed8c924dbffdfe482517e5e0c4b0a81ee9c297d180238c0ff90884fd98a570",
+  "input": "0d938f60a73510f4f1328ea13a33a5c152e7a0085aba5460bb4b462280dc7842",
+  "eval_file": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+  "referee_engine": "8f5481191f8129f1d208643707ea4ee80752ae9fdb20b1c4af248ee965dafd6f"
+ },
+ "summary": {
+  "base": {
+   "elapsed_us": {
+    "median": 212153559,
+    "min": 209025663,
+    "max": 238663238
+   },
+   "max_rss_kib": {
+    "median": 1337792,
+    "min": 1337756,
+    "max": 1337972
+   }
+  },
+  "candidate": {
+   "elapsed_us": {
+    "median": 217767723,
+    "min": 209331179,
+    "max": 224365160
+   },
+   "max_rss_kib": {
+    "median": 1338208,
+    "min": 1337820,
+    "max": 1338252
+   }
+  }
+ },
+ "decision": {
+  "elapsed_us": {
+   "improvement": -5614164,
+   "baseline_spread": 29637575,
+   "improves": false,
+   "within_spread": true
+  },
+  "max_rss_kib": {
+   "improvement": -416,
+   "baseline_spread": 216,
+   "improves": false,
+   "within_spread": false
+  }
+ },
+ "interval_observed": true,
+ "adopted_for_speed": false,
+ "rounds": {
+  "base": [
+   {
+    "round": 1,
+    "elapsed_us": 209025663,
+    "max_rss_kib": 1337844
+   },
+   {
+    "round": 2,
+    "elapsed_us": 212153559,
+    "max_rss_kib": 1337792
+   },
+   {
+    "round": 3,
+    "elapsed_us": 214881236,
+    "max_rss_kib": 1337756
+   },
+   {
+    "round": 4,
+    "elapsed_us": 238663238,
+    "max_rss_kib": 1337776
+   },
+   {
+    "round": 5,
+    "elapsed_us": 210535461,
+    "max_rss_kib": 1337972
+   }
+  ],
+  "candidate": [
+   {
+    "round": 1,
+    "elapsed_us": 209331179,
+    "max_rss_kib": 1338208
+   },
+   {
+    "round": 2,
+    "elapsed_us": 217767723,
+    "max_rss_kib": 1338252
+   },
+   {
+    "round": 3,
+    "elapsed_us": 219632953,
+    "max_rss_kib": 1337820
+   },
+   {
+    "round": 4,
+    "elapsed_us": 224365160,
+    "max_rss_kib": 1338228
+   },
+   {
+    "round": 5,
+    "elapsed_us": 209514840,
+    "max_rss_kib": 1338128
+   }
+  ]
+ }
+}

@@ -23,12 +23,17 @@ P が問題図の拡張SFENを1行に書いたファイル、残りが problems.
 （mate-note と mate-notes の行）である。
 条件M0は条件Mの目標を shortest にしたもの、条件M16は条件Mの置換表を16 MiBにしたものである。
 `examine` では、注記に添えられた手順も別プロセスの審判で再生して確かめる。
+`--mate-check any_royal` は、王手の条件（USIオプション MateCheck）を王駒1枚にして測る。
+既定の all_royals ではオプションを送らないので、MateCheck を持たない基準の版も測れる。
 
 条件Pは周期型の2,507手詰を余詰の検査まで1億訪問で解く。
 条件ME2は条件Mの延長手数（MateCookExtraPlies）を2にしたもので、採否には使わない。
 `diag` は摩天楼を256 MiB、3,000万訪問、目標 shortest で調べる。
 診断用の実行ファイルは基準コミットを別のworktreeに取り出し、diag.patch を適用して作る。
 MSDG_DIAG=1 を設定すると、標準エラーの計測行も取り込む。
+条件K2は、作品集のうち受け方に醉象が1枚ある70問の醉象を太子に置き換えた入力を、256 MiB、
+1問あたり200万訪問で解く。候補手の数は、candidates.patch を適用した実行ファイルに
+MSE_DIAG=1 を設定して取り込む。
 診断の表の占有数は工程の終点と工程内の最大値で、置換表は現世代のスロットだけを数える。
 下界表の駒データはレコード数と別にバイトで数える。下界表の世代交代は登録拒否とは別に数える。
 分岐の番号は、検証済みの上界の手順と初めて異なる着手の手数（1始まり）。
@@ -95,6 +100,8 @@ CONDS = {
     "P": Condition("periodic", 1, COOK_GOAL, (1024,), "infinite nodes 100000000"),
     "ME2": Condition("classic_known", 121, COOK_GOAL, (1024,),
                      "infinite nodes 60000000", extra_plies=2),
+    # 受け方の王駒を2枚にした70問。王手の条件（--mate-check）ごとの探索量を比べる。
+    "K2": Condition("csv", 70, COOK_GOAL, (256,), "infinite nodes 2000000"),
 }
 LONG_FIVE = ("kh31", "sm48", "sns09", "sns21", "sm44")
 STAT_KEYS = (
@@ -406,8 +413,8 @@ def parse_reply(item, hash_mib, goal, lines, stderr, wall_us, rss):
         if moves != expected:
             raise ValueError(f"{item.id}: expected checkmate {expected}, got {moves}")
         moves = []
-    diagnostic = [dict(kv(line.removeprefix("msdg-diag ")), raw=line)
-                  for line in stderr.splitlines() if line.startswith("msdg-diag ")]
+    diagnostic = [dict(kv(line.split(" ", 1)[1]), raw=line)
+                  for line in stderr.splitlines() if line.startswith(("msdg-diag ", "mse-diag "))]
     return dict(id=item.id, hash_mib=hash_mib, rules=item.rules, stats=stats, error=error,
                 stages=stages, shortest=shortest, cook=cook, notes=notes, notes_summary=summary,
                 moves=moves, diag=diagnostic, wall_us=wall_us, max_rss_kib=rss)
@@ -458,8 +465,10 @@ def verify_replies(ref, items, results, mode):
                 verify_note(ref, item, result["moves"], note, mode) for note in result["notes"])
 
 
-def setup(engine, rules, cfg, hash_mib, eval_file, legacy_s):
+def setup(engine, rules, cfg, hash_mib, eval_file, legacy_s, mate_check="all_royals"):
     engine.option("RuleSet", rules)
+    if mate_check != "all_royals":
+        engine.option("MateCheck", mate_check)
     if not legacy_s:
         engine.option("USI_Hash", 1)
         engine.option("MateGoal", cfg.goal)
@@ -487,7 +496,7 @@ def collect(args, cfg, hash_mib, items, *, fresh=False, env=None):
         rows = []
         if cfg.persistent and not fresh:
             with usi(args.engine, core, args.out.parent, env=env) as (engine, _):
-                setup(engine, "JCSA", cfg, hash_mib, args.eval_file, False)
+                setup(engine, "JCSA", cfg, hash_mib, args.eval_file, False, args.mate_check)
                 rules = "JCSA"
                 for item in lane:
                     if rules != item.rules:
@@ -498,7 +507,7 @@ def collect(args, cfg, hash_mib, items, *, fresh=False, env=None):
         else:
             for item in lane:
                 with usi(args.engine, core, args.out.parent, rss=True, env=env) as (engine, time_path):
-                    setup(engine, item.rules, cfg, hash_mib, args.eval_file, args.cond == "S")
+                    setup(engine, item.rules, cfg, hash_mib, args.eval_file, args.cond == "S", args.mate_check)
                     lines, wall = solve(engine, item, cfg.budget)
                     engine.finish()
                     match = RSS_RE.search(time_path.read_text(encoding="utf-8"))
@@ -561,6 +570,7 @@ def common_args(parser):
     parser.add_argument("cond", choices=CONDS)
     parser.add_argument("--hash", type=int, action="append")
     parser.add_argument("--problem", action="append")
+    parser.add_argument("--mate-check", default="all_royals", choices=("all_royals", "any_royal"))
 
 
 def selection(args):
@@ -609,7 +619,8 @@ def main():
     records = [r for batch in batches for r in batch]
     for p, batch in zip(csv_prefixes, batches if args.cond == "C" else [records], strict=True):
         outputs(p, batch)
-    write_json(json_path, dict(cond=args.cond, goal=cfg.goal, budget=cfg.budget, cores=args.cores,
+    write_json(json_path, dict(cond=args.cond, goal=cfg.goal, mate_check=args.mate_check,
+                               budget=cfg.budget, cores=args.cores,
                                replay=args.replay, sha256=hashes,
                                wall_us=(perf_counter_ns() - started) // 1000, records=records))
     print(f"{json_path}: {len(records)} records")

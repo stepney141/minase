@@ -1,0 +1,4 @@
+id,hash_mib,sequence,name,plies,visits,time_us,raw
+sm19,256,1,exists,25,352911,3772859,info string mate-stage name=exists plies=25 visits=352911 time_us=3772859
+sm19,256,2,upper,23,460299,4219238,info string mate-stage name=upper plies=23 visits=460299 time_us=4219238
+sm19,256,3,upper,21,600053,4854665,info string mate-stage name=upper plies=21 visits=600053 time_us=4854665

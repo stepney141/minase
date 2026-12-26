@@ -1,0 +1,347 @@
+{
+  "inputs": {
+    "minase_json": "/home/stepney141/board-games/minase/data/mate-search-examination/out/p5/p5-cond-m.json",
+    "minase_json_sha256": "53956a68d49b95039a1c1fbc5494719e0e040f3b7df3bbc1e8f55b3bfaf1dfbf",
+    "problems_sha256": "0d938f60a73510f4f1328ea13a33a5c152e7a0085aba5460bb4b462280dc7842",
+    "fmcs_saved_outputs": {
+      "runs": 150,
+      "note_lines": {
+        "変化": 185,
+        "非限定": 145,
+        "余詰": 114,
+        "最終手余詰": 72,
+        "最終手前変化": 50
+      },
+      "exe_sha256": "35be94c3bfde3206ebbd2ff2fab987f598d6f552fdd53e8a71834b0d24328029"
+    }
+  },
+  "problems": {
+    "condition_m": 121,
+    "minase_complete": 121,
+    "compared": 121
+  },
+  "fmcs": {
+    "examination_complete": 118,
+    "timeout": [
+      "kh26",
+      "kh37"
+    ],
+    "partial_other": {
+      "kh18": "fmcsが詰手順の枝分かれの多すぎた分を無視した"
+    },
+    "rerun_with_L1000_used": [
+      "kh40",
+      "sns06"
+    ]
+  },
+  "notation_unknown": {
+    "problems_main_line": [],
+    "problems_notes_only": [
+      "sm25"
+    ],
+    "notes": 1
+  },
+  "main_line": {
+    "same": 38,
+    "different": 83,
+    "different_by_case": [
+      {
+        "case": "1_same_finish",
+        "class": "説明済み",
+        "count": 22
+      },
+      {
+        "case": "1_tie",
+        "class": "説明済み",
+        "count": 12
+      },
+      {
+        "case": "2_branch_noted",
+        "class": "説明済み",
+        "count": 35
+      },
+      {
+        "case": "3_branch_absent",
+        "class": "説明済み",
+        "count": 8
+      },
+      {
+        "case": "fmcs_partial",
+        "class": "対象外",
+        "count": 1
+      },
+      {
+        "case": "fmcs_unselected",
+        "class": "対象外",
+        "count": 1
+      },
+      {
+        "case": "unexplained",
+        "class": "未説明",
+        "count": 4
+      }
+    ],
+    "case_3_reasons": {
+      "不成の省略（fmcsは8種の駒の成れる移動で不成の手を生成しない）": 4,
+      "経由升の省略（経由升だけが違う手順をfmcsが捨てる）": 3,
+      "規則の差：付け喰い（fmcsは歩兵・仲人を経由升で取った後の獅子の捕獲を、足の有無を見ずに除く）": 1
+    },
+    "fmcs_line_not_graph_path": [
+      "kh37"
+    ]
+  },
+  "notes": {
+    "by_kind": {
+      "余詰": {
+        "食い違い": 46,
+        "一致": 66,
+        "対象外": 3
+      },
+      "変化（合流しない）": {
+        "一致": 124,
+        "対象外": 2
+      },
+      "変化（合流する）": {
+        "一致": 68,
+        "食い違い": 9,
+        "対象外": 4
+      },
+      "最終手余詰": {
+        "一致": 68,
+        "食い違い": 3
+      },
+      "最終手前変化（合流しない）": {
+        "一致": 49
+      },
+      "着手を特定できない注記": {
+        "食い違い": 1
+      },
+      "非限定": {
+        "一致": 36,
+        "食い違い": 73,
+        "対象外": 10
+      }
+    },
+    "matrix": [
+      {
+        "minase": "なし",
+        "fmcs": "変化（合流する）",
+        "class": "未説明",
+        "count": 1
+      },
+      {
+        "minase": "なし",
+        "fmcs": "着手を特定できない注記",
+        "class": "未説明",
+        "count": 1
+      },
+      {
+        "minase": "余詰",
+        "fmcs": "なし",
+        "class": "対象外",
+        "count": 3
+      },
+      {
+        "minase": "余詰",
+        "fmcs": "なし",
+        "class": "未説明",
+        "count": 32
+      },
+      {
+        "minase": "余詰",
+        "fmcs": "なし",
+        "class": "説明済み",
+        "count": 14
+      },
+      {
+        "minase": "余詰",
+        "fmcs": "余詰",
+        "class": "一致",
+        "count": 66
+      },
+      {
+        "minase": "変化（合流しない）",
+        "fmcs": "なし",
+        "class": "対象外",
+        "count": 2
+      },
+      {
+        "minase": "変化（合流しない）",
+        "fmcs": "変化（合流しない）",
+        "class": "一致",
+        "count": 124
+      },
+      {
+        "minase": "変化（合流する）",
+        "fmcs": "なし",
+        "class": "対象外",
+        "count": 4
+      },
+      {
+        "minase": "変化（合流する）",
+        "fmcs": "なし",
+        "class": "未説明",
+        "count": 1
+      },
+      {
+        "minase": "変化（合流する）",
+        "fmcs": "変化（合流しない）",
+        "class": "未説明",
+        "count": 7
+      },
+      {
+        "minase": "変化（合流する）",
+        "fmcs": "変化（合流する）",
+        "class": "一致",
+        "count": 68
+      },
+      {
+        "minase": "最終手余詰",
+        "fmcs": "なし",
+        "class": "説明済み",
+        "count": 3
+      },
+      {
+        "minase": "最終手余詰",
+        "fmcs": "最終手余詰",
+        "class": "一致",
+        "count": 68
+      },
+      {
+        "minase": "最終手前変化（合流しない）",
+        "fmcs": "最終手前変化（合流しない）",
+        "class": "一致",
+        "count": 49
+      },
+      {
+        "minase": "非限定",
+        "fmcs": "なし",
+        "class": "対象外",
+        "count": 10
+      },
+      {
+        "minase": "非限定",
+        "fmcs": "なし",
+        "class": "未説明",
+        "count": 38
+      },
+      {
+        "minase": "非限定",
+        "fmcs": "なし",
+        "class": "説明済み",
+        "count": 14
+      },
+      {
+        "minase": "非限定",
+        "fmcs": "余詰",
+        "class": "未説明",
+        "count": 21
+      },
+      {
+        "minase": "非限定",
+        "fmcs": "非限定",
+        "class": "一致",
+        "count": 36
+      }
+    ],
+    "merge_ply_of_agreed_merging_notes": {
+      "同じ": 88,
+      "fmcsが遅い": 14
+    }
+  },
+  "discrepancies": {
+    "total": 132,
+    "explained": 31,
+    "insufficient_evidence": 0,
+    "unexplained": 101,
+    "by_reason": {
+      "説明済み": {
+        "経由升の省略（経由升だけが違う手順をfmcsが捨てる）": 16,
+        "不成の省略（fmcsは8種の駒の成れる移動で不成の手を生成しない）": 14,
+        "規則の差：付け喰い（fmcsは歩兵・仲人を経由升で取った後の獅子の捕獲を、足の有無を見ずに除く）": 1
+      },
+      "未説明": {
+        "minaseは本手順へ合流するとし、fmcsは合流しない注記だけを出力する。合流する手順はfmcsでも成立する（fmcsは探索木に残った手順1本ごとに分類する。手順6〜8の理由に当たらない）": 28,
+        "fmcsは手順指定で実行すると同手数の詰みを返すが、検討の出力に注記がない（手順6〜8の理由に当たらない）": 71,
+        "fmcsだけが注記する。minaseでは合法手だが最善の手でない（この局面の、同手数では詰まない手 0件、短い変化 95件、最後の応手で王手を放置するもの 0件）。fmcsも、この応手を手順指定すると本手順より短い31手の詰みを返す（fmcsの注記は、最善の応手でない手を含む手順に付いている。手順6〜8の理由に当たらない）": 1,
+        "fmcsの注記の着手が、fmcsの本手順上のその手数の局面で合法手でない（表記不明）": 1
+      }
+    },
+    "omitted_by_fmcs_in_prefix_only_run": {
+      "本手順に選んだ": 12,
+      "注記した": 36,
+      "注記しなかった": 23
+    },
+    "merge_mismatch_in_prefix_only_run": {
+      "注記した（余詰＋非限定）": 4,
+      "注記した（余詰）": 13,
+      "注記しなかった": 3,
+      "注記した（変化）": 5,
+      "注記した（変化＋非限定）": 2,
+      "本手順に選んだ": 1
+    }
+  },
+  "additional_investigation": {
+    "criteria": "測定記録（mate-search-examination-fmcs.md） の「追加の調査」",
+    "unexplained_by_kind_and_criterion": [
+      {
+        "kind": "fmcsの出力の矛盾",
+        "criterion_met": "対象外",
+        "count": 2
+      },
+      {
+        "kind": "合流の有無",
+        "criterion_met": "判定できない",
+        "count": 8
+      },
+      {
+        "kind": "合流の有無",
+        "criterion_met": "満たさない",
+        "count": 8
+      },
+      {
+        "kind": "合流の有無",
+        "criterion_met": "満たす",
+        "count": 12
+      },
+      {
+        "kind": "注記なし",
+        "criterion_met": "判定できない",
+        "count": 13
+      },
+      {
+        "kind": "注記なし",
+        "criterion_met": "満たさない",
+        "count": 1
+      },
+      {
+        "kind": "注記なし",
+        "criterion_met": "満たす",
+        "count": 57
+      }
+    ],
+    "classification_with_design_reasons_only": {
+      "説明済み": 31,
+      "証拠不足": 0,
+      "未説明": 101
+    },
+    "classification_if_two_fmcs_behaviours_are_added": {
+      "説明済み": 100,
+      "証拠不足": 21,
+      "未説明": 11
+    },
+    "main_line_unexplained_problems_by_criterion": {
+      "満たす": 4
+    },
+    "classification_after_root_cause_investigation": {
+      "説明済み": 101,
+      "証拠不足": 23,
+      "未説明": 8
+    },
+    "root_cause_levels": {
+      "(ii) 逆コンパイルだけで推定した": 2,
+      "(i) 逆コンパイルと実行の両方で確かめた": 1,
+      "(iii) 特定できなかった": 8
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[最短の詰み手数と本手順の特定、および余詰の検査は、上限つきdf-pn、検証済みの上界の受け渡し、工程をまたいで共有する下界、および記録からの手順復元で行い、既出局面への復帰を攻め方の失敗として扱う](../determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)によって置き換えられた。
+置き換え済み。[最短の詰み手数と本手順の特定、および余詰の検査は、上限つきdf-pn、検証済みの上界の受け渡し、工程をまたいで共有する下界、および記録からの手順復元で行い、既出局面への復帰を攻め方の失敗として扱う](determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)によって置き換えられた。
 
 ## コンテキスト
 

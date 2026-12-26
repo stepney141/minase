@@ -2,11 +2,11 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月25日。
+置き換え済み。決定日は2026年12月25日。[最短の詰みの検討は、最善手順のグラフを展開して、別の手を本手順への合流の有無で分類し、詰上がりの図で本手順を選ぶ](../examine-a-shortest-mate-by-expanding-the-best-line-graph-classifying-alternatives-by-merging-and-selecting-the-main-line-by-the-finishing-position.md)によって置き換えられた。
 
 ## コンテキスト
 
-[従来の最短手数と余詰のADR](archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-lower-bounds-shared-across-stages.md)は、最短の詰み手数と本手順を求める目標（`MateGoal::Shortest`）と、余詰まで検査する目標（`MateGoal::ShortestAndCooks`）を、4つの工程で構成した。
+[従来の最短手数と余詰のADR](determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-lower-bounds-shared-across-stages.md)は、最短の詰み手数と本手順を求める目標（`MateGoal::Shortest`）と、余詰まで検査する目標（`MateGoal::ShortestAndCooks`）を、4つの工程で構成した。
 工程1は、最初の詰みを検証する。
 工程2は、手数の上限を下げながら、上限つきの探索核と検証器で最短手数を確定する。
 工程3は、本手順を1手ずつ復元する。
@@ -14,12 +14,12 @@
 同ADRは、工程2以降の検証結果の再利用を、反復規則が`R1`で、問題図より前に履歴がなく、検証の根までの局面がすべて相異なる場合に限っていた。
 また、上限つきの探索核は、攻め方が経路上の局面を再現する手を候補から除かないと定めていた。
 
-周期型の2,507手詰の作品を解いた診断（[診断の記録](../measurements/adhoc/mate-cook-revisits-in-a-periodic-2507-ply-problem.md)）では、最短手数の確定は約20秒で終わるのに、工程4が終わらなかった。
+周期型の2,507手詰の作品を解いた診断（[診断の記録](../../measurements/adhoc/mate-cook-revisits-in-a-periodic-2507-ply-problem.md)）では、最短手数の確定は約20秒で終わるのに、工程4が終わらなかった。
 `R1`では、本手順で既に通った局面へ戻る手が合法であり、その先でまだ詰み得るので、検証し直す必要があった。
 しかも、その検証の結果は、履歴に依存しない下界として登録できなかった。
 本手順の既出局面へ1手で戻る別の王手の検査と、別の王手から始まる部分木の途中で既出局面へ戻る子の再生が、検証局面数のほぼすべてを占めた。
 
-エンジンの開発者は、[詰み探索の反復の裁定を固定する設計書](../plans/archived/mate-search-tsume-repetition.md)で、詰み探索の反復の裁定を、問題図以降の同一局面の再出現を攻め方の失敗とする規則に固定した（[詰み探索用の審判のADR](adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)）。
+エンジンの開発者は、[詰み探索の反復の裁定を固定する設計書](../../plans/archived/mate-search-tsume-repetition.md)で、詰み探索の反復の裁定を、問題図以降の同一局面の再出現を攻め方の失敗とする規則に固定した（[詰み探索用の審判のADR](../adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)）。
 本ADRは従来のADRを置き換える。
 
 ## 決定
@@ -35,7 +35,7 @@
 
 2点目は、再利用の条件である。
 工程1から工程2への検証済みの上界の受け渡し、下界表の利用、および記録表からの攻め方の手の取得に従来課していた、反復規則と履歴についての条件を外す。
-それぞれの再利用が成り立つ条件は、[不詰の戻り枝と下界表のADR](pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md)、[検証器と記録表のADR](verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md)、および[本手順復元のADR](restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。
+それぞれの再利用が成り立つ条件は、[不詰の戻り枝と下界表のADR](../pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md)、[検証器と記録表のADR](../verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md)、および[本手順復元のADR](../restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。
 
 3点目は、工程4の進め方である。
 工程4は、本手順を最後まで進めてから1手ずつ戻しながら、攻め方の各手番で別の王手を調べる。
@@ -66,7 +66,7 @@
 目標`MateGoal::Shortest`と`MateGoal::ShortestAndCooks`では、詰みか不詰かの結論、最短手数、および余詰の有無が、`RuleSet`の反復規則と問題図より前の履歴によらず同じになった。
 
 2,507手詰の作品は、置換表1,024 MiB、訪問数の上限1億の条件で、最短手数の確定、本手順の復元、および余詰の検査を終えるようになった。
-古典作品集121問を余詰の検査まで解いたときの訪問数と時間は、[最終測定記録](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-final.md)にある。
+古典作品集121問を余詰の検査まで解いたときの訪問数と時間は、[最終測定記録](../../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-final.md)にある。
 同じ測定で、最短手数を確定できなかった長編の1作品は、2億訪問で得られる検証済みの上界が455手から477手に後退した。
 
 従来の`R1`のもとでは余詰になった、既出局面を経由して延長手数の範囲で詰む迂回の手順は、余詰にならない。

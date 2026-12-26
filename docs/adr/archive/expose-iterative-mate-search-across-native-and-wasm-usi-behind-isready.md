@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月10日。[詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](../expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月10日。[詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)によって置き換えられた。
 
 ## コンテキスト
 

@@ -10,7 +10,7 @@
 また、上限つきの探索（[最短手数と余詰のADR](determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)）では、残り手数によらない確定値を局面だけのキーに保存し、未確定値と残り手数の打ち切りに依存した不詰を局面キーと残り手数を混ぜた混合キーに保存する。この打ち切り依存の不詰を同じ16バイトのエントリに記録する際、`raw_pn`に最上位ビットの打ち切り標識と9ビットの残り手数（最大511）および22ビットの手数を符号化していた。
 
 しかし、3,257手詰の詰め中将棋作品「摩天楼」をはじめとする長手数の問題では、この構成に2つの限界が現れた（[原因調査の監査報告](../../audits/mate-search-matenro-2026-12-13.md)）。
-第1に、詰み探索の最大手数を8,192手へ引き上げると（[公開APIと深さ上限のADR](../expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)）、9ビットの残り手数欄では512手以上の残り手数を表せない。
+第1に、詰み探索の最大手数を8,192手へ引き上げると（[公開APIと深さ上限のADR](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)）、9ビットの残り手数欄では512手以上の残り手数を表せない。
 第2に、探索が進んで確定値が増えるほど、直接マップでキーに割り当てられた唯一の格納先が確定値で塞がる場面が増えた。その結果、既定の256 MiBでも約48万回、16 MiBでは約88万回の確定値保存失敗（`store_failures`）が発生し、検証器が正しい最短候補を置換表から引けずに再探索と審判層での手順再生を繰り返した。
 通常のαβ探索の置換表は測定のうえで直接マップを維持しているが（[通常探索の置換表のADR](../keep-transposition-table-direct-mapped.md)）、確定値を別キーで上書きしない詰み探索の置換表は衝突による損失の性質が異なるため、試作測定（[フェーズ0の監査報告](../../audits/mate-search-long-mates-2026-12-14.md)）を経て組連想構成へ改めた（[凍結した設計書](../../plans/archived/mate-search-long-mates.md)）。
 

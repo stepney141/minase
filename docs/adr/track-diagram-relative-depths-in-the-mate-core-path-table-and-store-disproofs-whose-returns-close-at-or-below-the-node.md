@@ -37,7 +37,7 @@
 この条件から、反復規則が`R1`であることと、問題図より前に履歴がないことを外した。
 最も浅い戻り先がその節点より浅い不詰は、従来どおり確定スロットへ保存しない。
 
-攻め方が経路上の局面を再現する手は、手数の上限の有無によらず候補から除き、その節点は戻り先を依存として持つ（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)）。
+攻め方が経路上の局面を再現する手は、手数の上限の有無によらず候補から除き、その節点は戻り先を依存として持つ（[探索核のADR](archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)）。
 
 ## 検討した代案
 

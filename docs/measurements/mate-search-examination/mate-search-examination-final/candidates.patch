@@ -1,0 +1,100 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index a648a194..d0126940 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -1,3 +1,4 @@
++use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::hash::BuildHasherDefault;
+ 
+@@ -13,6 +14,63 @@ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ mod defense;
+ 
++#[derive(Default)]
++pub(super) struct CandidateDiagnostics {
++    attack: CandidateCounts,
++    two_royal: CandidateCounts,
++}
++
++#[derive(Default)]
++struct CandidateCounts {
++    expansions: u64,
++    candidates: u64,
++    max: usize,
++}
++
++impl CandidateCounts {
++    fn record(&mut self, count: usize) {
++        self.expansions += 1;
++        self.candidates += count as u64;
++        self.max = self.max.max(count);
++    }
++}
++
++thread_local! {
++    static CANDIDATE_DIAGNOSTICS: RefCell<Option<CandidateDiagnostics>> = const { RefCell::new(None) };
++}
++
++pub(super) struct CandidateDiagnosticScope(Option<CandidateDiagnostics>);
++
++impl CandidateDiagnosticScope {
++    pub(super) fn start() -> Self {
++        let current = match std::env::var("MSE_DIAG") {
++            Ok(value) if value == "1" => Some(CandidateDiagnostics::default()),
++            Err(std::env::VarError::NotPresent) => None,
++            _ => panic!("MSE_DIAG must be 1 or unset"),
++        };
++        Self(CANDIDATE_DIAGNOSTICS.with(|slot| slot.replace(current)))
++    }
++}
++
++impl Drop for CandidateDiagnosticScope {
++    fn drop(&mut self) {
++        let current = CANDIDATE_DIAGNOSTICS.with(|slot| slot.replace(self.0.take()));
++        if let Some(CandidateDiagnostics { attack, two_royal }) = current
++            && !std::thread::panicking()
++        {
++            eprintln!(
++                "mse-diag attack_expansions={} attack_candidates={} attack_candidates_max={} two_royal_expansions={} two_royal_candidates={} two_royal_candidates_max={}",
++                attack.expansions,
++                attack.candidates,
++                attack.max,
++                two_royal.expansions,
++                two_royal.candidates,
++                two_royal.max,
++            );
++        }
++    }
++}
++
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+ struct Dependencies {
+     repetition: Option<usize>,
+@@ -433,6 +491,14 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+                 self.captures,
+                 moves,
+             );
++            CANDIDATE_DIAGNOSTICS.with(|slot| {
++                if let Some(diag) = slot.borrow_mut().as_mut() {
++                    diag.attack.record(moves.len());
++                    if position.royal_pieces(self.attacker.opposite()).popcount() >= 2 {
++                        diag.two_royal.record(moves.len());
++                    }
++                }
++            });
+             moves
+                 .iter()
+                 .copied()
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 3112dd42..b54e9a5f 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -752,6 +752,7 @@ impl MateSolver {
+         on_progress: Option<&mut dyn FnMut(MateProgress)>,
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
++        let _candidate_diagnostics = dfpn::CandidateDiagnosticScope::start();
+         let started = clock.elapsed();
+         let mut referee = MateReferee::new(position, rules);
+         validate_root(&referee, max_ply)?;

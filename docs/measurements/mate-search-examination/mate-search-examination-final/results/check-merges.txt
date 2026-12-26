@@ -1,0 +1,16 @@
+final-cond-l.json cook not merging ok 5
+final-cond-l.json final_reply_variation not merging ok 3
+final-cond-l.json non_limiting merging ok 3
+final-cond-l.json variation merging ok 5
+final-cond-l.json variation not merging ok 5
+final-cond-m.json cook not merging ok 170
+final-cond-m.json final_reply_variation not merging ok 75
+final-cond-m.json non_limiting merging ok 114
+final-cond-m.json variation merging ok 74
+final-cond-m.json variation not merging ok 178
+final-cond-m16.json cook not merging ok 170
+final-cond-m16.json final_reply_variation not merging ok 75
+final-cond-m16.json non_limiting merging ok 114
+final-cond-m16.json variation merging ok 74
+final-cond-m16.json variation not merging ok 178
+failures: []

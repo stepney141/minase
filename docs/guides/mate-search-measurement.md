@@ -2,8 +2,11 @@
 
 本書は、詰み探索（`crates/minase/src/search/mate/`）の変更について、既存の解答を失わないことを確かめ、解答能力、速度、およびメモリを基準と比べる手順を定める。
 詰み探索は対局の棋力に影響しないので、採否は[棋力測定](sprt.md)ではなく、詰め中将棋の問題集を解いた結果で決める。
-測定の道具は、[2026年12月25日の基準の測定](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-phase0.md)のディレクトリ[`mate-search-tsume-repetition-phase0/`](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-phase0/)にある。
-内訳は、条件を実行する`measure.sh`と`measure.py`、全条件を判定する`verify.py`、問題ごとに比べる`cmp.py`、集計表を作る`tables.py`、交互測定を行う`alternate.py`、および「入力をそろえる」の節で述べる対照の入力を作る`control_corpus.py`である。
+測定の道具は、[2026年12月27日の最終測定](../measurements/mate-search-examination/mate-search-examination-final.md)のディレクトリ[`mate-search-examination-final/`](../measurements/mate-search-examination/mate-search-examination-final/)にある。
+内訳は、条件を実行する`measure.sh`と`measure.py`、2つの出力を比べる`verify.py`、集計表を作る`tables.py`、交互測定を行う`alternate.py`、および同測定の完了条件を判定した`gate.py`である。
+この道具は、検討を行う探索目標`examine`の出力（`mate-note`と`mate-notes`の行）を読む。
+余詰の行（`mate-cook`）を出していた2026年12月25日以前の版どうしを比べるときは、[2026年12月25日の基準の測定](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-phase0.md)のディレクトリ[`mate-search-tsume-repetition-phase0/`](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-phase0/)にある`cmp.py`と`verify.py regression`を使う。
+「入力をそろえる」の節で述べる対照の入力を作る`control_corpus.py`も、同ディレクトリにある。
 工程ごとの所要時間を測る`timing.patch`は、[2026年12月23日の基準の測定](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0.md)のディレクトリ[`mate-search-verifier-lightening-phase0/`](../measurements/mate-search-verifier-lightening/mate-search-verifier-lightening-phase0/)にあり、同日のソースを前提にしている。
 工程ごとの訪問数の内訳を取る`diag.patch`は、[2026年12月19日の基準の測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0.md)のディレクトリ[`mate-search-defence-graphs-phase0/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0/)にある。
 コマンド例の`compute`は、測定機で重い計算をメモリの上限つきで起動するコマンドである。
@@ -34,11 +37,22 @@
 ## 条件を実行する
 
 条件は`measure.py`の`CONDS`が定める。
-2026年12月16日の最終測定から引き継いだ13条件（S、V、N、A、B、C、D、C2、L、M、T、NS、MS）、縮小版を解く2条件（TAIL、TAILH）、および周期型の2,507手詰を余詰の検査まで、訪問数の上限1億で解く条件Pがある。
-条件ごとの入力、探索目標、置換表の容量、および打ち切りは、基準の測定の記録の表にある。
+[2026年12月16日の最終測定](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)から引き継いだ13条件（S、V、N、A、B、C、D、C2、L、M、T、NS、MS）、「摩天楼」の縮小版を解く2条件（TAIL、TAILH）、および周期型の2,507手詰を訪問数の上限1億で検討まで解く条件Pの、計16条件がある。
+条件ごとの入力、探索目標、置換表の容量、および打ち切りは、[2026年12月25日の基準の測定](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-phase0.md)の記録の表にある。
+このうち条件L、M、T、およびPは、最短手数の確定と本手順の復元の後の工程まで行う条件であり、その探索目標を環境変数`MSDG_COOK_GOAL`で選ぶ。
+現行の版には`examine`を、余詰の行（`mate-cook`）を出していた以前の版には`shortest_and_cooks`を渡す。
+16条件のほかに、次の3条件がある。
+
+- **条件M0**は、条件Mの目標を`shortest`にした条件であり、検討を使わない経路の結果と速度を比べるために使う。
+- **条件M16**は、条件Mの置換表を16 MiBにした条件であり、検討の結果が容量によらないことを確かめるために使う。
+- **条件K2**は、受け方の王駒が2枚ある問題70問を、置換表256 MiB、1問あたり200万訪問で解く条件であり、王手の条件ごとの探索量を比べるために使う。入力は、作品集のうち受け方に醉象が1枚ある問題の醉象を太子に置き換えて作り、`MSDG_TWO_ROYALS`で渡す。
+
+王手の条件（USIオプション`MateCheck`）は、環境変数`MSDG_MATE_CHECK`で選ぶ。
+省略すると既定の`all_royals`になり、`measure.py`はオプションを送らない。
 
 ```console
 MSDG_OUT_DIR=<出力先> MSDG_REFEREE=<基準の実行ファイル> MSDG_EVAL=<評価ネット> MSDG_REPLAY=<input または diagram> \
+MSDG_COOK_GOAL=<examine または shortest_and_cooks> \
 MSDG_MATENRO=<matenro.json> MSDG_LONG=<long_problems.csv> MSDG_TAIL=<tail_problems.csv> \
 MSDG_CORPUS=<corpus.json> MSDG_POSITIONS=<positions.csv> MSDG_PROBLEMS=<problems.csv> \
 MSDG_PERIODIC=<periodic-2507.sfen> \
@@ -46,6 +60,7 @@ compute bash measure.sh <出力タグ> <エンジンの実行ファイル> <論�
 ```
 
 `MSDG_REFEREE`は、返された手順を別プロセスで再生して確かめる審判の実行ファイルであり、基準の実行ファイルを渡す。
+目標`examine`では、注記に添えられた手順も、同じ審判で問題図から再生して確かめる。
 `MSDG_REPLAY`は、返された手順の再生の方法である。
 `diagram`は、入力の着手列を適用した後の問題図の拡張SFENから、履歴なしで、反復規則`R1`の審判で再生し、手順の中に同じ局面が2回現れないことも確かめる方法である。
 局面の比較では、拡張SFENの手数の欄を除く。
@@ -59,7 +74,7 @@ compute bash measure.sh <出力タグ> <エンジンの実行ファイル> <論�
 やり直すときは出力タグを変えるか、古い出力を消す。
 「解答の維持を比べる」の節で述べる比較のために、条件Cと条件C2を対照の入力で測るときは、`MSDG_CORPUS`に対照の入力を渡す。
 
-訪問数で打ち切る条件（V、N、A、C、C2、L、M、NS、TAIL、TAILH、P）は、結論、訪問数、および手順が負荷によって変わらないので、高効率コアで並行して実行してよい。
+訪問数で打ち切る条件（V、N、A、C、C2、L、M、M0、M16、K2、NS、TAIL、TAILH、P）は、結論、訪問数、および手順が負荷によって変わらないので、高効率コアで並行して実行してよい。
 時間で打ち切る条件（S、MS、B、D、T）は、ほかの重い処理と重ならない性能コアで実行する。
 条件SとMSは1プロセス、条件B、D、およびTは5並列とする。
 置換表1,024 MiBの条件（B、L、M、T、NS、TAIL、P）は審判プロセスと合わせて1ワーカーあたり約1.8 GiB、置換表4,096 MiBの条件MSは探索スタックと審判プロセスを含めて最大約7.5 GiBを使うため、`compute.slice`のメモリ上限を超えないよう同時に動かすワーカー数を絞る。
@@ -67,6 +82,19 @@ compute bash measure.sh <出力タグ> <エンジンの実行ファイル> <論�
 このユニットは対話シェルの`PATH`を引き継がないので、ユニットの中で`compute`や`cargo`を呼ぶときは、`systemd-run`に`-E PATH="$PATH"`を渡す。
 
 ## 解答の維持を比べる
+
+現行の版どうしを比べるときは、条件ごとのJSONを`verify.py identical`で比べる。
+
+```console
+python3 -B verify.py identical <基準のJSON> <候補のJSON> --out <出力のJSON>
+```
+
+比べる項目は、問題と置換表の容量の組ごとの、時間と常駐メモリを除く探索統計、工程の進捗、最短手数の行（`mate-shortest`）、返した手順、および検討の注記の行（`mate-note`）と集計の行（`mate-notes`）である。
+探索木を変えない変更では、訪問数で打ち切る全条件で`passed`になることを確かめる。
+検討の結果が置換表の容量によらないことは、条件Mと条件M16の双方で集計の行が`status=complete`の問題について、`checkmate`の行、注記の行、および集計の行が一致することで確かめる。
+`gate.py`は、この確認を含む[検討の機能を加えた設計書](../plans/mate-search-examination.md)の完了条件を、余詰の行を出していた版を基準にして判定したスクリプトであり、閾値は同設計書のものに固定している。
+
+以下の`cmp.py`と`verify.py regression`は、余詰の行を出していた以前の版どうしを比べる道具である。
 
 `cmp.py`は、基準と候補の条件ごとのJSONを問題ごとに比べる。
 
@@ -144,6 +172,9 @@ compute taskset -c <コア> python3 -B alternate.py <条件> --core <コア> --i
 探索核と検証器の工程ごとの訪問数と時間、3つの表（置換表、記録表、下界表）の占有量と登録を断った理由、および上界を下げる工程の分岐別の展開数が、出力のJSONの各問題の`diag`に入る。
 診断用のビルドは速度を歪めるので、時間の比較には使わない。
 `diag.patch`は作った時点のソースを前提にしているので、探索核を変えた後は、変更後のコードに合わせて差分を直してから当てる。
+
+探索核が攻め方の節点を展開した回数と、そのとき生成した候補手の数は、`mate-search-examination-final/`の`candidates.patch`を当てたビルドで、環境変数`MSE_DIAG=1`を設定して実行すると取れる。
+受け方の王駒が2枚以上ある局面の分も別に数えるので、王手の条件（`MateCheck`）による候補手の数の違いを比べられる。
 
 ## 最短手数の証明を証明書に残す
 

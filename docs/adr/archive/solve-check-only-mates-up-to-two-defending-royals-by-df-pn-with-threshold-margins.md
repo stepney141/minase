@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、子へ渡す閾値に余裕を持たせたdf-pnを行い、経路上の局面を再現する攻め方の手を候補から除く](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)によって置き換えられた。
+置き換え済み。[詰み探索の探索核は、受け方の王駒が1枚または2枚の局面を対象に、子へ渡す閾値に余裕を持たせたdf-pnを行い、経路上の局面を再現する攻め方の手を候補から除く](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)によって置き換えられた。
 
 ## コンテキスト
 

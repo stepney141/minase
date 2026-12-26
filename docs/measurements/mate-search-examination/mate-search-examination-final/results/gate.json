@@ -1,0 +1,95 @@
+{
+  "condition_2": {
+    "passed": true,
+    "failures": []
+  },
+  "condition_3": {
+    "passed": true,
+    "records": {
+      "V": 3,
+      "N": 7,
+      "A": 150,
+      "C": 676,
+      "C2": 338,
+      "NS": 7,
+      "TAIL": 2,
+      "TAILH": 2,
+      "M0": 121,
+      "L": 5,
+      "M": 121,
+      "P": 1
+    },
+    "differing": {
+      "V": [],
+      "N": [],
+      "A": [],
+      "C": [],
+      "C2": [],
+      "NS": [],
+      "TAIL": [],
+      "TAILH": [],
+      "M0": []
+    },
+    "main_line_differing": {
+      "L": [],
+      "M": [],
+      "P": []
+    }
+  },
+  "condition_4": {
+    "passed": true,
+    "L": {
+      "base_cooks_stage": 5,
+      "not_examined": [],
+      "same_main_line": 1,
+      "base_found": 0,
+      "found_lost": [],
+      "base_none_and_complete": 1,
+      "none_extra": []
+    },
+    "M": {
+      "base_cooks_stage": 121,
+      "not_examined": [],
+      "same_main_line": 41,
+      "base_found": 7,
+      "found_lost": [],
+      "base_none_and_complete": 34,
+      "none_extra": []
+    },
+    "P": {
+      "base_cooks_stage": 1,
+      "not_examined": [],
+      "same_main_line": 0,
+      "base_found": 0,
+      "found_lost": [],
+      "base_none_and_complete": 0,
+      "none_extra": []
+    }
+  },
+  "condition_5": {
+    "passed": true,
+    "problems": 121,
+    "incomplete": [],
+    "base_visits": 71466187,
+    "visits": 102951983,
+    "visits_limit": 357330935,
+    "visits_ratio": 1.4405691323646523,
+    "max_rss_delta_kib": 24436,
+    "max_rss_delta_problem": "sns21/1024",
+    "rss_over_limit": [],
+    "rss_limit_kib": 133120
+  },
+  "condition_6": {
+    "passed": true,
+    "complete_in_both": 121,
+    "differing": []
+  },
+  "recorded": {
+    "l_complete": 5,
+    "p_complete": 1,
+    "t_base_cooks": 121,
+    "t_final_examined": 121,
+    "t_final_complete": 121
+  },
+  "passed": true
+}

@@ -7,7 +7,9 @@ python3 verify.py identical BASE.json DIAG.json [--ignore-input] --out report.js
 python3 verify.py regression BASE_DIR CAND_DIR BASE_TAG CAND_TAG [--corpus-base-tag TAG] [--include-cond-d] --out report.json
 
 historical は結論、訪問数、手順長を比べる。--subset は条件Sの1試行などに使う。
-identical は時間と常駐メモリを除いた探索統計、工程、返された手順を比べる。
+identical は時間と常駐メモリを除いた探索統計、工程、返された手順、検討の注記の行と集計の行を比べる。
+regression は余詰の行（mate-cook）を出す版どうしの比較のための処理であり、目標 examine の出力には使わない。
+目標 examine を含む完了条件の判定は gate.py が行う。
 --ignore-input は入力の規則の文字列を比べる対象から外し、同じ問題図を別の規則と着手列で与えた2つの実行を比べる。
 regression は16条件（15条件と条件P）の解答維持を判定し、NS/MS/TAIL/TAILH（--include-cond-d 指定時はDの詰み・不詰を含む）の
 到達段階の獲得、ならびに条件Mの訪問S（最短手数の確定まで）・訪問L（本手順の復元まで）・余詰検査の訪問数を集計する。
@@ -67,6 +69,8 @@ def stable(r, *, ignore_input=False):
                 stats={k: v for k, v in r["stats"].items() if k not in TIME_KEYS},
                 stages=[{k: s[k] for k in ("name", "plies", "visits")} for s in r["stages"]],
                 shortest=r["shortest"], moves=r["moves"], cook=r["cook"],
+                notes=[n["raw"] for n in r["notes"]],
+                notes_summary=(r["notes_summary"] or {}).get("raw"),
                 replay_verified=r.get("replay_verified", False),
                 cook_replay_verified=r.get("cook_replay_verified", False))
 

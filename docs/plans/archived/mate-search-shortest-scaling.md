@@ -87,7 +87,7 @@
 - [探索核の経路表のADR](../../adr/archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)：経路上の反復に依存する値を置換表に保存しないことを定める。初回出現の深さを持たせ、閉路の始点では保存する後継へ置き換える。
 - [探索器の表の確保時期のADR](../../adr/archive/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)：ネイティブ探索器が`isready`で表を確保することを定める。評価ネットと履歴表は準備済みで通常置換表だけが未確保という状態を加えた後継へ置き換える。
 
-契約を維持するADRは、[検証器と上界手順のADR](../../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[本手順復元の応手再利用のADR](../../adr/archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)、[上限なし詰み検証の戻り候補見送りのADR](../../adr/archive/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、および[公開APIと深さ上限8,192手のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)の4本である。
+契約を維持するADRは、[検証器と上界手順のADR](../../adr/archive/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[本手順復元の応手再利用のADR](../../adr/archive/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)、[上限なし詰み検証の戻り候補見送りのADR](../../adr/archive/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、および[公開APIと深さ上限8,192手のADR](../../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)の4本である。
 
 比較の基準（以下、基準ビルド）は、着手時点の`master`のビルドである。
 起案時点の`master`の詰み探索は、[直前の最終測定記録](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)の最終ビルド（コミット`f0558ed9`）と同じ実装である。

@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-詰み探索の公開API（`MateSolver::solve`と`MateSolver::solve_with_callbacks`、[公開APIのADR](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)）は、対局の審判を担う型`Game`を入力に取っていた。
+詰み探索の公開API（`MateSolver::solve`と`MateSolver::solve_with_callbacks`、[公開APIのADR](archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)）は、対局の審判を担う型`Game`を入力に取っていた。
 `Game`は、局面のほかに、対局の履歴と、対局の規則`Rules`を持つ。
 `Rules`は、USIのオプション`RuleSet`で選んだ規則コードの組を表す型であり、その中に反復規則を含む。
 

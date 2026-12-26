@@ -1,0 +1,67 @@
+diff --git a/crates/minase/src/search/mate/examination.rs b/crates/minase/src/search/mate/examination.rs
+index 3c3f03b6..abd4d081 100644
+--- a/crates/minase/src/search/mate/examination.rs
++++ b/crates/minase/src/search/mate/examination.rs
+@@ -1016,6 +1016,9 @@ fn examine_graph(
+         branches,
+     } = scan_graph(referee, main_line, graph, work, &mut query);
+     let best = graph.best_paths(attacker);
++    if let Some(root) = principal[0] {
++        graph.dump(root);
++    }
+     let mut stopped = branches.err();
+     let selected = if stopped.is_none() {
+         let root = principal[0].expect("a completed principal scan has a diagram node");
+diff --git a/crates/minase/src/search/mate/examination/graph.rs b/crates/minase/src/search/mate/examination/graph.rs
+index 5af9b282..aa3cacc4 100644
+--- a/crates/minase/src/search/mate/examination/graph.rs
++++ b/crates/minase/src/search/mate/examination/graph.rs
+@@ -228,6 +228,48 @@ impl Graph {
+         &self.edges[range.start as usize..range.end as usize]
+     }
+ 
++    /// Measurement only: writes the graph when `MSE_GRAPH_DUMP` names a file.
++    /// A canonical jitto (no intermediate square, `to == from`) is written
++    /// with the origin repeated twice.
++    pub(super) fn dump(&self, root: Id) {
++        use std::io::Write;
++        let Some(path) = std::env::var_os("MSE_GRAPH_DUMP") else {
++            return;
++        };
++        let text = minase_core::notation::sfen::square_to_text;
++        let mut out = std::io::BufWriter::new(
++            std::fs::File::create(path).expect("MSE_GRAPH_DUMP is writable"),
++        );
++        writeln!(out, "root {root}").unwrap();
++        for (id, node) in self.nodes.iter().enumerate() {
++            writeln!(
++                out,
++                "node {id} remaining={} scanned={} unknown={} not_same_length={} shorter={} final_unescaping={}",
++                node.remaining,
++                node.scanned,
++                node.unknown.len(),
++                node.counts.not_same_length,
++                node.counts.shorter,
++                node.counts.final_unescaping,
++            )
++            .unwrap();
++            for edge in self.edges(id as Id) {
++                let mv = edge.mv;
++                let mid = mv.mid.map(text).unwrap_or_default();
++                writeln!(
++                    out,
++                    "edge {id} {} {}{mid}{}{} {}",
++                    edge.order,
++                    text(mv.from),
++                    text(mv.to),
++                    if mv.promote { "+" } else { "" },
++                    edge.to,
++                )
++                .unwrap();
++            }
++        }
++    }
++
+     fn leaf_first(&self) -> Vec<Id> {
+         let mut order: Vec<_> = (0..self.nodes.len() as Id).collect();
+         order.sort_unstable_by_key(|&id| self.remaining(id));

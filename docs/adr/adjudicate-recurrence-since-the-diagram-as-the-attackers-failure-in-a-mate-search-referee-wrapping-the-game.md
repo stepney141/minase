@@ -83,7 +83,7 @@
 継続中の手順には同じ局面が2回現れないので、検証結果を再利用する条件から、反復規則と履歴についての条件がなくなった。
 再利用の条件は、[不詰の戻り枝と下界表のADR](pass-returning-moves-in-mate-disproof-verification-and-share-verified-lower-bounds-that-do-not-depend-on-shallower-returns-across-stages.md)、[検証器と記録表のADR](verify-mate-trees-in-height-order-with-one-move-immediate-capture-frames-and-three-sixteenths-subtree-reuse-by-exact-position-and-remaining-plies.md)、および[本手順復元のADR](restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。
 
-探索核は、受け方の既出局面へ戻る応手を、王駒を取られる状態を放置する手であっても逃れとみなす近似を残している（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)）。
+探索核は、受け方の既出局面へ戻る応手を、王駒を取られる状態を放置する手であっても逃れとみなす近似を残している（[探索核のADR](archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)）。
 この近似によって審判の裁定と食い違う候補は、検証器が理由値`approx_repetition`で棄却するので、誤った結論は返されない。
 
 問題図の時点で履歴を捨てて内側の審判を作り直すので、その時点で進行中だった駒枯れの猶予の状態は失われる。

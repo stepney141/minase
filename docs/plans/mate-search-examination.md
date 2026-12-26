@@ -16,13 +16,18 @@
 
 状態は進行中である。
 2026年12月26日に起案し、同日に利用者の指示で着手した。
-フェーズ0（測定の道具の整備、基準の測定、および試作による試算）を終え、フェーズ1（規則書の改定と参照用の全幅探索の実装）を進めている。
+フェーズ0からフェーズ6までを終え、フェーズ7（fmcsとの照合、最終の測定、および文書）のうち、fmcsの出力との照合で残った食い違いの原因を調べている。
 フェーズ0の試作による試算では、「完了条件」の節の3つ目から6つ目までを満たせる見込みが立った（[フェーズ0の測定記録](../measurements/mate-search-examination/mate-search-examination-phase0.md)）。
 利用者は、この結果を受けて、「完了条件」の節に提案値として挙げた3つの数値（総訪問数の上限は現行の版の5倍、最大常駐メモリの増加の上限は130 MiB、置換表の容量を変えて比べる問題数の下限は61問）をそのまま確定し、フェーズ1からフェーズ7まで続けて進めると決めた。
 「依存関係」の節に挙げたminase-guiの追随は、利用者の決定により、本計画の完了後に別の作業として行う。
-時間で打ち切る5条件の基準は、測定機でほかの重い処理が動いていたのでフェーズ0では測っておらず、フェーズ7で最終の版と続けて測る。
-現時点で作業を妨げている点はない。
-次に行うのは、フェーズ1の参照用の全幅探索とその固定例のテストを仕上げることである。
+最終の版は、「完了条件」の節の1つ目から7つ目までを満たした（[最終測定記録](../measurements/mate-search-examination/mate-search-examination-final.md)）。
+8つ目（fmcsの出力との照合で、未説明の食い違いが0件）は満たしていない。
+注記の食い違い132件のうち、同節の手順6から手順8の理由で説明できたのは31件である。
+残る101件は、fmcsの探索の記録と逆コンパイル結果で調べて70件を説明したが、23件は証拠が足りず、8件は原因を特定できていない（[照合の記録](../measurements/mate-search-examination/mate-search-examination-fmcs.md)）。
+minaseの不具合を示す食い違いは見つかっていない。
+利用者は、計画を閉じずに、特定できていない8件の原因の調査を続けると決めた。
+8件のうち7件は同じ形であり、fmcsが、自身の探索の木に末端まで展開した、詰上がりが本手順と同じ手順を、非限定に分類しない。
+次に行うのは、この7件の原因を、同じ形の小さな図でfmcsの動作を確かめて特定することである。
 
 ## 目的
 
@@ -80,10 +85,10 @@ fmcsの仕様は[fmcsの最善詰の仕様の調査](../research/fmcs-best-mate-
 
 本計画は、次の決定と資料の上に立つ。
 
-- 最短手数の確定、本手順の復元、および余詰の検査の現行の方式は、[最短手数と余詰のADR](../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)と[本手順復元のADR](../adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。本計画は、前者が定める現行の余詰の検査（「現行の構造」の節で述べる工程4）を置き換える。
-- 攻め方の候補手と王手の定義は、[探索核のADR](../adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)と[王手の判定のADR](../adr/judge-gives-check-on-the-post-move-occupancy-without-precomputation.md)が定める。前者は、王駒2枚のうち1枚への利きを王手とする案を退けている。本計画は、この案を既定の定義の置き換えではなく、選べる条件として加える。
+- 最短手数の確定、本手順の復元、および余詰の検査の現行の方式は、[最短手数と余詰のADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)と[本手順復元のADR](../adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。本計画は、前者が定める現行の余詰の検査（「現行の構造」の節で述べる工程4）を置き換える。
+- 攻め方の候補手と王手の定義は、[探索核のADR](../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)と[王手の判定のADR](../adr/judge-gives-check-on-the-post-move-occupancy-without-precomputation.md)が定める。前者は、王駒2枚のうち1枚への利きを王手とする案を退けている。本計画は、この案を既定の定義の置き換えではなく、選べる条件として加える。
 - 再出現の裁定と、検証結果を再利用できる条件は、[詰み探索用の審判のADR](../adr/adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)と、凍結した設計書[詰み探索の反復の裁定の固定](archived/mate-search-tsume-repetition.md)の「再利用が健全である条件」の節にある。本書の「最善の手が履歴によらないこと」の節は、同節の補題1と補題2を使う。
-- USIの探索目標と選択肢は、[USIへ公開するADR](../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)と[USI独自拡張の手引き](../guides/usi-extensions.md)が定める。
+- USIの探索目標と選択肢は、[USIへ公開するADR](../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)と[USI独自拡張の手引き](../guides/usi-extensions.md)が定める。
 - 測定の道具と条件は、[詰み探索の変更を測る手順](../guides/mate-search-measurement.md)が定める。
 - fmcsの出力は、[fmcsによる付属作品集150問の解答測定](../measurements/adhoc/fmcs-tsume-collection.md)で保存したものを使う。作品の局面とfmcsの出力はリポジトリに含めない。
 
@@ -684,7 +689,7 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 条件Pと条件Lで検討が完了するかどうか、条件Tで`examined`の段階を得た問題の数、および王駒1枚の条件での探索量は、測定記録に残すが、完了の条件にはしない。
 
 完了の前に、[設計書の規約](README.md#完了時の移し替えと凍結)に従って、有効な仕様をコードのコメントとrustdocへ、採った方式と退けた代案をADRへ、USIの行の定義と測定の手順を手引きへ移す。
-[最短手数と余詰のADR](../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)、[探索核のADR](../adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)、および[USIへ公開するADR](../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)は、後継のADRで置き換える。
+[最短手数と余詰のADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)、[探索核のADR](../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)、および[USIへ公開するADR](../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)は、後継のADRで置き換える。
 minase-guiの追随は、[ROADMAP.md](../ROADMAP.md)の現在地に残作業として書く。
 
 ## 参考資料
