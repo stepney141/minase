@@ -19,7 +19,8 @@
 
 調整対象は、評価関数と探索の構成が確定したコミットとする。
 評価関数が変わると探索係数の最適値も動くため、採否の測定が進行中の構成を調整しない。
-係数の表は `crates/minase/src/search/params.rs` にあり、表の既定値が調整の開始値になる。
+係数の表は探索方式ごとに分かれており、αβ探索は `crates/minase/src/search/params.rs` に、ニューラルネットワークでモンテカルロ木探索を導くAlphaZero型探索（以下、PV-MCTS）は `crates/minase/src/search/mcts/params.rs` にある。
+どちらの表でも、既定値が調整の開始値になる。
 
 ## 2. パラメーターファイルを作る
 
@@ -29,6 +30,10 @@
 target/release/minase spsa params \
   --engine commit:<調整対象コミット> > <パラメーターファイル>
 ```
+
+調整用ビルドは、起動時に選んだ探索方式の係数だけを宣言する。
+上のコマンドは探索方式を指定していないので、エンジンは既定のαβ探索として起動する。
+PV-MCTSの係数を調整するときは、この `params` と第4節の `minase spsa` の両方に `--engine-args "--search mcts"` を付けてエンジンを起動する（指定方法は第4節の「エンジンと固定オプションの指定」にある）。
 
 1行は `名前, 開始値, 最小, 最大, c_end, r_end` の6欄であり、fishtestの入力形式と同じである。
 空行と `#` で始まる行は無視され、ファイルから行を削除した係数は調整されずエンジンの既定値のまま動く。
@@ -80,10 +85,15 @@ target/release/minase spsa \
 起動コマンド（パスと空白区切りの引数）も指定でき、作業ツリーの調整用ビルドのスモークテストに使う。
 θ+とθ−は同じバイナリを同じ思考制限で動かし、`Threads` と `USI_Hash` はエンジンの既定値を使う。
 
+`--engine-args "<引数>"` は、`--engine` に `commit:` 形式を指定したときに、エンジンの起動コマンドへ付け足す引数である。
+`<引数>` には、空白で区切って複数の引数を書ける。
+`--engine` に起動コマンドを指定した場合はコマンド自体に引数を書けるので、`--engine-args` を併せて指定すると `minase spsa` の引数のエラーになる。
+指定した引数は実行条件として記録され、`--resume` での再開にもそのまま使われる。
+
 `--option <名前>=<値>` は、全対局で両側に固定して送るUSIオプションであり、繰り返し指定できる。
 
 - **αβ探索の調整**：NNUEのネットを `--option EvalFile=<ネット>` で渡す。`<ネット>` は測定機、調整機、または共有ストレージに置いた重みファイルの絶対パスであり、特に理由がなければ [NNUEの評価関数の手引き](evaluation-nnue.md#探索の測定に使う標準のネット) にある標準のネットを使う。
-- **PV-MCTSの調整**：`--option NnModel=<ONNXのネット>` と `--option NnCpPerLogit=<勝率尺度>` を渡す。
+- **PV-MCTSの調整**：`--engine-args "--search mcts"` でエンジンをPV-MCTSとして起動し、`--option NnModel=<ONNXのネット>` と `--option NnCpPerLogit=<勝率尺度>` を渡す。
 - **送信順と禁止名**：固定のオプションは各対局で調整する係数の `Tune_<名前>` の列より前に送られる。`Tune_` で始まる名前の指定と、大文字と小文字を区別せずに比べて同じ名前を重ねた指定は引数のエラーになる。
 
 開始時には、固定のオプションを付けたエンジンを1回起動して `isready` まで進め、オプションの名前と値をエンジンの宣言と照合する。
@@ -164,7 +174,10 @@ target/release/minase spsa --resume data/spsa/<セッション名>
      --run-dir data/spsa/<セッション名> --source crates/minase/src/search/params.rs
    ```
 
+   PV-MCTSの係数を調整したセッションでは、`--source` に `crates/minase/src/search/mcts/params.rs` を指定する。
+
    続いて次のコマンドで候補の調整用ビルドの宣言を出力し、既定値の欄が `apply` の出力した整数と一致することを確かめる。
+   PV-MCTSの係数を調整したセッションでは、第2節の `params` と同じく、このコマンドへ `--engine-args "--search mcts"` を付ける。
 
    ```console
    target/release/minase spsa params \

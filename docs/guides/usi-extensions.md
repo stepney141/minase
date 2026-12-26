@@ -416,9 +416,9 @@ minaseは`usi`への応答で次のオプションを宣言する。
 | `NnBackend` | combo、`tensorrt`、`cuda`、`cpu` | `tensorrt` | MCTSだけが宣言する。推論の実行プロバイダ。 |
 | `NnCacheDir` | string | `$XDG_CACHE_HOME/minase/tensorrt`（環境変数が空なら空） | MCTSだけが宣言する。TensorRTのキャッシュを置くディレクトリ。空の文字列は`<empty>`と書く。 |
 | `NnBatchSize` | spin、1〜1,024 | 256 | MCTSだけが宣言する。1回の推論に送る葉の数の上限。 |
-| `PolicyTemperature` | spin、10〜1,000 | 140 | MCTSだけが宣言する。探索木の事前確率を作るときに方策のlogitを割る温度の100倍で、140なら温度1.4を表す。 |
+| `PolicyTemperature` | spin、10〜1,000 | 140 | `--features tuning`を付けない通常ビルドのMCTSだけが宣言する。探索木の事前確率を作るときに方策のlogitを割る温度の100倍で、140なら温度1.4を表す。`--features tuning`のビルドはこのオプションを宣言せず、代わりに`Tune_PolicyTemperature`で温度を受け付ける。 |
 | `VerboseMoveStats` | check、`true`か`false` | `false` | MCTSだけが宣言する。有効なら、探索が終わるたびに根の候補手ごとの統計を出す（「[根の候補手ごとの統計](#根の候補手ごとの統計)」の節）。値は大文字と小文字を区別しない。 |
-| `Tune_<名前>` | spin、係数ごと | 係数ごと | `--features tuning`でビルドしたαβ探索だけが宣言する。探索と時間管理の係数であり、最初の`go`の後は変更を拒否する（[SPSAの手引き](spsa.md)）。 |
+| `Tune_<名前>` | spin、係数ごと | 係数ごと | `--features tuning`でビルドしたエンジンだけが宣言し、起動した探索方式の係数だけを受け付ける。宣言する係数は、αβ探索では探索と時間管理の係数であり、MCTSでは、手を選ぶ式（PUCT）の係数、方策の温度、および指す手を価値の信頼下限で選ぶときに候補とする手の訪問回数の、最多訪問の手に対する比の下限である。最初の`go`の後は変更を拒否する（調整の手順は[SPSAの手引き](spsa.md)にある）。 |
 
 オプションの変更に伴う副作用と入力規則は次のとおりである。
 各オプションの受理で置換表や探索木を消すかどうかと、拒否の文言は、`UsiProtocol::handle_setoption`のdocコメントにある。
