@@ -2274,7 +2274,7 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
         let actual: Vec<_> = report
             .notes()
             .iter()
-            .map(|note| {
+            .filter_map(|note| {
                 let ply = note.ply() as usize;
                 let mut line = result.moves()[..ply].to_vec();
                 line.push(note.alternative());
@@ -2284,6 +2284,9 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
                         false
                     }
                     MateNoteKind::FinalMoveCook => true,
+                    MateNoteKind::Variation { .. } | MateNoteKind::FinalReplyVariation { .. } => {
+                        return None;
+                    }
                     kind => panic!("unexpected note: {kind:?}"),
                 };
                 assert_eq!(line.len(), oracle.plies as usize);
@@ -2295,7 +2298,7 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
                         ..
                     })
                 ));
-                (ply, note.alternative(), final_move)
+                Some((ply, note.alternative(), final_move))
             })
             .collect();
         assert_eq!(actual, expected);
@@ -2458,18 +2461,29 @@ fn article_21_examination_checks_budget_even_for_immediate_finishes() {
 }
 
 #[test]
-fn article_21_examination_interrupted_at_root_retains_the_completed_suffix() {
+fn article_21_examination_interrupted_during_defense_retains_the_completed_suffix() {
     let game = mate_fixture("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| fixture_move(&game, text));
     // The final attacking turn has eight non-mating checks and one finish.
+    assert_ne!(referee_after(&game, &main[..1]).legal_moves()[0], main[1]);
     let stop = AtomicBool::new(false);
     let mut work = Work {
-        limit: 9,
+        limit: 10,
         ..internal_work(&stop)
     };
     let report = examination::examine(&mut referee(&game), &main, 2, 5, &mut work, |_, _, _| {
-        panic!("the final turn needs no query and the budget precludes root expansion")
+        panic!("neither of the final two turns needs a query")
     });
+    assert_eq!(work.stats.visits(), 10);
+    assert!(
+        report.notes().is_empty(),
+        "an unescaping reply is still pending"
+    );
+    assert_eq!(
+        report.final_unescaping(),
+        0,
+        "the defender's node was not completed"
+    );
     assert_eq!(report.not_same_length(), 8);
     assert_eq!(
         report.examined(),
@@ -2482,6 +2496,149 @@ fn article_21_examination_interrupted_at_root_retains_the_completed_suffix() {
         report.longer(),
         MateLonger::Skipped(MateExaminationReason::Search(MateReason::NodeBudget))
     );
+}
+
+#[test]
+fn article_8_4_white_attack_does_not_count_unfinished_defensive_replies() {
+    let game = mate_fixture("12/12/12/12/12/12/12/12/1qr9/12/12/K11 w - 1", E2);
+    let main = ["11i12j", "12l11l", "10i10l"].map(|text| fixture_move(&game, text));
+    let defender = referee_after(&game, &main[..1]);
+    assert_eq!(
+        defender.legal_moves()[0],
+        main[1],
+        "the only escape must be generated first"
+    );
+    let stop = AtomicBool::new(false);
+    for (limit, finished) in [(64, true), (11, false)] {
+        let mut work = Work {
+            limit,
+            ..internal_work(&stop)
+        };
+        let report =
+            examination::examine(&mut referee(&game), &main, 0, 3, &mut work, |_, _, _| {
+                InternalAnswer::NoMate {
+                    reply: None,
+                    line: vec![],
+                }
+            });
+        if finished {
+            assert_eq!(report.examined(), MateExaminedRange::Complete);
+            assert_eq!(report.final_unescaping(), 2);
+        } else {
+            assert_eq!(work.stats.visits(), 11);
+            assert_eq!(report.final_unescaping(), 0);
+            assert_eq!(
+                report.examined(),
+                MateExaminedRange::Partial {
+                    from: 2,
+                    reason: MateExaminationReason::Search(MateReason::NodeBudget),
+                }
+            );
+            assert!(report.notes().is_empty());
+        }
+    }
+}
+
+#[test]
+fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
+    use reference::CheckCondition::AllRoyals;
+    use reference::examination::NoteKind;
+
+    for (sfen, rule_set, max_ply, escaping_final) in [
+        (
+            "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1",
+            E1_E2,
+            3,
+            false,
+        ),
+        ("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2, 7, false),
+        (TIED_FIVE_PLY, E2, 9, false),
+        ("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2, 9, true),
+    ] {
+        let game = mate_fixture(sfen, rule_set);
+        let rules = game.rules().into();
+        let oracle = reference::examine(game.position(), rules, AllRoyals, max_ply, 0).unwrap();
+        let result = MateSolver::with_entry_count(1)
+            .unwrap()
+            .solve(
+                game.position(),
+                rules,
+                MateGoal::Examine { extra_plies: 0 },
+                8192,
+                NonZeroU32::new(max_ply).unwrap(),
+                &AtomicBool::new(false),
+                &ZeroClock,
+            )
+            .unwrap();
+        let MateExamination::Examined(report) = result.examination() else {
+            panic!("{sfen}: {result:?}")
+        };
+        assert_eq!(report.examined(), MateExaminedRange::Complete);
+        let expected = reference::notes_for_line(
+            game.position(),
+            rules,
+            AllRoyals,
+            &oracle,
+            result.moves(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            report.shorter_variation(),
+            expected.short_variations,
+            "{sfen}"
+        );
+        assert_eq!(
+            report.final_unescaping(),
+            expected.ignored_final_replies,
+            "{sfen}"
+        );
+        let expected: Vec<_> = expected
+            .entries
+            .iter()
+            .filter_map(|note| match note.kind {
+                NoteKind::Variation { .. } => Some((note.ply, note.mv, None)),
+                NoteKind::PenultimateVariation { escapes, .. } => {
+                    Some((note.ply, note.mv, Some(escapes)))
+                }
+                _ => None,
+            })
+            .collect();
+        let actual: Vec<_> = report
+            .notes()
+            .iter()
+            .filter_map(|note| {
+                let escaping = match note.kind() {
+                    MateNoteKind::Variation { merge, moves } => {
+                        assert_eq!((merge, moves.as_slice()), (&MateMerge::Unknown, &[][..]));
+                        None
+                    }
+                    MateNoteKind::FinalReplyVariation {
+                        merge,
+                        escaping,
+                        moves,
+                    } => {
+                        assert_eq!((merge, moves.as_slice()), (&MateMerge::Unknown, &[][..]));
+                        Some(*escaping)
+                    }
+                    MateNoteKind::Undecided { .. } if note.ply() % 2 == 1 => {
+                        panic!("{sfen}: {note:?}")
+                    }
+                    _ => return None,
+                };
+                Some((note.ply() as usize, note.alternative(), escaping))
+            })
+            .collect();
+        assert_eq!(actual, expected, "{sfen}");
+        if escaping_final {
+            assert!(
+                actual
+                    .iter()
+                    .any(|&(_, _, escaping)| escaping == Some(true)),
+                "{sfen}: {actual:?}"
+            );
+        }
+    }
 }
 
 // Output fixtures deliberately do not allocate either search table or load an evaluation network.

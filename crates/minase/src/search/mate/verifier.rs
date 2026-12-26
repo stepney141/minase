@@ -121,6 +121,28 @@ impl Work<'_, '_, '_> {
     }
 }
 
+pub(super) fn can_capture_last_royal(
+    position: &Position,
+    generator: &MoveGenerator,
+    captures: &mut Vec<Move>,
+) -> bool {
+    let mover = position.side_to_move();
+    let royals = position.royal_pieces(mover.opposite());
+    match royals.popcount() {
+        1 => royals.into_iter().any(|royal| {
+            !position
+                .attackers_to_by(mover, royal, position.occupied())
+                .is_empty()
+        }),
+        2 => {
+            captures.clear();
+            generator.generate_moves(position, captures);
+            captures.iter().any(|&mv| captures_last_royal(position, mv))
+        }
+        _ => false,
+    }
+}
+
 pub(super) struct Research<'a> {
     pub(super) position: &'a Position,
     pub(super) rules: MateRules,
@@ -866,21 +888,7 @@ impl Tree {
     }
 
     fn can_capture_last_royal(&self, position: &Position, captures: &mut Vec<Move>) -> bool {
-        let mover = position.side_to_move();
-        let royals = position.royal_pieces(mover.opposite());
-        match royals.popcount() {
-            1 => royals.into_iter().any(|royal| {
-                !position
-                    .attackers_to_by(mover, royal, position.occupied())
-                    .is_empty()
-            }),
-            2 => {
-                captures.clear();
-                self.generator.generate_moves(position, captures);
-                captures.iter().any(|&mv| captures_last_royal(position, mv))
-            }
-            _ => false,
-        }
+        can_capture_last_royal(position, &self.generator, captures)
     }
 
     fn inspect_mate_replies(&self, referee: &MateReferee, approximation: &mut Option<MateReason>) {
