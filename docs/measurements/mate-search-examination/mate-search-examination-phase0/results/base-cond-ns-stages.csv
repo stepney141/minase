@@ -1,0 +1,24 @@
+id,hash_mib,sequence,name,plies,visits,time_us,raw
+tumechu10,1024,1,exists,483,64031,528922,info string mate-stage name=exists plies=483 visits=64031 time_us=528922
+tumechu10,1024,2,shortest,483,3606763,16066133,info string mate-stage name=shortest plies=483 visits=3606763 time_us=16066133
+tumechu10,1024,3,main_line,483,3606765,16066452,info string mate-stage name=main_line plies=483 visits=3606765 time_us=16066452
+tumechu12,1024,1,exists,1009,15126038,91328399,info string mate-stage name=exists plies=1009 visits=15126038 time_us=91328399
+tumechu20,1024,1,exists,493,544901,2173257,info string mate-stage name=exists plies=493 visits=544901 time_us=2173257
+tumechu20,1024,2,upper,485,809290,2466776,info string mate-stage name=upper plies=485 visits=809290 time_us=2466776
+tumechu20,1024,3,upper,477,1051003,2662589,info string mate-stage name=upper plies=477 visits=1051003 time_us=2662589
+tumechu30,1024,1,exists,111,101330,413967,info string mate-stage name=exists plies=111 visits=101330 time_us=413967
+tumechu30,1024,2,upper,109,135847,477089,info string mate-stage name=upper plies=109 visits=135847 time_us=477089
+tumechu30,1024,3,shortest,109,2586189,7432459,info string mate-stage name=shortest plies=109 visits=2586189 time_us=7432459
+tumechu30,1024,4,main_line,109,2586191,7432592,info string mate-stage name=main_line plies=109 visits=2586191 time_us=7432592
+tumechu60,1024,1,exists,1341,7205898,29313364,info string mate-stage name=exists plies=1341 visits=7205898 time_us=29313364
+tumechu60,1024,2,shortest,1341,8712372,36134674,info string mate-stage name=shortest plies=1341 visits=8712372 time_us=36134674
+tumechu60,1024,3,main_line,1341,8712374,36135501,info string mate-stage name=main_line plies=1341 visits=8712374 time_us=36135501
+tumechu70,1024,1,exists,307,42583,101031,info string mate-stage name=exists plies=307 visits=42583 time_us=101031
+tumechu70,1024,2,upper,31,1091524,2614896,info string mate-stage name=upper plies=31 visits=1091524 time_us=2614896
+tumechu70,1024,3,upper,29,1713730,3428618,info string mate-stage name=upper plies=29 visits=1713730 time_us=3428618
+tumechu70,1024,4,upper,27,2329351,4130792,info string mate-stage name=upper plies=27 visits=2329351 time_us=4130792
+tumechu70,1024,5,shortest,27,2356229,4232986,info string mate-stage name=shortest plies=27 visits=2356229 time_us=4232986
+tumechu70,1024,6,main_line,27,2356231,4233038,info string mate-stage name=main_line plies=27 visits=2356231 time_us=4233038
+tumechu90,1024,1,exists,315,1790905,7078481,info string mate-stage name=exists plies=315 visits=1790905 time_us=7078481
+tumechu90,1024,2,shortest,315,7428164,35113129,info string mate-stage name=shortest plies=315 visits=7428164 time_us=35113129
+tumechu90,1024,3,main_line,315,7428166,35113416,info string mate-stage name=main_line plies=315 visits=7428166 time_us=35113416

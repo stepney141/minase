@@ -1,0 +1,1120 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+index c9d4ae7f..8123a9cf 100644
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -953,7 +953,7 @@ impl UsiProtocol {
+         )?;
+         writeln!(
+             output,
+-            "option name MateGoal type combo default any var any var shortest var shortest_and_cooks"
++            "option name MateGoal type combo default any var any var shortest var shortest_and_cooks var examine"
+         )?;
+         writeln!(
+             output,
+@@ -3033,7 +3033,7 @@ mod tests {
+             "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+             "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+             "option name MultiPV type spin default 1 min 1 max 35856",
+-            "option name MateGoal type combo default any var any var shortest var shortest_and_cooks",
++            "option name MateGoal type combo default any var any var shortest var shortest_and_cooks var examine",
+             "option name MateCookExtraPlies type spin default 0 min 0 max 255",
+             "option name MateCookFinalMove type check default false",
+         ];
+diff --git a/crates/minase/src/protocol/usi/mate.rs b/crates/minase/src/protocol/usi/mate.rs
+index c3fd32f8..20b26f43 100644
+--- a/crates/minase/src/protocol/usi/mate.rs
++++ b/crates/minase/src/protocol/usi/mate.rs
+@@ -11,6 +11,7 @@ use minase_core::notation::usi;
+ use minase_core::{Move, MoveRules, Position};
+ 
+ use crate::search::SearchClock;
++use crate::search::mate::exam_prototype::{Examination, KINDS, Outcome};
+ use crate::search::mate::{
+     MAX_PLY, MateCook, MateCookLine, MateCoreStatus, MateGoal, MateMainLine, MateProgress,
+     MateReason, MateResult, MateRules, MateShortest, MateSolveError, MateSolver, MateSolverError,
+@@ -26,6 +27,7 @@ pub(super) enum MateGoalOption {
+     Any,
+     Shortest,
+     ShortestAndCooks,
++    Examine,
+ }
+ 
+ /// Inputs for an accepted `go mate` request, without the moves that led to the starting position.
+@@ -135,6 +137,7 @@ impl UsiProtocol {
+         self.mate_goal = match value {
+             Some(value) if value.eq_ignore_ascii_case("any") => MateGoalOption::Any,
+             Some(value) if value.eq_ignore_ascii_case("shortest") => MateGoalOption::Shortest,
++            Some(value) if value.eq_ignore_ascii_case("examine") => MateGoalOption::Examine,
+             Some(value) if value.eq_ignore_ascii_case("shortest_and_cooks") => {
+                 MateGoalOption::ShortestAndCooks
+             }
+@@ -182,6 +185,7 @@ impl UsiProtocol {
+         match self.mate_goal {
+             MateGoalOption::Any => MateGoal::Any,
+             MateGoalOption::Shortest => MateGoal::Shortest,
++            MateGoalOption::Examine => MateGoal::Examine(self.mate_cook_scope.extra_plies),
+             MateGoalOption::ShortestAndCooks => MateGoal::ShortestAndCooks(self.mate_cook_scope),
+         }
+     }
+@@ -261,6 +265,8 @@ impl UsiProtocol {
+                     MateStage::Shortest => "shortest",
+                     MateStage::MainLine => "main_line",
+                     MateStage::Cooks => "cooks",
++                    MateStage::Examined => "examined",
++                    MateStage::Selected => "selected",
+                 };
+                 writeln!(
+                     output,
+@@ -480,6 +486,32 @@ pub(super) fn write_result(
+             if matches!(goal, MateGoal::ShortestAndCooks(_)) {
+                 write_cook(output, position, move_rules, result.cook(), timed_out, end)?;
+             }
++            match &result.examination {
++                Outcome::Examined(exam) => {
++                    write_examination(output, position, move_rules, result.moves(), exam)?;
++                }
++                Outcome::NotStarted(Some(reason)) => {
++                    let reason = reason_text(Some(*reason));
++                    let longer = if matches!(goal, MateGoal::Examine(0)) {
++                        "none_requested".to_owned()
++                    } else {
++                        format!("skipped:{reason}")
++                    };
++                    write_notes_summary(
++                        output,
++                        "partial",
++                        "provisional",
++                        reason,
++                        &format!("from:{}", result.moves().len()),
++                        reason,
++                        "partial",
++                        &longer,
++                        &[0; KINDS.len()],
++                        [0; 3],
++                    )?;
++                }
++                Outcome::NotRequested | Outcome::NotStarted(None) => {}
++            }
+             write!(output, "checkmate")?;
+             write_mate_moves(output, position, move_rules, result.moves())
+         }
+@@ -488,6 +520,114 @@ pub(super) fn write_result(
+     }
+ }
+ 
++fn write_examination(
++    output: &mut dyn Write,
++    root: &Position,
++    rules: MoveRules,
++    line: &[Move],
++    exam: &Examination,
++) -> io::Result<()> {
++    let mut counts = [0; KINDS.len()];
++    let mut position = root.clone();
++    let mut ply = 0;
++    for note in &exam.notes {
++        counts[note.kind] += 1;
++        while ply < note.ply {
++            position.make_move_unchecked(line[ply], rules);
++            ply += 1;
++        }
++        write!(output, "info string mate-note kind={} ply={ply} move={}",
++            KINDS[note.kind], usi::text_generated(&position, note.mv))?;
++        if let Some((merge, explored)) = note.merge {
++            write!(output, " merge=")?;
++            match merge {
++                Some(merge) => write!(output, "{merge}")?,
++                None if explored => write!(output, "none")?,
++                None => write!(output, "unknown")?,
++            }
++            write!(output, " explored={explored}")?;
++        }
++        if let Some(escaping) = note.escaping {
++            write!(output, " escaping={escaping}")?;
++        }
++        if let Some(reason) = note.reason {
++            write!(output, " reason={}", reason_text(Some(reason)))?;
++        }
++        write!(output, " line=")?;
++        if note.line.is_empty() {
++            writeln!(output)?;
++        } else {
++            let mut branch = position.clone();
++            branch.make_move_unchecked(note.mv, rules);
++            for (i, &mv) in note.line.iter().enumerate() {
++                if i != 0 {
++                    write!(output, " ")?;
++                }
++                write!(output, "{}", usi::text_generated(&branch, mv))?;
++                if i + 1 < note.line.len() {
++                    branch.make_move_unchecked(mv, rules);
++                }
++            }
++            writeln!(output)?;
++        }
++    }
++
++    let examined = if exam.from == 0 { "all".to_owned() } else { format!("from:{}", exam.from) };
++    let selected = exam.selection_reason.is_none();
++    let longer = if exam.extra_plies == 0 { "none_requested" } else { "skipped:undecided" };
++    write_notes_summary(
++        output,
++        if selected && exam.extra_plies == 0 { "complete" } else { "partial" },
++        if selected { "selected" } else { "provisional" },
++        reason_text(exam.selection_reason),
++        &examined,
++        reason_text(exam.examined_reason),
++        if exam.branches_complete { "complete" } else { "partial" },
++        longer,
++        &counts,
++        exam.counts,
++    )?;
++
++    let m = &exam.metrics;
++    let histogram = |side: usize| m.hist[side].iter().map(u64::to_string).collect::<Vec<_>>().join(",");
++    let mut reasons = m.undecided.iter()
++        .map(|&(reason, count)| (reason_text(Some(reason)), count)).collect::<Vec<_>>();
++    reasons.sort_unstable();
++    let reasons = if reasons.is_empty() {
++        "none".to_owned()
++    } else {
++        reasons.iter().map(|(reason, count)| format!("{reason}:{count}")).collect::<Vec<_>>().join(",")
++    };
++    writeln!(
++        output,
++        "info string mate-exam-proto nodes={} edges={} terminal_nodes={} graph_bytes={} graph_limit_bytes={} visits_main_line={} visits_onpath_attack={} visits_onpath_defence={} visits_offpath={} visits_total={} queries_attack={} queries_defence={} plays_attack={} plays_defence={} hist_attack={} hist_defence={} undecided_reasons={reasons} offpath_nodes={} max_offpath_depth={}",
++        m.nodes, m.edges, m.terminal_nodes, m.graph_bytes, m.graph_limit_bytes, m.visits_main_line,
++        m.visits_onpath[0], m.visits_onpath[1], m.visits_offpath, m.visits_total, m.queries[0],
++        m.queries[1], m.plays[0], m.plays[1], histogram(0), histogram(1), m.offpath_nodes,
++        m.max_offpath_depth,
++    )
++}
++
++fn write_notes_summary(
++    output: &mut dyn Write,
++    status: &str,
++    selection: &str,
++    selection_reason: &str,
++    examined: &str,
++    examined_reason: &str,
++    branches: &str,
++    longer: &str,
++    counts: &[usize; KINDS.len()],
++    [not_same, shorter, unescaping]: [usize; 3],
++) -> io::Result<()> {
++    write!(output,
++        "info string mate-notes status={status} selection={selection} selection_reason={selection_reason} examined={examined} examined_reason={examined_reason} branches={branches} longer={longer}")?;
++    for (kind, count) in KINDS.iter().zip(counts) {
++        write!(output, " {kind}={count}")?;
++    }
++    writeln!(output, " not_same_length={not_same} shorter_variation={shorter} final_unescaping={unescaping}")
++}
++
+ fn write_shortest(
+     output: &mut dyn Write,
+     result: &MateResult,
+@@ -616,5 +756,7 @@ fn reason_text(reason: Option<MateReason>) -> &'static str {
+         Some(MateReason::ApproxRepetition) => "approx_repetition",
+         Some(MateReason::ApproxMaxPly) => "approx_max_ply",
+         Some(MateReason::Contradiction) => "contradiction",
++        Some(MateReason::GraphLimit) => "graph_limit",
++        Some(MateReason::Undecided) => "undecided",
+     }
+ }
+diff --git a/crates/minase/src/search/mate/exam_prototype.rs b/crates/minase/src/search/mate/exam_prototype.rs
+new file mode 100644
+index 00000000..c8d2b228
+--- /dev/null
++++ b/crates/minase/src/search/mate/exam_prototype.rs
+@@ -0,0 +1,692 @@
++//! Measurement-only implementation of shortest mate examination.
++
++use std::collections::HashMap;
++use std::ops::Range;
++
++use minase_core::{PieceCode, PieceKind};
++
++use super::packed::PackedPosition;
++use super::referee::Undo;
++use super::verifier::can_capture_last_royal;
++use super::*;
++
++pub(crate) fn graph_limit(table_bytes: usize) -> usize {
++    match std::env::var("MSE_GRAPH_LIMIT_BYTES") {
++        Ok(value) => value.parse().expect("MSE_GRAPH_LIMIT_BYTES must be a nonnegative integer"),
++        Err(std::env::VarError::NotPresent) => table_bytes / 8,
++        Err(error) => panic!("invalid MSE_GRAPH_LIMIT_BYTES: {error}"),
++    }
++}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) enum Outcome {
++    NotRequested,
++    NotStarted(Option<MateReason>),
++    Examined(Box<Examination>),
++}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) struct Examination {
++    pub(crate) notes: Vec<Note>,
++    pub(crate) counts: [usize; 3],
++    pub(crate) from: usize,
++    pub(crate) examined_reason: Option<MateReason>,
++    pub(crate) selection_reason: Option<MateReason>,
++    pub(crate) branches_complete: bool,
++    pub(crate) extra_plies: u8,
++    pub(crate) metrics: Metrics,
++}
++
++pub(crate) const KINDS: [&str; 8] = [
++    "variation", "final_reply_variation", "cook", "non_limiting", "same_length_attack",
++    "final_move_cook", "longer_cook", "undecided",
++];
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) struct Note {
++    pub(crate) kind: usize,
++    pub(crate) ply: usize,
++    pub(crate) mv: Move,
++    pub(crate) merge: Option<(Option<usize>, bool)>,
++    pub(crate) escaping: Option<bool>,
++    pub(crate) reason: Option<MateReason>,
++    pub(crate) line: Vec<Move>,
++}
++
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub(crate) struct Metrics {
++    pub(crate) nodes: usize,
++    pub(crate) edges: usize,
++    pub(crate) terminal_nodes: usize,
++    pub(crate) graph_bytes: usize,
++    pub(crate) graph_limit_bytes: usize,
++    pub(crate) visits_main_line: u64,
++    pub(crate) visits_onpath: [u64; 2],
++    pub(crate) visits_offpath: u64,
++    pub(crate) visits_total: u64,
++    pub(crate) queries: [u64; 2],
++    pub(crate) plays: [u64; 2],
++    pub(crate) hist: [Vec<u64>; 2],
++    pub(crate) undecided: Vec<(MateReason, usize)>,
++    pub(crate) offpath_nodes: usize,
++    pub(crate) max_offpath_depth: usize,
++}
++
++type Score = (u32, u16, i32, i32);
++
++struct Node {
++    position: PackedPosition,
++    same_key: Option<usize>,
++    remaining: u32,
++    score: Option<Score>,
++    edges: Range<usize>,
++    unknown: Range<usize>,
++    counts: [usize; 3],
++    scanned: bool,
++}
++
++struct Edge {
++    mv: Move,
++    to: usize,
++    order: usize,
++    escaping: bool,
++    witness: Vec<Move>,
++}
++
++struct Unknown {
++    mv: Move,
++    order: usize,
++    reason: MateReason,
++}
++
++struct Graph {
++    nodes: Vec<Node>,
++    edges: Vec<Edge>,
++    unknown: Vec<Unknown>,
++    by_key: HashMap<u64, usize>,
++    metrics: Metrics,
++}
++
++impl Graph {
++    // Logical retention: size_of::<Node>() + size_of::<PieceCode>() per piece,
++    // plus size_of::<Edge>() per edge. Auxiliary indexes, witnesses and scratch are not charged.
++    fn charge(&mut self, bytes: usize) -> Result<(), MateReason> {
++        if bytes > self.metrics.graph_limit_bytes - self.metrics.graph_bytes {
++            return Err(MateReason::GraphLimit);
++        }
++        self.metrics.graph_bytes += bytes;
++        Ok(())
++    }
++
++    fn add(
++        &mut self,
++        position: &Position,
++        remaining: u32,
++        attacker: Color,
++        edge: Option<(Move, usize, bool, Vec<Move>)>,
++        work: &mut Work<'_, '_, '_>,
++    ) -> Result<usize, MateReason> {
++        let key = search_key(position);
++        let head = self.by_key.get(&key).copied();
++        let mut found = head;
++        while let Some(id) = found {
++            if self.nodes[id].position.matches(position) {
++                if self.nodes[id].remaining != remaining {
++                    return Err(work.contradiction());
++                }
++                break;
++            }
++            found = self.nodes[id].same_key;
++        }
++        let node_bytes = if found.is_none() {
++            size_of::<Node>() + size_of::<PieceCode>() * position.occupied().popcount() as usize
++        } else {
++            0
++        };
++        self.charge(node_bytes + edge.as_ref().map_or(0, |_| size_of::<Edge>()))?;
++        let id = match found {
++            Some(id) => id,
++            None => {
++                let id = self.nodes.len();
++                self.nodes.push(Node {
++                    position: PackedPosition::new(position),
++                    same_key: head,
++                    remaining,
++                    score: (remaining == 0).then(|| score(position, attacker)),
++                    edges: 0..0,
++                    unknown: 0..0,
++                    counts: [0; 3],
++                    scanned: remaining == 0,
++                });
++                self.by_key.insert(key, id);
++                id
++            }
++        };
++        if let Some((mv, order, escaping, witness)) = edge {
++            self.edges.push(Edge { mv, to: id, order, escaping, witness });
++        }
++        Ok(id)
++    }
++}
++
++struct Builder<'a, 'b, 'w, 'p, 's, 't> {
++    graph: Graph,
++    query: InternalQuery<'a>,
++    tables: VerifyTables<'b>,
++    work: &'w mut Work<'p, 's, 't>,
++    generator: MoveGenerator,
++    captures: Vec<Move>,
++}
++
++impl Builder<'_, '_, '_, '_, '_, '_> {
++    fn play(&mut self, referee: &mut MateReferee, mv: Move) -> Result<(Status, Undo), MateReason> {
++        referee.play(mv).map_err(|_| self.work.contradiction())
++    }
++
++    fn replay(&mut self, referee: &mut MateReferee, mv: Move, remaining: u32) -> Result<Undo, MateReason> {
++        let (status, undo) = self.play(referee, mv)?;
++        if match status {
++            Status::Ongoing => remaining != 0,
++            Status::Finished(GameResult::Win { winner, .. }) => remaining == 0 && winner == self.query.attacker,
++            _ => false,
++        } {
++            Ok(undo)
++        } else {
++            referee.unplay(undo);
++            Err(self.work.contradiction())
++        }
++    }
++
++    fn expand(
++        &mut self,
++        referee: &mut MateReferee,
++        adviser: &mut Dfpn<'_>,
++        id: usize,
++        main: Option<Move>,
++    ) -> Result<(), MateReason> {
++        let start = self.graph.edges.len();
++        let unknown = self.graph.unknown.len();
++        let before = self.work.stats.visits;
++        let attack = referee.position().side_to_move() == self.query.attacker;
++        let side = usize::from(!attack);
++        let result = self.candidates(referee, adviser, id, main, attack, side);
++        let spent = self.work.stats.visits - before;
++        if main.is_some() {
++            self.graph.metrics.visits_onpath[side] += spent;
++        } else {
++            self.graph.metrics.visits_offpath += spent;
++        }
++        let end = self.graph.edges.len();
++        let node = &mut self.graph.nodes[id];
++        node.edges = start..end;
++        node.unknown = unknown..self.graph.unknown.len();
++        node.scanned = result.is_ok();
++        result
++    }
++
++    fn candidates(
++        &mut self,
++        referee: &mut MateReferee,
++        adviser: &mut Dfpn<'_>,
++        id: usize,
++        main: Option<Move>,
++        attack: bool,
++        side: usize,
++    ) -> Result<(), MateReason> {
++        let r = self.graph.nodes[id].remaining;
++        let mut checks = CheckContext::default();
++        // The R=2 preference is decided only after seeing all continued replies.
++        let mut pending = Vec::new();
++        let mut has_escape = false;
++        let first_edge = self.graph.edges.len();
++        let first_unknown = self.graph.unknown.len();
++        for (order, mv) in referee.legal_moves().into_iter().enumerate() {
++            if attack && !(captures_last_royal(referee.position(), mv)
++                || checks.gives_check(referee.position(), &self.generator, mv)) {
++                continue;
++            }
++            let ply = referee.ply();
++            self.work.visit(ply)?;
++            let (status, undo) = self.play(referee, mv)?;
++            self.graph.metrics.plays[side] += 1;
++            let is_main = Some(mv) == main;
++            let decision = self.classify(referee, adviser, status, r, attack, side, is_main, main.is_some());
++            let applied = (|| {
++                match decision? {
++                    Decision::Edge { escaping: false, .. } if !attack && r == 2 => {
++                        if has_escape {
++                            self.graph.nodes[id].counts[2] += 1;
++                        } else {
++                            pending.push((mv, order, referee.position().clone()));
++                        }
++                    }
++                    Decision::Edge { escaping, witness } => {
++                        if !attack && r == 2 && !has_escape {
++                            has_escape = true;
++                            self.graph.nodes[id].counts[2] += pending.len();
++                            pending.clear();
++                        }
++                        self.graph.add(referee.position(), r - 1, self.query.attacker,
++                            Some((mv, order, escaping, witness)), self.work)?;
++                    }
++                    Decision::Excluded => self.graph.nodes[id].counts[side] += 1,
++                    Decision::Unknown(reason) => {
++                        self.graph.unknown.push(Unknown { mv, order, reason });
++                        let reasons = &mut self.graph.metrics.undecided;
++                        if let Some((_, count)) = reasons.iter_mut().find(|(old, _)| *old == reason) {
++                            *count += 1;
++                        } else {
++                            reasons.push((reason, 1));
++                        }
++                        if matches!(reason, MateReason::NodeBudget | MateReason::Stopped) {
++                            return Err(reason);
++                        }
++                    }
++                }
++                Ok(())
++            })();
++            referee.unplay(undo);
++            applied?;
++        }
++        for (mv, order, position) in pending {
++            self.graph.add(&position, r - 1, self.query.attacker,
++                Some((mv, order, false, Vec::new())), self.work)?;
++        }
++        let edges = &self.graph.edges[first_edge..];
++        if main.is_some_and(|mv| !edges.iter().any(|edge| edge.mv == mv))
++            || (edges.is_empty() && self.graph.unknown.len() == first_unknown)
++        {
++            return Err(self.work.contradiction());
++        }
++        Ok(())
++    }
++
++    fn classify(
++        &mut self,
++        referee: &mut MateReferee,
++        adviser: &mut Dfpn<'_>,
++        status: Status,
++        r: u32,
++        attack: bool,
++        side: usize,
++        main: bool,
++        on_path: bool,
++    ) -> Result<Decision, MateReason> {
++        let edge = |escaping| Decision::Edge { escaping, witness: Vec::new() };
++        let excluded = |work: &mut Work<'_, '_, '_>| {
++            if main { Err(work.contradiction()) } else { Ok(Decision::Excluded) }
++        };
++        match status {
++            Status::Finished(GameResult::Win { winner, .. }) if winner == self.query.attacker => {
++                return match (attack, r) {
++                    (_, 1) => Ok(edge(true)),
++                    (true, _) => Err(self.work.contradiction()),
++                    (false, _) => excluded(self.work),
++                };
++            }
++            Status::Finished(_) | Status::Recurrence { .. } => {
++                return if attack { excluded(self.work) } else { Err(self.work.contradiction()) };
++            }
++            Status::Ongoing => {}
++        }
++        if r == 1 {
++            return if attack { excluded(self.work) } else { Err(self.work.contradiction()) };
++        }
++        if !attack {
++            let escaping = !can_capture_last_royal(referee.position(), &self.generator, &mut self.captures);
++            if r == 2 {
++                return Ok(edge(escaping));
++            }
++            if !escaping {
++                return excluded(self.work);
++            }
++        }
++        if main {
++            return Ok(edge(true));
++        }
++        let limit = r - 1 - side as u32;
++        let before = self.work.stats.visits;
++        let answer = query_bounded(referee, InternalQuery { limit, disproof_line: None, ..self.query },
++            self.tables.reborrow(), self.work, adviser);
++        let used = self.work.stats.visits - before;
++        let bin = (u64::BITS - used.leading_zeros()) as usize;
++        self.graph.metrics.queries[side] += 1;
++        let hist = &mut self.graph.metrics.hist[side];
++        if hist.len() <= bin {
++            hist.resize(bin + 1, 0);
++        }
++        hist[bin] += 1;
++        match answer {
++            InternalAnswer::Unknown(MateReason::Contradiction) => Err(MateReason::Contradiction),
++            InternalAnswer::Unknown(reason) => Ok(Decision::Unknown(reason)),
++            InternalAnswer::NoMate { .. } => Ok(if attack { Decision::Excluded } else { edge(true) }),
++            InternalAnswer::Mate { upper_bound, upper_bound_line, .. } if attack => {
++                if upper_bound != limit {
++                    return Err(self.work.contradiction());
++                }
++                Ok(Decision::Edge { escaping: true, witness: if on_path { upper_bound_line } else { Vec::new() } })
++            }
++            InternalAnswer::Mate { upper_bound, .. } => {
++                if upper_bound > limit { Err(self.work.contradiction()) } else { Ok(Decision::Excluded) }
++            }
++        }
++    }
++
++    fn walk_branch(
++        &mut self,
++        referee: &mut MateReferee,
++        adviser: &mut Dfpn<'_>,
++        first: usize,
++        spine_len: usize,
++    ) -> Result<(), MateReason> {
++        referee.with_undos(0, |referee, undos| {
++            let mut stack = vec![first..first + 1];
++            while let Some(frame) = stack.last_mut() {
++                let Some(e) = frame.next() else {
++                    stack.pop();
++                    if let Some(undo) = undos.pop() {
++                        referee.unplay(undo);
++                    }
++                    continue;
++                };
++                let Edge { mv, to, .. } = self.graph.edges[e];
++                // Edges returning to the provisional spine are handled in its own pass.
++                if to < spine_len || self.graph.nodes[to].scanned {
++                    continue;
++                }
++                undos.push(self.replay(referee, mv, self.graph.nodes[to].remaining)?);
++                self.expand(referee, adviser, to, None)?;
++                stack.push(self.graph.nodes[to].edges.clone());
++            }
++            Ok(())
++        })
++    }
++
++    fn build(
++        &mut self,
++        referee: &mut MateReferee,
++        adviser: &mut Dfpn<'_>,
++        line: &[Move],
++        from: &mut usize,
++    ) -> Result<(), MateReason> {
++        let n = self.query.limit;
++        if line.len() != n as usize {
++            return Err(self.work.contradiction());
++        }
++        // The first n+1 IDs belong to the provisional spine. Replays restore the history
++        // but do not classify candidates and are not charged as expansion visits.
++        self.graph.add(referee.position(), n, self.query.attacker, None, self.work)?;
++        referee.with_undos(line.len(), |referee, undos| {
++            for (p, &mv) in line.iter().enumerate() {
++                let r = n - p as u32 - 1;
++                undos.push(self.replay(referee, mv, r)?);
++                let id = self.graph.add(referee.position(), r, self.query.attacker, None, self.work)?;
++                debug_assert_eq!(id, p + 1);
++            }
++            for (p, &mv) in line.iter().enumerate().rev() {
++                referee.unplay(undos.pop().unwrap());
++                self.expand(referee, adviser, p, Some(mv))?;
++                *from = p;
++            }
++            Ok(())
++        })?;
++        if !self.work.accept(n, Some(MateStage::Examined)) {
++            return Err(MateReason::Stopped);
++        }
++        referee.with_undos(line.len(), |referee, undos| {
++            // Last move is undone before any branch is visited, so don't replay it.
++            for (p, &mv) in line.iter().take(line.len() - 1).enumerate() {
++                undos.push(self.replay(referee, mv, n - p as u32 - 1)?);
++            }
++            for (p, &mv) in line.iter().enumerate().rev() {
++                for e in self.graph.nodes[p].edges.clone() {
++                    if self.graph.edges[e].mv != mv {
++                        self.walk_branch(referee, adviser, e, line.len() + 1)?;
++                    }
++                }
++                if let Some(undo) = undos.pop() {
++                    referee.unplay(undo);
++                }
++            }
++            Ok(())
++        })
++    }
++}
++
++#[derive(Clone, Default)]
++struct Summary {
++    explored: bool,
++    best: Option<(Score, usize)>,
++    merge: Option<(usize, Option<usize>)>,
++}
++
++impl Graph {
++    fn summarize(&self, order: &[usize], main: &[usize]) -> Vec<Summary> {
++        let mut result = vec![Summary::default(); self.nodes.len()];
++        for (p, &id) in main.iter().enumerate() {
++            result[id].merge = Some((p, None));
++        }
++        for &id in order {
++            let node = &self.nodes[id];
++            let mut summary = Summary {
++                explored: node.scanned && node.unknown.is_empty(),
++                best: node.score.map(|score| (score, usize::MAX)),
++                merge: result[id].merge,
++            };
++            for e in node.edges.clone() {
++                let child = &result[self.edges[e].to];
++                summary.explored &= child.explored;
++                if let Some((score, _)) = child.best
++                    && summary.best.is_none_or(|(best, _)| score < best)
++                {
++                    summary.best = Some((score, e));
++                }
++                if let Some((ply, _)) = child.merge
++                    && summary.merge.is_none_or(|(old, _)| ply < old)
++                {
++                    summary.merge = Some((ply, Some(e)));
++                }
++            }
++            result[id] = summary;
++        }
++        result
++    }
++
++    fn collect_notes(
++        &mut self,
++        main: &[usize],
++        line: &[Move],
++        summary: &[Summary],
++    ) -> (Vec<Note>, [usize; 3]) {
++        let mut notes = Vec::new();
++        let mut counts = [0; 3];
++        for (p, (&id, &mv)) in main.iter().zip(line).enumerate() {
++            let node = &self.nodes[id];
++            let attack = p.is_multiple_of(2);
++            for (total, count) in counts.iter_mut().zip(node.counts) {
++                *total += count;
++            }
++            let first = notes.len();
++            for e in node.edges.clone() {
++                let edge = &mut self.edges[e];
++                if edge.mv == mv {
++                    continue;
++                }
++                let child = &summary[edge.to];
++                let (kind, merge, escaping, suffix) = if attack && node.remaining == 1 {
++                    (5, None, None, Vec::new())
++                } else {
++                    let merge = child.merge.map(|(ply, _)| ply);
++                    let kind = match (attack, node.remaining, merge, child.explored) {
++                        (false, 2, _, _) => 1,
++                        (false, _, _, _) => 0,
++                        (true, _, Some(_), _) => 3,
++                        (true, _, None, true) => 2,
++                        (true, _, None, false) => 4,
++                    };
++                    let to = edge.to;
++                    let escaping = (kind == 1).then_some(edge.escaping);
++                    let suffix = if child.explored {
++                        self.suffix(to, summary, line)
++                    } else if attack {
++                        std::mem::take(&mut edge.witness)
++                    } else {
++                        Vec::new()
++                    };
++                    (kind, Some((merge, child.explored)), escaping, suffix)
++                };
++                let edge = &self.edges[e];
++                notes.push((edge.order, Note {
++                    kind, ply: p, mv: edge.mv, merge, escaping, reason: None, line: suffix,
++                }));
++            }
++            for unknown in &self.unknown[node.unknown.clone()] {
++                notes.push((unknown.order, Note {
++                    kind: 7, ply: p, mv: unknown.mv, merge: None, escaping: None,
++                    reason: Some(unknown.reason), line: Vec::new(),
++                }));
++            }
++            notes[first..].sort_unstable_by_key(|(order, _)| *order);
++        }
++        (notes.into_iter().map(|(_, note)| note).collect(), counts)
++    }
++
++    fn suffix(&self, mut id: usize, summary: &[Summary], main: &[Move]) -> Vec<Move> {
++        let mut line = Vec::with_capacity(self.nodes[id].remaining as usize);
++        if let Some((ply, _)) = summary[id].merge {
++            while let Some((_, Some(edge))) = summary[id].merge {
++                line.push(self.edges[edge].mv);
++                id = self.edges[edge].to;
++            }
++            line.extend_from_slice(&main[ply..]);
++        } else {
++            while let Some((_, edge)) = summary[id].best {
++                let Some(edge) = self.edges.get(edge) else { break };
++                line.push(edge.mv);
++                id = edge.to;
++            }
++        }
++        line
++    }
++
++    fn finish_metrics(&mut self, order: &[usize], main: &[usize]) {
++        self.metrics.nodes = self.nodes.len();
++        self.metrics.edges = self.edges.len();
++        self.metrics.terminal_nodes = self.nodes.iter().filter(|node| node.remaining == 0).count();
++        self.metrics.offpath_nodes = self.nodes.len() - main.len();
++        let mut on_main = vec![false; self.nodes.len()];
++        for &id in main {
++            on_main[id] = true;
++        }
++        let mut depth = vec![0; self.nodes.len()];
++        for &id in order.iter().rev() {
++            for e in self.nodes[id].edges.clone() {
++                let to = self.edges[e].to;
++                if !on_main[to] {
++                    depth[to] = depth[to].max(depth[id] + 1);
++                    self.metrics.max_offpath_depth = self.metrics.max_offpath_depth.max(depth[to]);
++                }
++            }
++        }
++    }
++}
++
++pub(super) fn examine(
++    referee: &mut MateReferee,
++    query: InternalQuery<'_>,
++    line: &mut Vec<Move>,
++    limit: usize,
++    extra_plies: u8,
++    tables: VerifyTables<'_>,
++    work: &mut Work<'_, '_, '_>,
++    adviser: &mut Dfpn<'_>,
++) -> Examination {
++    let mut builder = Builder {
++        graph: Graph {
++            nodes: Vec::new(),
++            edges: Vec::new(),
++            unknown: Vec::new(),
++            by_key: HashMap::new(),
++            metrics: Metrics {
++                graph_limit_bytes: limit,
++                visits_main_line: work.stats.visits,
++                hist: [vec![0], vec![0]],
++                ..Metrics::default()
++            },
++        },
++        query,
++        tables,
++        work,
++        generator: MoveGenerator::new(referee.rules().moves),
++        captures: Vec::new(),
++    };
++    let mut from = line.len();
++    let stop = builder.build(referee, adviser, line, &mut from).err();
++    let mut graph = builder.graph;
++    let mut main: Vec<_> = (0..(line.len() + 1).min(graph.nodes.len())).collect();
++    let mut order: Vec<_> = (0..graph.nodes.len()).collect();
++    order.sort_unstable_by_key(|&id| graph.nodes[id].remaining);
++    let mut summary = graph.summarize(&order, &main);
++    let branches_complete = !summary.is_empty() && summary.iter().all(|node| node.explored);
++    let mut selection_reason = stop.or((!branches_complete).then_some(MateReason::Undecided));
++    if selection_reason.is_none() {
++        if builder.work.accept(query.limit, Some(MateStage::Selected)) {
++            line.clear();
++            main.truncate(1);
++            let mut id = 0;
++            while graph.nodes[id].remaining != 0 {
++                let (_, edge) = summary[id].best.expect("expanded best node leads to mate");
++                let edge = &graph.edges[edge];
++                line.push(edge.mv);
++                id = edge.to;
++                main.push(id);
++            }
++            summary = graph.summarize(&order, &main);
++        } else {
++            selection_reason = Some(MateReason::Stopped);
++        }
++    }
++    let (notes, counts) = graph.collect_notes(&main, line, &summary);
++    graph.finish_metrics(&order, &main);
++    graph.metrics.visits_total = builder.work.stats.visits;
++    Examination {
++        notes, counts, from,
++        examined_reason: if from == 0 { None } else { stop },
++        selection_reason, branches_complete, extra_plies, metrics: graph.metrics,
++    }
++}
++
++enum Decision {
++    Edge { escaping: bool, witness: Vec<Move> },
++    Unknown(MateReason),
++    Excluded,
++}
++
++fn score(position: &Position, attacker: Color) -> Score {
++    use PieceKind::*;
++    let mut extrema = (u8::MAX, 0, u8::MAX, 0);
++    let mut attack_value = 0;
++    let mut defence_value = 0;
++    let occupied = position.occupied();
++    for sq in occupied {
++        let (min_f, max_f, min_r, max_r) = extrema;
++        extrema = (min_f.min(sq.file()), max_f.max(sq.file()), min_r.min(sq.rank()), max_r.max(sq.rank()));
++        let piece = position.piece_at(sq).unwrap();
++        let kind = piece.kind().unwrap();
++        let base = if piece.is_promoted() { kind.unpromoted().unwrap() } else { kind };
++        let index = match base {
++            Pawn => 1, GoBetween => 2, Lance => 3, ReverseChariot => 4, FerociousLeopard => 5,
++            CopperGeneral => 6, SilverGeneral => 7, GoldGeneral => 8, BlindTiger => 9,
++            SideMover => 10, VerticalMover => 11, Bishop => 12, Rook => 13, DragonHorse => 14,
++            DragonKing => 15, Kirin => 16, Phoenix => 17, FreeKing => 18, Lion => 19,
++            DrunkElephant => 20, King => 21,
++            _ => unreachable!("all promoted pieces have a base kind"),
++        };
++        let value = 2 * index + if piece.is_promoted() { 5 } else { 0 };
++        if piece.color() == Some(attacker) { attack_value -= value; } else { defence_value += value; }
++    }
++    let (min_f, max_f, min_r, max_r) = extrema;
++    let count = occupied.popcount();
++    let area = if count == 0 { 0 } else { u16::from(max_f - min_f + 1) * u16::from(max_r - min_r + 1) };
++    (count, area, attack_value, defence_value)
++}
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index f22eb150..ad630906 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -120,6 +120,7 @@
+ // docs/adr/reuse-the-royal-capture-witness-in-the-mate-core-and-in-verifier-advice-undo-moves-and-keep-reuse-records-uncompressed.md
+ mod dfpn;
+ mod error;
++pub(crate) mod exam_prototype;
+ mod lower_bound;
+ mod packed;
+ mod referee;
+@@ -186,6 +187,8 @@ pub enum MateGoal {
+     Shortest,
+     /// Determine the shortest mate and its principal line, then look for an alternative attack.
+     ShortestAndCooks(MateCookScope),
++    /// Build and examine the graph of shortest mating lines.
++    Examine(u8),
+ }
+ 
+ /// The scope of a cook search along the restored principal mate line.
+@@ -327,6 +330,10 @@ pub enum MateStage {
+     /// A cook was found, or all alternatives within scope were ruled out.
+     /// The reported ply count is the shortest length of the principal mate.
+     Cooks,
++    /// The provisional principal line was scanned.
++    Examined,
++    /// The principal line was selected from the complete graph.
++    Selected,
+ }
+ 
+ /// The search core's outcome, before verification under the mate-search rules.
+@@ -388,6 +395,10 @@ pub enum MateReason {
+     /// An inconsistency not explained by a known approximation was found, such as
+     /// distinct positions sharing a search key during verification.
+     Contradiction,
++    /// The examination graph reached its retention limit.
++    GraphLimit,
++    /// Examination left candidates without a verified conclusion.
++    Undecided,
+ }
+ 
+ /// A snapshot reported to the progress callback during a mate search.
+@@ -575,6 +586,7 @@ pub struct MateResult {
+     shortest: MateShortest,
+     main_line: MateMainLine,
+     cook: MateCook,
++    pub(crate) examination: exam_prototype::Outcome,
+     reason: Option<MateReason>,
+     failure_key: Option<u64>,
+     stats: MateStats,
+@@ -848,6 +860,11 @@ impl MateSolver {
+             on_poll,
+         };
+         let attacker = referee.position().side_to_move();
++        let graph_limit = if matches!(goal, MateGoal::Examine(_)) {
++            exam_prototype::graph_limit(self.table.allocated_bytes())
++        } else {
++            0
++        };
+         let mut adviser = Dfpn::new(&mut self.table, attacker, rules.moves);
+         let max_ply = max_ply.get();
+         let core_started = clock.elapsed();
+@@ -942,6 +959,10 @@ impl MateSolver {
+             shortest: MateShortest::NotRequested,
+             main_line: MateMainLine::NotRequested,
+             cook: MateCook::NotRequested,
++            examination: match goal {
++                MateGoal::Examine(_) => exam_prototype::Outcome::NotStarted(reason),
++                _ => exam_prototype::Outcome::NotRequested,
++            },
+             reason,
+             failure_key,
+             stats: work.stats,
+@@ -999,6 +1020,30 @@ impl MateSolver {
+                 }
+                 Err(reason) => result.shortest = MateShortest::UpperBound(reason),
+             }
++            if let MateGoal::Examine(extra_plies) = goal {
++                result.examination = match (result.shortest, result.main_line) {
++                    (MateShortest::UpperBound(reason), _)
++                    | (_, MateMainLine::UpperBound(reason)) => {
++                        exam_prototype::Outcome::NotStarted(Some(reason))
++                    }
++                    (MateShortest::Exact(n), MateMainLine::Restored) => {
++                        exam_prototype::Outcome::Examined(Box::new(exam_prototype::examine(
++                            &mut referee,
++                            InternalQuery { limit: n, ..query },
++                            &mut result.moves,
++                            graph_limit,
++                            extra_plies,
++                            VerifyTables {
++                                reuse: &mut self.reuse,
++                                lower_bound: Some(&mut self.lower_bound),
++                            },
++                            &mut work,
++                            &mut adviser,
++                        )))
++                    }
++                    _ => unreachable!("an accepted mate was passed to the shortest search"),
++                };
++            }
+             if let MateGoal::ShortestAndCooks(scope) = goal {
+                 result.cook = match (result.shortest, result.main_line) {
+                     (MateShortest::UpperBound(reason), _)
+diff --git a/crates/minase/src/search/mate/tests.rs b/crates/minase/src/search/mate/tests.rs
+index 8975d615..1f76c99d 100644
+--- a/crates/minase/src/search/mate/tests.rs
++++ b/crates/minase/src/search/mate/tests.rs
+@@ -2034,7 +2034,9 @@ fn one_ply_upper_bound_is_polled_again_only_for_non_default_goals() {
+             (MateGoal::Shortest, false) => {
+                 &[MateStage::Exists, MateStage::Shortest, MateStage::MainLine][..]
+             }
+-            (MateGoal::ShortestAndCooks(_), _) => unreachable!("no cook goal in these cases"),
++            (MateGoal::ShortestAndCooks(_) | MateGoal::Examine(_), _) => {
++                unreachable!("neither examination nor cook search is exercised here")
++            }
+         };
+         assert_eq!(
+             stages,
+diff --git a/crates/minase/src/search/mate/tt.rs b/crates/minase/src/search/mate/tt.rs
+index 66564098..9907ed07 100644
+--- a/crates/minase/src/search/mate/tt.rs
++++ b/crates/minase/src/search/mate/tt.rs
+@@ -189,6 +189,10 @@ impl Table {
+         })
+     }
+ 
++    pub(super) fn allocated_bytes(&self) -> usize {
++        self.entries.capacity() * size_of::<Entry>()
++    }
++
+     pub(super) fn advance(&mut self) {
+         if self.generation == GENERATION_MASK {
+             self.entries.fill(Entry::EMPTY);
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 8b07a88a..96bbfdd7 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -255,6 +255,28 @@ impl Outcome {
+     }
+ }
+ 
++pub(super) fn can_capture_last_royal(
++    position: &Position,
++    generator: &MoveGenerator,
++    captures: &mut Vec<Move>,
++) -> bool {
++    let mover = position.side_to_move();
++    let royals = position.royal_pieces(mover.opposite());
++    match royals.popcount() {
++        1 => royals.into_iter().any(|royal| {
++            !position
++                .attackers_to_by(mover, royal, position.occupied())
++                .is_empty()
++        }),
++        2 => {
++            captures.clear();
++            generator.generate_moves(position, captures);
++            captures.iter().any(|&mv| captures_last_royal(position, mv))
++        }
++        _ => false,
++    }
++}
++
+ pub(super) fn priority(reason: MateReason) -> u8 {
+     match reason {
+         MateReason::Contradiction => 5,
+@@ -263,6 +285,7 @@ pub(super) fn priority(reason: MateReason) -> u8 {
+         MateReason::ApproxRepetition | MateReason::MaxPly => 2,
+         MateReason::ApproxMaxPly => 1,
+         MateReason::NoWitness => 0,
++        MateReason::GraphLimit | MateReason::Undecided => unreachable!("examination only"),
+     }
+ }
+ 
+@@ -866,21 +889,7 @@ impl Tree {
+     }
+ 
+     fn can_capture_last_royal(&self, position: &Position, captures: &mut Vec<Move>) -> bool {
+-        let mover = position.side_to_move();
+-        let royals = position.royal_pieces(mover.opposite());
+-        match royals.popcount() {
+-            1 => royals.into_iter().any(|royal| {
+-                !position
+-                    .attackers_to_by(mover, royal, position.occupied())
+-                    .is_empty()
+-            }),
+-            2 => {
+-                captures.clear();
+-                self.generator.generate_moves(position, captures);
+-                captures.iter().any(|&mv| captures_last_royal(position, mv))
+-            }
+-            _ => false,
+-        }
++        can_capture_last_royal(position, &self.generator, captures)
+     }
+ 
+     fn inspect_mate_replies(&self, referee: &MateReferee, approximation: &mut Option<MateReason>) {

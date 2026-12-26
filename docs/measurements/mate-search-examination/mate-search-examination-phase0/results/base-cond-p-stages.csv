@@ -1,0 +1,10 @@
+id,hash_mib,sequence,name,plies,visits,time_us,raw
+periodic2507,1024,1,exists,2533,1907680,8628014,info string mate-stage name=exists plies=2533 visits=1907680 time_us=8628014
+periodic2507,1024,2,upper,2531,2279525,9066032,info string mate-stage name=upper plies=2531 visits=2279525 time_us=9066032
+periodic2507,1024,3,upper,2529,2710077,9718111,info string mate-stage name=upper plies=2529 visits=2710077 time_us=9718111
+periodic2507,1024,4,upper,2511,3710533,12512418,info string mate-stage name=upper plies=2511 visits=3710533 time_us=12512418
+periodic2507,1024,5,upper,2509,4371368,14778990,info string mate-stage name=upper plies=2509 visits=4371368 time_us=14778990
+periodic2507,1024,6,upper,2507,4703484,15455454,info string mate-stage name=upper plies=2507 visits=4703484 time_us=15455454
+periodic2507,1024,7,shortest,2507,8163458,29489791,info string mate-stage name=shortest plies=2507 visits=8163458 time_us=29489791
+periodic2507,1024,8,main_line,2507,8163460,29491547,info string mate-stage name=main_line plies=2507 visits=8163460 time_us=29491547
+periodic2507,1024,9,cooks,2507,8205381,29765313,info string mate-stage name=cooks plies=2507 visits=8205381 time_us=29765313
