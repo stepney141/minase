@@ -56,6 +56,7 @@
 |---|---|---|---|
 | [usi-extensions.md](usi-extensions.md) | 参照資料 | 中将棋の表記、対応コマンド一覧、USI原典と異なる標準コマンドの扱い、`go mate`、およびオプションの要点 | GUIや対局用のプログラムからminaseをUSIで動かすとき、オプションや`go mate`の仕様を調べるとき |
 | [usi-commands.md](usi-commands.md) | 参照資料 | 独自の照会コマンド（`moves`、`state`、`d`、`eval`、`tt`）と診断コマンド（`perft`、`bench`、`nn-eval`、`nn-fixture`、`random-play`）の仕様 | 独自コマンドや診断コマンドの書式と出力形式を調べるとき |
+| [extended-sfen.md](extended-sfen.md) | 参照資料 | minaseが使う4欄と5欄の拡張SFENの記法、各欄の制約、第5欄（成りの保留）の並び順、具体例、および含まれない状態 | 拡張SFENを読み書きするとき、局面を文字列で受け渡すとき、外部ツールと局面表記をやり取りするとき |
 | [file-formats.md](file-formats.md) | 仕様索引 | ディスクに読み書きするファイル形式と、その仕様を定めるdocコメントの場所の一覧 | ファイル形式の仕様を探すとき、形式を追加または変更するとき |
 | [evaluation-nnue.md](evaluation-nnue.md) | 技術解説 | 探索が使うNNUEの構造と推論の計算式、重みファイル形式、および測定で使う標準のネットの解説 | NNUEの構造や推論式、標準のネットを確かめるとき |
 | [evaluation-nnue-objective.md](evaluation-nnue-objective.md) | 技術解説 | NNUEの学習の目的関数、勝率モデル、損失、初期値、最適化と制約、および学習器の使い方の解説 | NNUEの学習の式や最適化の制約を確かめるとき |
