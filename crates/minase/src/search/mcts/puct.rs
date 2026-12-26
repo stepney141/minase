@@ -1,9 +1,7 @@
 //! Game-play PUCT (Predictor + Upper Confidence bounds applied to Trees) child selection.
 //!
-//! Formulas and defaults follow DeepLearningShogi commit `79df19e`
-//! ([`SelectMaxUcbChild`](https://github.com/TadaoYamaoka/DeepLearningShogi/blob/79df19e/usi/UctSearch.cpp#L1638-L1705)).
-//! Virtual losses increment only visit counts (treating in-flight visits as 0-value outcomes), and
-//! selected edge priors accumulate into [`Node::visited_policy`].
+//! Virtual losses count as zero-value visits. First-play urgency uses the sum of priors over
+//! distinct edges with at least one completed or in-flight visit.
 
 use super::tree::{Node, NodeState, Outcome, TreeError};
 
@@ -27,10 +25,10 @@ pub struct PuctConfig {
 impl Default for PuctConfig {
     fn default() -> Self {
         Self {
-            c_init: 1.44,
+            c_init: super::params::puct_init() as f32 / 100.0,
             c_base: 28288.0,
-            c_fpu: 0.27,
-            c_init_root: 1.16,
+            c_fpu: super::params::puct_fpu_reduction() as f32 / 100.0,
+            c_init_root: super::params::puct_init_root() as f32 / 100.0,
             c_base_root: 25617.0,
             c_fpu_root: 0.0,
         }
@@ -53,7 +51,7 @@ impl PuctConfig {
 }
 
 pub(super) fn select_child(
-    node: &mut Node,
+    node: &Node,
     is_root: bool,
     config: &PuctConfig,
 ) -> Result<usize, TreeError> {
@@ -62,14 +60,21 @@ pub(super) fn select_child(
     } else {
         (config.c_base, config.c_init, config.c_fpu)
     };
-    let sum = node
-        .edges
-        .iter()
-        .map(|edge| u64::from(edge.visits) + u64::from(edge.virtual_loss))
-        .sum::<u64>() as f32;
-    let sum_win = node.edges.iter().map(|edge| edge.value_sum).sum::<f64>() as f32;
+    let mut visits = 0_u64;
+    let mut value_sum = 0.0_f64;
+    let mut visited_prior = 0.0_f32;
+    for edge in &node.edges {
+        let n = u64::from(edge.visits) + u64::from(edge.virtual_loss);
+        visits += n;
+        value_sum += edge.value_sum;
+        if n > 0 {
+            visited_prior += edge.policy;
+        }
+    }
+    let sum = visits as f32;
+    let sum_win = value_sum as f32;
     let c = ((sum + base + 1.0) / base).ln() + init;
-    let fpu = fpu_factor * node.visited_policy.sqrt();
+    let fpu = fpu_factor * visited_prior.sqrt();
     let parent_q = if sum_win > 0.0 {
         (sum_win / sum - fpu).max(0.0)
     } else {
@@ -103,7 +108,5 @@ pub(super) fn select_child(
             best_score = score;
         }
     }
-    let index = best.ok_or(TreeError::NoSelectableEdge)?;
-    node.visited_policy += node.edges[index].policy;
-    Ok(index)
+    best.ok_or(TreeError::NoSelectableEdge)
 }

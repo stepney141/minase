@@ -479,7 +479,7 @@ fn root_with_visits(visits: &[u32]) -> Node {
     Node {
         value: Some(0.5),
         state: NodeState::Expanded,
-        visited_policy: 0.0,
+        value_uncertainty_sum: 0.0,
         edges: visits
             .iter()
             .enumerate()

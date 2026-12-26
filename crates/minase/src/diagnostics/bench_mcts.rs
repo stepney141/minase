@@ -15,16 +15,18 @@
 //! 規則は日本中将棋連盟の規則に基づく`JCSA`に固定し、各局面で新しい探索木とNNキャッシュを作る。
 //! 木の容量256 MiBと`batch`の既定値256は、それぞれ`USI_Hash`と`NnBatchSize`の既定値と同じである。
 //! 引き分けには、評価値の既定値0に当たる勝率0.5を返す[`DrawValue::SelfPlay`]を使う。
-//! PUCTの係数と方策の温度は`SearchConfig::default()`から取り、セッションの`PolicyTemperature`は使わない。
+//! PUCTの係数、方策の温度、およびLCBの訪問比の下限は実行時の`SearchConfig::default()`から取る。
+//! 調整用ビルドでは、`Tune_`オプションで変更した係数表の値を使う。
 //! 対局と同じ[`crate::search::mcts::run`]に、時間の制限なしでシミュレーションの上限回数だけを与え、評価器には[`HashEvaluator`]を使う。
 //! 推論の完了時刻でバッチの収集を切り上げないため、同じビルドでは時間欄を除いて結果が一致する。
-//! セッションの局面、設定、推論器、および探索木には依存せず、規則の設定も`isready`によるネットの準備も要らない。
+//! セッションの局面、`PolicyTemperature`などエンジン個別のUSI設定、推論器、および探索木には依存しない。
+//! 規則の設定も`isready`によるネットの準備も要らない。
 //!
 //! 出力は探索条件の行に始まり、各局面の結果と根の統計が続き、全局面の集計で終わる。
 //! 各行の書式は次のとおりで、`position`から`movestats move`までを局面ごとに出力する。
 //!
 //! ```text
-//! bench mcts nodes <N> batch <N> capacity-bytes <容量> policy-temperature <温度> c-init <値> c-base <値> c-fpu <値> c-init-root <値> c-base-root <値> c-fpu-root <値>
+//! bench mcts nodes <N> batch <N> capacity-bytes <容量> policy-temperature <温度> c-init <値> c-base <値> c-fpu <値> c-init-root <値> c-base-root <値> c-fpu-root <値> lcb-min-visit-ratio <値>
 //! position <局面名> best <着手> stop <nodes|depth> pv <着手の列>
 //! movestats root ...
 //! movestats move ...
@@ -149,9 +151,10 @@ pub(crate) fn run(
     };
     let puct = config.puct;
     output(&format!(
-        "bench mcts nodes {} batch {} capacity-bytes {} policy-temperature {} c-init {} c-base {} c-fpu {} c-init-root {} c-base-root {} c-fpu-root {}",
+        "bench mcts nodes {} batch {} capacity-bytes {} policy-temperature {} c-init {} c-base {} c-fpu {} c-init-root {} c-base-root {} c-fpu-root {} lcb-min-visit-ratio {}",
         arguments.nodes, config.batch_size, config.capacity_bytes, config.policy_temperature,
         puct.c_init, puct.c_base, puct.c_fpu, puct.c_init_root, puct.c_base_root, puct.c_fpu_root,
+        config.lcb_min_visit_ratio,
     )).map_err(Error::Output)?;
     let limits = SearchLimits::new(None, Some(u64::from(arguments.nodes.get())), None, None)
         .map_err(Error::Snapshot)?;
@@ -193,12 +196,13 @@ pub(crate) fn run(
         total_elapsed += elapsed;
         total_simulations += driver.simulations();
         let tree = driver.tree();
-        let best = tree
+        let ranking = tree.rank_root_edges(config.lcb_min_visit_ratio);
+        let best = ranking
             .best_move()
             .expect("a completed search has an evaluated root with moves");
         let mut position = game.position().clone();
         let mut pv = Vec::new();
-        for mv in tree.principal_variation() {
+        for mv in ranking.principal_variation() {
             pv.push(usi::text_generated(&position, mv));
             position.make_move_unchecked(mv, Rules::JCSA.moves);
         }
@@ -213,7 +217,14 @@ pub(crate) fn run(
             line.push_str(&pv.join(" "));
         }
         output(&line).map_err(Error::Output)?;
-        for line in move_stats::lines(game.position(), tree, driver.simulations(), elapsed, None) {
+        for line in move_stats::lines(
+            game.position(),
+            tree,
+            &ranking,
+            driver.simulations(),
+            elapsed,
+            None,
+        ) {
             output(&line).map_err(Error::Output)?;
         }
     }

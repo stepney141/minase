@@ -63,7 +63,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-// 探索方式の間で共有する調整係数の表は `params` に、持ち時間の配分は `budget` に置く。
+// αβ探索と時間配分の係数表は `params` に、MCTSの係数表は `mcts::params` に置き、マクロは共有する。
+// 持ち時間の配分は `budget` に置く。
 
 pub mod alphabeta;
 mod budget;

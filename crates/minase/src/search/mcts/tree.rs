@@ -149,8 +149,8 @@ pub struct Node {
     pub state: NodeState,
     /// Outgoing edges in the order supplied by the driver.
     pub edges: Box<[Edge]>,
-    /// Cumulative prior probability mass added each time PUCT selects an edge from this node.
-    pub visited_policy: f32,
+    /// Sum of `x * (1 - x)` over completed visits through the incoming edge; zero at the root.
+    pub value_uncertainty_sum: f64,
 }
 
 impl Node {
@@ -188,7 +188,7 @@ impl Node {
                     child: None,
                 })
                 .collect(),
-            visited_policy: 0.0,
+            value_uncertainty_sum: 0.0,
         }
     }
 
@@ -260,24 +260,6 @@ impl Node {
         best
     }
 
-    // MultiPV で使う理由は
-    // `docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`
-    // にある。
-    /// Returns edge indices stably sorted in descending order according to the [`Self::best_edge`]
-    /// comparison rule.
-    ///
-    /// Ties preserve the original edge order, so the first element matches [`Self::best_edge`].
-    /// Returns an empty vector if the node is pending evaluation. The node's `edges` slice is not
-    /// mutated, preserving search behavior and tree reuse.
-    pub fn ranked_edges(&self) -> Vec<usize> {
-        if matches!(self.state, NodeState::Pending { .. }) {
-            return Vec::new();
-        }
-        let mut indices: Vec<_> = (0..self.edges.len()).collect();
-        indices.sort_by(|&a, &b| compare_edges(&self.edges[b], &self.edges[a]));
-        indices
-    }
-
     fn subtree_bytes(&self) -> usize {
         size_of::<Self>()
             + self.edges.len() * size_of::<Edge>()
@@ -310,6 +292,101 @@ fn compare_edges(a: &Edge, b: &Edge) -> Ordering {
             }),
             _ => Ordering::Equal,
         })
+}
+
+/// Root edges ordered for final move selection, borrowing the node whose edges were ranked.
+///
+/// Proven wins precede unproven edges, which precede proven losses. Among unproven edges,
+/// those with an expanded child, at least two visits, and a visit ratio strictly above
+/// the configured percentage of the most visited unproven edge are ranked first, by lower
+/// confidence bound, then visit count and mean value. All other comparisons follow
+/// [`Node::best_edge`]. Ties preserve the original order.
+pub struct RootRanking<'a> {
+    root: &'a Node,
+    indices: Vec<usize>,
+}
+
+impl<'a> RootRanking<'a> {
+    /// Iterates over the ranked edges, best first. A root pending evaluation yields no edges.
+    pub fn edges(&self) -> impl ExactSizeIterator<Item = &'a Edge> + '_ {
+        self.indices.iter().map(|&index| &self.root.edges[index])
+    }
+
+    /// Returns the highest-ranked move, or `None` if the ranking has no edges.
+    pub fn best_move(&self) -> Option<Move> {
+        self.edges().next().map(|edge| edge.mv)
+    }
+
+    /// Returns the principal variation starting at the highest-ranked edge, even if unvisited,
+    /// then follows visited [`Node::best_edge`] results through expanded or proven child nodes.
+    pub fn principal_variation(&self) -> Vec<Move> {
+        self.edges()
+            .next()
+            .map_or_else(Vec::new, variation_from_edge)
+    }
+
+    pub(super) fn root(&self) -> &'a Node {
+        self.root
+    }
+}
+
+pub(super) fn rank_root_edges(root: &Node, min_visit_ratio: u32) -> RootRanking<'_> {
+    if matches!(root.state, NodeState::Pending { .. }) {
+        return RootRanking {
+            root,
+            indices: Vec::new(),
+        };
+    }
+    let max_visits = root
+        .edges
+        .iter()
+        .filter(|edge| edge.parent_proof().is_none())
+        .map(|edge| edge.visits)
+        .max()
+        .unwrap_or(0);
+    let visit_threshold = u64::from(min_visit_ratio) * u64::from(max_visits);
+    let mut ranked: Vec<_> = root
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(index, edge)| {
+            let lcb = edge.child.as_deref().and_then(|child| {
+                if child.state != NodeState::Expanded
+                    || edge.visits < 2
+                    || 100 * u64::from(edge.visits) <= visit_threshold
+                {
+                    return None;
+                }
+                let n = f64::from(edge.visits);
+                let q = edge.value_sum / n;
+                let m2 = (n * q * (1.0 - q) - child.value_uncertainty_sum).max(0.0);
+                Some(q - 4.5 * (m2 + 0.25).sqrt() / n)
+            });
+            (index, lcb)
+        })
+        .collect();
+    ranked.sort_by(|&(a, a_lcb), &(b, b_lcb)| {
+        let (a, b) = (&root.edges[a], &root.edges[b]);
+        match (a_lcb, b_lcb) {
+            (Some(a_lcb), Some(b_lcb)) => a_lcb
+                .partial_cmp(&b_lcb)
+                .expect("LCB is finite")
+                .then_with(|| a.visits.cmp(&b.visits))
+                .then_with(|| {
+                    a.value_sum
+                        .partial_cmp(&b.value_sum)
+                        .expect("value sum is finite")
+                }),
+            (Some(_), None) if b.parent_proof().is_none() => Ordering::Greater,
+            (None, Some(_)) if a.parent_proof().is_none() => Ordering::Less,
+            _ => compare_edges(a, b),
+        }
+        .reverse()
+    });
+    RootRanking {
+        root,
+        indices: ranked.into_iter().map(|(index, _)| index).collect(),
+    }
 }
 
 /// Edge-selection rule used during a single tree descent.
@@ -699,8 +776,6 @@ impl Tree {
     /// Cancels a pending selection, reverting its virtual losses and freeing any pending child
     /// node allocated at the end of `path`.
     ///
-    /// [`Node::visited_policy`] is a cumulative selection counter and is not decremented.
-    ///
     /// # Errors
     ///
     /// Returns [`TreeError::InvalidSelection`] if `path` does not match a pending selection.
@@ -725,46 +800,9 @@ impl Tree {
         Ok(())
     }
 
-    /// Returns the best move at the root, or `None` if the root is pending evaluation or has no
-    /// edges.
-    pub fn best_move(&self) -> Option<Move> {
-        Some(self.root.edges[self.root.best_edge()?].mv)
-    }
-
-    /// Returns the principal variation following [`Node::best_edge`] from the root.
-    ///
-    /// Includes the root move even if unvisited (as long as the root is evaluated), and stops at
-    /// the first unvisited child edge or child node that is neither [`NodeState::Expanded`] nor
-    /// [`NodeState::Proven`] thereafter.
-    pub fn principal_variation(&self) -> Vec<Move> {
-        match self.root.best_edge() {
-            Some(index) => self.variation_from_edge(index),
-            None => Vec::new(),
-        }
-    }
-
-    /// 指定した根の辺から、子の最善手をたどった読み筋を返す。
-    ///
-    /// 根の辺は未訪問でも含め、2手目以降は訪問済みの辺だけを含める。
-    /// 展開済みまたは勝敗の確定した子だけを進み、木も探索も変更しない。
-    /// MultiPVの各読み筋は、[`Node::ranked_edges`]で並べた根の辺からこの関数でたどる。
-    pub(super) fn variation_from_edge(&self, index: usize) -> Vec<Move> {
-        let mut edge = &self.root.edges[index];
-        let mut pv = vec![edge.mv];
-        while let Some(child) = edge.child.as_deref() {
-            if !matches!(child.state, NodeState::Expanded | NodeState::Proven(_)) {
-                break;
-            }
-            let Some(index) = child.best_edge() else {
-                break;
-            };
-            edge = &child.edges[index];
-            if edge.visits == 0 {
-                break;
-            }
-            pv.push(edge.mv);
-        }
-        pv
+    /// Ranks the root edges for final selection using the given minimum visit percentage.
+    pub fn rank_root_edges(&self, min_visit_ratio: u32) -> RootRanking<'_> {
+        rank_root_edges(self.root(), min_visit_ratio)
     }
 
     /// Promotes the subtree reached by `moves` to the new root, discarding all other branches and
@@ -772,7 +810,7 @@ impl Tree {
     ///
     /// Only [`NodeState::Expanded`] or [`NodeState::Unexpanded`] nodes may become the new root
     /// (an unexpanded leaf remains unexpanded after rerooting). Passing an empty slice keeps the
-    /// current root.
+    /// current root. The new root's incoming-edge uncertainty statistic is reset to zero.
     ///
     /// # Errors
     ///
@@ -805,10 +843,11 @@ impl Tree {
         }
         let bytes = node.subtree_bytes();
         if let Some((&index, parent_path)) = path.split_last() {
-            let child = node_mut(&mut self.root, parent_path)?.edges[index]
+            let mut child = node_mut(&mut self.root, parent_path)?.edges[index]
                 .child
                 .take()
                 .unwrap();
+            child.value_uncertainty_sum = 0.0;
             self.root = child;
         }
         self.used_bytes = bytes;
@@ -834,6 +873,25 @@ impl Tree {
         backup(&mut self.root, path, f64::from(value), pending.virtual_loss);
         Ok(())
     }
+}
+
+// 根の辺は未訪問でも含め、2手目以降は展開済みか確定済みの子から訪問済みの最善手をたどる。
+pub(super) fn variation_from_edge(mut edge: &Edge) -> Vec<Move> {
+    let mut pv = vec![edge.mv];
+    while let Some(child) = edge.child.as_deref() {
+        if !matches!(child.state, NodeState::Expanded | NodeState::Proven(_)) {
+            break;
+        }
+        let Some(index) = child.best_edge() else {
+            break;
+        };
+        edge = &child.edges[index];
+        if edge.visits == 0 {
+            break;
+        }
+        pv.push(edge.mv);
+    }
+    pv
 }
 
 fn node_bytes(num_edges: usize) -> Result<usize, TreeError> {
@@ -922,13 +980,9 @@ fn backup(node: &mut Node, path: &[usize], value: f64, virtual_loss: bool) -> f6
         return value;
     };
     let edge = &mut node.edges[index];
-    let value = 1.0
-        - backup(
-            edge.child.as_mut().expect("作成済みの経路"),
-            rest,
-            value,
-            virtual_loss,
-        );
+    let child = edge.child.as_mut().expect("作成済みの経路");
+    let value = 1.0 - backup(child, rest, value, virtual_loss);
+    child.value_uncertainty_sum += value * (1.0 - value);
     edge.visits += 1;
     edge.value_sum += value;
     if virtual_loss {

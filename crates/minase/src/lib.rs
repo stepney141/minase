@@ -76,9 +76,9 @@
 //!
 //! Three additional development features are disabled by default and omitted from docs.rs builds:
 //! `invariants` verifies incremental evaluation accumulators against full recomputation and
-//! enables `minase-core/invariants`; `tuning` exposes bounded `Tune_*` USI options for search and
-//! time-management coefficients; and `test-util` exposes hidden test helpers used by integration
-//! tests.
+//! enables `minase-core/invariants`; `tuning` exposes bounded `Tune_*` USI options for alpha-beta
+//! search and time management or for PV-MCTS, depending on the selected search mode; and
+//! `test-util` exposes hidden test helpers used by integration tests.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 

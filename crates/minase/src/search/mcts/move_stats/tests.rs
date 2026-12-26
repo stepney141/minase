@@ -12,7 +12,7 @@ fn node(state: NodeState, edges: Vec<Edge>) -> Node {
         value: None,
         state,
         edges: edges.into_boxed_slice(),
-        visited_policy: 0.0,
+        value_uncertainty_sum: 0.0,
     }
 }
 
@@ -77,7 +77,8 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
         (0, 0, 0.0, "-", "loss distance 2"),
     ];
     let position = Position::initial();
-    let output = lines(&position, &tree, 10, Duration::ZERO, None);
+    let ranking = tree.visit_ranking_for_test();
+    let output = lines(&position, &tree, &ranking, 10, Duration::ZERO, None);
     assert_eq!(output.len(), 1 + expected.len());
     for (line, (index, visits, value_sum, q, result)) in output[1..].iter().zip(expected) {
         let mv = usi::text_generated(&position, moves[index]);
@@ -88,7 +89,7 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
             )
         );
     }
-    assert_eq!(tree.best_move(), Some(moves[7]));
+    assert_eq!(ranking.best_move(), Some(moves[7]));
     assert!(
         tree.root()
             .edges
@@ -98,7 +99,7 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
     );
     let pending = Tree::new(&moves[..11], 4096).unwrap();
     let root = pending.root();
-    assert!(root.ranked_edges().is_empty());
+    assert!(pending.visit_ranking_for_test().edges().next().is_none());
     assert_eq!(root.best_edge(), None);
 }
 
@@ -121,6 +122,7 @@ fn statistics_follow_backup_and_reused_visit_identity() {
     let output = lines(
         &Position::initial(),
         &tree,
+        &tree.visit_ranking_for_test(),
         2,
         Duration::from_micros(12345),
         None,
@@ -154,7 +156,14 @@ fn statistics_follow_backup_and_reused_visit_identity() {
     }
     let budget = (Duration::from_micros(23567), Duration::from_micros(45678));
     // 根を再評価しただけなら今回S=1、以前の辺の訪問1回を持ち越す。
-    let reused = lines(&Position::initial(), &tree, 1, Duration::ZERO, Some(budget));
+    let reused = lines(
+        &Position::initial(),
+        &tree,
+        &tree.visit_ranking_for_test(),
+        1,
+        Duration::ZERO,
+        Some(budget),
+    );
     assert!(reused[0].contains("simulations 1 reused 1 visits 1"));
     assert!(reused[0].contains("soft-ms 23 hard-ms 45"));
 }
@@ -215,7 +224,14 @@ fn results_distinguish_proofs_draws_and_approximation_without_inventing_values()
             .unwrap();
         let index = selection.path[0];
         tree.create_child(&selection.path, child).unwrap();
-        let output = lines(&Position::initial(), &tree, 2, Duration::ZERO, None);
+        let output = lines(
+            &Position::initial(),
+            &tree,
+            &tree.visit_ranking_for_test(),
+            2,
+            Duration::ZERO,
+            None,
+        );
         let prefix = format!(
             "movestats move {} ",
             usi::text_generated(&Position::initial(), tree.root().edges[index].mv)
@@ -252,7 +268,14 @@ fn results_distinguish_proofs_draws_and_approximation_without_inventing_values()
         )
         .unwrap();
         assert!(tree.root().has_approximate_result());
-        let output = lines(&Position::initial(), &tree, 3, Duration::ZERO, None);
+        let output = lines(
+            &Position::initial(),
+            &tree,
+            &tree.visit_ranking_for_test(),
+            3,
+            Duration::ZERO,
+            None,
+        );
         assert!(output[0].ends_with("result none"), "{}", output[0]);
         assert!(
             output[1].ends_with("value 0.75 result none"),
@@ -265,9 +288,11 @@ fn results_distinguish_proofs_draws_and_approximation_without_inventing_values()
 #[test]
 #[should_panic(expected = "S=0, R=0")]
 fn zero_simulations_violate_root_accounting() {
+    let tree = evaluated_tree();
     lines(
         &Position::initial(),
-        &evaluated_tree(),
+        &tree,
+        &tree.visit_ranking_for_test(),
         0,
         Duration::ZERO,
         None,
@@ -277,9 +302,11 @@ fn zero_simulations_violate_root_accounting() {
 #[test]
 #[should_panic(expected = "S=2, R=0")]
 fn negative_reused_visits_violate_root_accounting() {
+    let tree = evaluated_tree();
     lines(
         &Position::initial(),
-        &evaluated_tree(),
+        &tree,
+        &tree.visit_ranking_for_test(),
         2,
         Duration::ZERO,
         None,
@@ -302,7 +329,14 @@ fn repeated_backups_sum_parent_values_and_keep_the_child_network_value() {
     tree.evaluate(&second.path, &[0.0], 0.125).unwrap();
     // 深さ1の0.25は親で0.75、深さ2の0.125は2回反転して0.125となる。
     // 和は0.875、2回の平均は0.4375。子自身のネットの価値は再評価しない。
-    let output = lines(&Position::initial(), &tree, 3, Duration::ZERO, None);
+    let output = lines(
+        &Position::initial(),
+        &tree,
+        &tree.visit_ranking_for_test(),
+        3,
+        Duration::ZERO,
+        None,
+    );
     assert!(output[1].contains("visits 2 value-sum 0.875 q 0.4375"));
     assert!(output[1].ends_with("value 0.75 result none"));
 }
@@ -317,7 +351,14 @@ fn statistics_preserve_f64_complements_without_decimal_rounding() {
         .unwrap();
     let child_value = 1.0e-10_f32;
     tree.evaluate(&selection.path, &[0.0], child_value).unwrap();
-    let output = lines(&Position::initial(), &tree, 2, Duration::ZERO, None);
+    let output = lines(
+        &Position::initial(),
+        &tree,
+        &tree.visit_ranking_for_test(),
+        2,
+        Duration::ZERO,
+        None,
+    );
     let words: Vec<_> = output[1].split_whitespace().collect();
     let expected = 1.0 - f64::from(child_value);
     assert_ne!(expected, f64::from(1.0_f32 - child_value));

@@ -25,6 +25,7 @@ fn run(protocol: &mut UsiProtocol, input: &str) -> (io::Result<()>, String) {
     (result, String::from_utf8(output).unwrap())
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
     let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
@@ -70,6 +71,11 @@ fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
     );
     assert_eq!(lines.last(), Some(&"usiok"));
     assert!(!output.contains("Tune_"));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("option name PolicyTemperature type spin "))
+    );
     assert!(!output.contains("error:"));
 }
 
@@ -401,6 +407,7 @@ fn eval_rejection_checks_game_state_before_preparation_and_keeps_session_open() 
     assert!(output.ends_with("usiok\n"));
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn eval_reports_all_current_legal_moves_with_raw_logits_and_tempered_priors() {
     use crate::nn::test_util::NonUniformEvaluator;
@@ -830,6 +837,7 @@ fn assert_stats_order(output: &str, game: &Game) {
     );
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn verbose_movestats_setting_accepts_checks_and_preserves_rejected_value() {
     let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
@@ -960,6 +968,7 @@ fn verbose_movestats_profile_counts_only_queries_sent_to_inference() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn verbose_movestats_nodes_one_uses_tempered_softmax() {
     use crate::nn::test_util::NonUniformEvaluator;

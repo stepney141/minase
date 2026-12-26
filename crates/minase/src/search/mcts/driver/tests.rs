@@ -1,3 +1,5 @@
+mod lcb;
+
 use super::*;
 use crate::nn::test_util::UniformEvaluator;
 use crate::search::mcts::gumbel::Gumbel;
@@ -6,6 +8,12 @@ use crate::search::mcts::test_support::*;
 use crate::search::{MATE, MATE_THRESHOLD, MAX_PLY, REPETITION_WIN, in_repetition_band};
 use minase_core::test_util::{position, sq};
 use minase_core::{Game, GameStatus, PieceKind, PositionBuilder, RepetitionRule, Rules, Square};
+
+impl Driver {
+    fn score_for_test(&self, scale: f32) -> Result<i32, Error> {
+        self.tree().visit_ranking_for_test().score(scale)
+    }
+}
 
 const WIN_IN_ONE: NodeState = NodeState::Proven(Proof {
     outcome: Outcome::Win,
@@ -117,9 +125,11 @@ fn article_21_1_last_royal_capture_is_proven_without_evaluating_the_child() {
     assert_eq!(driver.simulations(), 1);
     assert_eq!(advance(&mut driver, &mut evaluator), None);
     assert_eq!(driver.simulations(), 2);
-    assert_eq!(driver.score(SCALE).unwrap(), MATE - 1);
-    assert_eq!(driver.tree().best_move(), Some(mv));
-    assert_eq!(driver.tree().principal_variation(), [mv]);
+    assert_eq!(driver.score_for_test(SCALE).unwrap(), MATE - 1);
+    let tree = driver.tree();
+    let ranking = tree.visit_ranking_for_test();
+    assert_eq!(ranking.best_move(), Some(mv));
+    assert_eq!(ranking.principal_variation(), [mv]);
     assert_eq!(driver.tree().node(&[0]).unwrap().value, None);
 }
 
@@ -168,7 +178,7 @@ fn article_21_5_royal_capture_in_one_requires_both_royals_in_a_single_lion_move(
             },
         );
         if expected {
-            assert_eq!(driver.score(SCALE).unwrap(), -(MATE - 2));
+            assert_eq!(driver.score_for_test(SCALE).unwrap(), -(MATE - 2));
         }
     }
 }
@@ -218,9 +228,9 @@ fn royal_capture_in_one_precedes_a_repetition_loss() {
             assert!(matches!(driver.tree().root().state, NodeState::Proven(_)));
         } else {
             assert_eq!(driver.tree().root().state, NodeState::Expanded);
-            assert!(!in_repetition_band(driver.score(SCALE).unwrap()));
+            assert!(!in_repetition_band(driver.score_for_test(SCALE).unwrap()));
         }
-        assert_eq!(driver.score(SCALE).unwrap(), score);
+        assert_eq!(driver.score_for_test(SCALE).unwrap(), score);
     }
 }
 
@@ -301,7 +311,8 @@ fn puct_never_revisits_the_only_move_allowing_royal_capture() {
     assert_eq!(edge.child.as_ref().unwrap().state, WIN_IN_ONE);
     assert_eq!(edge.child.as_ref().unwrap().value, None);
     assert_eq!(edge.q(), Some(0.0));
-    let best = driver.tree().best_move().unwrap();
+    let tree = driver.tree();
+    let best = tree.visit_ranking_for_test().best_move().unwrap();
     assert!(legal.iter().any(|&mv| mv != losing && mv == best));
 }
 
@@ -347,8 +358,9 @@ fn puct_returns_a_move_when_every_move_allows_royal_capture() {
             repetition: false,
         })
     );
-    assert_eq!(driver.score(SCALE).unwrap(), -(MATE - 2));
-    assert!(legal.contains(&driver.tree().best_move().unwrap()));
+    assert_eq!(driver.score_for_test(SCALE).unwrap(), -(MATE - 2));
+    let tree = driver.tree();
+    assert!(legal.contains(&tree.visit_ranking_for_test().best_move().unwrap()));
     for edge in &driver.tree().root().edges {
         assert_eq!(edge.visits, 1);
         assert_eq!(edge.child.as_ref().unwrap().state, WIN_IN_ONE);
@@ -459,8 +471,8 @@ fn r1_uses_the_nearest_occurrence_in_history() {
     );
     assert_eq!(driver.tree().root().state, NodeState::Expanded);
     assert_eq!(driver.tree().root().edges[0].q(), Some(1.0));
-    assert_eq!(driver.score(SCALE).unwrap(), 7409);
-    assert!(!in_repetition_band(driver.score(SCALE).unwrap()));
+    assert_eq!(driver.score_for_test(SCALE).unwrap(), 7409);
+    assert!(!in_repetition_band(driver.score_for_test(SCALE).unwrap()));
 }
 
 // 根は対局管理層の候補を保ち、内部節点ではR2の1回、R3の3回を禁止の閾値にする。
@@ -846,7 +858,7 @@ fn repetition_loss_at_the_root_uses_its_own_score_band_only_when_exact() {
         NodeState::ApproximateRepetition(Outcome::Win)
     );
     assert_eq!(approximate_driver.tree().root().state, NodeState::Expanded);
-    let approximate_score = approximate_driver.score(SCALE).unwrap();
+    let approximate_score = approximate_driver.score_for_test(SCALE).unwrap();
     assert_eq!(approximate_score, -7409);
     assert!(!in_repetition_band(approximate_score));
 
@@ -861,9 +873,10 @@ fn repetition_loss_at_the_root_uses_its_own_score_band_only_when_exact() {
     let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
     advance(&mut driver, &mut UniformEvaluator);
     assert_eq!(advance(&mut driver, &mut UniformEvaluator), None);
-    assert_eq!(driver.score(SCALE).unwrap(), -(REPETITION_WIN - 1));
-    assert!(in_repetition_band(driver.score(SCALE).unwrap()));
-    assert!(driver.score(SCALE).unwrap().abs() < MATE_THRESHOLD);
+    let score = driver.score_for_test(SCALE).unwrap();
+    assert_eq!(score, -(REPETITION_WIN - 1));
+    assert!(in_repetition_band(score));
+    assert!(score.abs() < MATE_THRESHOLD);
 }
 
 #[test]
@@ -1139,7 +1152,7 @@ fn driver_applies_distinct_rows_from_a_shared_inference_batch() {
         assert_eq!(driver.simulations(), 1);
         assert_eq!(driver.tree().root().value, Some([0.25, 0.5, 0.75][index]));
         assert_eq!(
-            driver.tree().best_move(),
+            driver.tree().visit_ranking_for_test().best_move(),
             Some(request.query().moves[index])
         );
         offset = end;
@@ -1164,7 +1177,7 @@ fn score_uses_best_q_root_value_and_probability_clamps() {
             panic!()
         };
         driver.evaluate(&root, &[0.0], value).unwrap();
-        assert_eq!(driver.score(1000.0).unwrap(), expected);
+        assert_eq!(driver.score_for_test(1000.0).unwrap(), expected);
     }
 
     let mut input = initial();
@@ -1207,7 +1220,7 @@ fn score_uses_best_q_root_value_and_probability_clamps() {
     // 同訪問数ならQの高い第2辺が最善で、勝率0.75は round(1000 ln 3) に対応する。
     assert_eq!(driver.tree().root().edges[0].q(), Some(0.5));
     assert_eq!(driver.tree().root().edges[1].q(), Some(0.75));
-    assert_eq!(driver.score(1000.0).unwrap(), 1099);
+    assert_eq!(driver.score_for_test(1000.0).unwrap(), 1099);
 }
 
 #[test]
@@ -1221,7 +1234,7 @@ fn score_switches_from_root_value_to_q_after_evaluating_its_only_child() {
         panic!("expected a root evaluation");
     };
     driver.evaluate(&root, &[0.0], 0.2).unwrap();
-    assert_eq!(driver.score(1000.0).unwrap(), -1386);
+    assert_eq!(driver.score_for_test(1000.0).unwrap(), -1386);
 
     let Step::Evaluate(child) = driver.select_leaf(rule).unwrap() else {
         panic!("expected a child evaluation");
@@ -1230,7 +1243,7 @@ fn score_switches_from_root_value_to_q_after_evaluating_its_only_child() {
         .evaluate(&child, &vec![0.0; child.query().moves.len()], 0.25)
         .unwrap();
     // 子の勝率0.25は根から見た勝率0.75なので、round(1000 ln 3)に変換される。
-    assert_eq!(driver.score(1000.0).unwrap(), 1099);
+    assert_eq!(driver.score_for_test(1000.0).unwrap(), 1099);
 }
 
 // 第23条: 反復禁止を適用する前から合法手がなければ、詰みの印を付ける。
@@ -1257,7 +1270,7 @@ fn article_23_no_legal_moves_lose_before_repetition_filtering() {
         driver.tree().node(&[0]).unwrap().state,
         proven(Outcome::Loss, false)
     );
-    assert_eq!(driver.score(SCALE).unwrap(), MATE - 1);
+    assert_eq!(driver.score_for_test(SCALE).unwrap(), MATE - 1);
 }
 
 // 駆動部の依頼は取消し後に再選択でき、誤った推論結果では回数を増やさない。
@@ -2309,7 +2322,7 @@ fn score_clamps_extreme_scales_within_normal_evaluation_band() {
         let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
         advance(&mut driver, &mut UniformEvaluator);
         assert_eq!(advance(&mut driver, &mut UniformEvaluator), None);
-        let score = driver.score(5000.0).unwrap();
+        let score = driver.score_for_test(5000.0).unwrap();
         assert_eq!(score, expected_score);
         assert!(!in_repetition_band(score));
         assert!(score.abs() < MATE_THRESHOLD);

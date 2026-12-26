@@ -16,9 +16,6 @@
 //! 通常ビルドでは定数関数で値を返す。Cargoの`tuning`機能を有効にすると、範囲を検査して変更できる原子値として扱う。
 //! 深さと手数は、特記しない限り片側の1着手を1手と数える。
 
-#[cfg(feature = "tuning")]
-use std::sync::atomic::{AtomicI32, Ordering};
-
 /// 係数の宣言から、通常版の定数関数と調整版の読み出し・設定を生成する。
 macro_rules! parameters {
     ($( $(#[$doc:meta])* $name:ident($accessor:ident): $default:literal, $min:literal, $max:literal; )*) => {
@@ -30,14 +27,15 @@ macro_rules! parameters {
 
             #[cfg(feature = "tuning")]
             mod $accessor {
-                pub(super) static VALUE: super::AtomicI32 = super::AtomicI32::new($default);
+                pub(super) static VALUE: std::sync::atomic::AtomicI32 =
+                    std::sync::atomic::AtomicI32::new($default);
             }
 
             $(#[$doc])*
             #[cfg(feature = "tuning")]
             #[inline]
             pub(crate) fn $accessor() -> i32 {
-                $accessor::VALUE.load(Ordering::Relaxed)
+                $accessor::VALUE.load(std::sync::atomic::Ordering::Relaxed)
             }
         )*
 
@@ -49,7 +47,8 @@ macro_rules! parameters {
 
         /// 名前と範囲を検査し、係数を更新する。
         #[cfg(feature = "tuning")]
-        pub(crate) fn set(name: &str, value: i32) -> Result<(), Error> {
+        pub(crate) fn set(name: &str, value: i32) -> Result<(), $crate::search::params::Error> {
+            use $crate::search::params::Error;
             match name {
                 $(stringify!($name) => {
                     if !($min..=$max).contains(&value) {
@@ -57,7 +56,7 @@ macro_rules! parameters {
                             name: stringify!($name), value, min: $min, max: $max,
                         });
                     }
-                    $accessor::VALUE.store(value, Ordering::Relaxed);
+                    $accessor::VALUE.store(value, std::sync::atomic::Ordering::Relaxed);
                     Ok(())
                 },)*
                 _ => Err(Error::UnknownName(name.to_owned())),
@@ -65,6 +64,9 @@ macro_rules! parameters {
         }
     };
 }
+
+#[cfg(feature = "native")]
+pub(crate) use parameters;
 
 parameters! {
     /// 後で読む静かな手の探索を浅くする処理（LMR）で、対数の積を割る除数を百分率で表す。

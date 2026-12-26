@@ -62,12 +62,13 @@ fn multipv_ranks_proofs_visits_q_logits_and_stable_ties_without_mutating_tree() 
             })
             .collect::<Vec<_>>()
     };
+    let ranking = tree.visit_ranking_for_test();
     let before = (
         statistics(&tree),
-        tree.best_move(),
-        tree.principal_variation(),
+        ranking.best_move(),
+        ranking.principal_variation(),
     );
-    let lines = pv_lines(&tree, 12, MATE - 2, 100.0);
+    let lines = pv_lines(&ranking, 12, MATE - 2, 100.0);
     // 親の勝ち7,3は短い順、未確定6,4,8,1は訪問数とQの順。
     // 未訪問9,10,2,11はlogit順と元の順、親の負け5,0は長い順。
     let expected = [7, 3, 6, 4, 8, 1, 9, 10, 2, 11, 5, 0];
@@ -93,17 +94,17 @@ fn multipv_ranks_proofs_visits_q_logits_and_stable_ties_without_mutating_tree() 
         assert_eq!(line.depth, 1);
         assert_eq!(line.score, score);
     }
-    assert_eq!(lines[0].moves[0], tree.best_move().unwrap());
-    assert_eq!(lines[0].moves, tree.principal_variation());
+    assert_eq!(lines[0].moves[0], ranking.best_move().unwrap());
+    assert_eq!(lines[0].moves, ranking.principal_variation());
     assert_eq!(
         (
             statistics(&tree),
-            tree.best_move(),
-            tree.principal_variation()
+            ranking.best_move(),
+            ranking.principal_variation()
         ),
         before
     );
-    assert_eq!(pv_lines(&tree, 3, MATE - 2, 100.0), lines[..3]);
+    assert_eq!(pv_lines(&ranking, 3, MATE - 2, 100.0), lines[..3]);
 }
 
 #[test]
@@ -122,7 +123,7 @@ fn multipv_proven_edges_invert_outcome_and_add_one_in_each_score_band() {
         edge.visits = 1;
         edge.value_sum = 0.25; // 確定値は、このQに優先する。
     }
-    let lines = pv_lines(&tree, 5, MATE - 1, 100.0);
+    let lines = pv_lines(&tree.visit_ranking_for_test(), 5, MATE - 1, 100.0);
     assert_eq!(
         lines.iter().map(|line| line.score).collect::<Vec<_>>(),
         [
@@ -164,8 +165,9 @@ fn multipv_follows_visited_best_edges_only_in_expanded_or_proven_children() {
         } else {
             vec![moves[0]]
         };
-        assert_eq!(tree.principal_variation(), expected);
-        let lines = pv_lines(&tree, 2, 110, 100.0);
+        let ranking = tree.visit_ranking_for_test();
+        assert_eq!(ranking.principal_variation(), expected);
+        let lines = pv_lines(&ranking, 2, 110, 100.0);
         assert_eq!(lines[0].moves, expected);
         assert_eq!(lines[0].depth, expected.len() as u32);
         assert_eq!(lines[1].moves, [moves[1]]);
@@ -203,7 +205,12 @@ fn multipv_ranks_approximate_repetition_edges_as_unproven_and_clamps_scores() {
     // 5: 厳密な詰み負け（距離1）
     tree.root.edges[5].child = Some(proven_child(Outcome::Win, 0, false));
 
-    let lines = pv_lines(&tree, 6, REPETITION_WIN - 1, 5000.0);
+    let lines = pv_lines(
+        &tree.visit_ranking_for_test(),
+        6,
+        REPETITION_WIN - 1,
+        5000.0,
+    );
     let expected = [0, 2, 1, 3, 4, 5];
     let scores = [
         Some(REPETITION_WIN - 1),

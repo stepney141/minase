@@ -21,6 +21,7 @@ mod engine;
 mod error;
 pub mod gumbel;
 pub(crate) mod move_stats;
+pub(crate) mod params;
 mod profile;
 pub mod puct;
 pub mod tree;

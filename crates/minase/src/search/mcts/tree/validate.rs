@@ -1,4 +1,4 @@
-//! 探索途中にも適用できる、木の10条件の検査。
+//! 探索途中にも適用できる、木の11条件の検査。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -97,7 +97,7 @@ pub enum TreeViolation {
         /// 容量の上限。単位はバイト。
         capacity_bytes: usize,
     },
-    /// 条件8。評価値、方策、logit、または選択済み方策の累積値が不正である。
+    /// 条件8。評価値、方策、またはlogitが不正である。
     Evaluation {
         /// 根からの辺の添字。
         path: Vec<usize>,
@@ -105,8 +105,6 @@ pub enum TreeViolation {
         state: NodeState,
         /// 節点の手番側の勝率。
         value: Option<f32>,
-        /// 選択済みの方策の累積値。
-        visited_policy: f32,
         /// 違反した辺の事前確率。
         policy: Option<f32>,
         /// 違反した辺のlogit。
@@ -138,6 +136,15 @@ pub enum TreeViolation {
         /// 探索全体の手数の上限。
         max_ply: u32,
     },
+    /// 条件11。入る辺の不確実性の統計が範囲外にある。
+    ValueUncertainty {
+        /// 根からの辺の添字。
+        path: Vec<usize>,
+        /// 記録された不確実性の和。
+        value: f64,
+        /// 根なら0、その他なら入る辺の訪問回数の4分の1。
+        upper_bound: f64,
+    },
 }
 
 impl fmt::Display for TreeViolation {
@@ -153,6 +160,7 @@ impl fmt::Display for TreeViolation {
             Self::Evaluation { .. } => (8, "evaluation and policy"),
             Self::Proof { .. } => (9, "proof from children"),
             Self::Depth { .. } => (10, "depth and proof distance"),
+            Self::ValueUncertainty { .. } => (11, "incoming-edge uncertainty"),
         };
         write!(f, "MCTS condition {condition} ({description}): {self:?}")
     }
@@ -161,7 +169,7 @@ impl fmt::Display for TreeViolation {
 impl std::error::Error for TreeViolation {}
 
 impl Tree {
-    /// 根から全節点をたどり、次の10条件の最初の違反を返す。
+    /// 根から全節点をたどり、次の11条件の最初の違反を返す。
     ///
     /// 1. 辺の勝率の和は有限で0から訪問回数の間にあり、未訪問なら0である。
     ///    子が未作成または評価待ちなら、訪問回数と勝率の和は0である。
@@ -176,9 +184,9 @@ impl Tree {
     /// 8. 評価済みの辺の方策とlogitは有限、方策は0から1で和が1に近い。
     ///    展開済みと非展開の節点はネットの値を持ち、値は0から1にある。
     ///    反復近似による勝敗の葉は子辺もネット評価値も持たない。
-    ///    選択済み方策の累積値は有限で非負であり、上限は設けない。
     /// 9. 辺を持つ評価済みの節点の勝敗は、子から再計算した勝敗と一致する。
     /// 10. 根からの手数は深さ上限以下で、確定までの手数を足してもMAX_PLY以下である。
+    /// 11. 不確実性の和は根では0、それ以外では0から入る辺の訪問回数の4分の1までである。
     ///
     /// 勝率の式はf64で計算し、許容幅はk(k + MAX_PLY)·2⁻⁵²とする。
     /// 条件1と4のkはmax(1, N)、条件2と3ではmax(1, N + A)である。
@@ -284,6 +292,14 @@ fn validate_node(
             max_ply: MAX_PLY,
         });
     }
+    let upper_bound = incoming.map_or(0.0, |edge| f64::from(edge.visits) / 4.0);
+    if !(0.0..=upper_bound).contains(&node.value_uncertainty_sum) {
+        return Err(TreeViolation::ValueUncertainty {
+            path: path.clone(),
+            value: node.value_uncertainty_sum,
+            upper_bound,
+        });
+    }
     let pending = matches!(node.state, NodeState::Pending { .. });
     let policy_sum = node
         .edges
@@ -295,16 +311,12 @@ fn validate_node(
         path,
         state: node.state,
         value: node.value,
-        visited_policy: node.visited_policy,
         policy: edge.map(|edge| edge.policy),
         logit: edge.map(|edge| edge.logit),
         policy_sum,
         tolerance: policy_tolerance,
     };
-    if !node.visited_policy.is_finite()
-        || node.visited_policy < 0.0
-        || (matches!(node.state, NodeState::Expanded | NodeState::Unexpanded)
-            && node.value.is_none())
+    if (matches!(node.state, NodeState::Expanded | NodeState::Unexpanded) && node.value.is_none())
         || (matches!(node.state, NodeState::ApproximateRepetition(_))
             && (!node.edges.is_empty() || node.value.is_some()))
         || node

@@ -14,6 +14,13 @@ use std::sync::atomic::Ordering;
 pub(crate) const SCALE: f32 = 1072.65;
 pub(super) const CAPACITY: usize = 1024 * 1024;
 
+impl super::tree::Tree {
+    /// 順位以外の契約を試すときはLCBを無効にする。
+    pub(super) fn visit_ranking_for_test(&self) -> super::tree::RootRanking<'_> {
+        self.rank_root_edges(100)
+    }
+}
+
 // 時間による停止を待たず、USIの `ponderhit` が探索スレッドのハンドルへ届いたかを観測する。
 // 未的中を表す番兵との比較だけを行い、的中時刻そのものは確かめない。
 pub(crate) fn has_ponderhit(handle: &SearchHandle) -> bool {

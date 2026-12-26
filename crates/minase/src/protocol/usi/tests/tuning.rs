@@ -26,6 +26,14 @@ fn tuning_usi_contract_in_isolated_process() {
                 #[cfg(feature = "native")]
                 "bench depth 0",
                 #[cfg(feature = "native")]
+                "mcts options",
+                #[cfg(feature = "native")]
+                "mcts temperature 100",
+                #[cfg(feature = "native")]
+                "mcts temperature 200",
+                #[cfg(feature = "native")]
+                "mcts go",
+                #[cfg(feature = "native")]
                 "mcts bench",
                 #[cfg(feature = "native")]
                 "mcts bench rejected",
@@ -62,6 +70,17 @@ fn tuning_usi_contract_in_isolated_process() {
 }
 
 fn run_scenario(scenario: &str) {
+    #[cfg(feature = "native")]
+    if matches!(scenario, "mcts options" | "mcts go" | "mcts bench") {
+        mcts_scenario(scenario);
+        return;
+    }
+    #[cfg(feature = "native")]
+    if let Some(temperature) = scenario.strip_prefix("mcts temperature ") {
+        mcts_temperature_through_usi(temperature.parse().unwrap());
+        return;
+    }
+
     let mut protocol = test_protocol();
     if scenario != "options" {
         assert_eq!(
@@ -469,13 +488,6 @@ fn run_scenario(scenario: &str) {
     // 規則未設定のケースでは最初の go をすでに送っている。
     match scenario {
         #[cfg(feature = "native")]
-        "mcts bench" => {
-            let engine = crate::search::mcts::Engine::new();
-            let mut mcts = UsiProtocol::with_searcher(Searcher::Mcts(engine));
-            let output = run(&mut mcts, "bench nodes 4 batch 2\n");
-            assert!(output.ends_with("info string end\n"), "{output}");
-        }
-        #[cfg(feature = "native")]
         "bench depth 1" => {
             prepare_test_searcher(&mut protocol);
             let output = run(&mut protocol, "bench depth 1\n");
@@ -531,4 +543,246 @@ fn run_scenario(scenario: &str) {
         "info string error: tuning parameters cannot change after go\n"
     );
     assert_eq!(params::delta_margin(), 200);
+}
+
+#[cfg(feature = "native")]
+fn mcts_scenario(scenario: &str) {
+    use crate::search::mcts::params as mcts_params;
+
+    const FIRST: [i32; 5] = [150, 30, 170, 120, 80];
+    const SECOND: [i32; 5] = [110, 60, 130, 180, 20];
+
+    let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
+    if scenario == "mcts options" {
+        let handshake = run(&mut protocol, "usi\n");
+        let declarations: Vec<_> = handshake
+            .lines()
+            .filter(|line| line.starts_with("option name Tune_"))
+            .collect();
+        let limits = [
+            ("PuctInit", 100, 200),
+            ("PuctFpuReduction", 0, 80),
+            ("PuctInitRoot", 100, 200),
+            ("PolicyTemperature", 100, 200),
+            ("LcbMinVisitRatio", 10, 100),
+        ];
+        let expected: Vec<_> = limits
+            .into_iter()
+            .map(|(name, min, max)| {
+                let (_, default, _, _) = mcts_params::PARAMETERS
+                    .iter()
+                    .find(|(parameter, ..)| *parameter == name)
+                    .unwrap();
+                format!("option name Tune_{name} type spin default {default} min {min} max {max}")
+            })
+            .collect();
+        assert_eq!(declarations, expected);
+        assert!(!handshake.contains("option name PolicyTemperature "));
+        let handshake = run(&mut test_protocol(), "usi\n");
+        for (name, _, _) in limits {
+            assert!(!handshake.contains(&format!("option name Tune_{name} ")));
+        }
+    }
+
+    let mut settings = FIRST;
+    let set_config = |protocol: &mut UsiProtocol, settings| {
+        for (&(name, ..), value) in mcts_params::PARAMETERS.iter().zip(settings) {
+            assert_eq!(
+                run(
+                    protocol,
+                    &format!("setoption name Tune_{name} value {value}\n")
+                ),
+                "",
+                "{name}"
+            );
+        }
+        assert_mcts_settings(protocol, settings);
+    };
+    set_config(&mut protocol, settings);
+    let Some(Searcher::Mcts(engine)) = &protocol.searcher else {
+        panic!("expected MCTS")
+    };
+    let priors = engine.policy_priors(&[0.0, 1.2]);
+    assert_eq!(priors.len(), 2);
+    for (actual, expected) in priors.into_iter().zip([0.2689, 0.7311]) {
+        assert!((actual - expected).abs() < 0.0001, "{actual} != {expected}");
+    }
+
+    match scenario {
+        "mcts options" => {
+            settings = SECOND;
+            set_config(&mut protocol, settings);
+            for (index, &(name, _, min, max)) in mcts_params::PARAMETERS.iter().enumerate() {
+                for (accepted, rejected) in [(min, min - 1), (max, max + 1)] {
+                    assert_eq!(
+                        run(
+                            &mut protocol,
+                            &format!("setoption name Tune_{name} value {accepted}\n")
+                        ),
+                        "",
+                        "{name}"
+                    );
+                    settings[index] = accepted;
+                    assert_mcts_settings(&protocol, settings);
+                    assert_eq!(
+                        run(
+                            &mut protocol,
+                            &format!("setoption name Tune_{name} value {rejected}\n")
+                        ),
+                        format!(
+                            "info string error: Tune_{name} must be from {min} to {max}, got {rejected}\n"
+                        )
+                    );
+                    assert_mcts_settings(&protocol, settings);
+                }
+                assert_eq!(
+                    run(
+                        &mut protocol,
+                        &format!("setoption name Tune_{name} value 2147483648\n")
+                    ),
+                    format!("info string error: Tune_{name} must be an integer\n")
+                );
+                assert_mcts_settings(&protocol, settings);
+            }
+
+            let lmr_divisor = params::lmr_divisor();
+            for (command, message) in [
+                (
+                    "Tune_PuctInit value nope",
+                    "Tune_PuctInit must be an integer",
+                ),
+                ("Tune_PuctInit", "Tune_PuctInit requires a value"),
+                ("Tune_Nope value 150", "unknown tuning parameter 'Nope'"),
+                (
+                    "Tune_LmrDivisor value 2000",
+                    "unknown tuning parameter 'LmrDivisor'",
+                ),
+            ] {
+                assert_eq!(
+                    run(&mut protocol, &format!("setoption name {command}\n")),
+                    format!("info string error: {message}\n")
+                );
+                assert_mcts_settings(&protocol, settings);
+            }
+            assert_eq!(params::lmr_divisor(), lmr_divisor);
+            assert_eq!(
+                run(
+                    &mut test_protocol(),
+                    "setoption name Tune_PuctInit value 160\n"
+                ),
+                "info string error: unknown tuning parameter 'PuctInit'\n",
+            );
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    "setoption name PolicyTemperature value 150\n"
+                ),
+                ""
+            );
+        }
+        "mcts go" => {
+            assert_eq!(
+                run(&mut protocol, "go nodes 1\n"),
+                "info string error: required option RuleSet is not set\n"
+            );
+        }
+        "mcts bench" => {
+            let output = run(&mut protocol, "bench nodes 1 batch 2\n");
+            assert!(output.ends_with("info string end\n"), "{output}");
+            let line = output.lines().next().unwrap();
+            assert_eq!(
+                line,
+                "info string bench mcts nodes 1 batch 2 capacity-bytes 268435456 policy-temperature 1.2 c-init 1.5 c-base 28288 c-fpu 0.3 c-init-root 1.7 c-base-root 25617 c-fpu-root 0 lcb-min-visit-ratio 80"
+            );
+            assert_eq!(
+                run(
+                    &mut test_protocol(),
+                    "setoption name Tune_DeltaMargin value 300\n"
+                ),
+                "info string error: tuning parameters cannot change after go\n",
+            );
+        }
+        _ => unreachable!("unexpected MCTS scenario"),
+    }
+    if scenario != "mcts options" {
+        assert_eq!(
+            run(&mut protocol, "setoption name Tune_PuctInit value 160\n"),
+            "info string error: tuning parameters cannot change after go\n",
+        );
+    }
+    assert_mcts_settings(&protocol, settings);
+}
+
+#[cfg(feature = "native")]
+fn assert_mcts_settings(protocol: &UsiProtocol, expected: [i32; 5]) {
+    use crate::search::mcts::SearchConfig;
+    let Some(Searcher::Mcts(engine)) = &protocol.searcher else {
+        panic!("expected MCTS")
+    };
+    let [init, fpu, root, temperature, ratio] = expected;
+    for config in [engine.tuning_config_for_test(), SearchConfig::default()] {
+        for (actual, expected) in [
+            (config.puct.c_init, init),
+            (config.puct.c_fpu, fpu),
+            (config.puct.c_init_root, root),
+            (config.policy_temperature, temperature),
+        ] {
+            assert!(
+                (actual - expected as f32 / 100.0).abs() < 1e-6,
+                "{actual} != {expected}/100"
+            );
+        }
+        assert_eq!(config.lcb_min_visit_ratio, ratio as u32);
+    }
+}
+
+#[cfg(feature = "native")]
+fn mcts_temperature_through_usi(temperature: u32) {
+    use crate::nn::test_util::NonUniformEvaluator;
+    use crate::search::mcts::{Config, Engine, test_support::SCALE};
+
+    let engine = Engine::with_evaluator(Some(Box::new(NonUniformEvaluator)), Config::new(SCALE));
+    let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(engine));
+    let output = run(
+        &mut protocol,
+        &format!(
+            "setoption name RuleSet value JCSA\nsetoption name Tune_PolicyTemperature value {temperature}\nsetoption name VerboseMoveStats value true\nposition startpos\neval\ngo nodes 1\n"
+        ),
+    );
+    assert!(error_lines(&output).is_empty(), "{output}");
+
+    let game = Game::new(Rules::JCSA);
+    let legal = game.legal_moves();
+    // NonUniformEvaluatorは先頭のlogitにln(4)、残りに0を返す。温度1なら先頭の重みは4、
+    // 温度2なら2であり、どちらも他の手の重みは1になる。
+    let leading_weight = match temperature {
+        100 => 4.0,
+        200 => 2.0,
+        _ => unreachable!("unexpected test temperature"),
+    };
+    let total = leading_weight + (legal.len() - 1) as f64;
+    for prefix in ["info string move ", "info string movestats move "] {
+        let mut priors = std::collections::HashMap::new();
+        for fields in output.lines().filter_map(|line| line.strip_prefix(prefix)) {
+            let mut fields = fields.split_whitespace();
+            let mv = fields.next().unwrap();
+            let prior = fields
+                .find(|field| *field == "prior")
+                .and_then(|_| fields.next())
+                .unwrap()
+                .parse::<f64>()
+                .unwrap();
+            assert_eq!(priors.insert(mv, prior), None, "{prefix}{mv}");
+        }
+        assert_eq!(priors.len(), legal.len(), "{prefix}{output}");
+        for (index, mv) in legal.iter().enumerate() {
+            let mv = usi::text_generated(game.position(), *mv);
+            let actual = priors[mv.as_str()];
+            let expected = if index == 0 { leading_weight } else { 1.0 } / total;
+            assert!(
+                (actual - expected).abs() <= 1e-6,
+                "{prefix}{mv}: {actual} != {expected}"
+            );
+        }
+    }
 }
