@@ -197,7 +197,7 @@
 | 対局用MCTSで、ネットが予測した価値の誤差に応じて葉の評価に重みを付ける | [plans/archived/mcts-uncertainty-weighting.md](plans/archived/mcts-uncertainty-weighting.md) | 完了（不採用） | 2026年12月23日 |
 | lishogi Bot専用ブリッジの新規実装と単一リポジトリへの統合 | [plans/archived/lishogi-bot-bridge.md](plans/archived/lishogi-bot-bridge.md) | 完了（採用） | 2026年12月21日 |
 | 詰み探索に未試作の定番手法10件を単独で測り、通ったものを重ねる | [plans/archived/mate-search-untried-techniques.md](plans/archived/mate-search-untried-techniques.md) | 完了（一部不採用） | 2026年12月23日 |
-| テストの棚卸し監査が見つけた契約違反を修正する | [plans/test-audit-contract-fixes.md](plans/test-audit-contract-fixes.md) | 起案 | |
+| テストの棚卸し監査が見つけた契約違反を修正する | [plans/test-audit-contract-fixes.md](plans/test-audit-contract-fixes.md) | 進行中 | |
 | テストが判断のある段を直接検査できるように本番コードの境界を整える | [plans/test-audit-boundaries.md](plans/test-audit-boundaries.md) | 起案 | |
 | 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/archived/mate-search-verifier-lightening.md](plans/archived/mate-search-verifier-lightening.md) | 完了（一部不採用） | 2026年12月24日 |
 | 詰み探索の反復の裁定を、同一局面の再出現を攻め方の失敗とする規則に固定する | [plans/archived/mate-search-tsume-repetition.md](plans/archived/mate-search-tsume-repetition.md) | 完了（一部不採用） | 2026年12月25日 |
@@ -299,7 +299,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 
 ### テスト
 
-- [テストの棚卸し監査が見つけた契約違反を修正する設計書](plans/test-audit-contract-fixes.md)は2026年12月24日に起案した段階であり、利用者の着手の指示を待っている。[2026年12月24日の監査](audits/test-audit-2026-12-24.md)が、コードと文書の食い違いとして挙げた項目を扱う。コードが文書の定めに反する24項目は回帰テストを先に書いて直し、文書の記述が実態と違う13項目は文書を訂正する。フェーズ1は、時間単位で借りるGPUつきの計算機（借用機）との送受信の記録が壊れた後に、転送料の上限を超えて受信し得る不具合を扱い、[無人で改善するループ](plans/unattended-improvement-loop.md)の借用機での1サイクルの通しの確認より前に`master`へ入れる。規範文書に定めのない3項目（機械を替えて再開したサイクルに記録する生成スレッド数、Chess Engine Communication Protocol（CECP）で残り時間0を受けたときの動作、および先読みの開始数の意味）は利用者の決定を待っている。着手の前提になる未完了の計画はない。
+- [テストの棚卸し監査が見つけた契約違反を修正する設計書](plans/test-audit-contract-fixes.md)は進行中である。[2026年12月24日の監査](audits/test-audit-2026-12-24.md)がコードと文書の食い違いとして挙げた項目のうち、コードが文書の定めに反する24項目は回帰テストを先に書いて直し、文書の記述が実態と違う13項目は文書を訂正する。2026年12月24日に起案し、2026年12月26日に着手した。同日にフェーズ1を終え、時間単位で借りるGPUつきの計算機（借用機）との送受信の記録が壊れた後に転送料の上限を超えて受信し得る不具合を直した。検証結果は[フェーズ1の測定記録](measurements/test-audit-contract-fixes/test-audit-contract-fixes-phase1.md)にある。フェーズ1の変更は、[無人で改善するループ](plans/unattended-improvement-loop.md)の借用機での1サイクルの通しの確認より前に利用者の許可を得て`master`へ入れ、続けて利用者の指示を受けてフェーズ2へ進む。既存の文書に定めのない3項目は、強化学習で機械を替えて再開したサイクルに記録する自己対局の生成スレッド数、通信規約Chess Engine Communication Protocol（CECP）で残り時間0を受けたときの動作、および相手番の間に予想手の先を読む先読みについて対局測定の集計が出す開始数の意味であり、いずれも利用者の決定を待っている。加えて、公開モジュールの互換性を壊す2項目について利用者の確認を待っている。残る作業の前提になる他の未完了の計画はない。
 - [テストが判断のある段を直接検査できるように本番コードの境界を整える設計書](plans/test-audit-boundaries.md)は2026年12月24日に起案した段階であり、利用者の着手の指示を待っている。同じ監査が「設計が要る残件」とした項目のうち30項目について、判断を下す処理を値だけで呼べる関数か型付きのエラーとして切り出し、テスト専用の引数、フック、および公開の関数を本番コードから除く。本番の挙動は変えない。上の契約違反を修正する設計書が`master`に入った後に着手する。テストの期待値が規範文書から定まらない2項目（ペア単位の再標本化で求める信頼区間の参照値、および来歴と設定の両方が欠けたときに出す診断の優先の順）は利用者の決定を待っている。
 - [cargo-mutantsの設計書](plans/archived/mutation-testing-gate.md)は中断として閉じており、[フェーズ0の記録](measurements/mutation-testing-gate/mutation-testing-gate-phase0.md)が挙げた3点（評価関数の計算が壊れると失敗せずに止まらなくなる`minase`のテスト1件、学習の進行の判定が壊れると止まらなくなる`minase-trainer`のテスト1件、および獅子を取った駒の成りを導く関数の誤りを見つけるテストが、測定したコミットの時点の`minase-core`になかった点）を直す計画は、まだ起案していない。
 
