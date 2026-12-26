@@ -314,6 +314,14 @@ class TransferTracker:
     uploaded: int = 0
     downloaded: int = 0
 
+    def __post_init__(self):
+        for name in ("upload_bytes_cap", "download_bytes_cap", "uploaded", "downloaded"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a nonnegative integer")
+        if self.uploaded > self.upload_bytes_cap or self.downloaded > self.download_bytes_cap:
+            raise ValueError("transfer totals exceed caps")
+
     def record_upload(self, n):
         self.uploaded = self._record(self.uploaded, n, self.upload_bytes_cap, "upload")
 
