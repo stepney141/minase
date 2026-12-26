@@ -351,6 +351,7 @@ fn one_mib_solver_respects_table_budget_shares_and_total() {
     let mut solver = MateSolver::new(1).unwrap();
     let bytes = solver.table.reserved_bytes_for_test();
     assert_eq!(bytes, 1024 * 1024);
+    assert_eq!(solver.graph_budget, bytes / 8);
 
     let (reuse_records, reuse_bytes) = solver.reuse.capacity_for_test();
     let (lower_bound_records, lower_bound_bytes) = solver.lower_bound.capacity_for_test();
@@ -2235,8 +2236,8 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();
         let oracle = reference::examine(game.position(), rules, AllRoyals, max_ply, 0).unwrap();
-        let result = MateSolver::with_entry_count(1)
-            .unwrap()
+        let mut solver = MateSolver::new(1).unwrap();
+        let result = solver
             .solve(
                 game.position(),
                 rules,
@@ -2261,16 +2262,19 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
         )
         .unwrap();
         assert_eq!(report.not_same_length(), expected.not_same_length);
-        let expected: Vec<_> = expected
+        let expected_attacks: Vec<_> = expected
             .entries
             .iter()
             .filter_map(|note| match note.kind {
-                NoteKind::Cook | NoteKind::NonUnique { .. } => Some((note.ply, note.mv, false)),
-                NoteKind::FinalCook => Some((note.ply, note.mv, true)),
+                NoteKind::Cook => Some((note.ply, note.mv, None, false)),
+                NoteKind::NonUnique { merge } => {
+                    Some((note.ply, note.mv, Some(merge as u32), false))
+                }
+                NoteKind::FinalCook => Some((note.ply, note.mv, None, true)),
                 _ => None,
             })
             .collect();
-        assert!(!expected.is_empty());
+        assert!(!expected_attacks.is_empty());
         let actual: Vec<_> = report
             .notes()
             .iter()
@@ -2278,12 +2282,26 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
                 let ply = note.ply() as usize;
                 let mut line = result.moves()[..ply].to_vec();
                 line.push(note.alternative());
-                let final_move = match note.kind() {
-                    MateNoteKind::SameLengthAttack { moves } => {
+                let (merge, final_move) = match note.kind() {
+                    MateNoteKind::Cook { moves } => {
                         line.extend(moves);
-                        false
+                        (None, false)
                     }
-                    MateNoteKind::FinalMoveCook => true,
+                    MateNoteKind::NonLimiting {
+                        merge,
+                        explored: true,
+                        moves,
+                    } => {
+                        let witness = expected
+                            .entries
+                            .iter()
+                            .find(|entry| entry.ply == ply && entry.mv == note.alternative())
+                            .unwrap();
+                        assert_eq!(*moves, witness.continuation[1..]);
+                        line.extend(moves);
+                        (Some(*merge), false)
+                    }
+                    MateNoteKind::FinalMoveCook => (None, true),
                     MateNoteKind::Variation { .. } | MateNoteKind::FinalReplyVariation { .. } => {
                         return None;
                     }
@@ -2298,11 +2316,46 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
                         ..
                     })
                 ));
-                Some((ply, note.alternative(), final_move))
+                Some((ply, note.alternative(), merge, final_move))
             })
             .collect();
-        assert_eq!(actual, expected);
+        assert_eq!(actual, expected_attacks);
     }
+}
+
+#[test]
+fn article_24_1_examination_retains_completed_notes_with_different_table_sizes() {
+    let game = mate_fixture("12/12/12/12/12/12/12/12/12/p8O2/10pp/10pk b - 1", E1_E2);
+    let solve = |entries| {
+        let mut solver = MateSolver::with_entry_count(entries).unwrap();
+        solver
+            .solve(
+                game.position(),
+                game.rules().into(),
+                MateGoal::Examine { extra_plies: 0 },
+                8192,
+                NonZeroU32::new(5).unwrap(),
+                &AtomicBool::new(false),
+                &ZeroClock,
+            )
+            .unwrap()
+    };
+    let small = solve(4096);
+    let larger = solve(65_536);
+    assert_eq!(small.moves(), larger.moves());
+    let MateExamination::Examined(report) = small.examination() else {
+        panic!("{small:?}")
+    };
+    assert!(report.graph_complete(), "{report:?}");
+    assert!(report.notes().iter().any(|note| matches!(
+        note.kind(),
+        MateNoteKind::NonLimiting {
+            merge: 3,
+            explored: true,
+            ..
+        }
+    )));
+    assert_eq!(small.examination(), larger.examination());
 }
 
 #[test]
@@ -2323,7 +2376,7 @@ fn article_21_examination_extension_matches_oracle_without_clamping() {
             &mut referee(&game),
             &main,
             extra_plies,
-            max_ply,
+            (max_ply, 65536),
             &mut Work {
                 limit: 8192,
                 ..internal_work(&stop)
@@ -2434,9 +2487,14 @@ fn article_21_examination_checks_budget_even_for_immediate_finishes() {
             ..internal_work(&stop)
         };
         let mut diagram = referee(&game);
-        let report = examination::examine(&mut diagram, &[main], 0, 1, &mut work, |_, _, _| {
-            panic!("no query is needed for a final move")
-        });
+        let report = examination::examine(
+            &mut diagram,
+            &[main],
+            0,
+            (1, 65536),
+            &mut work,
+            |_, _, _| panic!("no query is needed for a final move"),
+        );
         assert_eq!(
             report.examined(),
             MateExaminedRange::Partial {
@@ -2471,9 +2529,14 @@ fn article_21_examination_interrupted_during_defense_retains_the_completed_suffi
         limit: 10,
         ..internal_work(&stop)
     };
-    let report = examination::examine(&mut referee(&game), &main, 2, 5, &mut work, |_, _, _| {
-        panic!("neither of the final two turns needs a query")
-    });
+    let report = examination::examine(
+        &mut referee(&game),
+        &main,
+        2,
+        (5, 65536),
+        &mut work,
+        |_, _, _| panic!("neither of the final two turns needs a query"),
+    );
     assert_eq!(work.stats.visits(), 10);
     assert!(
         report.notes().is_empty(),
@@ -2514,13 +2577,17 @@ fn article_8_4_white_attack_does_not_count_unfinished_defensive_replies() {
             limit,
             ..internal_work(&stop)
         };
-        let report =
-            examination::examine(&mut referee(&game), &main, 0, 3, &mut work, |_, _, _| {
-                InternalAnswer::NoMate {
-                    reply: None,
-                    line: vec![],
-                }
-            });
+        let report = examination::examine(
+            &mut referee(&game),
+            &main,
+            0,
+            (3, 65536),
+            &mut work,
+            |_, _, _| InternalAnswer::NoMate {
+                reply: None,
+                line: vec![],
+            },
+        );
         if finished {
             assert_eq!(report.examined(), MateExaminedRange::Complete);
             assert_eq!(report.final_unescaping(), 2);
@@ -2558,8 +2625,8 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();
         let oracle = reference::examine(game.position(), rules, AllRoyals, max_ply, 0).unwrap();
-        let result = MateSolver::with_entry_count(1)
-            .unwrap()
+        let mut solver = MateSolver::new(1).unwrap();
+        let result = solver
             .solve(
                 game.position(),
                 rules,
@@ -2597,9 +2664,9 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
             .entries
             .iter()
             .filter_map(|note| match note.kind {
-                NoteKind::Variation { .. } => Some((note.ply, note.mv, None)),
-                NoteKind::PenultimateVariation { escapes, .. } => {
-                    Some((note.ply, note.mv, Some(escapes)))
+                NoteKind::Variation { merge } => Some((note.ply, note.mv, None, merge)),
+                NoteKind::PenultimateVariation { escapes, merge } => {
+                    Some((note.ply, note.mv, Some(escapes), merge))
                 }
                 _ => None,
             })
@@ -2608,25 +2675,22 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
             .notes()
             .iter()
             .filter_map(|note| {
-                let escaping = match note.kind() {
-                    MateNoteKind::Variation { merge, moves } => {
-                        assert_eq!((merge, moves.as_slice()), (&MateMerge::Unknown, &[][..]));
-                        None
-                    }
+                let (escaping, merge) = match note.kind() {
+                    MateNoteKind::Variation { merge, .. } => (None, *merge),
                     MateNoteKind::FinalReplyVariation {
-                        merge,
-                        escaping,
-                        moves,
-                    } => {
-                        assert_eq!((merge, moves.as_slice()), (&MateMerge::Unknown, &[][..]));
-                        Some(*escaping)
-                    }
+                        merge, escaping, ..
+                    } => (Some(*escaping), *merge),
                     MateNoteKind::Undecided { .. } if note.ply() % 2 == 1 => {
                         panic!("{sfen}: {note:?}")
                     }
                     _ => return None,
                 };
-                Some((note.ply() as usize, note.alternative(), escaping))
+                let merge = match merge {
+                    MateMerge::Earliest(ply) => Some(ply as usize),
+                    MateMerge::None => None,
+                    other => panic!("unexplored branch: {other:?}: {sfen}"),
+                };
+                Some((note.ply() as usize, note.alternative(), escaping, merge))
             })
             .collect();
         assert_eq!(actual, expected, "{sfen}");
@@ -2634,7 +2698,7 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
             assert!(
                 actual
                     .iter()
-                    .any(|&(_, _, escaping)| escaping == Some(true)),
+                    .any(|&(_, _, escaping, _)| escaping == Some(true)),
                 "{sfen}: {actual:?}"
             );
         }

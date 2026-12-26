@@ -571,6 +571,7 @@ pub struct MateSolver {
     table: Table,
     reuse: ReuseTable,
     lower_bound: LowerBoundTable,
+    graph_budget: usize,
 }
 
 impl MateSolver {
@@ -582,6 +583,7 @@ impl MateSolver {
     /// reserves at most three sixteenths of the transposition table's size in bytes, and the
     /// lower-bound table reserves at most one eighth. Together, the three table budgets
     /// total at most `21H/16` bytes, where `H` is the transposition table size in bytes.
+    /// Examination uses a further budget of `H/8` bytes for its optimal-move graph.
     /// Each subtree reuse record stores an uncompressed position and costs 200 bytes
     /// including its share of the index.
     /// Verifications that use the table reset it and initialize the index on
@@ -618,6 +620,7 @@ impl MateSolver {
             table: Table::new(count)?,
             reuse: ReuseTable::with_budget((bytes / 16) * 3)?,
             lower_bound: LowerBoundTable::with_budget(bytes / 8)?,
+            graph_budget: bytes / 8,
         })
     }
 
@@ -905,7 +908,7 @@ impl MateSolver {
                             &mut referee,
                             &result.moves,
                             extra_plies,
-                            max_ply,
+                            (max_ply, self.graph_budget),
                             &mut work,
                             |referee, limit, work| {
                                 query_bounded(
