@@ -707,8 +707,11 @@ T\*と、T\*の`LcbMinVisitRatio`だけを100にした版を、標準の段階�
 `LcbMinVisitRatio`の最終値が100になった場合は、LCBは最終値では働かないので、T\*を作るときにLCBの統計と最終手の規則を取り除き、このSTCを行わない。
 
 採否によらず、フェーズ2の道具は残すので、その仕様を文書へ移す。
-MCTSの係数表と`Tune_`の宣言はdocコメントへ、`minase spsa`の`--engine-args`の使い方は[SPSAの手引き](../guides/spsa.md)へ書く。
-[USIの拡張の手引き](../guides/usi-extensions.md)は、`Tune_`をαβ探索だけの機能と説明しているので、MCTSも宣言することを書き足す。
+MCTSの係数表と、`Tune_`で始まるオプションの宣言については、その仕様をdocコメントへ書く。
+手引きへの記載は、道具を`master`へマージした2026年12月26日に済ませてある。
+[SPSAの手引き](../guides/spsa.md)には、`minase spsa`の`--engine-args`の使い方と、MCTSの係数を調整して反映する手順を書いた。
+[USIの拡張の手引き](../guides/usi-extensions.md)には、調整用ビルドのMCTSも`Tune_`で始まるオプションを宣言することを書いた。
+フェーズ6では、この2つの手引きが最終的な実装と合っているかを確かめ、違いがあれば直す。
 方式、係数の選び方、FPUの和の定義、LCBの式、固定の回数、および測定の結果は、ADRに書く。
 採用した場合は、新しい既定値を説明するdocコメントも直す。
 温度が変われば、温度1.4を定めた[温度のADR](../adr/divide-mcts-policy-logits-by-a-temperature-of-1-4.md)を置き換え済みとして`docs/adr/archive/`へ移す。
