@@ -3,7 +3,7 @@
 use super::engine::tuning_spec;
 use clap::{ArgGroup, Parser, Subcommand};
 use minase::harness::{
-    PlayerSpec, SearchLimit, parse_positive_u32, parse_positive_u64, parse_search_limit,
+    PlayerKind, PlayerSpec, SearchLimit, parse_positive_u32, parse_positive_u64, parse_search_limit,
 };
 use std::path::PathBuf;
 
@@ -29,6 +29,9 @@ pub(crate) struct Arguments {
     /// tuningビルドのcommit指定または起動コマンド。
     #[arg(long, required_unless_present = "resume", conflicts_with = "resume", value_parser = tuning_spec)]
     pub(super) engine: Option<PlayerSpec>,
+    /// commit:エンジンへ追加する、空白区切りの起動引数。
+    #[arg(long, allow_hyphen_values = true, conflicts_with = "resume")]
+    pub(super) engine_args: Option<String>,
     /// 6欄の係数ファイル。
     #[arg(long, required_unless_present = "resume", conflicts_with = "resume")]
     pub(super) params: Option<PathBuf>,
@@ -72,10 +75,33 @@ pub(super) enum Command {
     Params {
         #[arg(long, value_parser = tuning_spec)]
         engine: PlayerSpec,
+        /// commit:エンジンへ追加する、空白区切りの起動引数。
+        #[arg(long, allow_hyphen_values = true)]
+        engine_args: Option<String>,
     },
 }
 
 impl Arguments {
+    pub(super) fn parse_engine_args(&self) -> Result<Vec<String>, clap::Error> {
+        let (engine, args, command): (_, _, &[_]) = match &self.command {
+            Some(Command::Params {
+                engine,
+                engine_args,
+            }) => (Some(engine), engine_args.as_deref(), &["spsa", "params"]),
+            _ => (self.engine.as_ref(), self.engine_args.as_deref(), &["spsa"]),
+        };
+        let Some(args) = args else {
+            return Ok(Vec::new());
+        };
+        if !engine.is_some_and(|spec| matches!(spec.kind, PlayerKind::Commit(_))) {
+            return Err(crate::subcommand_command(command).error(
+                clap::error::ErrorKind::ValueValidation,
+                "--engine-args requires --engine commit:<revision>",
+            ));
+        }
+        Ok(args.split_whitespace().map(str::to_owned).collect())
+    }
+
     pub(super) fn validate_options(&self) -> Result<(), String> {
         let mut names = std::collections::HashSet::new();
         for (name, _) in &self.options {

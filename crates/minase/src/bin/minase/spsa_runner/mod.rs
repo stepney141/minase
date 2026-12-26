@@ -24,7 +24,7 @@ use std::{
 use storage::{Manifest, Store};
 use summary::{failure_text, parameter_line, print_theta};
 
-fn execute(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
+fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(Command::Apply { run_dir, source }) = &arguments.command {
         let report = apply::apply(run_dir, source)?;
         use std::io::Write;
@@ -34,8 +34,8 @@ fn execute(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
             .map_err(apply::ApplyError::AfterWrite)?;
         return Ok(());
     }
-    if let Some(Command::Params { engine }) = arguments.command {
-        let (path, args, _) = engine::resolve_command(&engine)?;
+    if let Some(Command::Params { engine, .. }) = arguments.command {
+        let (path, args, _) = engine::resolve_command(&engine, engine_args)?;
         for d in declarations(&probe_usi_options(&path, &args, Duration::from_secs(120))?)? {
             println!("{}", parameter_line(&d));
         }
@@ -43,7 +43,7 @@ fn execute(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
     }
     let (store, saved, player) = match (&arguments.run_dir, &arguments.resume) {
         (Some(path), None) => {
-            let (manifest, player) = new_session(&arguments)?;
+            let (manifest, player) = new_session(&arguments, engine_args)?;
             (Store::create(path, &manifest)?, BTreeMap::new(), player)
         }
         (None, Some(path)) => {
@@ -150,6 +150,7 @@ fn execute(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
 
 fn new_session(
     arguments: &Arguments,
+    engine_args: &[String],
 ) -> Result<(Manifest, PlayerConfig), Box<dyn std::error::Error>> {
     // 必須引数の存在はclapが検査済み。
     let rules_source = arguments.rules.clone().expect("required rules");
@@ -158,6 +159,7 @@ fn new_session(
     let each = arguments.each.expect("required each");
     let mut player = resolve_engine(
         arguments.engine.clone().expect("required engine"),
+        engine_args,
         each,
         &rules_source,
     )?;
@@ -201,7 +203,11 @@ pub(super) fn main(arguments: Arguments) {
             .error(clap::error::ErrorKind::ValueValidation, error)
             .exit();
     }
-    if let Err(error) = execute(arguments) {
+    let engine_args = match arguments.parse_engine_args() {
+        Ok(args) => args,
+        Err(error) => error.exit(),
+    };
+    if let Err(error) = execute(arguments, &engine_args) {
         eprintln!("error: {error}");
         std::process::exit(1);
     }

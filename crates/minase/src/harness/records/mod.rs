@@ -64,7 +64,7 @@ pub enum EngineIdentity {
         hash: String,
         /// 実際に起動するキャッシュ済みバイナリのSHA-256。
         sha256: String,
-        /// 規則指定の後に足す起動引数。指定がなければ空配列。
+        /// `--protocol usi`の後に足す起動引数。指定がなければ空配列。
         args: Vec<String>,
         /// 相対パスの解釈に使う、測定開始時の作業ディレクトリ。
         working_directory: PathBuf,
