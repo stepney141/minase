@@ -201,6 +201,7 @@
 | テストが判断のある段を直接検査できるように本番コードの境界を整える | [plans/test-audit-boundaries.md](plans/test-audit-boundaries.md) | 起案 | |
 | 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/archived/mate-search-verifier-lightening.md](plans/archived/mate-search-verifier-lightening.md) | 完了（一部不採用） | 2026年12月24日 |
 | 詰み探索の反復の裁定を、同一局面の再出現を攻め方の失敗とする規則に固定する | [plans/archived/mate-search-tsume-repetition.md](plans/archived/mate-search-tsume-repetition.md) | 完了（一部不採用） | 2026年12月25日 |
+| 詰み探索に、同手数の変化と余詰の全件の列挙、非限定の分類、詰上がりの4つの基準による本手順の選択、および王駒1枚への当たりを王手とする条件を加える | [plans/mate-search-examination.md](plans/mate-search-examination.md) | 起案 | |
 
 ## 現在地
 
@@ -288,6 +289,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
+- [詰み探索に検討の機能を加える設計書](plans/mate-search-examination.md)は起案の段階であり、利用者の着手の指示を待っている。詰中将棋ソルバfmcsの最善詰の仕様から、同手数の変化と余詰の全件の列挙、非限定の分類、最終手余詰を余詰と別の区分にする報告、および詰上がりの4つの基準による本手順の選択を取り込み、受け方の王駒が2枚のときに1枚への当たりを王手とする条件を足す。探索目標`shortest_and_cooks`と、USIの出力の`mate-cook`の行を置き換えるので、開発用GUIアプリのminase-guiにも追随の作業が要る。
 - 詰み探索の反復の裁定を固定した変更（[凍結した設計書](plans/archived/mate-search-tsume-repetition.md)）について、開発用GUIアプリのminase-guiに追随の作業が残っている。詰み探索は、探索を始めた局面（問題図）以降に同じ局面が再び現れた手順を攻め方の失敗とする規則に改まり、対局の反復規則と問題図より前の着手列を使わなくなった。minase-guiは、返された詰みの手順を、問題図より前の着手列を付けたまま`minase-core`の`Game`で再生して確かめているので、問題図の局面を表す拡張SFENから履歴なしで再生するように改める必要がある（[USI独自拡張の手引き](guides/usi-extensions.md)の`go mate`の節）。この変更では詰み探索の公開APIも問題図の局面を受け取る形に変わったが、ブラウザ版のminase-chushogi-wasmはこのAPIを直接使っておらず、共通の画面部品のminase-chushogi-uiは詰みの手順を再生する処理を持たないので、どちらも変更は要らない。
 
 ### 合法手生成と対局ハーネス
