@@ -21,3 +21,4 @@
 
 | 名前 | 期間 | 採用の件数 | その実行の後に変えた観点と定義 | 振り返り |
 |---|---|---:|---|---|
+| `run-01` | 2026年12月26日 | 0 | `training.toml`の`estimated_branch_hours`を3.0から9.0へ引き上げ、vast.aiの出品条件に`gpu_ram>=16`（16,000 MB以上）、`compute_cap>=800`、および`dlperf>=64`を追加 | [retrospective.md](run-01/retrospective.md) |
