@@ -2,7 +2,8 @@ use minase_core::{Bitboard, Color, PieceCode, Position, Square};
 
 use super::tt::search_key;
 
-// The remaining fields of Position are derived from these fields.
+// 第24条第1項 a〜d の同一性は、盤上の全駒（升・種類・持ち主・成否）、手番、
+// 先獅子の制約、成り権の保留で決める。駒の符号はこの構造の外に升順で保持する。
 pub(super) struct PositionIdentity {
     occupied: Bitboard,
     side: Color,

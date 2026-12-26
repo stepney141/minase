@@ -42,12 +42,11 @@ pub(super) struct Edge {
 
 type Unknown = (Move, MateUndecidedReason);
 
-// The fixed charge includes the node record, two index slots (each a key,
-// collision-chain head, and control byte), one order index, and the merge
-// and best-path summaries. On x64 the charges are 166 bytes per node,
-// 1 per occupied square, 12
-// per edge, and 6 per unresolved candidate. The flat arrays grow in 4 KiB
-// increments (rounded down to whole elements).
+// 保持量は節点数×NODE_BYTES＋占有升の総数×PIECE_BYTES＋辺数×EDGE_BYTES
+// ＋不明候補数×UNKNOWN_BYTES。節点の固定費には索引の2枠、終局順の添字、
+// 合流と選択の作業領域を含む。x64 ではそれぞれ166、1、12、6バイト。
+// 上限は置換表の確保バイト数の1/8で、追加前に課金する。平坦な配列の容量は
+// 約4 KiBずつ（要素数に切り下げ）増やす。保持量は実際の確保量とは区別する。
 pub(super) const NODE_BYTES: usize = size_of::<Node>()
     + 2 * (size_of::<(u64, Id)>() + 1)
     + size_of::<Id>()
@@ -60,6 +59,11 @@ const _: () = assert!(NODE_BYTES <= 184 && EDGE_BYTES <= 48 && PIECE_BYTES == 1)
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(NODE_BYTES == 166 && EDGE_BYTES == 12 && UNKNOWN_BYTES == 6);
 
+// 辺を1本進むたびに残り最短手数 R が1減る。詰上がりも R=0 の節点とする。
+// 同じ局面が異なる R で現れるのは矛盾。ハッシュ一致後も局面の実体を比較する。
+// 同手数の照会上限は着手後 R−1 以下。問題図への復帰を失敗とした上で、
+// 照会中の最短勝ち手順の残り手数は既出の最善経路上の R 以上の局面より少ない。
+// その経路への復帰は勝ち手順に不要なので、辺の結論は節点までの経路によらない。
 pub(super) struct Graph {
     index: HashMap<u64, Id>,
     nodes: Vec<Node>,
@@ -234,6 +238,8 @@ impl Graph {
         order
     }
 
+    // 終局側から最良の詰上がりを伝える。攻め方・受け方の手番で比較の向きは変えない。
+    // 同点では生成順の最初の辺を残すので、着手列を問題図から比較した順と一致する。
     pub(super) fn best_paths(&self, attacker: Color) -> BestPaths {
         let mut best = vec![
             Best {
@@ -271,6 +277,8 @@ impl Graph {
         }
     }
 
+    // 未展開の節点や不明の候補手が残れば暫定手順のままとする。
+    // 保持量の上限などで走査が止まった場合、呼び出し側は選択を試みない。
     pub(super) fn choose(
         &self,
         root: Id,
@@ -306,6 +314,10 @@ impl Graph {
         }
     }
 
+    // 本手順上の節点は分岐からの到達を調べるときの終端とする。
+    // explored はそこに戻る前に届く全節点が展開済みかつ不明候補なしであること。
+    // 到達できる本手順上の最小の手数を伝え、同じ手数なら生成順の先の辺を残す。
+    // explored でなければ、発見済みの合流が最小とは限らず、不在も確定しない。
     pub(super) fn summarize(&self, n: u32, best: &BestPaths) -> Summaries {
         let mut summaries = vec![Summary::default(); self.nodes.len()];
         for &id in &best.order {
@@ -340,6 +352,9 @@ impl Graph {
         self.edges(id).get(best.by_node[id as usize].next as usize)
     }
 
+    // 完了した分岐では、最も早い合流点まで生成順の先の経路を選んで本手順に戻る。
+    // 合流しなければ選択と同じ詰上がりの比較を使う。
+    // 未完の分岐では呼び出し側が攻め方の照会手順を残し、受け方には手順を添えない。
     pub(super) fn suffix(
         &self,
         mut id: Id,

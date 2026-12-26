@@ -39,20 +39,26 @@ pub enum MateSelection {
 pub enum MateLonger {
     /// No extra plies were requested.
     Off,
-    /// The entire principal line was scanned.
+    /// All eligible moves on the returned line were checked and none remains unresolved.
     Complete,
-    /// The scan stopped before reaching the diagram.
+    /// The scan was interrupted, or some queries were inconclusive.
     Partial {
-        /// Earliest fully scanned position, measured from the diagram.
+        /// Earliest position covered by the scan, measured in plies from the diagram.
+        /// Zero is possible when all queries were attempted but some were inconclusive.
         from: u32,
-        /// Why the scan stopped.
+        /// Why the scan did not establish a complete result.
         reason: MateExaminationReason,
     },
-    /// The requested scan did not run.
+    /// The requested scan did not run, for example because the requested length
+    /// exceeded the search's ply limit.
     Skipped(MateExaminationReason),
 }
 
-/// The result of looking for a merge back into the principal line.
+/// Whether an optimal continuation reaches a later node of the returned principal line.
+///
+/// A merge can occur immediately after the alternative move or at the finish.
+/// The ply is measured from the diagram. One merging route suffices even if
+/// other optimal routes do not merge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MateMerge {
     /// The earliest merge was established at this ply.
@@ -65,7 +71,15 @@ pub enum MateMerge {
     Unknown,
 }
 
-/// Classification and details of an alternative move.
+/// Classification and details of an alternative move on the returned principal line.
+///
+/// A continuation starts *after* the alternative move. For a fully explored
+/// same-length branch it follows the earliest merge if one exists, choosing the
+/// first route in move-generation order and continuing along the principal line.
+/// Otherwise it follows the same finish criteria as principal-line selection.
+/// For an unfinished branch, an attacking alternative retains the verified
+/// query witness, which need not use optimal defensive replies; a defensive
+/// alternative has no continuation. Longer mates always use their query witness.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MateNoteKind {
     /// An equally long defensive alternative.
@@ -75,7 +89,8 @@ pub enum MateNoteKind {
         /// Verified continuation, when available.
         moves: Vec<Move>,
     },
-    /// An equally long alternative on the last defensive turn before an attacking win.
+    /// An equally long defensive alternative two plies before the finish,
+    /// when the principal line ends with an attacking move.
     FinalReplyVariation {
         /// Its merge status.
         merge: MateMerge,
@@ -93,7 +108,7 @@ pub enum MateNoteKind {
     NonLimiting {
         /// Ply of the known merge.
         merge: u32,
-        /// Whether this is the earliest merge.
+        /// Whether all reachable off-line nodes were resolved, proving this is the earliest merge.
         explored: bool,
         /// Verified continuation.
         moves: Vec<Move>,
@@ -105,9 +120,10 @@ pub enum MateNoteKind {
     },
     /// An immediate win alternative on the final attacking turn.
     FinalMoveCook,
-    /// A verified attack that requires more plies than the principal line.
+    /// A verified attack that mates within the extension but not at the shortest length.
+    /// Longer mates are not classified by merge status.
     LongerCook {
-        /// Verified upper bound after the alternative move.
+        /// Verified upper bound in plies after the alternative move, not an exact length.
         plies: u32,
         /// Verified continuation.
         moves: Vec<Move>,
@@ -202,7 +218,8 @@ impl MateNote {
 /// Coverage of the same-length scan on the provisional principal line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MateExaminedRange {
-    /// The scan reached the diagram and its conclusion was accepted.
+    /// The scan reached the diagram and was accepted. This describes coverage, not
+    /// whether every candidate was resolved or every off-line branch was explored.
     Complete,
     /// The scan stopped or its conclusion was not accepted.
     Partial {
@@ -214,6 +231,12 @@ pub enum MateExaminedRange {
 }
 
 /// Findings and coverage of principal-line examination.
+///
+/// Once the graph is complete, the selected line and same-length findings do not
+/// depend on transposition-table capacity. Partial findings and extended-search witnesses can
+/// depend on the search's progress. In a partial report, an absent note does not
+/// establish that there is no alternative. Even a complete report says nothing about
+/// mates beyond the requested length.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MateExaminationReport {
     selection: MateSelection,
@@ -229,6 +252,12 @@ pub struct MateExaminationReport {
 
 impl MateExaminationReport {
     /// Whether the line was selected or remains provisional.
+    ///
+    /// Selection minimizes the final piece count, then the area of the smallest
+    /// rectangle containing the pieces, then maximizes the attacker's piece value
+    /// and minimizes the defender's. Remaining ties use the earliest sequence in
+    /// legal move-generation order, starting at the diagram. Selection requires
+    /// a fully resolved optimal graph.
     pub fn selection(&self) -> MateSelection {
         self.selection
     }
@@ -238,7 +267,9 @@ impl MateExaminationReport {
         self.examined
     }
 
-    /// Whether every branch was fully explored.
+    /// Whether the line scan was accepted and every off-line branch was resolved
+    /// up to its return to the line. This does not require every candidate on
+    /// the principal line itself to be resolved.
     pub fn branches_complete(&self) -> bool {
         self.branches_complete
     }
@@ -258,22 +289,28 @@ impl MateExaminationReport {
         &self.notes
     }
 
-    /// Attacking candidates ruled out at the shortest length.
+    /// Number of attacks ruled out at the shortest length at fully scanned positions
+    /// on the returned line. Unresolved or unchecked candidates do not count;
+    /// a verified longer mate does not remove its move from this count.
     pub fn not_same_length(&self) -> usize {
         self.not_same_length
     }
 
-    /// Defensive replies that lose faster.
+    /// Number of defensive replies that lose faster at fully scanned positions
+    /// on the returned line.
     pub fn shorter_variation(&self) -> usize {
         self.shorter_variation
     }
 
-    /// Final defensive replies excluded for leaving the royals capturable.
+    /// Number of replies excluded at the final defensive turn two plies before
+    /// the finish: they allow immediate capture of all royals, while at least one
+    /// continuing reply prevents it. No replies are counted at an unfinished position.
     pub fn final_unescaping(&self) -> usize {
         self.final_unescaping
     }
 
-    /// Whether every requested part of examination was completed.
+    /// Whether the line scan and branches are complete, selection was accepted,
+    /// and the extended search either finished or was not requested.
     pub fn is_complete(&self) -> bool {
         self.examined == MateExaminedRange::Complete
             && self.branches_complete
@@ -316,6 +353,10 @@ enum Attack {
     Note(MateNoteKind),
 }
 
+// R は着手前の最短詰み手数。即勝ちは R=1 のときだけ辺で、R>1 なら矛盾。
+// 他の終局・再出現、および R=1 での継続は同手数で詰まない。
+// R>1 で継続する別の手は、指した1手を引いた R−1 手以内を照会する。
+// 詰みの上界は R−1 と一致しなければ矛盾。不詰は除外、不明は理由に従って扱う。
 fn classify_attack(
     status: Status,
     attacker: Color,
@@ -433,6 +474,11 @@ enum Defense {
     Undecided(MateUndecidedReason),
 }
 
+// 即勝ちは R=1 なら辺、それ以外なら短い変化。他の終局・再出現、および
+// R=1 での継続は矛盾。継続して逃れない応手は次の1手で全王駒を取れるため、
+// R>2 では照会なしで短い変化。R=2 では全応手の結論が出るまで保留する。
+// 継続して逃れる応手は R=2 では辺。R>2 では着手後の R−1 より短く詰むか
+// （R−2 手以内）を照会する。詰みは短い変化、不詰は辺、範囲外の上界は矛盾。
 fn classify_defense(
     status: Status,
     attacker: Color,
@@ -482,6 +528,8 @@ struct DefenseCounts {
     final_unescaping: usize,
 }
 
+// 残り2手では、継続する逃れが1つでもあれば、保留した応手は件数だけに含める。
+// 逃れが一つもなければ保留した応手も生成順の位置に辺として入れる。
 fn expand_defense_replies<E: From<MateReason>>(
     referee: &mut MateReferee,
     replies: impl IntoIterator<Item = Move>,
@@ -677,6 +725,9 @@ fn graph_node(
         })
 }
 
+// 暫定の本手順の手は照会し直さないが、裁定と分類は辺に入る条件を満たす必要がある。
+// 照会が予算切れ・停止・矛盾を返したら打ち切り、他の不明は候補手の結論として残す。
+// 審判が着手を受理できない場合や、検証済みの最短手数に反する分類も矛盾とする。
 fn expand_graph_node(
     graph: &mut graph::Graph,
     id: graph::Id,
@@ -935,6 +986,10 @@ struct GraphScan {
     branches: Result<(), MateExaminationReason>,
 }
 
+// 暫定の本手順を終局から問題図へ走査し、続いて同じ順で分岐の先を深さ優先に展開する。
+// 候補手を指す前に予算と停止を確認し、分類のために指す1手を1訪問と数える。
+// 照会の探索・検証も同じ予算を使う。中断時は、確定した注記と受理済みの走査範囲を残す。
+// 展開途中の局面の件数は集計しない。矛盾した局面の辺は使わない。
 fn scan_graph(
     referee: &mut MateReferee,
     main_line: &[Move],
@@ -1043,6 +1098,10 @@ fn examine_graph(
         annotate_graph(graph, &principal, main_line, &mut notes, &best);
     let branches_complete = branches_complete && examined == MateExaminedRange::Complete;
     let graph_complete = graph_complete && examined == MateExaminedRange::Complete;
+    // 選択を受理して注記を付け直した後で、返す本手順に対して延長を走査する。
+    // N+n が手数上限を超える場合は切り詰めない。各局面で辺と同手数の不明を除き、
+    // 指した後も継続する攻め手だけを N+n-p−1 手以内で照会する。
+    // 延長は経路によらない保証の範囲外なので、最善手順のグラフや合流に含めない。
     let mut additional = Vec::new();
     let longer = if extra_plies == 0 {
         MateLonger::Off

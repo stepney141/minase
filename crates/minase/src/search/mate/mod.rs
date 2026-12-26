@@ -19,7 +19,12 @@
 //!   quickly as possible and the defender delays mate as long as possible. The length
 //!   counts both sides' moves up to and including the move on which the referee
 //!   adjudicates the attacker's win.
-//! - [`MateGoal::Examine`] also examines alternatives along the principal line.
+//! - [`MateGoal::Examine`] starts with the same verified shortest length and restored
+//!   line. It scans that provisional line from the finish back to the diagram, expands
+//!   the optimal branches, and selects a principal line from the complete graph.
+//!   It then checks for longer mates along the line it will return, if requested.
+//!   The stages share the search's visit budget. An interruption can leave a verified
+//!   line and partial findings; it does not invalidate the accepted mate.
 //!
 //! Regardless of the goal, a verified mate retains the latest accepted upper-bound line
 //! ([`MateResult::upper_bound_moves`]) and its length ([`MateResult::upper_bound`]).
@@ -180,9 +185,15 @@ pub enum MateGoal {
     Any,
     /// Determine the shortest mate length in plies and restore the principal line.
     Shortest,
-    /// Determine the shortest mate and its principal line, then examine alternatives.
+    /// Determine the shortest mate and restore a provisional line, then enumerate
+    /// equally long alternatives and select a principal line from the complete graph.
+    ///
+    /// If selection cannot finish, the restored line remains provisional.
+    /// See [`MateResult::examination`] for findings and coverage.
     Examine {
-        /// Additional plies to allow beyond the shortest mate length.
+        /// Additional plies beyond the shortest length to check on the returned line.
+        /// Zero disables the check. A request exceeding the search's ply limit is
+        /// skipped rather than shortened.
         extra_plies: u8,
     },
 }
@@ -221,9 +232,11 @@ pub enum MateStage {
     Shortest,
     /// The principal mate line was restored.
     MainLine,
-    /// The scan of the provisional principal line reached the diagram.
+    /// The scan of the provisional principal line reached the diagram and was accepted.
+    /// Individual candidates can still be unresolved; off-line branches are not covered
+    /// by this milestone.
     Examined,
-    /// The principal line was selected from the completed graph.
+    /// Selection from the complete optimal graph was accepted, before any extended search.
     Selected,
 }
 
@@ -493,8 +506,10 @@ impl MateResult {
         }
     }
 
-    /// Returns the restored principal line, or the latest [upper-bound line](Self::upper_bound_moves)
-    /// if no principal line was restored, including with [`MateGoal::Any`].
+    /// Returns the selected principal line if examination selected one, otherwise the
+    /// restored provisional line if available. If no principal line was restored
+    /// (including with [`MateGoal::Any`]), returns the latest
+    /// [upper-bound line](Self::upper_bound_moves).
     /// The line includes the move that ends it, which may be a defensive reply.
     /// Replay it from the complete starting position without earlier game history.
     /// Returns an empty slice if no mate was verified.
@@ -532,7 +547,8 @@ impl MateResult {
         self.upper_bound_moves.as_deref()
     }
 
-    /// Returns the examination result for the principal line.
+    /// Returns whether examination ran and, if so, its findings and coverage.
+    /// All findings refer to the line returned by [`Self::moves`], even if it is provisional.
     pub fn examination(&self) -> &MateExamination {
         &self.examination
     }
@@ -739,6 +755,9 @@ impl MateSolver {
         let started = clock.elapsed();
         let mut referee = MateReferee::new(position, rules);
         validate_root(&referee, max_ply)?;
+        // 王手の条件は呼び出し中は一定で、表のキーには含めない。
+        // 探索表は呼び出しごとに世代を進め、検証の再利用表は検証開始時に、
+        // 下界表は最短手数の確定を始める前に消す。
         self.table.advance();
         let mut work = Work {
             limit: node_budget,

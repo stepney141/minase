@@ -4,13 +4,18 @@ use minase_core::{Move, MoveGenerator, MoveRules, Position};
 use super::MateRules;
 use crate::search::alphabeta::royal::captures_last_royal;
 
-/// Which capture threats qualify as attacking checks during mate search.
+/// Which capture threats after an attacking move qualify as checks during mate search.
+///
+/// Both conditions admit moves that capture all remaining defending royals and agree
+/// when only one defending royal remains. Neither changes what the defender may play
+/// or how the referee decides the result.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MateCheck {
     /// A single move must be able to capture all remaining defending royals.
     #[default]
     AllRoyals,
-    /// A single move must be able to capture at least one defending royal.
+    /// A single move must be able to capture at least one remaining defending royal.
+    /// Taking just one royal is not sufficient unless a threat remains after the move.
     AnyRoyal,
 }
 
@@ -22,8 +27,9 @@ fn uses_any_royal(position: &Position, check: MateCheck) -> bool {
             >= 2
 }
 
-// The moved position supplies captures, interpositions, and promoted-piece attacks.
-// The defender's immediate lion-capture restriction does not apply to the attacking side.
+// 第35条の条件は攻め方の候補手だけを変える。受け方の合法手、逃れの判定、終局・再出現の裁定は変えない。
+// 捕獲・遮蔽・成りを反映した着手後の盤面で残る王駒への利きを調べる。
+// 次に取る側は攻め方なので、受け方に課される獅子取りの制約は適用しない。
 fn allows_any_royal_attack(position: &mut Position, rules: MoveRules, mv: Move) -> bool {
     let attacker = position.side_to_move();
     let undo = position.make_move_unchecked(mv, rules);

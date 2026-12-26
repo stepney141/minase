@@ -22,12 +22,15 @@ pub struct MateRules {
     pub exhaustion: ExhaustionRule,
     /// Disables checkmate adjudication when true, requiring actual capture for a royal-piece win.
     pub e1: bool,
-    /// Defines attacking checks without changing defensive legality or adjudication.
+    /// Determines which capture threats qualify an attacking move as a candidate.
+    /// It does not change defensive move legality, immediate capture of all defending
+    /// royals as an attacking candidate, or any adjudication (including recurrence).
     pub check: super::MateCheck,
 }
 
 impl From<Rules> for MateRules {
-    /// Keeps the game's move, exhaustion, and checkmate settings, but discards its repetition rule.
+    /// Keeps the game's move, exhaustion, and checkmate settings, selects
+    /// [`AllRoyals`](super::MateCheck::AllRoyals), and discards its repetition rule.
     /// A recurrence at or after the search's starting position ends the line as the attacker's
     /// failure regardless of that rule.
     fn from(rules: Rules) -> Self {

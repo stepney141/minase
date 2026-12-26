@@ -9,6 +9,9 @@ impl FinishScore {
     pub(super) const WORST: Self = Self(u16::MAX, u16::MAX, Reverse(0), u16::MAX);
 }
 
+// 比較順は駒数の昇順、占有升を囲む最小長方形の面積の昇順、
+// 攻め方の駒の値の和の降順、受け方の駒の値の和の昇順。
+// 駒の値は成る前の種類の番号の2倍。成駒には5を足し、成り権の保留には足さない。
 pub(super) fn finish_score(
     pieces: impl IntoIterator<Item = (Square, PieceCode)>,
     attacker: Color,
