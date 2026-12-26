@@ -1,5 +1,5 @@
 use super::{
-    CheckCondition, Color, Line, MateRules, Move, MoveGenerator, Position, bounded_mate_with,
+    Color, Line, MateCheck, MateRules, Move, MoveGenerator, Position, bounded_mate,
     can_capture_royals, finish_score, is_attack_candidate_with,
 };
 
@@ -48,18 +48,16 @@ pub(in crate::search::mate) struct Examination {
 pub(in crate::search::mate) fn examine(
     position: &Position,
     rules: MateRules,
-    condition: CheckCondition,
     max_ply: u32,
     extra_plies: u32,
 ) -> Option<Examination> {
     let attacker = position.side_to_move();
     let oracle = Oracle {
         attacker,
-        condition,
         generator: MoveGenerator::new(rules.moves),
     };
     let mut root = Line::new(position, rules);
-    let plies = root.shortest_with(attacker, max_ply, condition)?;
+    let plies = root.shortest(attacker, max_ply)?;
     let mut lines = Vec::new();
     oracle.enumerate(&mut root, plies, &mut Vec::new(), &mut lines);
     let principal = select_main(&lines, attacker);
@@ -75,7 +73,6 @@ pub(in crate::search::mate) fn examine(
 pub(in crate::search::mate) fn notes_for_line(
     position: &Position,
     rules: MateRules,
-    condition: CheckCondition,
     examination: &Examination,
     main: &[Move],
     extra_plies: u32,
@@ -86,7 +83,6 @@ pub(in crate::search::mate) fn notes_for_line(
         .position(|path| path.moves == main)?;
     let oracle = Oracle {
         attacker: position.side_to_move(),
-        condition,
         generator: MoveGenerator::new(rules.moves),
     };
     Some(oracle.notes(
@@ -110,7 +106,6 @@ pub(super) fn select_main(lines: &[BestLine], attacker: Color) -> usize {
 
 struct Oracle {
     attacker: Color,
-    condition: CheckCondition,
     generator: MoveGenerator,
 }
 
@@ -130,7 +125,7 @@ impl Oracle {
             let (_, undo) = line.play(mv).expect("legal move");
             let outcome = line.outcome(self.attacker);
             let choice = if attacking {
-                is_attack_candidate_with(&line.game, self.attacker, &self.generator, self.condition)
+                is_attack_candidate_with(&line.game, self.attacker, &self.generator, line.condition)
                     .then(|| match outcome {
                         Some(true) => {
                             assert_eq!(remaining, 1);
@@ -151,7 +146,7 @@ impl Oracle {
                         let exposed = can_capture_royals(
                             line.position(),
                             &self.generator,
-                            CheckCondition::AllRoyals,
+                            MateCheck::AllRoyals,
                         );
                         if remaining == 2 {
                             if exposed {
@@ -176,7 +171,7 @@ impl Oracle {
     }
 
     fn mates(&self, line: &mut Line, bound: u32) -> bool {
-        bounded_mate_with(line, self.attacker, bound, &self.generator, self.condition)
+        bounded_mate(line, self.attacker, bound, &self.generator)
     }
 
     fn enumerate(
@@ -243,13 +238,11 @@ impl Oracle {
                         }
                         let (_, undo) = line.play(mv).expect("legal move");
                         let bound = limit - u32::try_from(ply).unwrap() - 1;
-                        let longer = line
-                            .shortest_with(self.attacker, bound, self.condition)
-                            .map(|suffix| {
-                                let mut continuation = vec![mv];
-                                self.first_suffix(line, suffix, &mut continuation);
-                                (NoteKind::LongCook { plies: suffix }, continuation)
-                            });
+                        let longer = line.shortest(self.attacker, bound).map(|suffix| {
+                            let mut continuation = vec![mv];
+                            self.first_suffix(line, suffix, &mut continuation);
+                            (NoteKind::LongCook { plies: suffix }, continuation)
+                        });
                         line.unplay(undo);
                         let Some(longer) = longer else { continue };
                         longer

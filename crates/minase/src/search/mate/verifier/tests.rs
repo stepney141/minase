@@ -446,7 +446,7 @@ fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passe
 #[test]
 fn the_last_unadvised_continuation_uses_the_budget_reason_if_it_spends_the_last_visit() {
     let mut game = referee(BOUNDARY, "L0,P0,E1,E2");
-    let mut context = CheckContext::default();
+    let mut context = minase_core::movegen::CheckContext::default();
     let generator = MoveGenerator::new(game.rules().moves);
     let candidates = game
         .legal_moves()
@@ -599,6 +599,99 @@ fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
         })
     );
     assert_eq!(work.stats.verifier_positions(), 2);
+}
+
+#[test]
+fn article_35_bounded_disproof_checks_every_any_royal_candidate_at_the_root() {
+    use crate::search::mate::{MateCheck, reference::attack_candidates};
+
+    let base = referee(
+        "11k/+e11/10G1/11R/12/12/12/12/12/12/12/K11 b - 1",
+        "L0,P0,E1,E2",
+    );
+    let rules = MateRules {
+        check: MateCheck::AnyRoyal,
+        ..base.rules()
+    };
+    let mut root = MateReferee::new(base.position(), rules);
+    let line = Line::new(root.position(), rules);
+    let expected = attack_candidates(&line);
+    assert!(!expected.is_empty());
+    assert!(
+        attack_candidates(&Line::new(
+            line.position(),
+            MateRules {
+                check: MateCheck::AllRoyals,
+                ..rules
+            }
+        ))
+        .is_empty()
+    );
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 256);
+    let result = verify(
+        &mut ReuseTable::default(),
+        bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, 1),
+        &mut work,
+        &mut Known(&[]),
+    );
+    assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+    assert_eq!(work.stats.verifier_positions(), expected.len() as u64);
+}
+
+#[test]
+fn article_35_defending_reply_with_any_royal_checks_needs_a_disproof_witness() {
+    use crate::search::mate::{MateCheck, reference::attack_candidates};
+
+    let diagram = referee(
+        "12/12/12/12/12/12/6p5/12/12/2O9/pp8pp/+ep7Opk w - 1",
+        "L0,P0,E1,E2",
+    );
+    let reply = mv(&diagram, "6g6h");
+    assert_eq!(diagram.legal_moves(), [reply]);
+    let rules = MateRules {
+        check: MateCheck::AnyRoyal,
+        ..diagram.rules()
+    };
+    let mut root = MateReferee::new(diagram.position(), rules);
+    let mut child = root.snapshot();
+    assert_eq!(child.play_status(reply), Ok(Status::Ongoing));
+    let line = Line::new(child.position(), rules);
+    assert!(
+        attack_candidates(&Line::new(
+            line.position(),
+            MateRules {
+                check: MateCheck::AllRoyals,
+                ..rules
+            }
+        ))
+        .is_empty()
+    );
+    assert!(!attack_candidates(&line).is_empty());
+
+    let request = bounded_request(&mut root, Color::Black, VerifyClaim::BoundedDisproof, 4);
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 256);
+    let result = verify(
+        &mut ReuseTable::default(),
+        request,
+        &mut work,
+        &mut LineAdvice {
+            lookup: |_: &Position, _, _| None,
+            research: |_: Research<'_>| None,
+        },
+    );
+    assert!(
+        matches!(
+            result,
+            Verification::Incomplete(Failure {
+                reason: MateReason::NoWitness,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert_eq!(work.stats.verifier_positions(), 1);
 }
 
 #[test]

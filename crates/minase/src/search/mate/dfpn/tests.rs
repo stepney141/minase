@@ -396,6 +396,91 @@ fn replayed_royal_capture(game: &mut Game) -> bool {
     })
 }
 
+#[test]
+fn article_21_5_any_royal_core_finds_the_dual_royal_capture_in_one() {
+    let referee = capture_referee("K9R1/12/12/12/12/12/12/12/11+e/10Nk/12/12 b - 1");
+    let referee = MateReferee::new(
+        referee.position(),
+        crate::search::mate::MateRules {
+            check: MateCheck::AnyRoyal,
+            ..referee.rules()
+        },
+    );
+    let mut table = Table::new(1).unwrap();
+    table.advance();
+    let rules = referee.rules();
+    let mut core = Dfpn::new(&mut table, Color::Black, rules.moves);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut work = work(&stop);
+    let report = core
+        .search(
+            Research::new(&referee, Color::Black, 0, 1, false, false),
+            &mut work,
+        )
+        .unwrap();
+    assert_eq!(report.claim(), Some(Claim::Proof));
+    assert_eq!(report.value.height, Some(1));
+    let mut replay = MateReferee::new(referee.position(), rules);
+    assert!(matches!(
+        replay.play(report.first_move.unwrap()).unwrap().0,
+        Status::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::RoyalCapture
+        })
+    ));
+}
+
+#[test]
+fn article_35_dfpn_expands_the_any_royal_candidate_set() {
+    use crate::search::mate::reference::{Line, attack_candidates};
+    use minase_core::notation::sfen::parse_extended_sfen;
+
+    let rules = crate::search::mate::MateRules {
+        check: MateCheck::AnyRoyal,
+        ..Rules::LISHOGI.into()
+    };
+    let mut position = parse_extended_sfen(
+        "11k/+e11/10G1/11R/12/12/12/12/12/12/12/K11 b - 1",
+        rules.moves,
+    )
+    .unwrap()
+    .restore_position()
+    .unwrap();
+    let expected = attack_candidates(&Line::new(&position, rules));
+    assert!(!expected.is_empty());
+    let key = search_key(&position);
+    let mut path = PathTable::default();
+    path.reset(&[key]);
+    let mut tree = Tree::<true> {
+        attacker: Color::Black,
+        max_ply: 4,
+        move_rules: rules.moves,
+        check: rules.check,
+        e1: rules.e1,
+        generator: MoveGenerator::new(rules.moves),
+        path: &mut path,
+        captures: &mut Vec::new(),
+    };
+    let frame = tree
+        .expand(
+            &mut position,
+            &mut Vec::new(),
+            &Table::new(1).unwrap(),
+            0,
+            Numbers::UNBOUNDED,
+            key,
+        )
+        .unwrap_or_else(|_| panic!("this diagram has no last-royal capture"));
+    assert_eq!(
+        frame
+            .children
+            .iter()
+            .map(|child| child.mv)
+            .collect::<Vec<_>>(),
+        expected
+    );
+}
+
 fn capture_probe_tree<'a>(
     game: &Game,
     path: &'a mut PathTable,
@@ -405,6 +490,7 @@ fn capture_probe_tree<'a>(
         attacker: game.position().side_to_move().opposite(),
         max_ply: 3,
         move_rules: game.rules().moves,
+        check: MateCheck::AllRoyals,
         e1: game.rules().e1,
         generator: MoveGenerator::new(game.rules().moves),
         path,
@@ -1049,6 +1135,7 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
         attacker: Color::Black,
         max_ply: 3,
         move_rules: rules.moves,
+        check: rules.check,
         e1: rules.e1,
         generator,
         path: &mut path,
@@ -1196,6 +1283,7 @@ fn store_loop_disproof(cutoff: bool) -> Table {
         attacker: Color::Black,
         max_ply: 5,
         move_rules: rules.moves,
+        check: rules.check,
         e1: rules.e1,
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,

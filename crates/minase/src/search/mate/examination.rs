@@ -1,9 +1,7 @@
-use minase_core::movegen::CheckContext;
+use super::check::AttackCandidates;
 use minase_core::{Color, GameResult, Move, MoveGenerator};
 
-use super::{
-    InternalAnswer, MateReason, MateReferee, MateStage, Status, Work, captures_last_royal,
-};
+use super::{InternalAnswer, MateReason, MateReferee, MateStage, Status, Work};
 
 /// Whether examination was run after restoring the principal line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -407,12 +405,14 @@ fn visit_attacks<E: From<MateReason>>(
         &mut Work<'_, '_, '_>,
     ) -> Result<(), E>,
 ) -> Result<(), E> {
-    let generator = MoveGenerator::new(referee.rules().moves);
-    let mut checks = CheckContext::default();
+    let rules = referee.rules();
+    let generator = MoveGenerator::new(rules.moves);
+    let mut candidates = AttackCandidates::new(referee.position(), rules);
     for (order, mv) in referee.legal_moves().into_iter().enumerate() {
         if !include(order, mv)
-            || !(captures_last_royal(referee.position(), mv)
-                || checks.gives_check(referee.position(), &generator, mv))
+            || candidates
+                .classify(referee.position(), rules.moves, &generator, mv)
+                .is_none()
         {
             continue;
         }
@@ -2006,13 +2006,12 @@ mod tests {
 
     #[test]
     fn article_21_extension_skips_root_edges_despite_later_defender_notes() {
-        use super::super::reference::{self, CheckCondition::AllRoyals};
+        use super::super::reference;
         let (mut referee, main) = branching_line();
         let root = referee.position().clone();
         let rules = referee.rules();
-        let root_moves =
-            reference::attack_candidates(&reference::Line::new(&root, rules), AllRoyals);
-        let oracle = reference::examine(&root, rules, AllRoyals, 5, 0).unwrap();
+        let root_moves = reference::attack_candidates(&reference::Line::new(&root, rules));
+        let oracle = reference::examine(&root, rules, 5, 0).unwrap();
         let chosen = &oracle.lines[oracle.principal].moves;
         assert_ne!(chosen, &main);
         let selected_keys = referee.with_undos(chosen.len(), |referee, undos| {
@@ -2080,7 +2079,7 @@ mod tests {
 
     #[test]
     fn article_24_1_optimal_graph_paths_merges_and_witnesses_match_reference() {
-        use super::super::reference::{self, CheckCondition::AllRoyals, examination::NoteKind};
+        use super::super::reference::{self, examination::NoteKind};
         use std::collections::HashSet;
 
         for (sfen, codes, n, main) in [
@@ -2163,7 +2162,7 @@ mod tests {
                     })
                     .collect()
             });
-            let oracle = reference::examine(&root, rules.into(), AllRoyals, n, 0).unwrap();
+            let oracle = reference::examine(&root, rules.into(), n, 0).unwrap();
             let stop = AtomicBool::new(false);
             let root_key = referee.path_keys()[0];
             let mut graph = graph::Graph::new(1 << 20);
@@ -2217,8 +2216,7 @@ mod tests {
             );
 
             let expected =
-                reference::notes_for_line(&root, rules.into(), AllRoyals, &oracle, &main, 0)
-                    .unwrap();
+                reference::notes_for_line(&root, rules.into(), &oracle, &main, 0).unwrap();
             scan.notes
                 .sort_unstable_by_key(|(order, note)| (note.ply, *order));
             assert_eq!(scan.notes.len(), expected.entries.len(), "{sfen}");
@@ -2290,7 +2288,7 @@ mod tests {
 
     #[test]
     fn article_24_1_jitto_merge_survives_budget_stop_on_principal_scan() {
-        use super::super::reference::{self, CheckCondition::AllRoyals};
+        use super::super::reference;
         let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
         let mut referee = diagram("11k/9KI1/10R1/12/12/12/12/12/12/12/12/n2n8 b - 1", rules);
         let first = usi::parse(referee.position(), "2c1c").unwrap();
@@ -2299,11 +2297,9 @@ mod tests {
         let main_reply = usi::parse(referee.position(), "12l11l12l").unwrap();
         let alternative = usi::parse(referee.position(), "9l8l9l").unwrap();
         let (_, second_undo) = referee.play(main_reply).unwrap();
-        let final_turn = reference::attack_candidates(
-            &reference::Line::new(referee.position(), rules.into()),
-            AllRoyals,
-        )
-        .len() as u64;
+        let final_turn =
+            reference::attack_candidates(&reference::Line::new(referee.position(), rules.into()))
+                .len() as u64;
         let final_move = usi::parse(referee.position(), "1c1a").unwrap();
         referee.unplay(second_undo);
         referee.unplay(undo);
@@ -2342,13 +2338,13 @@ mod tests {
 
     #[test]
     fn article_24_1_shared_off_line_jitto_position_is_expanded_once() {
-        use super::super::reference::{self, CheckCondition::AllRoyals};
+        use super::super::reference;
         use minase_core::Game;
         let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
         let mut referee = diagram("11k/9KI1/10R1/12/12/12/12/12/12/12/12/n2n8 b - 1", rules);
         let root = referee.position().clone();
         let main = ["2c1c", "1a1b", "1c1b"].map(|text| usi::parse(&root, text).unwrap());
-        let oracle = reference::examine(&root, rules.into(), AllRoyals, 3, 0).unwrap();
+        let oracle = reference::examine(&root, rules.into(), 3, 0).unwrap();
         let mut expected = 0;
         for ply in 0..3 {
             let mut positions = Vec::new();
@@ -2359,11 +2355,8 @@ mod tests {
                 }
                 positions.push(position);
                 expected += if ply % 2 == 0 {
-                    reference::attack_candidates(
-                        &reference::Line::new(position, rules.into()),
-                        AllRoyals,
-                    )
-                    .len()
+                    reference::attack_candidates(&reference::Line::new(position, rules.into()))
+                        .len()
                 } else {
                     Game::from_position(rules, position.clone())
                         .legal_moves()
@@ -2507,10 +2500,9 @@ mod tests {
 
     #[test]
     fn off_line_budget_retains_the_main_line_and_unexplored_branch_witness() {
-        use super::super::reference::{self, CheckCondition::AllRoyals};
+        use super::super::reference;
         let (mut referee, main) = branching_line();
-        let oracle =
-            reference::examine(referee.position(), referee.rules(), AllRoyals, 5, 0).unwrap();
+        let oracle = reference::examine(referee.position(), referee.rules(), 5, 0).unwrap();
         let stop = AtomicBool::new(false);
         let mut examined_at = None;
         let mut progress = |p: super::super::MateProgress| {
@@ -2559,15 +2551,9 @@ mod tests {
             MateSelection::Provisional(MateExaminationReason::Search(MateReason::NodeBudget))
         );
         assert!(!report.branches_complete());
-        let expected = reference::notes_for_line(
-            referee.position(),
-            referee.rules(),
-            AllRoyals,
-            &oracle,
-            &main,
-            0,
-        )
-        .unwrap();
+        let expected =
+            reference::notes_for_line(referee.position(), referee.rules(), &oracle, &main, 0)
+                .unwrap();
         assert_eq!(
             report
                 .notes()
@@ -2652,7 +2638,7 @@ mod tests {
 
     #[test]
     fn articles_8_22_and_32_fixed_defender_rows_match_the_full_width_oracle() {
-        use super::super::reference::{self, CheckCondition::AllRoyals, examination::NoteKind};
+        use super::super::reference::{self, examination::NoteKind};
 
         for (sfen, codes, n, prefix) in [
             (
@@ -2702,15 +2688,14 @@ mod tests {
             let mut referee = diagram(sfen, rules);
             let root = referee.position().clone();
             let prefix = prefix.map(|text| usi::parse(&root, text).unwrap());
-            let oracle = reference::examine(&root, rules.into(), AllRoyals, n, 0).unwrap();
+            let oracle = reference::examine(&root, rules.into(), n, 0).unwrap();
             let line = oracle
                 .lines
                 .iter()
                 .find(|line| line.moves.starts_with(&prefix))
                 .unwrap();
             let expected =
-                reference::notes_for_line(&root, rules.into(), AllRoyals, &oracle, &line.moves, 0)
-                    .unwrap();
+                reference::notes_for_line(&root, rules.into(), &oracle, &line.moves, 0).unwrap();
             let stop = AtomicBool::new(false);
             let mut work = work(&stop, 128);
             let mut notes = Vec::new();

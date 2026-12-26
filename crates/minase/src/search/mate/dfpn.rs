@@ -8,7 +8,7 @@ use minase_core::{Bitboard, Color, Move, MoveGenerator, Position, Square};
 use super::referee::IdentityHasher;
 use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
 use super::verifier::{Advice, Candidate, Claim, Research, Work};
-use super::{MateReason, ReuseTable};
+use super::{MateCheck, MateReason, ReuseTable, check::generate_attacks};
 use crate::search::alphabeta::royal::captures_last_royal;
 
 mod defense;
@@ -321,6 +321,7 @@ struct Tree<'a, const BOUNDED: bool> {
     attacker: Color,
     max_ply: u32,
     move_rules: MoveRules,
+    check: MateCheck,
     e1: bool,
     generator: MoveGenerator,
     path: &'a mut PathTable,
@@ -424,9 +425,14 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
     ) -> Result<Frame, Report> {
         let attacking = position.side_to_move() == self.attacker;
         let royal_capture = if attacking {
-            moves.clear();
-            self.generator
-                .generate_checking_moves(position, self.captures, moves);
+            generate_attacks(
+                position,
+                self.check,
+                self.move_rules,
+                &self.generator,
+                self.captures,
+                moves,
+            );
             moves
                 .iter()
                 .copied()
@@ -589,6 +595,7 @@ impl<'a> Dfpn<'a> {
             attacker: request.attacker,
             max_ply: request.max_ply,
             move_rules: request.rules.moves,
+            check: request.rules.check,
             e1: request.rules.e1,
             generator: MoveGenerator::new(request.rules.moves),
             path: &mut self.path,

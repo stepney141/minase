@@ -12,9 +12,9 @@ use minase_core::{Move, MoveRules, Position};
 
 use crate::search::SearchClock;
 use crate::search::mate::{
-    MAX_PLY, MateCoreStatus, MateExamination, MateExaminationReason, MateExaminedRange, MateGoal,
-    MateLonger, MateMainLine, MateMerge, MateNoteKind, MateProgress, MateQueryScope, MateReason,
-    MateResult, MateRules, MateSelection, MateShortest, MateSolveError, MateSolver,
+    MAX_PLY, MateCheck, MateCoreStatus, MateExamination, MateExaminationReason, MateExaminedRange,
+    MateGoal, MateLonger, MateMainLine, MateMerge, MateNoteKind, MateProgress, MateQueryScope,
+    MateReason, MateResult, MateRules, MateSelection, MateShortest, MateSolveError, MateSolver,
     MateSolverError, MateStage, MateStatus, VerificationStatus,
 };
 
@@ -155,6 +155,24 @@ impl UsiProtocol {
         Ok(())
     }
 
+    pub(super) fn set_mate_check(
+        &mut self,
+        value: Option<&str>,
+        output: &mut dyn Write,
+    ) -> io::Result<()> {
+        let Some(value) = value else {
+            return write_error(output, "MateCheck requires a value");
+        };
+        self.mate_check = if value.eq_ignore_ascii_case("all_royals") {
+            MateCheck::AllRoyals
+        } else if value.eq_ignore_ascii_case("any_royal") {
+            MateCheck::AnyRoyal
+        } else {
+            return write_error(output, &format!("invalid MateCheck value '{value}'"));
+        };
+        Ok(())
+    }
+
     pub(super) fn set_mate_cook_extra_plies(
         &mut self,
         value: Option<&str>,
@@ -208,7 +226,10 @@ impl UsiProtocol {
         }
         let game = engine.game();
         let position = game.position().clone();
-        let rules = MateRules::from(game.rules());
+        let rules = MateRules {
+            check: self.mate_check,
+            ..MateRules::from(game.rules())
+        };
         let hash_size_mib = searcher.hash_size_mib();
         self.searcher
             .as_mut()
@@ -221,6 +242,7 @@ impl UsiProtocol {
             unbounded: movetime.is_none() && nodes.is_none(),
             end: SearchEnd::Natural,
             goal,
+            rules,
         });
         Ok(Some(MateRequest {
             position,
@@ -287,7 +309,14 @@ impl UsiProtocol {
         timed_out: bool,
         output: &mut dyn Write,
     ) -> io::Result<()> {
-        let Some(ActiveSearch::RunningMate { id, end, goal, .. }) = self.active else {
+        let Some(ActiveSearch::RunningMate {
+            id,
+            end,
+            goal,
+            rules,
+            ..
+        }) = self.active
+        else {
             return Ok(());
         };
         if search_id != id {
@@ -303,7 +332,7 @@ impl UsiProtocol {
                 write_result(
                     output,
                     game.position(),
-                    game.rules().moves,
+                    rules,
                     &result,
                     goal,
                     timed_out,
@@ -394,7 +423,7 @@ fn parse_go_mate_config(
 pub(super) fn write_result(
     output: &mut dyn Write,
     position: &Position,
-    move_rules: MoveRules,
+    rules: MateRules,
     result: &MateResult,
     goal: MateGoal,
     timed_out: bool,
@@ -436,9 +465,13 @@ pub(super) fn write_result(
         }
     };
     if verified == MateStatus::NoMate {
+        let checks = match rules.check {
+            MateCheck::AllRoyals => "checks",
+            MateCheck::AnyRoyal => "checks against any royal",
+        };
         writeln!(
             output,
-            "info string mate search considers checks and captures of the last royal only"
+            "info string mate search considers {checks} and captures of the last royal only"
         )?;
     }
     let stats = result.stats();
@@ -464,10 +497,10 @@ pub(super) fn write_result(
                 write_shortest(output, result, timed_out, end)?;
             }
             if matches!(goal, MateGoal::Examine { .. }) {
-                write_examination(output, position, move_rules, result, timed_out, end)?;
+                write_examination(output, position, rules.moves, result, timed_out, end)?;
             }
             write!(output, "checkmate")?;
-            write_mate_moves(output, position.clone(), move_rules, result.moves())
+            write_mate_moves(output, position.clone(), rules.moves, result.moves())
         }
         MateStatus::NoMate => writeln!(output, "checkmate nomate"),
         MateStatus::Unknown => writeln!(output, "checkmate timeout"),

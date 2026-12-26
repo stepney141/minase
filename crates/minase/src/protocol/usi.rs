@@ -159,6 +159,7 @@ pub struct UsiProtocol {
     /// 次に開始する探索へ割り当てる識別子。
     next_search_id: u64,
     mate_goal: mate::MateGoalOption,
+    mate_check: search::mate::MateCheck,
     mate_extra_plies: u8,
     /// 根の手番側から見たcpに適用する投了閾値。条件は[`Self::should_resign`]に従う。
     resign_value: i32,
@@ -233,6 +234,7 @@ enum ActiveSearch {
         unbounded: bool,
         end: SearchEnd,
         goal: search::mate::MateGoal,
+        rules: search::mate::MateRules,
     },
     /// 無限探索または先読みが完了し、停止または的中まで結果を保留する状態。
     AwaitingStop {
@@ -354,6 +356,7 @@ impl UsiProtocol {
             accepted_position: None,
             next_search_id: 1,
             mate_goal: mate::MateGoalOption::Any,
+            mate_check: search::mate::MateCheck::AllRoyals,
             mate_extra_plies: 0,
             resign_value: DEFAULT_RESIGN_VALUE,
             draw_value_black: search::DRAW_SCORE,
@@ -868,6 +871,7 @@ impl UsiProtocol {
     /// option name DrawValueWhite type spin default 0 min -28999 max 28999
     /// option name MultiPV type spin default 1 min 1 max 35856
     /// option name MateGoal type combo default any var any var shortest var examine
+    /// option name MateCheck type combo default all_royals var all_royals var any_royal
     /// option name MateCookExtraPlies type spin default 0 min 0 max 255
     /// ```
     ///
@@ -956,6 +960,10 @@ impl UsiProtocol {
         )?;
         writeln!(
             output,
+            "option name MateCheck type combo default all_royals var all_royals var any_royal"
+        )?;
+        writeln!(
+            output,
             "option name MateCookExtraPlies type spin default 0 min 0 max 255"
         )?;
         #[cfg(feature = "tuning")]
@@ -1004,6 +1012,7 @@ impl UsiProtocol {
     /// この2値は先頭ゼロを許すが、符号、小数点、指数表記を許さない。
     /// `MultiPV`は1〜35,856の整数を受け付け、次の探索へ渡す。置換表、history表、およびMCTSの探索木は保つ。
     /// `MateGoal`は大小文字を区別せず`any`、`shortest`、`examine`を受理する。
+    /// `MateCheck`は大小文字を区別せず`all_royals`、`any_royal`を受理する。
     /// `MateCookExtraPlies`は0〜255の整数で、`examine`のときだけ適用する。
     /// `DrawValueBlack`と`DrawValueWhite`は先頭の`-`を1つ許すASCII数字の列で、絶対値が28,999以下である。
     /// 先頭ゼロを許す。
@@ -1032,6 +1041,7 @@ impl UsiProtocol {
     /// | `DrawValueWhite` | `missing DrawValueWhite value`を返す。 | `invalid DrawValueWhite value`を返す。 |
     /// | `MultiPV` | `MultiPV requires a value`を返す。 | `MultiPV must be an integer from 1 to 35856`を返す。 |
     /// | `MateGoal` | `MateGoal requires a value`を返す。 | `invalid MateGoal value '<値>'`を返す。 |
+    /// | `MateCheck` | `MateCheck requires a value`を返す。 | `invalid MateCheck value '<値>'`を返す。 |
     /// | `MateCookExtraPlies` | `MateCookExtraPlies requires a value`を返す。 | `MateCookExtraPlies must be an integer from 0 to 255`を返す。 |
     ///
     /// `tuning`ビルドでは起動した探索方式の係数表だけを受け付け、`Tune_`名は大文字小文字を区別する。
@@ -1105,6 +1115,8 @@ impl UsiProtocol {
             }
         } else if name.eq_ignore_ascii_case("MateGoal") {
             self.set_mate_goal(value, output)
+        } else if name.eq_ignore_ascii_case("MateCheck") {
+            self.set_mate_check(value, output)
         } else if name.eq_ignore_ascii_case("MateCookExtraPlies") {
             self.set_mate_cook_extra_plies(value, output)
         } else if let Some(option) = self
@@ -3025,6 +3037,7 @@ mod tests {
             "option name DrawValueWhite type spin default 0 min -28999 max 28999",
             "option name MultiPV type spin default 1 min 1 max 35856",
             "option name MateGoal type combo default any var any var shortest var examine",
+            "option name MateCheck type combo default all_royals var all_royals var any_royal",
             "option name MateCookExtraPlies type spin default 0 min 0 max 255",
         ];
         let names: HashSet<_> = ordered

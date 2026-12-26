@@ -2,8 +2,9 @@
 //!
 //! The attacker is the side to move. The defender must start with one or two royal pieces.
 //! The attacker may give check or capture all remaining defending royals; the defender may
-//! play any legal reply. A move gives check if it allows the attacker to capture all
-//! remaining defending royals in a single move from the resulting position.
+//! play any legal reply. By default, a move gives check if it allows the attacker to
+//! capture all remaining defending royals in one move from the resulting position.
+//! With [`MateCheck::AnyRoyal`], a threat against any one defending royal also counts.
 //! A verified no-mate result rules out a forced win only under that restriction.
 //!
 //! Use the verified status when acting on a result. The core's status is based on an
@@ -106,6 +107,7 @@
 // docs/adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md
 // docs/adr/do-not-prove-shortest-mates-by-defence-sets-for-each-alternative-check.md
 // docs/adr/reuse-the-royal-capture-witness-in-the-mate-core-and-in-verifier-advice-undo-moves-and-keep-reuse-records-uncompressed.md
+mod check;
 mod dfpn;
 mod error;
 mod lower_bound;
@@ -115,6 +117,7 @@ mod reuse;
 mod tt;
 mod verifier;
 
+pub use check::MateCheck;
 pub use error::{MateSolveError, MateSolverError};
 pub use referee::MateRules;
 

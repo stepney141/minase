@@ -1,7 +1,15 @@
 use std::cmp::Reverse;
 
 use super::super::examination::{BestLine, NoteKind, branch_witness, select_main};
-use super::super::{CheckCondition::*, attack_candidates, examine, finish_score, notes_for_line};
+use super::super::{
+    MateCheck::*, MateRules, attack_candidates, examine, finish_score, notes_for_line,
+};
+
+fn candidates(line: &super::Line, check: super::super::MateCheck) -> Vec<super::Move> {
+    let mut line = line.clone();
+    line.condition = check;
+    attack_candidates(&line)
+}
 use super::{BOUNDARY, Black, CAPTURE_END, E2, White, game, mv};
 
 const FIVE: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1";
@@ -33,12 +41,12 @@ fn article_35_2_one_distant_royal_and_article_35_4_partial_capture() {
         let root = game(sfen, CAPTURE_END);
         let candidate = mv(&root, text);
         assert_eq!(
-            attack_candidates(&root, AllRoyals).contains(&candidate),
+            candidates(&root, AllRoyals).contains(&candidate),
             all,
             "{text} in {sfen}"
         );
         assert_eq!(
-            attack_candidates(&root, AnyRoyal).contains(&candidate),
+            candidates(&root, AnyRoyal).contains(&candidate),
             any,
             "{text} in {sfen}"
         );
@@ -53,7 +61,7 @@ fn article_35_2_existing_attack_can_be_preserved_or_blocked() {
         "11k/+e11/10G1/11R/12/12/12/12/12/12/12/K11 b - 1",
         CAPTURE_END,
     );
-    let any = attack_candidates(&root, AnyRoyal);
+    let any = candidates(&root, AnyRoyal);
     assert!(any.contains(&mv(&root, "2c3c")));
     assert!(!any.contains(&mv(&root, "2c1c")));
 }
@@ -68,8 +76,8 @@ fn article_35_2_prince_created_by_the_defender_counts_as_a_royal() {
     );
     line.play(mv(&line, "1h1i+")).unwrap();
     let check = mv(&line, "2d1d");
-    assert!(!attack_candidates(&line, AllRoyals).contains(&check));
-    assert!(attack_candidates(&line, AnyRoyal).contains(&check));
+    assert!(!candidates(&line, AllRoyals).contains(&check));
+    assert!(candidates(&line, AnyRoyal).contains(&check));
 }
 
 #[test]
@@ -80,7 +88,7 @@ fn article_35_2_igui_and_intermediate_capture_uncover_the_rook() {
         "+e10k/12/12/12/11p/10N1/12/11R/12/12/12/K11 b - 1",
         CAPTURE_END,
     );
-    let any = attack_candidates(&root, AnyRoyal);
+    let any = candidates(&root, AnyRoyal);
     assert!(any.contains(&mv(&root, "2f1e2f")));
     assert!(any.contains(&mv(&root, "2f1e2d")));
     assert!(!any.contains(&mv(&root, "2f2d")));
@@ -90,9 +98,9 @@ fn article_35_2_igui_and_intermediate_capture_uncover_the_rook() {
 fn article_35_1_single_royal_has_the_same_candidate_sets() {
     // Against 1a only, the rook's move to file 1 threatens all the remaining royals.
     let root = game(BOUNDARY, CAPTURE_END);
-    let all = attack_candidates(&root, AllRoyals);
+    let all = candidates(&root, AllRoyals);
     assert!(all.contains(&mv(&root, "2c1c")));
-    assert_eq!(attack_candidates(&root, AnyRoyal), all);
+    assert_eq!(candidates(&root, AnyRoyal), all);
 }
 
 #[test]
@@ -100,7 +108,7 @@ fn article_32_e1_all_final_replies_are_edges_when_capture_is_required() {
     // After 2c1c, 1b is covered by the rook, 2a by the two black pieces
     // on rank b, and 2b by the king. E1 requires taking the king anyway.
     let root = game(BOUNDARY, CAPTURE_END);
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
     let check = mv(&root, "2c1c");
     let replies: Vec<_> = result
@@ -113,15 +121,8 @@ fn article_32_e1_all_final_replies_are_edges_when_capture_is_required() {
     assert!(replies.iter().all(|reply| expected.contains(reply)));
     assert!(expected.iter().all(|reply| replies.contains(reply)));
     let main = [check, mv(&root, "1a1b"), mv(&root, "1c1b")];
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     assert_eq!(notes.ignored_final_replies, 0);
     assert!(notes.entries.iter().any(|note| note.ply == 1
         && note.mv == mv(&root, "1a2a")
@@ -138,7 +139,7 @@ fn article_8_4_final_non_escapes_are_counted_but_not_edges() {
     // then 3d3a mates, so the other two responses are only counted.
     let root = game(FIVE, E2);
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
     let replies: Vec<_> = result
         .lines
@@ -148,15 +149,8 @@ fn article_8_4_final_non_escapes_are_counted_but_not_edges() {
         .collect();
     assert!(!replies.is_empty());
     assert!(replies.iter().all(|&reply| reply == main[1]));
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     assert_eq!(notes.ignored_final_replies, 2);
     assert_eq!(notes.short_variations, 0);
 }
@@ -169,7 +163,7 @@ fn article_22_7_defender_move_can_be_the_last_edge() {
         "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
         "L0,P0,R1,E0,E1",
     );
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 2);
     let win = ["3j2k", "1l1k"].map(|text| mv(&root, text));
     assert!(result.lines.iter().any(|path| path.moves == win));
@@ -182,7 +176,7 @@ fn article_21_extended_cook_needs_two_extra_plies() {
     let root = game(FIVE, E2);
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
     let branch = mv(&root, "2d1d");
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     for (extra, expected) in [
         (0, None),
         (1, None),
@@ -191,7 +185,6 @@ fn article_21_extended_cook_needs_two_extra_plies() {
         let notes = notes_for_line(
             root.position(),
             root.game.rules().into(),
-            AllRoyals,
             &result,
             &main,
             extra,
@@ -218,10 +211,9 @@ fn article_21_nonroot_long_cook_respects_the_remaining_extension() {
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
     let branch = mv(&root, "1c2c");
     let rules = root.game.rules().into();
-    let result = examine(root.position(), rules, AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), rules, 3, 0).unwrap();
     for (extra, expected) in [(1, None), (2, Some(NoteKind::LongCook { plies: 2 }))] {
-        let notes =
-            notes_for_line(root.position(), rules, AllRoyals, &result, &main, extra).unwrap();
+        let notes = notes_for_line(root.position(), rules, &result, &main, extra).unwrap();
         assert_eq!(notes.not_same_length, 15);
         assert_eq!(
             notes
@@ -247,7 +239,7 @@ fn article_32_e1_final_replies_include_short_terminal_wins_and_non_escapes() {
     );
     let main = ["2i1j", "1l2l", "3i3k"].map(|text| mv(&root, text));
     let rules = root.game.rules().into();
-    let result = examine(root.position(), rules, AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), rules, 3, 0).unwrap();
     let replies: Vec<_> = result
         .lines
         .iter()
@@ -255,7 +247,7 @@ fn article_32_e1_final_replies_include_short_terminal_wins_and_non_escapes() {
         .map(|path| path.moves[1])
         .collect();
     assert_eq!(replies, [main[1]]);
-    let notes = notes_for_line(root.position(), rules, AllRoyals, &result, &main, 0).unwrap();
+    let notes = notes_for_line(root.position(), rules, &result, &main, 0).unwrap();
     assert_eq!(
         (notes.short_variations, notes.ignored_final_replies),
         (1, 3)
@@ -274,8 +266,17 @@ fn article_35_3_single_royal_check_does_not_change_defender_exposure_or_ending()
         CAPTURE_END,
     );
     let rules = root.game.rules().into();
-    assert!(examine(root.position(), rules, AllRoyals, 5, 0).is_none());
-    let result = examine(root.position(), rules, AnyRoyal, 5, 0).unwrap();
+    assert!(examine(root.position(), rules, 5, 0).is_none());
+    let result = examine(
+        root.position(),
+        MateRules {
+            check: AnyRoyal,
+            ..rules
+        },
+        5,
+        0,
+    )
+    .unwrap();
     let main = ["10j12j", "6g6h", "3l1l", "6h6i", "12j12l"].map(|text| mv(&root, text));
     assert_eq!(result.plies, 5);
     assert!(result.lines.iter().any(|path| path.moves == main));
@@ -291,14 +292,14 @@ fn article_24_1_intermediate_capture_can_be_recovered_or_leave_a_difference() {
     let capture = mv(&root, "3d2c1c");
     let skip = mv(&root, "3d1c");
     let rules = root.game.rules().into();
-    let result = examine(root.position(), rules, AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), rules, 3, 0).unwrap();
     assert_eq!(result.plies, 3);
     for (reply, finish, kind) in [
         ("1a1b", "1c1b", NoteKind::NonUnique { merge: 3 }),
         ("1a2a", "1c2a", NoteKind::Cook),
     ] {
         let main = [capture, mv(&root, reply), mv(&root, finish)];
-        let notes = notes_for_line(root.position(), rules, AllRoyals, &result, &main, 0).unwrap();
+        let notes = notes_for_line(root.position(), rules, &result, &main, 0).unwrap();
         assert_eq!(
             notes
                 .entries
@@ -317,7 +318,7 @@ fn article_21_1_tied_lion_finishes_choose_the_first_generated_capture() {
     // it lands; all four values are identical. Its ordinary one-step
     // capture is generated before the two-stage captures and igui.
     let root = game("12/12/10Nk/12/12/12/12/12/12/12/12/12 b - 1", CAPTURE_END);
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 1, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 1, 0).unwrap();
     assert_eq!(result.lines[result.principal].moves, [mv(&root, "2c1c")]);
 }
 
@@ -368,16 +369,9 @@ fn article_32_e1_defender_variations_can_merge_on_the_final_move() {
     after.play(check).unwrap();
     after.play(reply).unwrap();
     let main = [check, reply, mv(&after, "2b1a2b")];
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     let kind = |text| {
         notes
             .entries
@@ -416,16 +410,9 @@ fn article_24_1_two_different_jitto_replies_merge_immediately() {
     let reply = mv(&after, "12l11l12l");
     let other = mv(&after, "9l8l9l");
     let main = [check, reply, mv(&after, "1c1a")];
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     let variation = notes
         .entries
         .iter()
@@ -450,16 +437,9 @@ fn article_24_1_promotion_branch_merges_if_the_checking_piece_is_taken() {
         CAPTURE_END,
     );
     let main = ["4e1b", "1a1b", "3b1b"].map(|text| mv(&root, text));
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     let promoted = mv(&root, "4e1b+");
     assert!(result.lines.iter().any(|path| {
         path.moves[0] == promoted
@@ -493,16 +473,9 @@ fn article_24_1_promotion_branch_does_not_merge_if_the_piece_remains() {
         CAPTURE_END,
     );
     let main = ["4e1b", "1a2a", "2e2a"].map(|text| mv(&root, text));
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     assert_eq!(
         notes
             .entries
@@ -519,7 +492,7 @@ fn article_8_4_non_escapes_before_the_final_reply_are_short() {
     // Under E1 the same escape to 2a lasts four further plies after
     // 2d1c; 1b and 2b can be captured right away and are short variations.
     let root = game(FIVE, CAPTURE_END);
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 5, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
     assert_eq!(result.plies, 5);
     let check = mv(&root, "2d1c");
     let main = result
@@ -538,7 +511,6 @@ fn article_8_4_non_escapes_before_the_final_reply_are_short() {
     let notes = notes_for_line(
         root.position(),
         root.game.rules().into(),
-        AllRoyals,
         &result,
         &main.moves,
         0,
@@ -556,7 +528,7 @@ fn article_32_e3_reply_losing_one_ply_early_is_not_an_edge() {
         "L0,P0,R1,E3",
     );
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
     let short = mv(&root, "4k4l");
     assert!(
@@ -565,15 +537,8 @@ fn article_32_e3_reply_losing_one_ply_early_is_not_an_edge() {
             .iter()
             .any(|path| path.moves[0] == main[0] && path.moves[1] == short)
     );
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     assert_eq!(notes.short_variations, 1);
 }
 
@@ -622,7 +587,7 @@ fn article_32_e1_equal_length_does_not_make_a_detour_optimal() {
     // with 1a1b and 1b2b, Black can capture on ply 5, the diagram's
     // mate length. That sequence must not pass the optimal-edge test.
     let root = game(FIVE, CAPTURE_END);
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 5, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
     assert_eq!(result.plies, 5);
     let mut after = root.clone();
     let detour = mv(&after, "2d1d");
@@ -660,10 +625,10 @@ fn article_32_e1_cooperative_short_reply_does_not_turn_a_cook_into_a_merge() {
     // one move. To end with Q1c and R4a after Q1d, Black must put the
     // rook on 4a at ply 3, then take the king on 1c: reversing those
     // moves would require White's king to travel from 2a to 4a in one.
-    let result = examine(root.position(), rules, AllRoyals, 5, 0).unwrap();
+    let result = examine(root.position(), rules, 5, 0).unwrap();
     assert_eq!(result.plies, 5);
     assert!(!result.lines.iter().any(|path| path.moves == detour));
-    let notes = notes_for_line(root.position(), rules, AllRoyals, &result, &main, 0).unwrap();
+    let notes = notes_for_line(root.position(), rules, &result, &main, 0).unwrap();
     assert_eq!(
         notes
             .entries
@@ -728,17 +693,10 @@ fn article_24_1_kirin_routes_can_only_merge_at_the_finish() {
     );
     let main = ["3j1j", "12j12k", "1j1l"].map(|text| mv(&root, text));
     let alt = ["3j3l", "12j12k", "3l1l"].map(|text| mv(&root, text));
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 3, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     let cook = notes
         .entries
         .iter()
@@ -755,17 +713,10 @@ fn article_24_1_queen_routes_merge_before_a_later_defender_variation() {
     // the witness returns to the main line and follows 1a.
     let root = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
     let main = ["3d3a", "1a1b", "3a3b", "1b1a", "5d1d"].map(|text| mv(&root, text));
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 5, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
     assert_eq!(result.plies, 5);
-    let notes = notes_for_line(
-        root.position(),
-        root.game.rules().into(),
-        AllRoyals,
-        &result,
-        &main,
-        0,
-    )
-    .unwrap();
+    let notes =
+        notes_for_line(root.position(), root.game.rules().into(), &result, &main, 0).unwrap();
     let cook = notes
         .entries
         .iter()
@@ -798,7 +749,7 @@ fn article_24_1_selection_compares_finishes_beyond_a_merge_and_split() {
     // both. The earlier-generated queen destination is 3c, not 3a
     // (lower dense rank on the same file).
     let root = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 5, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
     let expected = ["3d3c", "1a1b", "3c3b", "1b1c", "5d1d"].map(|text| mv(&root, text));
     let four = [
         expected,
@@ -837,7 +788,7 @@ fn article_22_escape_exactly_one_ply_shorter_is_not_an_edge() {
     let check = mv(&root, "3h3j");
     let short = mv(&root, "1l1k");
     let block = mv(&root, "4k2k");
-    let result = examine(root.position(), rules, AllRoyals, 4, 0).unwrap();
+    let result = examine(root.position(), rules, 4, 0).unwrap();
     assert_eq!(result.plies, 4);
     let main = result
         .lines
@@ -850,7 +801,7 @@ fn article_22_escape_exactly_one_ply_shorter_is_not_an_edge() {
             .iter()
             .any(|path| path.moves[..2] == [check, short])
     );
-    let notes = notes_for_line(root.position(), rules, AllRoyals, &result, &main.moves, 0).unwrap();
+    let notes = notes_for_line(root.position(), rules, &result, &main.moves, 0).unwrap();
     assert_eq!(notes.short_variations, 15);
 }
 
@@ -866,7 +817,7 @@ fn article_22_7_early_defender_variation_can_merge_before_a_defender_finish() {
     let check = mv(&root, "2i3j");
     let block = mv(&root, "2j2k");
     let promoted = mv(&root, "2j2k+");
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 4, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 4, 0).unwrap();
     assert_eq!(result.plies, 4);
     let main = result
         .lines
@@ -876,7 +827,6 @@ fn article_22_7_early_defender_variation_can_merge_before_a_defender_finish() {
     let notes = notes_for_line(
         root.position(),
         root.game.rules().into(),
-        AllRoyals,
         &result,
         &main.moves,
         0,
@@ -957,7 +907,7 @@ fn principal_examination_reports_final_cooks_on_the_selected_line() {
     // Both 2c1c and 4d1d close file 1; 1b and 2a/2b have no safe
     // response. The alternative to the selected finish is a final cook.
     let root = game("11k/9G2/10R1/8R3/12/12/12/12/12/12/12/12 b - 1", E2);
-    let result = examine(root.position(), root.game.rules().into(), AllRoyals, 1, 0).unwrap();
+    let result = examine(root.position(), root.game.rules().into(), 1, 0).unwrap();
     let alternatives = [mv(&root, "2c1c"), mv(&root, "4d1d")];
     let principal = result.lines[result.principal].moves[0];
     assert!(

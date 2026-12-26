@@ -6,7 +6,7 @@ use minase_core::{
     Position, RepetitionRule, Rules, WinReason,
 };
 
-use super::{MateReferee, MateRules, MateSolveError, validate_root};
+use super::{MateCheck, MateReferee, MateRules, MateSolveError, validate_root};
 use crate::search::alphabeta::royal::captures_last_royal;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -43,6 +43,7 @@ pub(super) fn search(
 pub(super) struct Line {
     game: Game,
     ancestors: Vec<Position>,
+    condition: MateCheck,
 }
 
 impl Line {
@@ -58,6 +59,7 @@ impl Line {
                 position.clone(),
             ),
             ancestors: Vec::new(),
+            condition: rules.check,
         }
     }
 
@@ -120,24 +122,15 @@ impl Line {
         if self.recurs() {
             return Err(LineError::Recurrence(mv));
         }
-        if attacking && !is_attack_candidate(&self.game, attacker, generator) {
+        if attacking && !is_attack_candidate_with(&self.game, attacker, generator, self.condition) {
             return Err(LineError::NonCheckingAttack(mv));
         }
         Ok(())
     }
 
     pub(super) fn shortest(&mut self, attacker: Color, max_ply: u32) -> Option<u32> {
-        self.shortest_with(attacker, max_ply, CheckCondition::AllRoyals)
-    }
-
-    pub(super) fn shortest_with(
-        &mut self,
-        attacker: Color,
-        max_ply: u32,
-        condition: CheckCondition,
-    ) -> Option<u32> {
         let generator = MoveGenerator::new(self.game.rules().moves);
-        (0..=max_ply).find(|&limit| bounded_mate_with(self, attacker, limit, &generator, condition))
+        (0..=max_ply).find(|&limit| bounded_mate(self, attacker, limit, &generator))
     }
 }
 
@@ -175,7 +168,9 @@ fn visit(
     for (index, mv) in moves.into_iter().enumerate() {
         *visits += 1;
         let (_, undo) = line.play(mv).expect("the game must accept its legal move");
-        let child = if !attacking || is_attack_candidate(&line.game, attacker, generator) {
+        let child = if !attacking
+            || is_attack_candidate_with(&line.game, attacker, generator, line.condition)
+        {
             visit(line, generator, attacker, remaining - 1, visits)
         } else {
             Reference::Disproved
@@ -205,21 +200,11 @@ fn visit(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CheckCondition {
-    AllRoyals,
-    AnyRoyal,
-}
-
-fn is_attack_candidate(child: &Game, attacker: Color, generator: &MoveGenerator) -> bool {
-    is_attack_candidate_with(child, attacker, generator, CheckCondition::AllRoyals)
-}
-
 fn is_attack_candidate_with(
     child: &Game,
     attacker: Color,
     generator: &MoveGenerator,
-    condition: CheckCondition,
+    condition: MateCheck,
 ) -> bool {
     if matches!(
         child.result(),
@@ -238,12 +223,12 @@ fn is_attack_candidate_with(
 fn can_capture_royals(
     position: &Position,
     generator: &MoveGenerator,
-    condition: CheckCondition,
+    condition: MateCheck,
 ) -> bool {
     let royals = position.royal_pieces(position.side_to_move().opposite());
     let required = match condition {
-        CheckCondition::AllRoyals => royals.popcount(),
-        CheckCondition::AnyRoyal => 1,
+        MateCheck::AllRoyals => royals.popcount(),
+        MateCheck::AnyRoyal => 1,
     };
     if royals.is_empty() {
         return false;
@@ -261,7 +246,7 @@ fn can_capture_royals(
     })
 }
 
-pub(super) fn attack_candidates(line: &Line, condition: CheckCondition) -> Vec<Move> {
+pub(super) fn attack_candidates(line: &Line) -> Vec<Move> {
     let attacker = line.position().side_to_move();
     let generator = MoveGenerator::new(line.game.rules().moves);
     let mut current = line.clone();
@@ -272,7 +257,7 @@ pub(super) fn attack_candidates(line: &Line, condition: CheckCondition) -> Vec<M
         .filter(|&mv| {
             let (_, undo) = current.play(mv).expect("legal move");
             let candidate =
-                is_attack_candidate_with(&current.game, attacker, &generator, condition);
+                is_attack_candidate_with(&current.game, attacker, &generator, line.condition);
             current.unplay(undo);
             candidate
         })
@@ -355,16 +340,6 @@ pub(super) fn mates_within(
 }
 
 fn bounded_mate(line: &mut Line, attacker: Color, limit: u32, generator: &MoveGenerator) -> bool {
-    bounded_mate_with(line, attacker, limit, generator, CheckCondition::AllRoyals)
-}
-
-fn bounded_mate_with(
-    line: &mut Line,
-    attacker: Color,
-    limit: u32,
-    generator: &MoveGenerator,
-    condition: CheckCondition,
-) -> bool {
     if let Some(won) = line.outcome(attacker) {
         return won;
     }
@@ -376,8 +351,8 @@ fn bounded_mate_with(
     for mv in line.game.legal_moves() {
         let (_, undo) = line.play(mv).expect("the game must accept its legal move");
         let won = (!attacking
-            || is_attack_candidate_with(&line.game, attacker, generator, condition))
-            && bounded_mate_with(line, attacker, limit - 1, generator, condition);
+            || is_attack_candidate_with(&line.game, attacker, generator, line.condition))
+            && bounded_mate(line, attacker, limit - 1, generator);
         line.unplay(undo);
         if won == attacking {
             return won;

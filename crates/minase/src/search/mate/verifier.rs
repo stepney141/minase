@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use minase_core::movegen::CheckContext;
+use super::check::AttackCandidates;
 use minase_core::{Color, GameResult, Move, MoveGenerator, Position, WinReason};
 
 use super::lower_bound::{Guarantee, LowerBoundTable};
@@ -738,11 +738,12 @@ impl Tree {
             // The first legal full capture wins on replay; it cannot return to an earlier position.
             vec![Candidate::new(mv, true)]
         } else {
-            let mut context = CheckContext::default();
-            let mut classify = |mv| {
-                let capture = attacking && captures_last_royal(position, mv);
-                (!attacking || capture || context.gives_check(position, &self.generator, mv))
-                    .then_some(capture)
+            let mut context = attacking.then(|| AttackCandidates::new(position, game.rules()));
+            let mut classify = |mv| match &mut context {
+                Some(candidates) => {
+                    candidates.classify(position, game.rules().moves, &self.generator, mv)
+                }
+                None => Some(false),
             };
             let mut candidates: Vec<_> = legal
                 .into_iter()
@@ -821,9 +822,12 @@ impl Tree {
 
     fn has_attack(&self, game: &MateReferee) -> bool {
         let position = game.position();
-        let mut context = CheckContext::default();
+        let rules = game.rules();
+        let mut context = AttackCandidates::new(position, rules);
         game.legal_moves().into_iter().any(|mv| {
-            captures_last_royal(position, mv) || context.gives_check(position, &self.generator, mv)
+            context
+                .classify(position, rules.moves, &self.generator, mv)
+                .is_some()
         })
     }
 

@@ -593,6 +593,7 @@ fn article_34_6_rules_conversion_keeps_everything_except_game_repetition() {
             moves: rules.moves,
             e1: rules.e1,
             exhaustion: rules.exhaustion,
+            check: crate::search::mate::MateCheck::AllRoyals,
         };
         assert_eq!(MateRules::from(rules), expected);
         for repetition in [RepetitionRule::R2, RepetitionRule::R3] {

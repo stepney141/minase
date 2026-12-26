@@ -2226,7 +2226,6 @@ fn shortest_goal_polls_no_mate_before_accepting_it_but_any_does_not() {
 
 #[test]
 fn article_21_examination_matches_oracle_and_replays_each_attack() {
-    use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
 
     for (sfen, rule_set, max_ply) in [
@@ -2235,7 +2234,7 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
     ] {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();
-        let oracle = reference::examine(game.position(), rules, AllRoyals, max_ply, 0).unwrap();
+        let oracle = reference::examine(game.position(), rules, max_ply, 0).unwrap();
         let mut solver = MateSolver::new(1).unwrap();
         let result = solver
             .solve(
@@ -2253,15 +2252,8 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
         };
         assert_eq!(result.moves(), oracle.lines[oracle.principal].moves);
         assert_eq!(report.examined(), MateExaminedRange::Complete);
-        let expected = reference::notes_for_line(
-            game.position(),
-            rules,
-            AllRoyals,
-            &oracle,
-            result.moves(),
-            0,
-        )
-        .unwrap();
+        let expected =
+            reference::notes_for_line(game.position(), rules, &oracle, result.moves(), 0).unwrap();
         assert_eq!(report.not_same_length(), expected.not_same_length);
         let expected_attacks: Vec<_> = expected
             .entries
@@ -2361,12 +2353,11 @@ fn article_24_1_examination_retains_completed_notes_with_different_table_sizes()
 
 #[test]
 fn article_24_1_solver_reselects_and_reannotates_against_full_width_oracle() {
-    use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
 
     let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
     let rules = game.rules().into();
-    let oracle = reference::examine(game.position(), rules, AllRoyals, 5, 0).unwrap();
+    let oracle = reference::examine(game.position(), rules, 5, 0).unwrap();
     let expected_main = &oracle.lines[oracle.principal].moves;
     let solve = |entries: usize, goal| {
         MateSolver::with_entry_count(entries)
@@ -2445,12 +2436,11 @@ fn article_24_1_solver_reselects_and_reannotates_against_full_width_oracle() {
 
 #[test]
 fn article_21_solver_extends_the_selected_line_with_verified_upper_bounds() {
-    use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
 
     let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
     let rules = game.rules().into();
-    let oracle = reference::examine(game.position(), rules, AllRoyals, 5, 2).unwrap();
+    let oracle = reference::examine(game.position(), rules, 5, 2).unwrap();
     let solve = |goal| {
         MateSolver::with_entry_count(4096)
             .unwrap()
@@ -2537,13 +2527,12 @@ fn article_21_solver_extends_the_selected_line_with_verified_upper_bounds() {
 
 #[test]
 fn article_21_examination_extension_matches_oracle_without_clamping() {
-    use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
 
     let game = mate_fixture("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
     let rules = game.rules().into();
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| fixture_move(&game, text));
-    let oracle = reference::examine(game.position(), rules, AllRoyals, 3, 0).unwrap();
+    let oracle = reference::examine(game.position(), rules, 3, 0).unwrap();
     let stop = AtomicBool::new(false);
     let search = |extra_plies, max_ply| {
         let mut table = Table::new(1).unwrap();
@@ -2594,7 +2583,6 @@ fn article_21_examination_extension_matches_oracle_without_clamping() {
         let expected = reference::notes_for_line(
             game.position(),
             rules,
-            AllRoyals,
             &oracle,
             main,
             u32::from(oracle_extra),
@@ -2647,8 +2635,7 @@ fn article_21_examination_extension_matches_oracle_without_clamping() {
 #[test]
 fn article_21_examination_checks_budget_even_for_immediate_finishes() {
     let game = internal_fixture("11k/12/12/12/11R/12/12/12/12/12/12/K11 b - 1");
-    let candidates =
-        reference::attack_candidates(&oracle_line(&game), reference::CheckCondition::AllRoyals);
+    let candidates = reference::attack_candidates(&oracle_line(&game));
     let mut captures = candidates.iter().copied().enumerate().filter(|(_, mv)| {
         matches!(
             game.clone().play(*mv),
@@ -2792,7 +2779,6 @@ fn article_8_4_white_attack_does_not_count_unfinished_defensive_replies() {
 
 #[test]
 fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
-    use reference::CheckCondition::AllRoyals;
     use reference::examination::NoteKind;
 
     for (sfen, rule_set, max_ply) in [
@@ -2803,7 +2789,7 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
     ] {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();
-        let oracle = reference::examine(game.position(), rules, AllRoyals, max_ply, 0).unwrap();
+        let oracle = reference::examine(game.position(), rules, max_ply, 0).unwrap();
         let mut solver = MateSolver::new(1).unwrap();
         let result = solver
             .solve(
@@ -2825,15 +2811,8 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
             "{sfen}"
         );
         assert_eq!(report.examined(), MateExaminedRange::Complete);
-        let expected = reference::notes_for_line(
-            game.position(),
-            rules,
-            AllRoyals,
-            &oracle,
-            result.moves(),
-            0,
-        )
-        .unwrap();
+        let expected =
+            reference::notes_for_line(game.position(), rules, &oracle, result.moves(), 0).unwrap();
         assert_eq!(
             report.shorter_variation(),
             expected.short_variations,
@@ -2881,8 +2860,359 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
     }
 }
 
+#[test]
+fn article_21_5_any_royal_solver_verifies_dual_capture_in_one() {
+    let game = internal_fixture("K9R1/12/12/12/12/12/12/12/11+e/10Nk/12/12 b - 1");
+    let rules = MateRules {
+        check: MateCheck::AnyRoyal,
+        ..game.rules().into()
+    };
+    let result = MateSolver::with_entry_count(1)
+        .unwrap()
+        .solve(
+            game.position(),
+            rules,
+            MateGoal::Shortest,
+            100,
+            NonZeroU32::MIN,
+            &AtomicBool::new(false),
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.shortest(), MateShortest::Exact(1));
+    let &[capture] = result.moves() else {
+        panic!("{result:?}")
+    };
+    assert!(matches!(
+        referee(&game).play(capture).unwrap().0,
+        Status::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::RoyalCapture
+        })
+    ));
+}
+
+const ANY_ROYAL_EXAMINATION: &str = "12/12/12/12/12/12/6p5/12/12/2O9/pp8pp/+ep7Opk b - 1";
+
+#[test]
+fn article_35_any_royal_solver_examination_matches_the_reference() {
+    use reference::examination::NoteKind;
+
+    let game = internal_fixture(ANY_ROYAL_EXAMINATION);
+    let rules = MateRules {
+        check: MateCheck::AnyRoyal,
+        ..game.rules().into()
+    };
+    let oracle = reference::examine(game.position(), rules, 5, 0).unwrap();
+    let result = MateSolver::with_entry_count(4096)
+        .unwrap()
+        .solve(
+            game.position(),
+            rules,
+            MateGoal::Examine { extra_plies: 0 },
+            8192,
+            NonZeroU32::new(5).unwrap(),
+            &AtomicBool::new(false),
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.shortest(), MateShortest::Exact(oracle.plies));
+    assert_eq!(result.moves(), oracle.lines[oracle.principal].moves);
+    let MateExamination::Examined(report) = result.examination() else {
+        panic!("{result:?}")
+    };
+    assert!(report.is_complete(), "{report:?}");
+    assert_eq!(report.not_same_length(), oracle.notes.not_same_length);
+    assert_eq!(report.shorter_variation(), oracle.notes.short_variations);
+    assert_eq!(
+        report.final_unescaping(),
+        oracle.notes.ignored_final_replies
+    );
+    let expected: Vec<_> = oracle
+        .notes
+        .entries
+        .into_iter()
+        .map(|note| {
+            let suffix = note.continuation[1..].to_vec();
+            let merge =
+                |ply: Option<usize>| ply.map_or(MateMerge::None, |n| MateMerge::Earliest(n as u32));
+            let kind = match note.kind {
+                NoteKind::Cook => MateNoteKind::Cook { moves: suffix },
+                NoteKind::NonUnique { merge } => MateNoteKind::NonLimiting {
+                    merge: merge as u32,
+                    explored: true,
+                    moves: suffix,
+                },
+                NoteKind::Variation { merge: ply } => MateNoteKind::Variation {
+                    merge: merge(ply),
+                    moves: suffix,
+                },
+                NoteKind::PenultimateVariation {
+                    merge: ply,
+                    escapes,
+                } => MateNoteKind::FinalReplyVariation {
+                    merge: merge(ply),
+                    escaping: escapes,
+                    moves: suffix,
+                },
+                NoteKind::FinalCook => MateNoteKind::FinalMoveCook,
+                kind => panic!("unexpected note with no extension: {kind:?}"),
+            };
+            (note.ply as u32, note.mv, kind)
+        })
+        .collect();
+    let actual: Vec<_> = report
+        .notes()
+        .iter()
+        .map(|note| (note.ply(), note.alternative(), note.kind().clone()))
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn article_35_changing_mate_check_does_not_reuse_the_previous_verdict() {
+    let game = internal_fixture(ANY_ROYAL_EXAMINATION);
+    let stop = AtomicBool::new(false);
+    for goal in [MateGoal::Any, MateGoal::Examine { extra_plies: 0 }] {
+        for order in [
+            [
+                (MateCheck::AllRoyals, MateStatus::NoMate),
+                (MateCheck::AnyRoyal, MateStatus::Mate),
+            ],
+            [
+                (MateCheck::AnyRoyal, MateStatus::Mate),
+                (MateCheck::AllRoyals, MateStatus::NoMate),
+            ],
+        ] {
+            let mut solver = MateSolver::with_entry_count(4096).unwrap();
+            for (check, expected) in order {
+                let rules = MateRules {
+                    check,
+                    ..game.rules().into()
+                };
+                let result = solver
+                    .solve(
+                        game.position(),
+                        rules,
+                        goal,
+                        8192,
+                        NonZeroU32::new(5).unwrap(),
+                        &stop,
+                        &ZeroClock,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    result.verified_status(),
+                    expected,
+                    "{goal:?}, {check:?}: {result:?}"
+                );
+                match expected {
+                    MateStatus::Mate => assert_eq!(result.moves().len(), 5),
+                    MateStatus::NoMate => assert!(result.moves().is_empty()),
+                    MateStatus::Unknown => unreachable!(),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn article_35_switching_check_conditions_matches_fresh_solvers_at_every_goal() {
+    // White can only advance its distant pawn. The lion and rook have different
+    // equally short alternatives depending on whether one threatened royal suffices.
+    let game = internal_fixture("12/12/12/12/12/12/8p3/6R5/12/N11/pppppp6/kp+eppp6 b - 1");
+    let stop = AtomicBool::new(false);
+    let solve = |solver: &mut MateSolver, check, goal| {
+        solver
+            .solve(
+                game.position(),
+                MateRules {
+                    check,
+                    ..game.rules().into()
+                },
+                goal,
+                8192,
+                NonZeroU32::new(5).unwrap(),
+                &stop,
+                &ZeroClock,
+            )
+            .unwrap()
+    };
+    let all = MateCheck::AllRoyals;
+    let any = MateCheck::AnyRoyal;
+    let unrelated = internal_fixture("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let old_key = search_key(unrelated.position());
+    let old_bound = lower_bound::Guarantee::Finite(1);
+    assert!(!reference::mates_within(
+        unrelated.position(),
+        unrelated.rules().into(),
+        Color::Black,
+        1
+    ));
+    for goal in [
+        MateGoal::Any,
+        MateGoal::Shortest,
+        MateGoal::Examine { extra_plies: 0 },
+    ] {
+        let fresh = [all, any].map(|check| {
+            solve(
+                &mut MateSolver::with_entry_count(4096).unwrap(),
+                check,
+                goal,
+            )
+        });
+        for result in &fresh {
+            assert_eq!(
+                result.verified_status(),
+                MateStatus::Mate,
+                "{goal:?}: {result:?}"
+            );
+        }
+        if matches!(goal, MateGoal::Examine { .. }) {
+            let MateExamination::Examined(a) = fresh[0].examination() else {
+                panic!("{:?}", fresh[0])
+            };
+            let MateExamination::Examined(b) = fresh[1].examination() else {
+                panic!("{:?}", fresh[1])
+            };
+            assert!(a.is_complete() && b.is_complete());
+            assert_ne!(a.notes(), b.notes());
+        }
+        for order in [[0, 1], [1, 0]] {
+            let mut reused = MateSolver::with_entry_count(4096).unwrap();
+            for (run, index) in order.into_iter().enumerate() {
+                if run == 1 && goal != MateGoal::Any {
+                    // An independently known record unrelated to this diagram cannot
+                    // be overwritten by the new search. Its disappearance tests the
+                    // bounded-stage reset even when no stale result affects this line.
+                    reused
+                        .lower_bound
+                        .insert(old_key, unrelated.position(), old_bound);
+                    assert_eq!(
+                        reused.lower_bound.lookup(old_key, unrelated.position()),
+                        Some(old_bound)
+                    );
+                }
+                let result = solve(&mut reused, [all, any][index], goal);
+                if run == 1 && goal != MateGoal::Any {
+                    assert_eq!(
+                        reused.lower_bound.lookup(old_key, unrelated.position()),
+                        None
+                    );
+                }
+                let expected = &fresh[index];
+                assert_eq!(
+                    result.verified_status(),
+                    expected.verified_status(),
+                    "{goal:?}, {order:?}"
+                );
+                assert_eq!(
+                    result.shortest(),
+                    expected.shortest(),
+                    "{goal:?}, {order:?}"
+                );
+                assert_eq!(result.moves(), expected.moves(), "{goal:?}, {order:?}");
+                assert_eq!(
+                    result.examination(),
+                    expected.examination(),
+                    "{goal:?}, {order:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn article_35_any_royal_extension_keeps_a_long_cook_that_threatens_only_one_royal() {
+    use reference::examination::NoteKind;
+    let game = internal_fixture("12/12/12/12/12/12/8p3/6R5/12/N11/pppppp6/k+epppp6 b - 1");
+    let all = game.rules().into();
+    let any = MateRules {
+        check: MateCheck::AnyRoyal,
+        ..all
+    };
+    let oracle = reference::examine(game.position(), any, 3, 2).unwrap();
+    let main = &oracle.lines[oracle.principal];
+    let expected: Vec<_> = oracle
+        .notes
+        .entries
+        .iter()
+        .filter_map(|note| {
+            if let NoteKind::LongCook { plies } = note.kind {
+                Some((note.ply, note.mv, plies))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(expected.iter().any(|&(ply, mv, _)| {
+        !reference::attack_candidates(&reference::Line::new(&main.positions[ply], all))
+            .contains(&mv)
+    }));
+    let result = MateSolver::with_entry_count(4096)
+        .unwrap()
+        .solve(
+            game.position(),
+            any,
+            MateGoal::Examine { extra_plies: 2 },
+            8192,
+            NonZeroU32::new(5).unwrap(),
+            &AtomicBool::new(false),
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.moves(), main.moves);
+    let MateExamination::Examined(report) = result.examination() else {
+        panic!("{result:?}")
+    };
+    assert!(report.is_complete(), "{report:?}");
+    let actual: Vec<_> = report
+        .notes()
+        .iter()
+        .filter_map(|note| {
+            if let MateNoteKind::LongerCook { plies, moves } = note.kind() {
+                Some((note.ply() as usize, note.alternative(), *plies, moves))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(actual.len(), expected.len());
+    for ((ply, mv, bound, suffix), (p, expected_mv, shortest)) in actual.into_iter().zip(expected) {
+        assert_eq!((ply, mv), (p, expected_mv));
+        assert!((shortest..=5 - p as u32 - 1).contains(&bound));
+        assert!(suffix.len() <= bound as usize);
+        let mut line = main.moves[..p].to_vec();
+        line.push(mv);
+        line.extend(suffix);
+        let mut replay = referee_after(&game, &line[..line.len() - 1]);
+        assert!(matches!(
+            replay.play(*line.last().unwrap()).unwrap().0,
+            Status::Finished(GameResult::Win {
+                winner: Color::Black,
+                ..
+            })
+        ));
+    }
+}
+
 // Output fixtures deliberately do not allocate either search table or load an evaluation network.
 impl MateResult {
+    pub(crate) fn for_usi_nomate_test() -> Self {
+        Self {
+            core_status: MateCoreStatus::NoMate,
+            verification_status: VerificationStatus::Passed,
+            moves: Vec::new(),
+            upper_bound_moves: None,
+            shortest: MateShortest::NotRequested,
+            main_line: MateMainLine::NotRequested,
+            examination: MateExamination::NotRequested,
+            reason: None,
+            failure_key: None,
+            stats: MateStats::EMPTY,
+        }
+    }
+
     pub(crate) fn for_usi_mate_test(
         moves: Vec<Move>,
         shortest: MateShortest,

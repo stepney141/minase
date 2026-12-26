@@ -22,6 +22,8 @@ pub struct MateRules {
     pub exhaustion: ExhaustionRule,
     /// Disables checkmate adjudication when true, requiring actual capture for a royal-piece win.
     pub e1: bool,
+    /// Defines attacking checks without changing defensive legality or adjudication.
+    pub check: super::MateCheck,
 }
 
 impl From<Rules> for MateRules {
@@ -33,6 +35,7 @@ impl From<Rules> for MateRules {
             moves: rules.moves,
             exhaustion: rules.exhaustion,
             e1: rules.e1,
+            check: super::MateCheck::AllRoyals,
         }
     }
 }

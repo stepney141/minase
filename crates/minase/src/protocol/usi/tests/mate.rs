@@ -106,11 +106,28 @@ fn replay_mate_line(request: &MateRequest, checkmate: &str) -> (usize, WinReason
         let attacking_move = replay.game.position().side_to_move() == attacker;
         replay.play(text);
         let position = replay.game.position();
-        if attacking_move
-            && !position.royal_pieces(defender).is_empty()
-            && !position.is_in_check(&generator)
-        {
-            non_check.get_or_insert(text);
+        if attacking_move {
+            let royals = position.royal_pieces(defender);
+            let allowed = royals.is_empty()
+                || match request.rules.check {
+                    crate::search::mate::MateCheck::AllRoyals => position.is_in_check(&generator),
+                    crate::search::mate::MateCheck::AnyRoyal => {
+                        let mut probe = position.clone();
+                        probe.make_null_move();
+                        let mut captures = Vec::new();
+                        generator.generate_moves(&probe, &mut captures);
+                        captures.into_iter().any(|mv| {
+                            probe
+                                .captured_squares(mv)
+                                .into_iter()
+                                .flatten()
+                                .any(|square| royals.contains(square))
+                        })
+                    }
+                };
+            if !allowed {
+                non_check.get_or_insert(text);
+            }
         }
         length += 1;
     }
@@ -521,7 +538,7 @@ fn examination_result_orders_lines_and_formats_timed_out_branch_positions() {
     write_result(
         &mut out,
         &root,
-        rules,
+        Rules::LISHOGI.into(),
         &result,
         MateGoal::Examine { extra_plies: 2 },
         true,
@@ -666,6 +683,132 @@ fn request_only_protocol(rules: &str) -> UsiProtocol {
     );
     assert_eq!(output.lines().last(), Some("readyok"), "{output}");
     protocol
+}
+
+#[test]
+fn mate_check_parser_preserves_the_last_valid_option() {
+    use crate::search::mate::MateCheck;
+    let mut protocol = UsiProtocol::new();
+    let mut out = Vec::new();
+    assert_eq!(protocol.mate_check, MateCheck::AllRoyals);
+    for (input, check) in [
+        ("AnY_RoYaL", MateCheck::AnyRoyal),
+        ("ALL_ROYALS", MateCheck::AllRoyals),
+    ] {
+        protocol.set_mate_check(Some(input), &mut out).unwrap();
+        assert!(out.is_empty());
+        assert_eq!(protocol.mate_check, check);
+        for (invalid, message) in [
+            (None, "MateCheck requires a value"),
+            (Some("invalid"), "invalid MateCheck value 'invalid'"),
+        ] {
+            out.clear();
+            protocol.set_mate_check(invalid, &mut out).unwrap();
+            assert!(String::from_utf8_lossy(&out).contains(message));
+            assert_eq!(protocol.mate_check, check);
+        }
+        out.clear();
+    }
+    assert!(run(&mut protocol, "usi").lines().any(|line| {
+        line == "option name MateCheck type combo default all_royals var all_royals var any_royal"
+    }));
+}
+
+#[test]
+fn mate_check_nomate_scope_is_written_from_request_rules() {
+    use crate::search::mate::{MateCheck, MateGoal, MateResult, MateRules};
+    let base = MateRules::from(Rules::JCSA);
+    let position = parse_extended_sfen(DISTANT_KINGS, base.moves)
+        .unwrap()
+        .restore_position()
+        .unwrap();
+    let result = MateResult::for_usi_nomate_test();
+    for (check, scope) in [
+        (MateCheck::AllRoyals, DISCLOSURE),
+        (
+            MateCheck::AnyRoyal,
+            "info string mate search considers checks against any royal and captures of the last royal only",
+        ),
+    ] {
+        let mut out = Vec::new();
+        super::super::mate::write_result(
+            &mut out,
+            &position,
+            MateRules { check, ..base },
+            &result,
+            MateGoal::Any,
+            false,
+            SearchEnd::Natural,
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.lines().next(), Some(scope));
+        assert_eq!(text.lines().last(), Some("checkmate nomate"));
+    }
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn mate_check_setoption_snapshots_the_condition_for_go_mate() {
+    use crate::search::mate::{MateCheck, MateResult};
+    let mut protocol = request_only_protocol("L0,P0,R1,E2");
+    assert_eq!(
+        run(&mut protocol, &format!("position sfen {DISTANT_KINGS}")),
+        ""
+    );
+    assert_eq!(
+        run(&mut protocol, "setoption name MateCheck value any_royal"),
+        ""
+    );
+    let mut out = Vec::new();
+    let request = start_mate(&mut protocol, "go mate infinite", &mut out);
+    assert_eq!(request.rules.check, MateCheck::AnyRoyal);
+    protocol
+        .set_mate_check(Some("all_royals"), &mut out)
+        .unwrap();
+    protocol
+        .handle_mate_finished(
+            request.search_id,
+            Ok(MateResult::for_usi_nomate_test()),
+            false,
+            &mut out,
+        )
+        .unwrap();
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .starts_with("info string mate search considers checks against any royal ")
+    );
+}
+
+#[test]
+fn article_35_2_usi_replay_accepts_an_any_royal_checking_line() {
+    use crate::search::mate::{MateCheck, MateGoal, MateRules};
+    let rules = MateRules {
+        check: MateCheck::AnyRoyal,
+        ..Rules::LISHOGI.into()
+    };
+    let position = parse_extended_sfen(
+        "12/12/12/12/12/12/6p5/12/12/2O9/pp8pp/+ep7Opk b - 1",
+        rules.moves,
+    )
+    .unwrap()
+    .restore_position()
+    .unwrap();
+    let request = MateRequest {
+        position,
+        rules,
+        goal: MateGoal::Any,
+        hash_size_mib: 1,
+        movetime: None,
+        nodes: None,
+        max_ply: std::num::NonZeroU32::new(5).unwrap(),
+        search_id: 1,
+    };
+    assert_eq!(
+        replay_mate_line(&request, "checkmate 10j12j 6g6h 3l1l 6h6i 12j12l"),
+        (5, WinReason::RoyalCapture)
+    );
 }
 
 #[cfg(feature = "native")]
@@ -1038,7 +1181,7 @@ fn a_missing_witness_reports_incomplete_and_timeout() {
     super::super::mate::write_result(
         &mut output,
         &position,
-        move_rules,
+        Rules::JCSA.into(),
         &result,
         MateGoal::Any,
         false,
