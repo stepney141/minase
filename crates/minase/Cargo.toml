@@ -45,7 +45,7 @@ invariants = ["minase-core/invariants"]
 # Disabled by default; count per-worker search statistics, printed only by the USI command `bench`.
 # See docs/adr/count-search-statistics-behind-a-feature.md.
 search-stats = []
-# Expose bounded Tune_ USI options for search and time-management coefficients.
+# Expose bounded Tune_ USI options for alpha-beta search and time management or for PV-MCTS.
 tuning = []
 # Expose neural-network test helpers to integration and binary tests.
 test-util = []

@@ -423,7 +423,7 @@ impl UsiProtocol {
         };
 
         #[cfg(feature = "tuning")]
-        if command == "go" && matches!(self.searcher, Some(Searcher::AlphaBeta(_))) {
+        if command == "go" {
             TUNING_LOCKED.store(true, Ordering::Relaxed);
         }
 
@@ -873,10 +873,10 @@ impl UsiProtocol {
     /// ```
     ///
     /// 上の探索オプションはαβ探索の場合である。MCTSは`Threads`の上限を1とし、
-    /// `NnModel`、`NnBackend`、`NnCacheDir`、`NnBatchSize`、`PolicyTemperature`、
-    /// `VerboseMoveStats`を続ける。最後のオプションはcheck型で既定値はfalseである。
+    /// `NnModel`、`NnBackend`、`NnCacheDir`、`NnBatchSize`、通常ビルドの`PolicyTemperature`、
+    /// およびcheck型で既定値がfalseの`VerboseMoveStats`を続ける。
     /// 空の文字列は`<empty>`と表記する。
-    /// αβ探索の`tuning`ビルドだけ係数表の順に`option name Tune_<名前> type spin default <既定値> min <最小> max <最大>`を続け、
+    /// `tuning`ビルドは起動した探索方式の係数表の順に`option name Tune_<名前> type spin default <既定値> min <最小> max <最大>`を続け、
     /// 最後に`usiok`を出す。オプション名と範囲の変更は互換性を壊す変更として扱う。
     /// 時間予算が値に依存しないため`USI_Ponder`は宣言しない。
     /// 理由は`docs/adr/measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md`にある。
@@ -964,8 +964,17 @@ impl UsiProtocol {
             "option name MateCookFinalMove type check default false"
         )?;
         #[cfg(feature = "tuning")]
-        if matches!(self.searcher, Some(Searcher::AlphaBeta(_))) {
-            for &(name, default, min, max) in crate::search::params::PARAMETERS {
+        {
+            let parameters = match self
+                .searcher
+                .as_ref()
+                .expect("idle protocol owns its searcher")
+            {
+                Searcher::AlphaBeta(_) => search::params::PARAMETERS,
+                #[cfg(feature = "native")]
+                Searcher::Mcts(_) => search::mcts::params::PARAMETERS,
+            };
+            for &(name, default, min, max) in parameters {
                 writeln!(
                     output,
                     "option name Tune_{name} type spin default {default} min {min} max {max}"
@@ -993,7 +1002,7 @@ impl UsiProtocol {
     /// 次の`isready`が成功するまで`go`、`eval`、`nn-eval`を拒否する。同値の再設定では状態を保つ。
     /// `NnBackend`は大小文字を区別せず`tensorrt`、`cuda`、`cpu`を受理する。
     /// `NnCacheDir`または1〜1,024の`NnBatchSize`も含め、推論の設定が変わると次の`isready`で推論器を作り直す。
-    /// `PolicyTemperature`は方策の温度の100倍を表す10〜1,000の整数で、変更すると木を捨てる。
+    /// 通常ビルドの`PolicyTemperature`は方策の温度の100倍を表す10〜1,000の整数で、変更すると木を捨てる。
     /// MCTSだけが宣言する`VerboseMoveStats`は大小文字を区別せずtrueとfalseを受理し、
     /// 有効なら探索終了時に根の統計を出す。変更しても探索木を保つ。
     /// `ResignValue`はASCII数字だけの1〜99,999、`ByoyomiMargin`はASCII数字だけの0〜60,000 msである。
@@ -1032,8 +1041,9 @@ impl UsiProtocol {
     /// | `MateCookExtraPlies` | `MateCookExtraPlies requires a value`を返す。 | `MateCookExtraPlies must be an integer from 0 to 255`を返す。 |
     /// | `MateCookFinalMove` | `MateCookFinalMove requires a value`を返す。 | `MateCookFinalMove must be true or false`を返す。 |
     ///
-    /// αβ探索の`tuning`ビルドの`Tune_`名は大文字小文字を区別し、最初の`go`以後は変更を拒否する。
-    /// MCTSでは`Tune_`名も未知の名前として扱う。
+    /// `tuning`ビルドでは起動した探索方式の係数表だけを受け付け、`Tune_`名は大文字小文字を区別する。
+    /// 最初の`go`を受信するか`bench`を実行すると変更を拒否する。係数表と変更の固定はプロセス全体で共有するため、1プロセスにつき1セッションを前提とする。
+    /// MCTSでは、設定を受けたセッションの探索器が係数表を読み直し、探索木を捨てる。
     /// nativeは未知の名前（`USI_Ponder`を含む）を黙って無視し、ローカルセッションは拒否する。
     /// 探索中の設定は待ち行列へ入り、探索終了後に適用されるため次の探索から効く。
     fn handle_setoption(&mut self, tokens: &[&str], output: &mut dyn Write) -> io::Result<()> {
@@ -1047,9 +1057,7 @@ impl UsiProtocol {
         };
 
         #[cfg(feature = "tuning")]
-        if matches!(self.searcher, Some(Searcher::AlphaBeta(_)))
-            && let Some(parameter) = name.strip_prefix("Tune_")
-        {
+        if let Some(parameter) = name.strip_prefix("Tune_") {
             if TUNING_LOCKED.load(Ordering::Relaxed) {
                 return write_error(output, "tuning parameters cannot change after go");
             }
@@ -1059,7 +1067,17 @@ impl UsiProtocol {
             let Ok(value) = value.parse::<i32>() else {
                 return write_error(output, &format!("{name} must be an integer"));
             };
-            return match crate::search::params::set(parameter, value) {
+            let result = match self
+                .searcher
+                .as_mut()
+                .expect("idle protocol owns its searcher")
+            {
+                Searcher::AlphaBeta(_) => search::params::set(parameter, value),
+                #[cfg(feature = "native")]
+                Searcher::Mcts(engine) => search::mcts::params::set(parameter, value)
+                    .map(|()| engine.refresh_tuning_parameters()),
+            };
+            return match result {
                 Ok(()) => Ok(()),
                 Err(error) => write_error(output, &error.to_string()),
             };

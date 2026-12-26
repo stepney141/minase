@@ -37,7 +37,7 @@ use super::Error;
 use super::driver::{DrawValue, Driver, Step, probability_to_score, validate_scale};
 use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile};
 use super::puct::PuctConfig;
-use super::tree::{NodeState, SelectionRule, Tree};
+use super::tree::{NodeState, RootRanking, SelectionRule, variation_from_edge};
 use crate::nn::encoding::allocate_input;
 use crate::nn::output_cache::OutputCache;
 use crate::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
@@ -65,7 +65,7 @@ pub(crate) fn new_cache() -> SearchCache {
 // 推論器を作り直すまで対局をまたいで保持する。
 //
 // 値はネットの出力だけで決まり、規則による合法手の違いは鍵に反映される。
-// 温度はキャッシュから取り出してから適用するため、`PolicyTemperature`や規則の
+// 温度はキャッシュから取り出してから適用するため、方策の温度や規則の
 // 変更、`usinewgame`ではキャッシュを捨てない。
 struct PreparedEvaluator {
     inner: Box<dyn Evaluator + Send>,
@@ -108,6 +108,8 @@ pub struct SearchConfig {
     /// Raw policy logits are divided by `T` before softmax, altering PUCT priors without changing
     /// the relative order of unvisited edges because `T > 0`.
     pub policy_temperature: f32,
+    /// Strict minimum visit ratio, in percent, for root edges to be ranked by lower confidence bound.
+    pub lcb_min_visit_ratio: u32,
 }
 
 impl Default for SearchConfig {
@@ -116,7 +118,8 @@ impl Default for SearchConfig {
             capacity_bytes: 256 * 1024 * 1024,
             batch_size: NonZeroUsize::new(256).unwrap(),
             puct: PuctConfig::default(),
-            policy_temperature: 1.4,
+            policy_temperature: super::params::policy_temperature() as f32 / 100.0,
+            lcb_min_visit_ratio: super::params::lcb_min_visit_ratio() as u32,
         }
     }
 }
@@ -242,12 +245,11 @@ impl Engine {
                     max: 1024,
                 },
             },
+            #[cfg(not(feature = "tuning"))]
             SearchOption {
                 name: "PolicyTemperature",
                 kind: SearchOptionKind::Spin {
-                    // 固定ノードの対局で1.0、1.4、1.74を比べ、1.4を選んだ
-                    // （測定名: mcts-royal-capture-temperature-t140-ladder）。
-                    default: 140,
+                    default: super::params::policy_temperature() as usize,
                     min: 10,
                     max: 1000,
                 },
@@ -328,6 +330,7 @@ impl Engine {
                     self.evaluator = None;
                 }
             }
+            #[cfg(not(feature = "tuning"))]
             ("PolicyTemperature", SearchOptionValue::Spin(value)) => {
                 let temperature = value as f32 / 100.0;
                 if self.config.policy_temperature != temperature {
@@ -412,6 +415,18 @@ impl Engine {
         Ok((network.sha256(), &self.backend, self.config.batch_size))
     }
 
+    // USIで`Tune_`の設定が成功したとき、表から5つの係数を読み直して探索木を捨てる。
+    #[cfg(feature = "tuning")]
+    pub(crate) fn refresh_tuning_parameters(&mut self) {
+        let defaults = SearchConfig::default();
+        self.config.puct.c_init = defaults.puct.c_init;
+        self.config.puct.c_fpu = defaults.puct.c_fpu;
+        self.config.puct.c_init_root = defaults.puct.c_init_root;
+        self.config.policy_temperature = defaults.policy_temperature;
+        self.config.lcb_min_visit_ratio = defaults.lcb_min_visit_ratio;
+        self.clear();
+    }
+
     // 生のlogitを、探索と同じ温度とsoftmaxで事前確率へ変換する。
     pub(crate) fn policy_priors(&self, logits: &[f32]) -> Vec<f32> {
         let mut priors = logits.to_vec();
@@ -472,9 +487,12 @@ impl Engine {
             .driver
             .as_ref()
             .expect("a finished search has a driver");
+        let tree = driver.tree();
+        let ranking = tree.rank_root_edges(self.config.lcb_min_visit_ratio);
         let mut lines = super::move_stats::lines(
             root_position,
-            driver.tree(),
+            tree,
+            &ranking,
             driver.simulations(),
             elapsed,
             self.budget.map(|budget| (budget.soft, budget.hard)),
@@ -574,10 +592,12 @@ impl Engine {
                 profile.prepare = prepare;
                 #[expect(clippy::disallowed_methods, reason = "PV-MCTSの終了処理を計時する")]
                 let finish_started = Instant::now();
-                let score = driver.score(cp_per_logit).map_err(SearchJoinError::Mcts)?;
-                let lines = pv_lines(driver.tree(), multi_pv, score, cp_per_logit);
-                let best_move = driver
+                let ranking = driver
                     .tree()
+                    .rank_root_edges(self.config.lcb_min_visit_ratio);
+                let score = ranking.score(cp_per_logit).map_err(SearchJoinError::Mcts)?;
+                let lines = pv_lines(&ranking, multi_pv, score, cp_per_logit);
+                let best_move = ranking
                     .best_move()
                     .expect("an evaluated root has candidates");
                 #[expect(
@@ -634,25 +654,21 @@ impl Engine {
     }
 }
 
-// 探索終了後の木を読むだけで上位N本を組み立て、探索と木の再利用を変えない。
-//
-// 順位は最善手と同じく確定した勝ち、未確定、確定した負けの順とする。
-// 確定値は大きい方、未確定同士は訪問回数、Q、未訪問なら方策のlogitで比べ、
-// 同順位なら元の順を保つ。Nは設定値と根の候補手数の小さい方である。
-// 1本目は従来の根の評価値を保ち、2本目以降は親から見た確定値、
-// またはQを0.001〜0.999に丸めた対数オッズに勝率尺度を掛けたcpを使う。
-// 2本目以降の未訪問の辺はdlshogiと同じく値を持たない。
-// ふかうら王の勝率0.5は根拠のない値なので採らない。
-// 理由は`docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`にある。
-pub(super) fn pv_lines(tree: &Tree, count: usize, score: i32, cp_per_logit: f32) -> Vec<PvLine> {
-    tree.root()
-        .ranked_edges()
-        .into_iter()
+// 根の順位には、最善手と同じ `rank_root_edges` の結果を使う。
+// 1本目は根の評価値を使い、2本目以降は確定値かQから換算する。2本目以降の未訪問の辺には値を付けない。
+// 理由は `docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md` にある。
+pub(super) fn pv_lines(
+    ranking: &RootRanking<'_>,
+    count: usize,
+    score: i32,
+    cp_per_logit: f32,
+) -> Vec<PvLine> {
+    ranking
+        .edges()
         .take(count)
         .enumerate()
-        .map(|(rank, index)| {
-            let edge = &tree.root().edges[index];
-            let moves = tree.variation_from_edge(index);
+        .map(|(rank, edge)| {
+            let moves = variation_from_edge(edge);
             let score = if rank == 0 {
                 Some(score)
             } else if let Some(proof) = edge.parent_proof() {

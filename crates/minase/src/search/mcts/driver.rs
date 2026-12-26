@@ -13,7 +13,9 @@ use minase_core::{
 };
 
 use super::Error;
-use super::tree::{Child, LeafKind, NodeState, Outcome, Proof, SelectionRule, Tree, TreeError};
+use super::tree::{
+    Child, LeafKind, NodeState, Outcome, Proof, RootRanking, SelectionRule, Tree, TreeError,
+};
 use crate::nn::Query;
 use crate::search::{SearchRepetition, SearchSnapshot};
 
@@ -309,29 +311,6 @@ impl Driver {
         self.simulations
     }
 
-    /// Converts the root's proven outcome or best-edge win probability into a centipawn score.
-    ///
-    /// Non-proven scores are clamped to `±28,999` (matching [`crate::search::DRAW_VALUE_LIMIT`])
-    /// so they never enter the reserved repetition or mate score bands.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidScale`] if `cp_per_logit` is not finite and positive, or
-    /// [`Error::Tree`] with [`TreeError::NotEvaluated`] if the root has not been evaluated.
-    pub fn score(&self, cp_per_logit: f32) -> Result<i32, Error> {
-        validate_scale(cp_per_logit)?;
-        let root = self.tree.root();
-        if let NodeState::Proven(proof) = root.state {
-            return Ok(proof.score());
-        }
-        let edge = root.best_edge().ok_or(TreeError::NotEvaluated)?;
-        let value = root.edges[edge]
-            .q()
-            .or(root.value)
-            .ok_or(TreeError::NotEvaluated)?;
-        Ok(probability_to_score(value, cp_per_logit))
-    }
-
     /// 履歴の差分をたどれ、根の規則と候補手が一致するときだけ木を付け替える。
     ///
     /// 各キーに一致する辺が、未展開の辺も含めて1本だけで、その辺に子がある場合に限る。
@@ -558,6 +537,29 @@ impl Driver {
                 _ => self.draw(side, true),
             },
         )
+    }
+}
+
+impl RootRanking<'_> {
+    /// Converts the root's proven outcome or the highest-ranked edge's mean win probability
+    /// into a centipawn score. An unvisited first edge uses the root's network value.
+    ///
+    /// Non-proven scores are clamped to `±28,999` (matching [`crate::search::DRAW_VALUE_LIMIT`])
+    /// so they never enter the reserved repetition or mate score bands.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidScale`] if `cp_per_logit` is not finite and positive, or
+    /// [`Error::Tree`] with [`TreeError::NotEvaluated`] if the root has no evaluated candidate.
+    pub fn score(&self, cp_per_logit: f32) -> Result<i32, Error> {
+        validate_scale(cp_per_logit)?;
+        let root = self.root();
+        if let NodeState::Proven(proof) = root.state {
+            return Ok(proof.score());
+        }
+        let edge = self.edges().next().ok_or(TreeError::NotEvaluated)?;
+        let value = edge.q().or(root.value).ok_or(TreeError::NotEvaluated)?;
+        Ok(probability_to_score(value, cp_per_logit))
     }
 }
 

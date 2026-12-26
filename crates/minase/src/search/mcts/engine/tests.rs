@@ -171,6 +171,7 @@ fn nodes_one_chooses_the_maximum_policy_logit_even_after_a_previous_search() {
 }
 
 // 設計書の「方策の温度の掛け方」に基づき、ln(4)と0のsoftmaxを確かめる。
+#[cfg(not(feature = "tuning"))]
 fn assert_policy_weights(node: &Node, first_weight: f32) {
     assert!(node.edges.len() > 1);
     let total = first_weight + (node.edges.len() - 1) as f32;
@@ -185,6 +186,34 @@ fn assert_policy_weights(node: &Node, first_weight: f32) {
     assert_eq!(node.value, Some(0.5));
 }
 
+#[cfg(feature = "tuning")]
+#[test]
+fn refreshing_tuning_parameters_discards_the_tree_but_preserves_other_options() {
+    let mut engine = Engine::new();
+    engine.config.capacity_bytes = CAPACITY;
+    engine.config.batch_size = NonZeroUsize::new(3).unwrap();
+    engine.config.puct.c_base = 4096.0;
+    engine.config.puct.c_base_root = 8192.0;
+    engine.config.puct.c_fpu_root = 0.25;
+    engine.driver = Some(Box::new(
+        Driver::new(initial(), CAPACITY, DrawValue::SelfPlay).unwrap(),
+    ));
+
+    engine.refresh_tuning_parameters();
+
+    assert!(engine.driver.is_none());
+    assert_eq!(engine.config.capacity_bytes, CAPACITY);
+    assert_eq!(engine.config.batch_size.get(), 3);
+    for (actual, expected) in [
+        (engine.config.puct.c_base, 4096.0),
+        (engine.config.puct.c_base_root, 8192.0),
+        (engine.config.puct.c_fpu_root, 0.25),
+    ] {
+        assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+    }
+}
+
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn configured_policy_temperature_controls_fixed_logit_ratios() {
     let mut engine = Engine::new();
@@ -230,6 +259,7 @@ fn configured_policy_temperature_controls_fixed_logit_ratios() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn policy_temperature_scales_priors_in_root_and_batched_leaves() {
     // exp(ln(4) / 1) = 4、exp(ln(4) / 2) = 2なので、残りの手との比を直接比較できる。
@@ -253,6 +283,7 @@ fn policy_temperature_scales_priors_in_root_and_batched_leaves() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn policy_temperature_change_discards_tree_and_rebuilds_priors() {
     let input = initial();
@@ -636,6 +667,7 @@ fn one_inference_backs_up_both_paths_to_the_same_position_at_the_node_limit() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn changing_only_the_order_of_root_candidates_requires_a_new_evaluation() {
     let mut input = initial();
@@ -664,8 +696,10 @@ fn changing_only_the_order_of_root_candidates_requires_a_new_evaluation() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 struct MovePolicy(Vec<(Move, f32)>);
 
+#[cfg(not(feature = "tuning"))]
 impl Evaluator for MovePolicy {
     fn evaluate(
         &mut self,
@@ -688,6 +722,7 @@ impl Evaluator for MovePolicy {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 fn assert_priors(engine: &Engine, expected: &[(Move, f32)]) {
     let edges = &root_node(engine).edges;
     assert_eq!(edges.len(), expected.len());
@@ -1049,6 +1084,7 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn reordered_root_candidates_keep_the_reused_edge_logit_mapping() {
     let mut input = initial();
@@ -1393,10 +1429,11 @@ fn entered(receiver: &Receiver<usize>, expected: usize) {
     assert_eq!(receive(receiver, Duration::from_secs(5)).unwrap(), expected);
 }
 
-fn with_timing_search<R>(
+fn with_staged_search<R>(
     input: SearchSnapshot,
     capacity: usize,
     limits: SearchLimits,
+    evaluator: &mut (dyn Evaluator + Send),
     test: impl FnOnce(&mut SearchLoop<'_, '_>, &ManualClock, &AtomicBool) -> R,
 ) -> R {
     let config = SearchConfig {
@@ -1404,7 +1441,6 @@ fn with_timing_search<R>(
         ..SearchConfig::default()
     };
     let mut driver = Driver::new(input, capacity, DrawValue::SelfPlay).unwrap();
-    let mut evaluator = UniformEvaluator;
     let mut cache = new_cache();
     let mut profile = SearchProfile::default();
     profile.reset(config.batch_size.get());
@@ -1413,7 +1449,7 @@ fn with_timing_search<R>(
     let hit = AtomicU64::new(0);
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        let (pipeline, _) = Pipeline::spawn(scope, &mut evaluator, None);
+        let (pipeline, _) = Pipeline::spawn(scope, evaluator, None);
         let mut search = SearchLoop::new(
             &mut driver,
             pipeline,
@@ -1478,10 +1514,11 @@ fn assert_only_sent_leaves_remain(search: &SearchLoop<'_, '_>) {
 
 #[test]
 fn pipeline_regression_external_stop_applies_in_flight_and_cancels_collected_leaves() {
-    with_timing_search(
+    with_staged_search(
         timing_position(),
         CAPACITY,
         SearchLimits::infinite(),
+        &mut UniformEvaluator,
         |search, _, stop| {
             descend_after_first_send(search, 2);
             let receive = search.next_action();
@@ -1504,10 +1541,11 @@ fn pipeline_regression_external_stop_applies_in_flight_and_cancels_collected_lea
 
 #[test]
 fn pipeline_wait_time_starts_when_receive_is_chosen_not_when_sent() {
-    with_timing_search(
+    with_staged_search(
         timing_position(),
         CAPACITY,
         SearchLimits::infinite(),
+        &mut UniformEvaluator,
         |search, clock, stop| {
             descend_after_first_send(search, 2);
             let previous_wait = search.profile.wait;
@@ -1529,23 +1567,29 @@ fn pipeline_wait_time_starts_when_receive_is_chosen_not_when_sent() {
 #[test]
 fn pipeline_regression_soft_limit_interrupts_collection_during_inference() {
     let limits = SearchLimits::new(None, None, Some(8), None).unwrap();
-    with_timing_search(timing_position(), CAPACITY, limits, |search, clock, _| {
-        descend_after_first_send(search, 1);
-        assert_eq!(search.driver.tree().root().edges[2].virtual_loss, 1);
-        clock.set(8);
-        let receive = search.next_action();
-        assert!(matches!(receive, Action::Receive { .. }));
-        assert!(matches!(search.execute(receive), ControlFlow::Continue(())));
-        assert!(matches!(
-            finish_timing_search(search),
-            SearchEnd::Stopped(StopReason::SoftLimit)
-        ));
-        assert_only_sent_leaves_remain(search);
-        assert_eq!(
-            search.profile.collection_ends[CollectionEnd::Limit as usize],
-            1
-        );
-    });
+    with_staged_search(
+        timing_position(),
+        CAPACITY,
+        limits,
+        &mut UniformEvaluator,
+        |search, clock, _| {
+            descend_after_first_send(search, 1);
+            assert_eq!(search.driver.tree().root().edges[2].virtual_loss, 1);
+            clock.set(8);
+            let receive = search.next_action();
+            assert!(matches!(receive, Action::Receive { .. }));
+            assert!(matches!(search.execute(receive), ControlFlow::Continue(())));
+            assert!(matches!(
+                finish_timing_search(search),
+                SearchEnd::Stopped(StopReason::SoftLimit)
+            ));
+            assert_only_sent_leaves_remain(search);
+            assert_eq!(
+                search.profile.collection_ends[CollectionEnd::Limit as usize],
+                1
+            );
+        },
+    );
 }
 
 fn pipeline_capacity() -> (SearchSnapshot, usize) {
@@ -1594,15 +1638,21 @@ fn pipeline_finite_capacity_applies_in_flight_and_cancels_unsent_leaves() {
 fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() {
     let (input, capacity) = pipeline_capacity();
     let limits = SearchLimits::infinite();
-    let end = with_timing_search(input, capacity, limits, |search, _, _| {
-        let end = finish_timing_search(search);
-        assert_only_sent_leaves_remain(search);
-        assert_eq!(
-            search.profile.collection_ends[CollectionEnd::Capacity as usize],
-            1
-        );
-        end
-    });
+    let end = with_staged_search(
+        input,
+        capacity,
+        limits,
+        &mut UniformEvaluator,
+        |search, _, _| {
+            let end = finish_timing_search(search);
+            assert_only_sent_leaves_remain(search);
+            assert_eq!(
+                search.profile.collection_ends[CollectionEnd::Capacity as usize],
+                1
+            );
+            end
+        },
+    );
     let stop = AtomicBool::new(false);
     let mut waits = 0;
     let reason = stop_reason(end, limits, &stop, || {
@@ -1788,6 +1838,7 @@ fn mcts_start_accepts_rules_that_track_deferred_promotion() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn mcts_options_are_bounded_and_prepare_does_not_allocate_a_transposition_table() {
     let mut searcher = Searcher::Mcts(engine(UniformEvaluator));
@@ -1936,54 +1987,62 @@ fn pipeline_regression_invalid_second_batch_cancels_both_batches_after_collision
     ] {
         let mut input = initial();
         input.root_moves.truncate(3);
-        let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
-        let config = SearchConfig {
-            batch_size: NonZeroUsize::new(2).unwrap(),
-            ..SearchConfig::default()
-        };
-        let mut profile = SearchProfile::default();
-        let error = run(
-            &mut driver,
-            &mut FailingEvaluator { calls: 0, failure },
-            &mut new_cache(),
-            None,
-            &config,
+        with_staged_search(
+            input,
+            CAPACITY,
             nodes(5),
-            &mut Duration::default(),
-            &ManualClock::default(),
-            &AtomicU64::new(0),
-            &AtomicBool::new(false),
-            &mut profile,
-            None,
-        )
-        .unwrap_err();
-        assert!(matches!(
-            (failure, error),
-            (
-                BatchFailure::Evaluator,
-                SearchJoinError::Inference(NnError::ReadNetwork { .. })
-            ) | (
-                BatchFailure::Shape,
-                SearchJoinError::Inference(NnError::OutputShape { name: "logits", .. })
-            ) | (
-                BatchFailure::Value,
-                SearchJoinError::Inference(NnError::ValueOutOfRange {
-                    query: 1,
-                    value: 1.5
-                })
-            )
-        ));
-        // 送信した2葉、収集中の1葉、衝突の計4回の降下で等確率の根の方策を加算する。
-        let root = driver.tree().root();
-        assert!((root.visited_policy - 4.0 / 3.0).abs() < 1e-6);
-        assert_eq!(driver.simulations(), 1);
-        assert!(
-            driver
-                .tree()
-                .root()
-                .edges
-                .iter()
-                .all(|edge| edge.child.is_none())
+            &mut FailingEvaluator { calls: 0, failure },
+            |search, _, _| {
+                // 2葉を送信し、残る1葉の収集後に評価待ちの葉へ衝突する。
+                descend_after_first_send(search, 2);
+                assert!(matches!(
+                    search.phase,
+                    Phase::Collected(CollectionEnd::Collision, None)
+                ));
+                assert_eq!(search.pipeline.outstanding(), 2);
+                assert_eq!(search.pipeline.collecting.pending_count(), 1);
+                assert!(
+                    search
+                        .driver
+                        .tree()
+                        .root()
+                        .edges
+                        .iter()
+                        .all(|edge| edge.virtual_loss == 1)
+                );
+
+                let receive = search.next_action();
+                assert!(matches!(receive, Action::Receive { .. }));
+                let ControlFlow::Break(Err(error)) = search.execute(receive) else {
+                    panic!("expected the second evaluation to fail");
+                };
+                assert!(matches!(
+                    (failure, error),
+                    (
+                        BatchFailure::Evaluator,
+                        SearchJoinError::Inference(NnError::ReadNetwork { .. })
+                    ) | (
+                        BatchFailure::Shape,
+                        SearchJoinError::Inference(NnError::OutputShape { name: "logits", .. })
+                    ) | (
+                        BatchFailure::Value,
+                        SearchJoinError::Inference(NnError::ValueOutOfRange {
+                            query: 1,
+                            value: 1.5
+                        })
+                    )
+                ));
+                assert_eq!(search.driver.simulations(), 1);
+                assert!(
+                    search
+                        .driver
+                        .tree()
+                        .root()
+                        .edges
+                        .iter()
+                        .all(|edge| edge.child.is_none() && edge.virtual_loss == 0)
+                );
+            },
         );
     }
 }
@@ -2304,6 +2363,7 @@ fn model_change_discards_network_evaluator_and_tree_while_same_text_preserves_th
     ));
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order() {
     struct RecordingPolicy {
@@ -2670,8 +2730,9 @@ fn multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it() {
             panic!()
         };
         let driver = engine.driver.unwrap();
-        assert_eq!(score, driver.score(100.0).unwrap());
-        assert_eq!(lines[0].moves, driver.tree().principal_variation());
+        let ranking = driver.tree().visit_ranking_for_test();
+        assert_eq!(score, ranking.score(100.0).unwrap());
+        assert_eq!(lines[0].moves, ranking.principal_variation());
     }
 }
 

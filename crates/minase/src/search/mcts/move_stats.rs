@@ -6,9 +6,9 @@ use std::time::Duration;
 use minase_core::Position;
 use minase_core::notation::usi;
 
-use super::tree::{NodeState, Outcome, Tree};
+use super::tree::{NodeState, Outcome, RootRanking, Tree};
 
-/// 根の要約と、最善手の比較規則で並べた全候補手を返す。
+/// 根の要約に続けて、受け取った順位の順に全候補手の行を返す。
 ///
 /// 要約のsimulationsは今回の評価・逆伝播の回数S、visitsは根の辺の訪問回数の和R、
 /// reusedは前回から持ち越した訪問数`R - (S - 1)`である。根の評価はSにだけ1回含む。
@@ -27,7 +27,7 @@ use super::tree::{NodeState, Outcome, Tree};
 /// 直接の子が反復近似で勝敗に達した場合は、根の手番側から見て
 /// `win repetition approximate` または `loss repetition approximate` と表示する。
 /// 近似の勝敗に手数は付けず、2手目以降にだけ近似葉がある未確定の手は `none` とする。
-/// 同順位の候補は元の順を保つため、先頭のmove行は探索が選んだ最善手である。
+/// 最善手と同じ順位を渡すため、先頭のmove行は探索が選んだ最善手である。
 /// `info string `は呼び出し側が付ける。浮動小数点は丸めず`Display`で出す。
 /// 子のネットの価値と確定した勝敗は根の手番側へ反転し、確定から価値を補わない。
 /// 根の評価を1回含む正常終了の探索だけを受け付け、`S = 0`または
@@ -35,11 +35,12 @@ use super::tree::{NodeState, Outcome, Tree};
 pub(crate) fn lines(
     root_position: &Position,
     tree: &Tree,
+    ranking: &RootRanking<'_>,
     simulations: u64,
     elapsed: Duration,
     budget: Option<(Duration, Duration)>,
 ) -> Vec<String> {
-    let root = tree.root();
+    let root = ranking.root();
     let visits: u64 = root.edges.iter().map(|edge| u64::from(edge.visits)).sum();
     let reused = simulations
         .checked_sub(1)
@@ -55,8 +56,7 @@ pub(crate) fn lines(
         optional(budget.map(|b| b.1.as_millis())),
         result(root.state),
     )];
-    for index in root.ranked_edges() {
-        let edge = &root.edges[index];
+    for edge in ranking.edges() {
         let value = edge
             .child
             .as_ref()

@@ -44,6 +44,12 @@ impl Engine {
         engine
     }
 
+    #[cfg(feature = "tuning")]
+    pub(crate) fn tuning_config_for_test(&self) -> super::SearchConfig {
+        self.config
+    }
+
+    #[cfg(not(feature = "tuning"))]
     pub(crate) fn verbose_move_stats_for_test(&self) -> bool {
         self.verbose_move_stats
     }

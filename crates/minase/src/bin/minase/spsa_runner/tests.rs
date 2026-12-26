@@ -723,7 +723,7 @@ with open(sys.argv[1], 'a', buffering=1) as log:
             "1",
         ])
         .unwrap();
-        execute(args).unwrap();
+        execute(args, &[]).unwrap();
     }
     let manifest_before = fs::read(run_dir.join("manifest.json")).unwrap();
     let invocations_before = fs::read(run_dir.join("invocations.json")).unwrap();
@@ -746,6 +746,7 @@ with open(sys.argv[1], 'a', buffering=1) as log:
         execute(
             Arguments::try_parse_from(["spsa_runner", "--resume", run_dir.to_str().unwrap()])
                 .unwrap(),
+            &[],
         )
     };
     // 完了済みでもネットを照合するが、起動記録は増やさない。
@@ -1371,7 +1372,7 @@ fn apply_cli_requires_both_paths_and_executes_without_engine_arguments() {
         source.to_str().unwrap(),
     ])
     .unwrap();
-    execute(arguments).unwrap();
+    execute(arguments, &[]).unwrap();
     assert_eq!(
         fs::read(source).unwrap(),
         APPLY_TABLE.replace("+250", "250").as_bytes()
@@ -1436,6 +1437,7 @@ fn resume_cli_accepts_only_the_run_directory() {
         ("--option", "EvalFile=a"),
         ("--seed", "42"),
         ("--engine", "./engine"),
+        ("--engine-args", "--search mcts"),
         ("--params", "params.txt"),
         ("--rules", "JCSA"),
         ("--each", "nodes=1"),
@@ -1455,6 +1457,155 @@ fn resume_cli_accepts_only_the_run_directory() {
         );
         assert_eq!(error.exit_code(), 2, "{flag}");
     }
+}
+
+#[test]
+fn engine_args_require_a_commit_for_new_sessions_and_params() {
+    for (prefix, suffix) in [
+        (
+            &["spsa", "--run-dir", "run", "--seed", "1"][..],
+            &[
+                "--params",
+                "params.txt",
+                "--rules",
+                "JCSA",
+                "--each",
+                "nodes=1",
+                "--concurrency",
+                "1",
+                "--iterations",
+                "1",
+                "--pairs-per-iteration",
+                "1",
+            ][..],
+        ),
+        (&["spsa", "params"][..], &[][..]),
+    ] {
+        let parse = |engine, extra: Option<&str>| {
+            Arguments::try_parse_from(
+                prefix
+                    .iter()
+                    .copied()
+                    .chain(["--engine", engine])
+                    .chain(extra.into_iter().flat_map(|value| ["--engine-args", value]))
+                    .chain(suffix.iter().copied()),
+            )?
+            .parse_engine_args()
+        };
+        for engine in ["commit:abc", "./engine"] {
+            assert!(
+                parse(engine, None).unwrap().is_empty(),
+                "{prefix:?} {engine}"
+            );
+        }
+        for (extra, expected) in [
+            ("", &[][..]),
+            (" \t ", &[][..]),
+            ("--search mcts", &["--search", "mcts"][..]),
+            ("  --search   mcts  ", &["--search", "mcts"][..]),
+        ] {
+            assert_eq!(
+                parse("commit:abc", Some(extra)).unwrap(),
+                expected,
+                "{prefix:?} {extra:?}"
+            );
+        }
+        for extra in ["--search mcts", "", "   "] {
+            let error = parse("./engine", Some(extra)).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{prefix:?} {extra:?}"
+            );
+            assert!(
+                error
+                    .to_string()
+                    .contains("--engine-args requires --engine commit:<revision>")
+            );
+        }
+    }
+    assert!(
+        Arguments::try_parse_from(["spsa", "--resume", "run"])
+            .unwrap()
+            .parse_engine_args()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn commit_startup_adds_protocol_without_recording_it() {
+    for (extra, expected) in [
+        (
+            &["--search".to_owned(), "mcts".to_owned()][..],
+            &["--protocol", "usi", "--search", "mcts"][..],
+        ),
+        (&[][..], &["--protocol", "usi"][..]),
+    ] {
+        let (args, identity) =
+            engine::commit_startup("a".repeat(40), "b".repeat(64), PathBuf::from("."), extra);
+        assert_eq!(args, expected);
+        let EngineIdentity::Commit { args, .. } = identity else {
+            panic!("expected a commit identity");
+        };
+        assert_eq!(args, extra);
+    }
+}
+
+fn manifest_with_engine_args() -> Manifest {
+    let mut saved = manifest(settings(1, 1, 1));
+    let EngineIdentity::Commit { args, .. } = &mut saved.engine else {
+        panic!("expected a commit identity");
+    };
+    *args = vec!["--search".to_owned(), "mcts".to_owned()];
+    saved
+}
+
+#[test]
+fn resume_restores_commit_startup_args_from_manifest() {
+    let directory = Directory::new();
+    let saved = manifest_with_engine_args();
+    drop(Store::create(&directory.0, &saved).unwrap());
+
+    let (store, _) = Store::resume(&directory.0).unwrap();
+    let EngineIdentity::Commit {
+        hash,
+        sha256,
+        args,
+        working_directory,
+    } = &store.manifest.engine
+    else {
+        panic!("expected a commit identity");
+    };
+    assert_eq!(args, &["--search", "mcts"]);
+    let (_, extra) = engine::restore_startup(&store.manifest.engine).unwrap();
+    let (args, identity) = engine::commit_startup(
+        hash.clone(),
+        sha256.clone(),
+        working_directory.clone(),
+        extra,
+    );
+    assert_eq!(args, ["--protocol", "usi", "--search", "mcts"]);
+    engine::check_engine_identity(&store.manifest, &identity, sha256).unwrap();
+}
+
+#[test]
+fn resume_rejects_manifest_missing_commit_startup_args() {
+    let directory = Directory::new();
+    let saved = manifest_with_engine_args();
+    drop(Store::create(&directory.0, &saved).unwrap());
+    let path = directory.0.join("manifest.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    value["engine"]
+        .as_object_mut()
+        .unwrap()
+        .remove("args")
+        .unwrap();
+    fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+    let error = Store::resume(&directory.0).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("missing field `args`"));
 }
 
 #[test]
@@ -1502,6 +1653,7 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
     if let Some(run) = std::env::var_os(CHILD) {
         let m = storage::read_manifest(Path::new(&run)).unwrap();
         let player = restore_engine(&m).unwrap();
+        assert_eq!(player.args, ["--protocol", "usi", "--search", "mcts"]);
         let EngineIdentity::Commit { hash, .. } = &m.engine else {
             panic!("expected a commit engine");
         };
@@ -1510,7 +1662,7 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
             EngineIdentity::Commit {
                 hash: hash.clone(),
                 sha256: sha256_file(&player.path).unwrap(),
-                args: Vec::new(),
+                args: vec!["--search".into(), "mcts".into()],
                 working_directory: std::env::current_dir().unwrap(),
             }
         );
@@ -1554,7 +1706,7 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
     m.engine = EngineIdentity::Commit {
         hash,
         sha256: digest.clone(),
-        args: Vec::new(),
+        args: vec!["--search".into(), "mcts".into()],
         working_directory: fs::canonicalize(&repository.0).unwrap(),
     };
     m.engine_sha256 = "0".repeat(64);
@@ -1630,6 +1782,29 @@ fn resume_commit_identity_includes_hash_arguments_and_working_directory() {
             expected
         );
     }
+
+    let m = manifest_with_engine_args();
+    let rebuilt_sha256 = "c".repeat(64);
+    for (args, expected) in [
+        (Vec::new(), Err(ResumeError::EngineIdentityMismatch)),
+        (
+            vec!["--search".into(), "alphabeta".into()],
+            Err(ResumeError::EngineIdentityMismatch),
+        ),
+        (vec!["--search".into(), "mcts".into()], Ok(())),
+    ] {
+        let resolved = EngineIdentity::Commit {
+            hash: "a".repeat(40),
+            sha256: rebuilt_sha256.clone(),
+            args,
+            working_directory: cwd.clone(),
+        };
+        assert_eq!(
+            engine::check_engine_identity(&m, &resolved, &rebuilt_sha256),
+            expected,
+            "{resolved:?}"
+        );
+    }
 }
 
 #[test]
@@ -1662,6 +1837,7 @@ fn resume_rejects_changed_engine_hash_and_working_directory_without_appending() 
         let error = execute(
             Arguments::try_parse_from(["spsa_runner", "--resume", directory.0.to_str().unwrap()])
                 .unwrap(),
+            &[],
         )
         .unwrap_err();
         assert_eq!(

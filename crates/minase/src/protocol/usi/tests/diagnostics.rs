@@ -559,7 +559,7 @@ fn mcts_bench_reports_default_configuration_and_all_legal_moves_in_fixture_order
     assert_eq!(
         lines.next().unwrap(),
         format!(
-            "info string bench mcts nodes 4 batch 2 capacity-bytes {} policy-temperature {} c-init {} c-base {} c-fpu {} c-init-root {} c-base-root {} c-fpu-root {}",
+            "info string bench mcts nodes 4 batch 2 capacity-bytes {} policy-temperature {} c-init {} c-base {} c-fpu {} c-init-root {} c-base-root {} c-fpu-root {} lcb-min-visit-ratio {}",
             config.capacity_bytes,
             config.policy_temperature,
             p.c_init,
@@ -567,7 +567,8 @@ fn mcts_bench_reports_default_configuration_and_all_legal_moves_in_fixture_order
             p.c_fpu,
             p.c_init_root,
             p.c_base_root,
-            p.c_fpu_root
+            p.c_fpu_root,
+            config.lcb_min_visit_ratio
         )
     );
     let mut total = 0_u64;
@@ -641,6 +642,7 @@ fn mcts_bench_repeats_exactly_except_timing_and_root_only_has_no_visits() {
     }
 }
 
+#[cfg(not(feature = "tuning"))]
 #[test]
 fn mcts_bench_preserves_session_and_ignores_policy_temperature() {
     let mut protocol = mcts_bench_protocol();
@@ -650,12 +652,19 @@ fn mcts_bench_preserves_session_and_ignores_policy_temperature() {
     );
     let before = run(&mut protocol, "state\n");
     assert!(!before.contains("error:"));
+    assert_eq!(
+        run(
+            &mut protocol,
+            "setoption name PolicyTemperature value 100\n"
+        ),
+        ""
+    );
     let first = run(&mut protocol, "bench nodes 4 batch 2\n");
     assert_eq!(run(&mut protocol, "state\n"), before);
     assert_eq!(
         run(
             &mut protocol,
-            "setoption name PolicyTemperature value 100\n"
+            "setoption name PolicyTemperature value 200\n"
         ),
         ""
     );

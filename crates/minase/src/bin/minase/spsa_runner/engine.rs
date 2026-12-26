@@ -36,23 +36,38 @@ pub(super) fn tuning_spec(text: &str) -> Result<PlayerSpec, String> {
     Ok(spec)
 }
 
+/// コミットの起動引数と、追加分だけを記録する識別情報を組み立てる。
+pub(super) fn commit_startup(
+    hash: String,
+    sha256: String,
+    working_directory: std::path::PathBuf,
+    extra_args: &[String],
+) -> (Vec<String>, EngineIdentity) {
+    let mut args = Vec::with_capacity(2 + extra_args.len());
+    args.extend(["--protocol".to_owned(), "usi".to_owned()]);
+    args.extend_from_slice(extra_args);
+    (
+        args,
+        EngineIdentity::Commit {
+            hash,
+            sha256,
+            args: extra_args.to_vec(),
+            working_directory,
+        },
+    )
+}
+
 /// 起動コマンドを解決する。握手だけの照会では対局の規則や探索制限を要求しない。
 pub(super) fn resolve_command(
     spec: &PlayerSpec,
+    extra_args: &[String],
 ) -> io::Result<(std::path::PathBuf, Vec<String>, EngineIdentity)> {
     match &spec.kind {
         PlayerKind::Commit(revision) => {
             let (path, hash, sha256) = resolve_commit(revision, Some("tuning"))?;
-            Ok((
-                path,
-                vec!["--protocol".to_owned(), "usi".to_owned()],
-                EngineIdentity::Commit {
-                    hash,
-                    sha256,
-                    args: Vec::new(),
-                    working_directory: std::env::current_dir()?,
-                },
-            ))
+            let (args, identity) =
+                commit_startup(hash, sha256, std::env::current_dir()?, extra_args);
+            Ok((path, args, identity))
         }
         PlayerKind::Command { program, args } => {
             // 裸のコマンド名は起動時と同じPATHで解決し、ハッシュ対象を固定する。
@@ -88,10 +103,11 @@ pub(super) fn resolve_command(
 
 pub(super) fn resolve_engine(
     spec: PlayerSpec,
+    extra_args: &[String],
     each: SearchLimit,
     rules: &str,
 ) -> io::Result<PlayerConfig> {
-    let (path, args, identity) = resolve_command(&spec)?;
+    let (path, args, identity) = resolve_command(&spec, extra_args)?;
     Ok(PlayerConfig {
         text: spec.text,
         identity,
@@ -107,12 +123,22 @@ pub(super) fn resolve_engine(
     })
 }
 
+/// 保存したエンジン指定と、コミットに追加する起動引数を復元する。
+pub(super) fn restore_startup(identity: &EngineIdentity) -> io::Result<(PlayerSpec, &[String])> {
+    let spec = restore_player_spec(identity)?;
+    let extra_args = match identity {
+        EngineIdentity::Commit { args, .. } => args.as_slice(),
+        _ => &[],
+    };
+    Ok((spec, extra_args))
+}
+
 /// 保存された条件で調整エンジンを復元し、コミットまたは実行ファイルの同一性を検査する。
 pub(super) fn restore_engine(manifest: &super::storage::Manifest) -> io::Result<PlayerConfig> {
-    let spec = restore_player_spec(&manifest.engine)?;
+    let (spec, extra_args) = restore_startup(&manifest.engine)?;
     let each = parse_search_limit(&manifest.each)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let player = resolve_engine(spec, each, &manifest.rules_source)?;
+    let player = resolve_engine(spec, extra_args, each, &manifest.rules_source)?;
     let sha256 = sha256_file(&player.path)?;
     if check_restored_engine(manifest, &player.identity, &sha256)? {
         eprintln!(

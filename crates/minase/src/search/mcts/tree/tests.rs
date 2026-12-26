@@ -1,4 +1,4 @@
-//! 設計書の10条件と、選択・逆伝播・付け替えの契約を検証する。
+//! 木の不変条件と、選択・逆伝播・付け替えの契約を検証する。
 use super::*;
 use crate::search::mcts::test_support::legal_moves;
 use minase_core::Position;
@@ -16,6 +16,200 @@ fn tree() -> Tree {
 fn select(tree: &mut Tree) -> Selection {
     tree.select_leaf(SelectionRule::Puct(&PuctConfig::default()))
         .unwrap()
+}
+
+fn fpu_fixture() -> (Tree, PuctConfig) {
+    let actions = legal_moves(&Position::initial());
+    let mut tree = Tree::new(&actions[..1], 1 << 20).unwrap();
+    tree.evaluate(&[], &[0.0], 0.5).unwrap();
+    let config = PuctConfig {
+        c_init: 0.12,
+        c_fpu: 0.5,
+        c_base: 28288.0,
+        ..PuctConfig::default()
+    };
+    let rule = SelectionRule::Puct(&config);
+    let n = tree.select_leaf(rule).unwrap();
+    tree.create_child(&n.path, Child::Pending(&actions[..3]))
+        .unwrap();
+    tree.evaluate(&n.path, &[0.1_f32.ln(), 0.8_f32.ln(), 0.1_f32.ln()], 0.5)
+        .unwrap();
+    let n = tree.root.edges[0].child.as_mut().unwrap();
+    n.edges[0].child = Some(Box::new(Node::new(
+        &[],
+        NodeState::Draw {
+            value: 0.2,
+            approximate: false,
+        },
+    )));
+    let q = 1.0 - f64::from(0.2_f32);
+    n.edges[0].visits = 10;
+    n.edges[0].value_sum = 10.0 * q;
+    n.edges[0].child.as_mut().unwrap().value_uncertainty_sum = 1.6;
+    tree.root.edges[0].visits = 11;
+    tree.root.edges[0].value_sum = 10.5 - 10.0 * q;
+    tree.root.edges[0]
+        .child
+        .as_mut()
+        .unwrap()
+        .value_uncertainty_sum = 1.85;
+    tree.used_bytes = tree.root.subtree_bytes();
+    (tree, config)
+}
+
+#[test]
+fn fpu_pending_prior_is_removed_on_cancel_and_kept_on_backup() {
+    for (complete, next) in [(false, 1), (true, 0)] {
+        let (mut tree, config) = fpu_fixture();
+        let rule = SelectionRule::Puct(&config);
+        let pending = tree.select_leaf(rule).unwrap();
+        assert_eq!(
+            pending,
+            Selection {
+                path: vec![0, 1],
+                kind: LeafKind::New
+            }
+        );
+        let fixed = tree.select_leaf(rule).unwrap();
+        assert_eq!(
+            fixed,
+            Selection {
+                path: vec![0, 0],
+                kind: LeafKind::Value(0.2)
+            }
+        );
+        if complete {
+            tree.create_child(&pending.path, Child::Pending(&moves()))
+                .unwrap();
+            tree.evaluate(&pending.path, &[0.0; 2], 0.5).unwrap();
+        } else {
+            tree.cancel_leaf(&pending.path).unwrap();
+        }
+        tree.backup_leaf(&fixed.path).unwrap();
+        assert_eq!(
+            tree.select_leaf(rule).unwrap().path,
+            [0, next],
+            "complete={complete}"
+        );
+    }
+}
+
+fn uncertainty_fixture() -> (Tree, PuctConfig) {
+    let moves = moves();
+    let mut tree = Tree::new(&moves[..1], 1 << 20).unwrap();
+    tree.evaluate(&[], &[0.0], 0.5).unwrap();
+    let config = PuctConfig {
+        c_init: 1.0,
+        c_fpu: 0.0,
+        c_base: 28288.0,
+        ..PuctConfig::default()
+    };
+    let rule = SelectionRule::Puct(&config);
+    let n = tree.select_leaf(rule).unwrap();
+    tree.create_child(&n.path, Child::Pending(&moves)).unwrap();
+    tree.evaluate(&n.path, &[0.0; 2], 0.7).unwrap();
+    let l = tree.select_leaf(rule).unwrap();
+    assert_eq!(l.path, [0, 0]);
+    tree.create_child(&l.path, Child::Pending(&moves[..1]))
+        .unwrap();
+    tree.evaluate(&l.path, &[0.0], 0.8).unwrap();
+    let d = tree.select_leaf(rule).unwrap();
+    assert_eq!(d.path, [0, 1]);
+    tree.create_child(
+        &d.path,
+        Child::Draw {
+            value: 0.4,
+            approximate: false,
+        },
+    )
+    .unwrap();
+    (tree, config)
+}
+
+fn assert_uncertainty(tree: &Tree, path: &[usize], expected: f64) {
+    let actual = tree.node(path).unwrap().value_uncertainty_sum;
+    assert!(
+        (actual - expected).abs() < 1e-7,
+        "{path:?}: {actual} != {expected}"
+    );
+}
+
+#[test]
+fn uncertainty_backup_counts_evaluated_and_fixed_leaves_but_not_cancelled_visits() {
+    let (mut tree, config) = uncertainty_fixture();
+    assert_uncertainty(&tree, &[], 0.0);
+    assert_uncertainty(&tree, &[0], 0.61);
+    assert_uncertainty(&tree, &[0, 0], 0.16);
+    assert_uncertainty(&tree, &[0, 1], 0.24);
+    let rule = SelectionRule::Puct(&config);
+    let d = tree.select_leaf(rule).unwrap();
+    assert_eq!(d.path, [0, 1]);
+    assert_eq!(d.kind, LeafKind::Value(0.4));
+    assert_uncertainty(&tree, &[0], 0.61);
+    assert_uncertainty(&tree, &[0, 1], 0.24);
+    tree.cancel_leaf(&d.path).unwrap();
+    assert_uncertainty(&tree, &[0], 0.61);
+    assert_uncertainty(&tree, &[0, 1], 0.24);
+    let d = tree.select_leaf(rule).unwrap();
+    assert_eq!(d.path, [0, 1]);
+    tree.backup_leaf(&d.path).unwrap();
+    assert_uncertainty(&tree, &[], 0.0);
+    assert_uncertainty(&tree, &[0], 0.85);
+    assert_uncertainty(&tree, &[0, 0], 0.16);
+    assert_uncertainty(&tree, &[0, 1], 0.48);
+}
+
+#[test]
+fn reroot_resets_only_the_new_roots_incoming_uncertainty() {
+    let (mut tree, _) = uncertainty_fixture();
+    let mv = tree.root.edges[0].mv;
+    tree.reroot(&[mv]).unwrap();
+    assert_uncertainty(&tree, &[], 0.0);
+    assert_uncertainty(&tree, &[0], 0.16);
+    assert_uncertainty(&tree, &[1], 0.24);
+}
+
+#[cfg(feature = "invariants")]
+#[test]
+fn validate_enforces_exact_uncertainty_bounds_at_root_and_children() {
+    let actions = moves();
+    let mut tree = Tree::new(&actions[..1], 1 << 20).unwrap();
+    tree.evaluate(&[], &[0.0], 0.5).unwrap();
+    let child = select(&mut tree);
+    tree.create_child(
+        &child.path,
+        Child::Draw {
+            value: 0.5,
+            approximate: false,
+        },
+    )
+    .unwrap();
+    let child = select(&mut tree);
+    tree.backup_leaf(&child.path).unwrap();
+    assert_uncertainty(&tree, &child.path, 0.5);
+    assert_eq!(tree.validate(), Ok(()));
+
+    for value in [0.5 + f64::EPSILON, -0.01, f64::INFINITY, f64::NAN] {
+        node_mut(&mut tree.root, &child.path)
+            .unwrap()
+            .value_uncertainty_sum = value;
+        assert!(
+            matches!(
+                tree.validate(),
+                Err(TreeViolation::ValueUncertainty { path, upper_bound, .. })
+                    if path == child.path && upper_bound == 0.5
+            ),
+            "value={value}"
+        );
+    }
+    node_mut(&mut tree.root, &child.path)
+        .unwrap()
+        .value_uncertainty_sum = 0.5;
+    tree.root.value_uncertainty_sum = 0.01;
+    assert!(matches!(
+        tree.validate(),
+        Err(TreeViolation::ValueUncertainty { path, upper_bound: 0.0, .. }) if path.is_empty()
+    ));
 }
 
 fn proof(outcome: Outcome) -> Proof {
@@ -177,7 +371,7 @@ fn approximate_child_prevents_proving_parent_loss_and_allows_sibling_exact_win()
             "repetition={repetition}"
         );
         assert_eq!(
-            unresolved.best_move(),
+            unresolved.visit_ranking_for_test().best_move(),
             Some(moves()[second[0]]),
             "repetition={repetition}"
         );
@@ -204,7 +398,10 @@ fn approximate_child_prevents_proving_parent_loss_and_allows_sibling_exact_win()
             repetition: false,
         })
     );
-    assert_eq!(proven_win.best_move(), Some(moves()[exact_path[0]]));
+    assert_eq!(
+        proven_win.visit_ranking_for_test().best_move(),
+        Some(moves()[exact_path[0]])
+    );
     assert!(proven_win.root.has_approximate_result());
     assert_eq!(proven_win.validate(), Ok(()));
 }
