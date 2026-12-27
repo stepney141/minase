@@ -33,7 +33,8 @@ from unittest.mock import patch
 from minase_zero.__main__ import main
 from minase_zero import runner as runner_module
 from minase_zero.runner import (
-    Options, Remote, RemotePaths, Runner, Trace, append_cycle, can_start, chunk_files, game_counts, parse_balance,
+    GenerationLaunchSettingsError, Options, Remote, RemotePaths, Runner, Trace, append_cycle, can_start,
+    chunk_files, game_counts, parse_balance,
     publish_network, receive, receive_many, resignation, seed_registration, send, summaries, replay_buffer,
     load_vast_common, machine_info,
 )
@@ -805,6 +806,26 @@ class StorageTests(RunnerCase):
         with self.assertRaises(ValueError):
             publish_network(self.options, 1)
         self.assertEqual(target.read_bytes(), content)
+
+
+class GenerationLaunchSettingsTests(unittest.TestCase):
+    def test_reading_launch_settings_requires_consistent_positive_integer_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "launch.json"
+            valid = {"threads": 8, "threads_per_gpu": 4, "devices": 2}
+            for overrides in (
+                {"threads": 0, "devices": 0},
+                {"threads": -8, "threads_per_gpu": -4},
+                {"threads": 4, "devices": True},
+                {"threads_per_gpu": "4"},
+                {"threads": 6},
+            ):
+                with self.subTest(overrides=overrides):
+                    write_json(path, valid | overrides)
+                    with self.assertRaises(GenerationLaunchSettingsError):
+                        runner_module._generation_launch_settings(path)
+            write_json(path, valid)
+            self.assertEqual(runner_module._generation_launch_settings(path), valid)
 
 
 class GenerationTests(RunnerCase):
@@ -2011,6 +2032,7 @@ class CycleTests(RunnerCase):
             "start_position": "initial", "nn_backend": "tensorrt", "seed": cycle * 10**9,
             "games": 10, "chunk_games": 5, "simulations": 32, "resign_threshold": threshold,
         })
+        write_json(root / stem / "launch.json", {"threads": 6, "threads_per_gpu": 6, "devices": 1})
         for index in range(2 if complete else 1):
             write(root / stem / f"chunk-{index:05d}.mnsd", b"teacher data")
             write_json(root / stem / f"chunk-{index:05d}.json", {"chunk": index})
@@ -2280,7 +2302,53 @@ class CycleTests(RunnerCase):
             "--resume", "cycles/cycle-0001/train", "--device", "cuda", "--replay-threads", "4", "--lr", "0.01",
         ])
         self.assertEqual((self.root / "seed-ledger.jsonl").read_bytes(), ledger)
-        self.assertEqual(json.loads((self.root / "cycles.jsonl").read_text())["machine"]["vast_instance"], 12345)
+        row = json.loads((self.root / "cycles.jsonl").read_text())
+        self.assertEqual(row["machine"]["vast_instance"], 12345)
+        self.assertEqual(
+            {key: row["generation"][key] for key in ("threads", "threads_per_gpu", "devices")},
+            {"threads": 6, "threads_per_gpu": 6, "devices": 1},
+        )
+
+    def test_failed_first_start_does_not_record_hardware_before_generation(self):
+        options = replace(self.options, micro_batch_size=64, threads_per_gpu=3)
+        self.remote.hardware.update(gpu_count=4)
+        with patch.object(self.remote, "start", side_effect=RuntimeError("launch rejected")):
+            with self.assertRaisesRegex(RuntimeError, "launch rejected"):
+                self.execute(options)
+        self.remote = FakeRemote(self.remote_root)
+        self.remote.on_start = self.complete_job
+        self.execute(replace(options, threads_per_gpu=5))
+
+        generation = json.loads((self.root / "cycles.jsonl").read_text())["generation"]
+        self.assertEqual(
+            {key: generation[key] for key in ("threads", "threads_per_gpu", "devices")},
+            {"threads": 5, "threads_per_gpu": 5, "devices": 1},
+        )
+
+    def test_saved_generation_config_without_launch_record_prevents_restart(self):
+        for location in (self.root, self.remote_root):
+            with self.subTest(location=location):
+                stem = self.saved_generation(location, complete=False)
+                (location / stem / "launch.json").unlink()
+                with patch.object(self.remote, "start") as start:
+                    with self.assertRaises(GenerationLaunchSettingsError):
+                        self.execute(self.options)
+                    start.assert_not_called()
+                (self.root / stem / "config.json").unlink()
+
+    def test_training_resume_rejects_missing_or_invalid_generation_hardware(self):
+        stem = self.saved_generation(self.root)
+        path = self.root / stem / "launch.json"
+        for contents in (None, b"{", b'{"threads": 6, "devices": 1}'):
+            with self.subTest(contents=contents):
+                if contents is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    write(path, contents)
+                with self.assertRaisesRegex(ValueError, "generation launch settings"):
+                    self.execute(self.options)
+                self.assertEqual(self.remote.starts, [])
+                self.assertFalse((self.root / "cycles.jsonl").exists())
 
     def test_start_position_reaches_generation_and_cycle_record(self):
         self.execute(replace(self.options, start_position="shuffled-setup"))
@@ -2904,6 +2972,27 @@ if engine:
         for name, contents in saved.items():
             self.assertEqual((self.root / name).read_bytes(), contents)
 
+    def test_joining_generation_rejects_different_immutable_files(self):
+        for name in ("chunk-00000.mnsd", "chunk-00000.json", "config.json"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                local = Path(directory)
+                network = "cycles/cycle-0000/model.onnx"
+                write(local / network, (self.root / network).read_bytes())
+                stem = self.saved_generation(self.remote_root)
+                self.saved_generation(local, complete=False)
+                self.remote.states[stem] = ["running", 0]
+                original = (local / stem / name).read_bytes()
+                # Appending whitespace keeps JSON readable and preserves the generation commit.
+                write(self.remote_root / stem / name, original + b" ")
+                runner = Runner(replace(self.options, root=local), self.remote)
+                try:
+                    with self.assertRaisesRegex(ValueError, f"immutable file differs: {stem}/{name}"):
+                        runner.generation(1, stem, network, 10**9, 10, 5, 0.0, 1000)
+                finally:
+                    self.remote.trace.close()
+                self.assertFalse((local / stem / "summary.json").exists())
+                self.assertEqual((local / stem / name).read_bytes(), original)
+
     def test_failed_generation_keeps_chunks_and_stops_before_training(self):
         complete = self.remote.on_start
 
@@ -3058,9 +3147,20 @@ if engine:
         shutil.rmtree(self.remote_root)
         self.remote_root.mkdir()
         self.remote = FakeRemote(self.remote_root)
+        self.remote.hardware.update(gpu_count=2)
         self.remote.on_start = self.complete_job
-        self.execute(self.options)
+        self.execute(replace(self.options, threads_per_gpu=4, micro_batch_size=64))
         out = "cycles/cycle-0001/selfplay"
+        stem, body, _, _ = self.remote.starts[0]
+        self.assertEqual(stem, out)
+        command = shlex.split(body)
+        self.assertEqual(command[command.index("--threads") + 1], "8")
+        self.assertEqual(command[command.index("--devices") + 1], "2")
+        generation = json.loads((self.root / "cycles.jsonl").read_text())["generation"]
+        self.assertEqual(
+            {key: generation[key] for key in ("threads", "threads_per_gpu", "devices")},
+            {"threads": 6, "threads_per_gpu": 6, "devices": 1},
+        )
         restored = [name for name in self.remote.uploads if name.startswith(out + "/")]
         self.assertEqual(restored, [f"{out}/{name}" for name in (
             "config.json", "chunk-00000.mnsd", "chunk-00000.json",
@@ -3075,6 +3175,29 @@ if engine:
                          [b"generation failure\n"])
         self.assertEqual((self.root / "seed-ledger.jsonl").read_bytes(), ledger)
         self.assertTrue((self.root / "nets/cycle-0001.onnx").exists())
+
+    def test_generation_restart_rejects_invalid_saved_launch_settings_before_starting(self):
+        def fail_generation(stem, body):
+            self.complete_job(stem, body)
+            (self.remote_root / stem / "summary.json").unlink()
+            return 9
+
+        self.remote.on_start = fail_generation
+        with self.assertRaisesRegex(RuntimeError, "generation exited 9"):
+            self.execute(self.options)
+
+        path = self.root / "cycles/cycle-0001/selfplay/launch.json"
+        invalid = b'{"threads": 6, "threads_per_gpu": 4, "devices": 2}\n'
+        path.write_bytes(invalid)
+
+        shutil.rmtree(self.remote_root)
+        self.remote_root.mkdir()
+        self.remote = FakeRemote(self.remote_root)
+        self.remote.on_start = self.complete_job
+        with self.assertRaises(GenerationLaunchSettingsError):
+            self.execute(self.options)
+        self.assertEqual(self.remote.starts, [])
+        self.assertEqual(path.read_bytes(), invalid)
 
     def test_elapsed_seconds_start_at_launch_after_input_uploads(self):
         upload = self.remote.upload

@@ -322,6 +322,22 @@ def read_json(path: Path) -> dict:
     return value
 
 
+class GenerationLaunchSettingsError(ValueError):
+    """生成器を最初に起動した構成を復元できない。"""
+
+
+def _generation_launch_settings(path: Path) -> dict[str, int]:
+    try:
+        config = read_json(path)
+        threads, per_gpu, devices = (config[key] for key in ("threads", "threads_per_gpu", "devices"))
+    except (OSError, ValueError, KeyError) as error:
+        raise GenerationLaunchSettingsError(f"cannot read generation launch settings: {path}") from error
+    if (any(type(value) is not int or value <= 0 for value in (threads, per_gpu, devices))
+            or threads != per_gpu * devices):
+        raise GenerationLaunchSettingsError(f"invalid generation launch settings: {path}")
+    return {"threads": threads, "threads_per_gpu": per_gpu, "devices": devices}
+
+
 def summaries(options: Options, cycle: int) -> Path:
     return options.root / options.cycle_path(cycle) / "selfplay/summary.json"
 
@@ -999,6 +1015,15 @@ class Runner:
                 files.extend(pair)
         return [f"{out}/{name}" for name in files]
 
+    def _verify_generation_files(self, out: str, names: list[str], *, local_config: bool) -> None:
+        directory = self.root / out
+        files = ["config.json"] if local_config and "config.json" in names else []
+        for pair in batched(chunk_files(names), 2, strict=True):
+            if any((directory / name).is_file() for name in pair):
+                files.extend(pair)
+        if files:
+            receive_many(self.remote, self.root, [f"{out}/{name}" for name in files])
+
     def _archive_logs(self, stem: str, *suffixes: str) -> None:
         """新しい起動のログと区別できるように、前回のログを残す。"""
         paths = (self.root / (stem + suffix) for suffix in suffixes)
@@ -1018,13 +1043,25 @@ class Runner:
                    chunk_games: int, resign_threshold: float, target_positions: int) -> tuple[dict, float]:
         local_summary = self.root / out / "summary.json"
         config_path = local_summary.parent / "config.json"
+        launch_path = config_path.with_name("launch.json")
         if not local_summary.exists():
-            if not config_path.exists() and self.remote.exists(out + "/config.json"):
+            had_local_artifacts = config_path.parent.is_dir()
+            had_local_config = config_path.is_file()
+            state = self.remote.status(out)
+            launch = state == "new" and not self.remote.exists(f"{out}/summary.json")
+            if not launch and (had_local_artifacts or state == "new"):
+                names = self.remote.files(out)
+                self._verify_generation_files(out, names, local_config=had_local_config)
+            if not had_local_config and self.remote.exists(out + "/config.json"):
                 receive_many(self.remote, self.root, [out + "/config.json"])
             if config_path.exists() and read_json(config_path)["generation_commit"] != self.options.generation_commit:
                 raise ValueError(f"generation commit differs: {out}")
-            state = self.remote.status(out)
-            if state == "new" and not self.remote.exists(f"{out}/summary.json"):
+            if launch:
+                first_launch = not launch_path.exists()
+                if first_launch and config_path.exists():
+                    raise GenerationLaunchSettingsError(f"missing generation launch settings: {launch_path}")
+                if not first_launch:
+                    _generation_launch_settings(launch_path)
                 devices = self.machine["gpu_count"]
                 threads = self.options.threads_per_gpu * devices
                 if threads > self.machine["cpus_available"]:
@@ -1042,10 +1079,14 @@ class Runner:
                 self._archive_logs(out, ".out", ".err")
                 self._begin(out)
                 self.remote.start(out, shlex.join(command), out + ".out", out + ".err")
+                if first_launch:
+                    _write(launch_path, _json_bytes({
+                        "threads": threads, "threads_per_gpu": self.options.threads_per_gpu, "devices": devices,
+                    }))
                 state = "running"
             self._begin(out)
             if state == "new":
-                code, names = 0, self.remote.files(out)
+                code = 0
             else:
                 code, names = self._monitor(cycle, out, watch=out)
             if code == 0:
@@ -1326,15 +1367,14 @@ class Runner:
                           "games": games, "chunk_games": chunk_games, "resign_threshold": resign_threshold,
                           "target_positions": options.target_positions,
                           "start_position": options.start_position,
-                          "threads": options.threads_per_gpu * machine["gpu_count"],
-                          "threads_per_gpu": options.threads_per_gpu, "devices": machine["gpu_count"],
                           "games_per_thread": options.games_per_thread,
                           "simulations": options.simulations}
             seed_registration(self.root / "seed-ledger.jsonl", f"{seed_name}-{cycle:04d}-gen", seed, games)
             self.log(cycle, f"generation games={games} chunk_games={chunk_games} resign_threshold={resign_threshold}")
             summary, generation_seconds = self.generation(cycle, self.options.cycle_path(cycle) + "/selfplay", network,
                                                          seed, games, chunk_games, resign_threshold, options.target_positions)
-            config = read_json(self.root / self.options.cycle_path(cycle) / "selfplay/config.json")
+            generation.update(_generation_launch_settings(cycle_dir / "selfplay/launch.json"))
+            config = read_json(cycle_dir / "selfplay/config.json")
             generation["generation_commit"] = config["generation_commit"]
             replay_buffer_cycles, files, current_files = replay_buffer(options, cycle, options.replay_buffer_games)
             train_summary, training_seconds = self.training(cycle, files, current_files)
