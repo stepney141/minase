@@ -51,6 +51,7 @@ pub(super) enum Error {
     },
     UnexpectedGame(u32),
     IncompleteChunks,
+    CountOverflow(&'static str),
     ReceiverClosed,
     Panic(Box<dyn Any + Send>),
 }
@@ -115,6 +116,7 @@ impl fmt::Display for Error {
             Self::IncompleteChunks => {
                 f.write_str("workers finished before all chunks were committed")
             }
+            Self::CountOverflow(field) => write!(f, "selfplay chunk counts overflow: {field}"),
             Self::ReceiverClosed => f.write_str("completed-game receiver was closed"),
             Self::Panic(payload) => {
                 f.write_str("selfplay worker panicked")?;

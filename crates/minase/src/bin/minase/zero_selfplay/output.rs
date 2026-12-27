@@ -245,30 +245,39 @@ impl Counts {
         }
     }
 
-    fn add(&mut self, other: &Self) {
-        self.games += other.games;
-        self.no_resign_games += other.no_resign_games;
-        self.draw_reason_max_ply += other.draw_reason_max_ply;
+    fn add(&mut self, other: &Self) -> Result<(), Error> {
+        macro_rules! add_counts {
+            ($($field:ident),+ $(,)?) => {
+                $(self.$field = self.$field.checked_add(other.$field)
+                    .ok_or(Error::CountOverflow(stringify!($field)))?;)+
+            };
+        }
+        add_counts!(
+            games,
+            no_resign_games,
+            draw_reason_max_ply,
+            positions,
+            searches,
+            mate_in_three_games,
+            black_wins,
+            white_wins,
+            draws,
+            win_reason_royal_capture,
+            win_reason_repetition,
+            win_reason_piece_exhaustion,
+            win_reason_bare_king,
+            win_reason_stalemate,
+            win_reason_mate,
+            win_reason_resignation,
+            draw_reason_repetition,
+            draw_reason_piece_exhaustion,
+            draw_reason_bare_king,
+            draw_reason_agreement,
+            plies,
+        );
         self.resign_calibration_games
             .extend_from_slice(&other.resign_calibration_games);
-        self.positions += other.positions;
-        self.searches += other.searches;
-        self.mate_in_three_games += other.mate_in_three_games;
-        self.black_wins += other.black_wins;
-        self.white_wins += other.white_wins;
-        self.draws += other.draws;
-        self.win_reason_royal_capture += other.win_reason_royal_capture;
-        self.win_reason_repetition += other.win_reason_repetition;
-        self.win_reason_piece_exhaustion += other.win_reason_piece_exhaustion;
-        self.win_reason_bare_king += other.win_reason_bare_king;
-        self.win_reason_stalemate += other.win_reason_stalemate;
-        self.win_reason_mate += other.win_reason_mate;
-        self.win_reason_resignation += other.win_reason_resignation;
-        self.draw_reason_repetition += other.draw_reason_repetition;
-        self.draw_reason_piece_exhaustion += other.draw_reason_piece_exhaustion;
-        self.draw_reason_bare_king += other.draw_reason_bare_king;
-        self.draw_reason_agreement += other.draw_reason_agreement;
-        self.plies += other.plies;
+        Ok(())
     }
 }
 
@@ -297,10 +306,10 @@ pub(super) fn summarize(
     chunks: &[ChunkSummary],
     target_positions: u64,
     start_position: StartPosition,
-) -> Summary {
+) -> Result<Summary, Error> {
     let mut counts = Counts::default();
     for chunk in chunks {
-        counts.add(&chunk.counts);
+        counts.add(&chunk.counts)?;
     }
     counts
         .resign_calibration_games
@@ -312,14 +321,14 @@ pub(super) fn summarize(
         .map(|chunk| games_filename(chunk.chunk))
         .collect();
     let training_positions = counts.positions;
-    Summary {
+    Ok(Summary {
         start_position,
         target_positions,
         chunks: chunks.len() as u32,
         counts,
         training_files: files,
         training_positions,
-    }
+    })
 }
 
 pub(super) struct RunReport {
@@ -367,16 +376,20 @@ fn included_chunks(
     completed: &BTreeMap<u32, ChunkSummary>,
     chunk_count: u32,
     target_positions: u64,
-) -> Option<u32> {
-    let mut positions = 0;
+) -> Result<Option<u32>, Error> {
+    let mut positions = 0u64;
     for chunk in 0..chunk_count {
-        let counts = &completed.get(&chunk)?.counts;
-        positions += counts.positions;
+        let Some(summary) = completed.get(&chunk) else {
+            return Ok(None);
+        };
+        positions = positions
+            .checked_add(summary.counts.positions)
+            .ok_or(Error::CountOverflow("positions"))?;
         if positions >= target_positions {
-            return Some(chunk + 1);
+            return Ok(Some(chunk + 1));
         }
     }
-    Some(chunk_count)
+    Ok(Some(chunk_count))
 }
 
 /// 確定済みの塊は読むだけにし、サイクルの範囲がまだ決まらないときだけ推論器を作る。
@@ -417,7 +430,7 @@ pub(super) fn generate(
             completed.insert(chunk, summary);
         }
     }
-    let mut included = included_chunks(&completed, config.chunk_count(), target_positions);
+    let mut included = included_chunks(&completed, config.chunk_count(), target_positions)?;
     let mut generated_games = 0;
     let mut generated_positions = 0;
     if included.is_none() {
@@ -462,7 +475,7 @@ pub(super) fn generate(
                     .remove(&chunk)
                     .expect("the completed chunk has a writer");
                 completed.insert(chunk, writer.commit(directory)?);
-                included = included_chunks(&completed, config.chunk_count(), target_positions);
+                included = included_chunks(&completed, config.chunk_count(), target_positions)?;
                 if included.is_some() {
                     workers.stop();
                 }
@@ -486,7 +499,7 @@ pub(super) fn generate(
     }
     let included = included.ok_or(Error::IncompleteChunks)?;
     let chunks: Vec<_> = completed.into_values().take(included as usize).collect();
-    let summary = summarize(&chunks, target_positions, config.start_position);
+    let summary = summarize(&chunks, target_positions, config.start_position)?;
     atomic_json(directory, "summary.json", &summary)?;
     Ok(RunReport {
         summary,

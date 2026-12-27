@@ -87,6 +87,68 @@ fn one_game_chunk_config() -> Config {
 }
 
 #[test]
+fn included_chunks_rejects_overflowing_positions() {
+    let completed = [(0, u64::MAX - 1), (1, 2)]
+        .map(|(chunk, positions)| {
+            (
+                chunk,
+                ChunkSummary {
+                    chunk,
+                    first_game: chunk + 1,
+                    counts: Counts {
+                        positions,
+                        ..Counts::default()
+                    },
+                },
+            )
+        })
+        .into_iter()
+        .collect();
+
+    let result = included_chunks(&completed, 2, u64::MAX);
+    assert!(
+        matches!(result, Err(Error::CountOverflow("positions"))),
+        "expected positions overflow, got {result:?}"
+    );
+}
+
+#[test]
+fn saved_counts_overflow_does_not_commit_summary() {
+    let directory = TemporaryDirectory::new();
+    let config = Config {
+        games: 2,
+        ..one_game_chunk_config()
+    };
+    drop(open_directory(&directory.0, &config).unwrap());
+    for (chunk, plies) in [(0, u64::MAX), (1, 1)] {
+        atomic_json(
+            &directory.0,
+            &format!("chunk-{chunk:05}.json"),
+            &ChunkSummary {
+                chunk,
+                first_game: chunk + 1,
+                counts: Counts {
+                    positions: 1,
+                    plies,
+                    ..Counts::default()
+                },
+            },
+        )
+        .unwrap();
+    }
+    let one = NonZeroUsize::new(1).unwrap();
+    let result = generate(&directory.0, &config, 2, &CHECKSUM, one, one, |_| {
+        panic!("completed chunks must not require inference")
+    });
+    assert!(
+        matches!(result, Err(Error::CountOverflow("plies"))),
+        "expected plies overflow, got {:?}",
+        result.err()
+    );
+    assert!(!directory.0.join("summary.json").exists());
+}
+
+#[test]
 fn saved_start_position_matches_cli_spelling_in_config_and_summary() {
     for (start_position, spelling) in [
         (StartPosition::ShuffledSetup, "shuffled-setup"),
@@ -139,7 +201,7 @@ fn resume_rejects_changed_or_missing_start_position_without_writes() {
     atomic_json(
         &directory.0,
         "summary.json",
-        &summarize(&[completed], 2, original.start_position),
+        &summarize(&[completed], 2, original.start_position).unwrap(),
     )
     .unwrap();
     let changed = Config {
@@ -225,7 +287,7 @@ fn calibration_and_regular_chunk_counts_are_combined() {
     };
     let regular = write_completed_chunk(&directory.0, &config, 1, resignation);
 
-    let summary = summarize(&[regular, calibration], 3, config.start_position);
+    let summary = summarize(&[regular, calibration], 3, config.start_position).unwrap();
 
     assert_eq!(
         summary.counts,
@@ -281,7 +343,8 @@ fn calibration_and_training_files_are_sorted_across_chunks() {
         &[chunk(2, 100), chunk(0, 23), chunk(1, 37)],
         1000,
         StartPosition::Initial,
-    );
+    )
+    .unwrap();
     assert_eq!(
         summary
             .counts
