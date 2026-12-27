@@ -183,16 +183,15 @@ fn split_suffix(input: &str) -> Result<(&str, bool), UsiError> {
     let Some(last) = input.as_bytes().last().copied() else {
         return Ok((input, false));
     };
-    match last {
-        b'+' => Ok((&input[..input.len() - 1], true)),
-        b'=' | b'?' => Ok((&input[..input.len() - 1], false)),
-        _ => {
-            if input.bytes().any(|byte| matches!(byte, b'+' | b'=' | b'?')) {
-                Err(UsiError::InvalidSuffix)
-            } else {
-                Ok((input, false))
-            }
-        }
+    let body = if matches!(last, b'+' | b'=' | b'?') {
+        &input[..input.len() - 1]
+    } else {
+        input
+    };
+    if body.bytes().any(|byte| matches!(byte, b'+' | b'=' | b'?')) {
+        Err(UsiError::InvalidSuffix)
+    } else {
+        Ok((body, last == b'+'))
     }
 }
 
@@ -272,6 +271,21 @@ mod tests {
     use crate::movegen::MoveGenerator;
     use crate::piece::PieceCode;
     use crate::test_util::{position, position_from_codes, sq};
+
+    #[test]
+    fn suffix_is_rejected_inside_the_move_even_with_a_final_suffix() {
+        let position = Position::empty(Color::Black);
+        for inside in ['+', '=', '?'] {
+            for final_suffix in ['+', '=', '?'] {
+                let input = format!("7g{inside}7d{final_suffix}");
+                assert_eq!(
+                    parse(&position, &input),
+                    Err(UsiError::InvalidSuffix),
+                    "{input}"
+                );
+            }
+        }
+    }
 
     fn generated(pos: &Position) -> Vec<Move> {
         let mut moves = Vec::new();

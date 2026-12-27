@@ -620,10 +620,12 @@ fn parse_position(
             let (promote, letter) = if character == '+' {
                 (
                     true,
-                    characters.next().ok_or(SfenError::MissingPromotedPiece {
-                        row: display_row,
-                        column,
-                    })?,
+                    characters.next().filter(char::is_ascii_alphabetic).ok_or(
+                        SfenError::MissingPromotedPiece {
+                            row: display_row,
+                            column,
+                        },
+                    )?,
                 )
             } else {
                 (false, character)
@@ -711,6 +713,28 @@ mod tests {
 
     fn board(rows: [&str; 12]) -> String {
         rows.join("/")
+    }
+
+    #[test]
+    fn promotion_marker_requires_a_piece_letter() {
+        for (row, expected) in [
+            (
+                "+111",
+                SfenError::MissingPromotedPiece { row: 1, column: 1 },
+            ),
+            ("+", SfenError::MissingPromotedPiece { row: 1, column: 1 }),
+            (
+                "+Z11",
+                SfenError::UnsupportedPiece {
+                    row: 1,
+                    column: 1,
+                    letter: 'Z',
+                },
+            ),
+        ] {
+            let sfen = format!("{} b", board_with_row(0, row));
+            assert_eq!(parse_sfen(&sfen), Err(expected), "{row}");
+        }
     }
 
     fn board_with_row(row_index: usize, row: &str) -> String {
