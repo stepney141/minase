@@ -426,6 +426,12 @@ class GameSession:
         self._evaluate(actions, now)
         return tuple(actions)
 
+    def on_stream_game_not_found(self, now_ms: int) -> tuple[SessionAction, ...]:
+        """Handle an HTTP 404 before the stream can deliver a game snapshot."""
+        actions: list[SessionAction] = []
+        self._finish(actions, WorkerOutcome.GAME_FINISHED, "Game no longer exists", now_ms)
+        return tuple(actions)
+
     def on_stream_disconnected(
         self,
         connection_id: int,

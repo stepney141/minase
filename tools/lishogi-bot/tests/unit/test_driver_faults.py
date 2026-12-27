@@ -12,10 +12,12 @@ import threading
 import unittest
 from contextlib import redirect_stderr, suppress
 from pathlib import Path
+from unittest.mock import patch
 
 from lishogi_bot.__main__ import main as cli_main
 from lishogi_bot.config import parse_config_toml
 from lishogi_bot.coordinator import WorkerLaunchMode, WorkerOutcome
+from lishogi_bot.http_client import HttpClientError
 from lishogi_bot.runner import run_game_worker, run_self_check
 from lishogi_bot.session import PostKind, PostStatus
 from lishogi_bot.types import AccountInfo
@@ -31,6 +33,113 @@ def write_fake_engine(tmp_dir: Path, body: str) -> Path:
 
 
 class TestDriverFaults(unittest.TestCase):
+    def test_initial_stream_404_records_finish_without_starting_engine(self) -> None:
+        class MissingGame:
+            def iter_ndjson_stream(self, path, *, stop_event, on_connected):
+                raise HttpClientError("not found", status_code=404)
+
+        with tempfile.TemporaryDirectory() as tmp, patch("lishogi_bot.runner.UsiProcess") as engine:
+            root = Path(tmp)
+            outcome = run_game_worker(
+                config=parse_config_toml(VALID_TOML),
+                bot_account=AccountInfo("minase-bot", "minase-bot"),
+                game_id="missing",
+                launch_mode=WorkerLaunchMode.INITIAL,
+                http_client=MissingGame(),
+                log_dir=root,
+            )
+            engine.assert_not_called()
+            self.assertEqual(outcome, WorkerOutcome.GAME_FINISHED)
+            self.assertRegex((root / "games" / "missing.log").read_text(),
+                             r"finish outcome=game_finished reason=.+")
+
+    def test_reconnect_stream_404_drains_bestmove_before_quit_and_finish(self) -> None:
+        searching = threading.Event()
+        stopped: queue.Queue = queue.Queue()
+        commands = []
+        closed = []
+        posted = []
+        greeted = threading.Event()
+
+        class FakeEngine:
+            def __init__(self, path, emit):
+                self.emit = emit
+
+            def send_line(self, command, *, search_id):
+                commands.append(command)
+                if command == "usi":
+                    self.emit(UsiLineEvent("usiok"))
+                elif command == "isready":
+                    self.emit(UsiLineEvent("info string network_sha256 " + "b" * 64))
+                    self.emit(UsiLineEvent("readyok"))
+                elif command.startswith("go "):
+                    searching.set()
+                elif command == "stop":
+                    stopped.put((self.emit, search_id))
+
+            def close(self, *, force):
+                closed.append(force)
+
+        class DisappearingGame:
+            def __init__(self):
+                self.connections = 0
+                self.reply_thread = None
+
+            def iter_ndjson_stream(self, path, *, stop_event, on_connected):
+                self.connections += 1
+                if self.connections == 2:
+                    emit, search_id = stopped.get(timeout=2)
+
+                    def reply():
+                        # Keep the stop outstanding until the worker handles the 404.
+                        if stop_event.wait(timeout=3):
+                            emit(UsiLineEvent("bestmove 8i8h", search_id))
+
+                    self.reply_thread = threading.Thread(target=reply)
+                    self.reply_thread.start()
+                    raise HttpClientError("not found", status_code=404)
+                on_connected()
+                yield {
+                    "type": "gameFull", "id": "missing", "variant": {"key": "chushogi"},
+                    "clock": {"initial": 600000, "increment": 0, "byoyomi": 30000, "periods": 1},
+                    "speed": "rapid", "rated": False, "initialSfen": "startpos",
+                    "sente": {"id": "minase-bot", "name": "minase-bot"},
+                    "gote": {"id": "opp", "name": "opp"},
+                    "state": {"type": "gameState", "moves": "", "status": "started",
+                              "btime": 600000, "wtime": 600000, "binc": 0, "winc": 0, "byo": 30000},
+                }
+                if not searching.wait(timeout=3) or not greeted.wait(timeout=3):
+                    raise HttpClientError("test setup did not start the search and greeting", status_code=400)
+                raise HttpClientError("disconnected", retry_after_seconds=0)
+
+            def post_game_action(self, game_id, kind, *, move, chat_text):
+                posted.append(kind)
+                greeted.set()
+                return PostStatus.OK, None
+
+        client = DisappearingGame()
+        with tempfile.TemporaryDirectory() as tmp, patch("lishogi_bot.runner.UsiProcess", FakeEngine):
+            root = Path(tmp)
+            outcome = run_game_worker(
+                config=parse_config_toml(VALID_TOML),
+                bot_account=AccountInfo("minase-bot", "minase-bot"),
+                game_id="missing",
+                launch_mode=WorkerLaunchMode.INITIAL,
+                http_client=client,
+                log_dir=root,
+            )
+            if client.reply_thread is not None:
+                client.reply_thread.join()
+            self.assertEqual(client.connections, 2)
+            self.assertEqual(outcome, WorkerOutcome.GAME_FINISHED)
+            self.assertEqual(commands.count("stop"), 1)
+            self.assertEqual(closed, [False])
+            self.assertEqual(posted, [PostKind.CHAT])
+            log = (root / "games" / "missing.log").read_text()
+            shutdown = ("USI > stop", "USI < bestmove 8i8h", "USI > quit", "finish outcome=game_finished")
+            sequence = [marker for line in log.splitlines() for marker in shutdown if marker in line]
+            self.assertEqual(sequence, list(shutdown))
+
     def test_usi_process_tags_search_id_detects_eof_and_force_kills_unresponsive_child(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             # 1. Fake engine that answers usiok/readyok, echoes search line, then exits unexpectedly (EOF):

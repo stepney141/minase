@@ -219,20 +219,22 @@ def _run_game(config, account, game_id, mode, client, log_dir, on_progress, grac
                         elif kind == "disconnected":
                             log(f"connection_id={generation} disconnected error={data}")
                             if isinstance(data, HttpClientError) and data.status_code == 404:
-                                return WorkerOutcome.GAME_FINISHED
-                            if (isinstance(data, HttpClientError) and data.status_code is not None
-                                    and 400 <= data.status_code < 500 and data.status_code != 429):
-                                return WorkerOutcome.WORKER_FAULT
-                            delay = stream.retry_delay(data)
-                            actions = session.on_stream_disconnected(generation, now, retry_delay_ms=delay)
-                            stream.retire()
-                            if not actions and session.engine_phase is game.EnginePhase.UNSTARTED:
-                                stream.deadline = now + delay
-                            elif not actions and not any(
-                                t.kind is game.TimerKind.RECONNECT_WAIT for t in timers.values()
-                            ):
-                                # Failure before HTTP 200 on a reconnect.
-                                stream.deadline = now + delay
+                                stream.retire()
+                                actions = session.on_stream_game_not_found(now)
+                            else:
+                                if (isinstance(data, HttpClientError) and data.status_code is not None
+                                        and 400 <= data.status_code < 500 and data.status_code != 429):
+                                    return WorkerOutcome.WORKER_FAULT
+                                delay = stream.retry_delay(data)
+                                actions = session.on_stream_disconnected(generation, now, retry_delay_ms=delay)
+                                stream.retire()
+                                if not actions and session.engine_phase is game.EnginePhase.UNSTARTED:
+                                    stream.deadline = now + delay
+                                elif not actions and not any(
+                                    t.kind is game.TimerKind.RECONNECT_WAIT for t in timers.values()
+                                ):
+                                    # Failure before HTTP 200 on a reconnect.
+                                    stream.deadline = now + delay
                         else:
                             event = None if data is None else parse_game_stream_event(data, account.user_id)
                             if event is None:
