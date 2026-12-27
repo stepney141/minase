@@ -143,6 +143,42 @@ class FetchTests(unittest.TestCase):
         ])
         self.assertEqual(state["stats"]["errors"], 1)
 
+    def test_aborted_request_does_not_consume_next_requests_retries(self):
+        alice, bob = games_path("alice"), games_path("bob")
+        record = {"id": "after-five-retries"}
+        mock = MockHTTP({
+            alice: [TimeoutError("timeout"), 404],
+            bob: [TimeoutError("timeout") for _ in range(5)] + [[record]],
+        })
+        state = self.run_fetch(mock, "--seed-users", "alice,bob")
+        self.assertEqual(mock.calls, [alice] * 2 + [bob] * 6)
+        self.assertEqual(self.output_games(), [record])
+        self.assertEqual([item["source"] for item in state["failures"]], ["user:alice"])
+
+    def test_seed_timeouts_are_recorded_and_later_requests_continue(self):
+        leaderboard = "/api/player/top/200/chushogi"
+        timed_team = "/api/team/timed/users"
+        good_team = "/api/team/good/users"
+        for path, source in ((leaderboard, "leaderboard"), (timed_team, "team:timed")):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                self.output = Path(directory) / "games.ndjson"
+                self.state = Path(directory) / "state.json"
+                routes = {
+                    leaderboard: [{"users": []}],
+                    timed_team: [[]],
+                    good_team: [[{"id": "bob"}]],
+                    games_path("alice"): [[]],
+                    games_path("bob"): [[{"id": "received"}]],
+                }
+                routes[path] = [TimeoutError("seed timeout") for _ in range(6)]
+                mock = MockHTTP(routes)
+                state = self.run_fetch(mock, "--leaderboard", "--seed-teams", "timed,good")
+                self.assertIn(good_team, mock.calls)
+                self.assertEqual(self.output_games(), [{"id": "received"}])
+                self.assertEqual(state["failures"], [
+                    {"source": source, "status": None, "message": "seed timeout"},
+                ])
+
     def test_interval_above_60_is_respected_on_retry(self):
         mock = MockHTTP({games_path("alice"): [429, []]})
         self.run_fetch(mock, "--interval", "75")

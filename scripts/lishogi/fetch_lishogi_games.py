@@ -58,6 +58,7 @@ class Client:
         )
         # Waiting after the preceding response closes also spaces long streams.
         delay = self.interval if self.requested else 0
+        attempts = 0
         while True:
             if delay:
                 self.sleep(delay)
@@ -71,7 +72,6 @@ class Client:
                                 yield json.loads(line)
                     else:
                         yield from json.load(response)["users"]
-                self._transient_attempts = 0
                 return
             except urllib.error.HTTPError as error:
                 self.stats["errors"] += 1
@@ -88,11 +88,9 @@ class Client:
                 reason = getattr(error, "reason", error)
                 if not isinstance(reason, (TimeoutError, ConnectionResetError)):
                     raise
-                attempts = getattr(self, "_transient_attempts", 0) + 1
-                self._transient_attempts = attempts
-                if attempts > 5:
-                    self._transient_attempts = 0
+                if attempts == 5:
                     raise
+                attempts += 1
                 delay = max(60, self.interval)
                 print(f"{error}: {path}; retrying in {delay:g}s", file=sys.stderr)
 
@@ -192,14 +190,14 @@ def collect(args, *, http=open_http, sleep=time.sleep):
             try:
                 for user in client.records("/api/player/top/200/chushogi", ndjson=False):
                     enqueue(user["id"])
-            except urllib.error.URLError as error:
+            except (urllib.error.URLError, TimeoutError) as error:
                 record_failure("leaderboard", error)
         for team_id in args.seed_teams:
             path = f"/api/team/{urllib.parse.quote(team_id, safe='')}/users"
             try:
                 for user in client.records(path):
                     enqueue(user["id"])
-            except urllib.error.URLError as error:
+            except (urllib.error.URLError, TimeoutError) as error:
                 record_failure(f"team:{team_id}", error)
 
     with output_path.open("r+b" if output_path.exists() else "w+b") as output:
