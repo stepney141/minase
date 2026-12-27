@@ -226,13 +226,15 @@ def _training_evaluation(evaluation):
     details = [f"得点率 {score:.1%}"] if score is not None else []
     comparison = evaluation.get("comparison")
     if comparison:
-        if "valid_both" in comparison:
-            interval = comparison["valid_both"]
-            mean, lower, upper = (interval[key] for key in ("mean", "lower", "upper"))
-        else:
-            mean, lower, upper = (comparison[key] for key in ("mean_diff", "ci_lower", "ci_upper"))
-        details.append(f"control-1との差はペア平均 {mean * 100:+.2f} ポイント"
-                       f"（95%信頼区間 {lower * 100:+.2f} ～ {upper * 100:+.2f} ポイント）")
+        for key, label in (
+            ("valid_both", "両方が有効なペア"),
+            ("discarded_as_losses", "片側破棄を負けと仮定"),
+            ("discarded_as_wins", "片側破棄を勝ちと仮定"),
+        ):
+            interval = comparison[key]
+            mean, lower, upper = (interval[field] for field in ("mean", "lower", "upper"))
+            details.append(f"control-1との差 {label}: ペア平均 {mean * 100:+.2f} ポイント"
+                           f"（95%信頼区間 {lower * 100:+.2f} ～ {upper * 100:+.2f} ポイント）")
     return "。".join(details) or "記録なし"
 
 

@@ -552,7 +552,11 @@ class RetrospectiveRendererUnitTests(unittest.TestCase):
                     "該当なし",
                     "cosine lr training branch",
                     "ranked",
-                    {"comparison": {"valid_both": {"mean": 0.085, "lower": 0.025, "upper": 0.145}}},
+                    {"comparison": {
+                        "valid_both": {"mean": 0.085, "lower": 0.025, "upper": 0.145},
+                        "discarded_as_losses": {"mean": -0.03, "lower": -0.08, "upper": 0.02},
+                        "discarded_as_wins": {"mean": 0.12, "lower": 0.09, "upper": 0.19},
+                    }},
                 ),
             ):
                 rl.append(
@@ -603,6 +607,13 @@ class RetrospectiveRendererUnitTests(unittest.TestCase):
                 vast_spent=0.0,
                 vast_checked=False,
             )
+            for text in (
+                "両方が有効なペア: ペア平均 +8.50 ポイント（95%信頼区間 +2.50 ～ +14.50 ポイント）",
+                "片側破棄を負けと仮定: ペア平均 -3.00 ポイント（95%信頼区間 -8.00 ～ +2.00 ポイント）",
+                "片側破棄を勝ちと仮定: ペア平均 +12.00 ポイント（95%信頼区間 +9.00 ～ +19.00 ポイント）",
+            ):
+                with self.subTest(interval=text):
+                    self.assertIn(text, md)
             # Identifier `run-2026-12-24` MUST NOT be rewritten into `run-2026年12月24日`!
             self.assertIn("run-2026-12-24", md)
             self.assertNotIn("run-2026年12月24日", md)
