@@ -296,6 +296,8 @@ class RunLedger(EventLog):
                     pass
                 elif kind == "vast_rental_disabled":
                     state.vast_disabled_reason = event["reason"]
+                elif kind == "vast_rental_enabled":
+                    state.vast_disabled_reason = None
                 elif kind == "intent_vast_create":
                     state.pending_vast_intents[event["reservation_id"]] = event
                 elif kind == "vast_reconciled":

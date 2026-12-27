@@ -174,8 +174,12 @@ class TrainingBranchCoordinator:
         )
         if initial_completed == target:
             final_path = str(self.root / label / f"cycle-{first + target - 1:04d}/train/model.onnx")
+            if branch.final_network_path is not None and branch.final_network_path != final_path:
+                raise ValueError(f"recorded final network path mismatch for {label}")
             self._update(branch, verdict="trained", final_network_path=final_path, reason=None)
             return
+        if branch.final_network_path is not None:
+            raise ValueError(f"recorded final network for {label} disagrees with completed NAS cycles ({initial_completed}/{target})")
         if not self._may_rent():
             return
         remaining_cycles = target - initial_completed

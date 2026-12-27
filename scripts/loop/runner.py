@@ -1259,6 +1259,7 @@ class LoopRunner:
                     if early:
                         actual = 0.0
                     else:
+                        stopped = branch.rental.get("stopped_at")
                         actual = branch.rental.get("actual_cost_usd")
                         if actual is None and branch.result:
                             actual = branch.result["actual_cost_usd"]
@@ -1275,7 +1276,6 @@ class LoopRunner:
                                 except Exception:
                                     save_rental(branch, journal_corrupt=True)
                             now = time.time()
-                            stopped = info.get("stopped_at")
                             if stopped is None:
                                 stopped = max(info.get("last_alive_at", info["started"]),
                                               min(now, info.get("self_stop", now) + 1800))
@@ -1285,6 +1285,8 @@ class LoopRunner:
                                 disk_gb=self.kind_defs["training"].settings["disk_gb"],
                                 transfer_cost_usd=transfer_cost,
                             )
+                        save_rental(branch, phase="destroyed", actual_cost_usd=actual,
+                                    **({"stopped_at": stopped} if stopped is not None and branch.rental.get("stopped_at") is None else {}))
                     self.shared_ledger.settle_vast_budget(reservation_id=reservation, actual_cost_usd=actual)
             if early and branch and branch.verdict in ("queued", "renting"):
                 self._event("training_branch_updated", branch_id=branch.branch_id, verdict="queued",
@@ -1708,6 +1710,12 @@ class LoopRunner:
                 vast_ok = True
             if not (colab_ok and vast_ok):
                 return
+            current = self.run_ledger.derive_state()
+            if (current.pending_vast_intents or current.pending_colab_intents
+                    or self.run_ledger.colab_budget_summary(colab_budget)["reserved_cu"] > 0
+                    or any(owner == self.name and actual is None
+                           for owner, _, actual in self.shared_ledger._reservations().values())):
+                raise ledger.LedgerError("unresolved rental reservation remains after recovery")
             if deadline is not None:
                 if _deadline(deadline) <= _deadline(self.config["deadline"]):
                     raise ValueError("new deadline must be later")
@@ -1721,16 +1729,18 @@ class LoopRunner:
             temporary = self.directory / "config.json.tmp"
             temporary.write_text(json.dumps(self.config) + "\n")
             temporary.replace(self.directory / "config.json")
-            if state.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
+            if current.vast_disabled_reason and self.config["vast_budget_usd"] > 0:
+                self._event("vast_rental_enabled")
+            if current.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
                 self._event("colab_rental_enabled")
-            current = self.run_ledger.derive_state()
-            if not current.pending_vast_intents and not current.pending_colab_intents:
-                for branch_id in ("control-1", "control-2"):
-                    branch = current.training_branches.get(branch_id)
-                    if (branch is not None and branch.verdict == "held"
-                            and branch.final_network_path is None and branch.screening is None):
+            for branch_id in ("control-1", "control-2"):
+                branch = current.training_branches.get(branch_id)
+                if branch is not None and branch.verdict == "held" and branch.screening is None:
+                    if branch.final_network_path is None:
                         self._event("training_branch_updated", branch_id=branch_id, verdict="queued",
                                     rental={}, result=None, reason=None)
+                    else:
+                        self._event("training_branch_updated", branch_id=branch_id, verdict="queued", reason=None)
             if state.run_status == "needs_investigation":
                 for proposal in state.proposals.values():
                     if proposal.status == "needs_investigation":
