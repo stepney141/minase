@@ -140,6 +140,9 @@ impl RandomUsi {
         if engine.lifecycle() != EngineLifecycle::InGame {
             return write_error(output, "go requires an active game");
         }
+        if !self.protocol.has_synchronized_game() {
+            return write_error(output, "go requires a synchronized position");
+        }
 
         let game = engine.game();
         let moves = game.legal_moves();
@@ -200,6 +203,28 @@ mod tests {
         let mut output = Vec::new();
         engine.run(&mut input, &mut output).unwrap();
         String::from_utf8(output).unwrap()
+    }
+
+    #[test]
+    fn rejected_position_blocks_go_without_advancing_rng() {
+        const SETUP: &str = "setoption name RuleSet value JCSA\nsetoption name Seed value 42\nisready\nusinewgame\nposition startpos\n";
+        let play = |engine: &mut RandomUsi, commands: &str| {
+            let mut output = Vec::new();
+            engine.run(&mut Cursor::new(commands), &mut output).unwrap();
+            String::from_utf8(output).unwrap()
+        };
+        let mut engine = RandomUsi::new();
+        let mut control = RandomUsi::new();
+        play(&mut engine, SETUP);
+        play(&mut control, SETUP);
+        play(&mut engine, "position sfen broken\n");
+        assert_eq!(
+            play(&mut engine, "go\n"),
+            "info string error: go requires a synchronized position\n"
+        );
+        let expected = play(&mut control, "position startpos\ngo\n");
+        assert!(expected.starts_with("bestmove "));
+        assert_eq!(play(&mut engine, "position startpos\ngo\n"), expected);
     }
 
     #[test]

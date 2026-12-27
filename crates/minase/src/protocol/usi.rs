@@ -524,11 +524,20 @@ impl UsiProtocol {
         Ok(IdleAction::Continue)
     }
 
+    /// Returns whether a game is active and its position is synchronized.
+    pub fn has_synchronized_game(&self) -> bool {
+        self.position_synchronized
+            && self
+                .engine
+                .as_ref()
+                .is_some_and(|engine| engine.lifecycle() == EngineLifecycle::InGame)
+    }
+
     fn go_game(&self, output: &mut dyn Write) -> io::Result<Option<&Engine>> {
         let engine = self.engine()?;
         let error = if engine.lifecycle() != EngineLifecycle::InGame {
             GoError::InactiveGame
-        } else if !self.position_synchronized {
+        } else if !self.has_synchronized_game() {
             GoError::UnsynchronizedPosition
         } else {
             return Ok(Some(engine));
