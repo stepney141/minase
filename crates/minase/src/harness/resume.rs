@@ -97,7 +97,17 @@ pub fn restore_player_spec(identity: &EngineIdentity) -> io::Result<PlayerSpec> 
         PlayerKind::Random => "random".to_owned(),
         PlayerKind::Commit(hash) => format!("commit:{hash}"),
         PlayerKind::Command { program, args } | PlayerKind::Cecp { program, args } => {
-            format!("{} {}", program.display(), args.join(" "))
+            let prefix = if matches!(kind, PlayerKind::Cecp { .. }) {
+                "cecp:"
+            } else {
+                ""
+            };
+            let mut name = format!("{prefix}{}", program.display());
+            for arg in args {
+                name.push(' ');
+                name.push_str(arg);
+            }
+            name
         }
     };
     Ok(PlayerSpec { text, kind })
@@ -106,6 +116,32 @@ pub fn restore_player_spec(identity: &EngineIdentity) -> io::Result<PlayerSpec> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_command_name_matches_new_run() {
+        for (protocol, args, expected) in [
+            (StoredProtocol::Usi, vec![], "engine"),
+            (
+                StoredProtocol::Usi,
+                vec!["--mode", "fast"],
+                "engine --mode fast",
+            ),
+            (StoredProtocol::Cecp, vec![], "cecp:engine"),
+            (
+                StoredProtocol::Cecp,
+                vec!["--mode", "fast"],
+                "cecp:engine --mode fast",
+            ),
+        ] {
+            let identity = EngineIdentity::Command {
+                program: "engine".into(),
+                args: args.into_iter().map(str::to_owned).collect(),
+                protocol,
+                working_directory: std::env::current_dir().unwrap(),
+            };
+            assert_eq!(restore_player_spec(&identity).unwrap().text, expected);
+        }
+    }
 
     #[test]
     fn commit_resume_requires_the_recorded_working_directory_with_or_without_arguments() {
