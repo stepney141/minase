@@ -201,7 +201,7 @@
 | テストが判断のある段を直接検査できるように本番コードの境界を整える | [plans/test-audit-boundaries.md](plans/test-audit-boundaries.md) | 起案 | |
 | 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/archived/mate-search-verifier-lightening.md](plans/archived/mate-search-verifier-lightening.md) | 完了（一部不採用） | 2026年12月24日 |
 | 詰み探索の反復の裁定を、同一局面の再出現を攻め方の失敗とする規則に固定する | [plans/archived/mate-search-tsume-repetition.md](plans/archived/mate-search-tsume-repetition.md) | 完了（一部不採用） | 2026年12月25日 |
-| 詰み探索に、同手数の変化と余詰の全件の列挙、非限定の分類、詰上がりの4つの基準による本手順の選択、および王駒1枚への当たりを王手とする条件を加える | [plans/mate-search-examination.md](plans/mate-search-examination.md) | 進行中 | |
+| 詰み探索に、同手数の変化と余詰の全件の列挙、非限定の分類、詰上がりの4つの基準による本手順の選択、および王駒1枚への当たりを王手とする条件を加える | [plans/archived/mate-search-examination.md](plans/archived/mate-search-examination.md) | 完了（採用） | 2026年12月27日 |
 
 ## 現在地
 
@@ -289,7 +289,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [詰み探索に検討の機能を加える設計書](plans/mate-search-examination.md)は進行中であり、実装と最終の測定を終えて、完了条件のうち詰中将棋ソルバfmcsの出力との照合だけが残っている。注記の食い違い132件のうち8件の原因を特定できておらず、利用者の決定により、計画を閉じずに調査を続けている。詰中将棋ソルバfmcsの最善詰の仕様から、同手数の変化と余詰の全件の列挙、非限定の分類、最終手余詰を余詰と別の区分にする報告、および詰上がりの4つの基準による本手順の選択を取り込み、受け方の王駒が2枚のときに1枚への当たりを王手とする条件を足す。探索目標`shortest_and_cooks`と、USIの出力の`mate-cook`の行を置き換えるので、開発用GUIアプリのminase-guiにも追随の作業が要る。
+- 詰み探索に検討の機能を加えた変更（[凍結した設計書](plans/archived/mate-search-examination.md)）について、開発用GUIアプリのminase-guiに追随の作業が残っている。探索目標`shortest_and_cooks`は検討を行う目標`examine`に、余詰を報告する`mate-cook`の行は、注記を1件ずつ報告する`mate-note`の行と集計の`mate-notes`の行に置き換わり、オプション`MateCookFinalMove`は廃止された。minase-guiは、目標の選択肢を`examine`へ切り替えたうえで、余詰の表示を、変化、余詰、非限定、最終手余詰などの注記を伝える`mate-note`の行と、検討を終えた範囲と件数を伝える`mate-notes`の行を読む形に改める必要がある（[USI独自拡張の手引き](guides/usi-extensions.md)の`go mate`の節）。王駒1枚への当たりを王手とする条件を選べるオプション`MateCheck`も加わったが、既定の値では従来と同じ動作なので、対応は任意である。ブラウザ版のminase-chushogi-wasmと共通の画面部品のminase-chushogi-uiは、詰み探索の目標と余詰の行を使っていないので、どちらも変更は要らない。
 - 詰み探索の反復の裁定を固定した変更（[凍結した設計書](plans/archived/mate-search-tsume-repetition.md)）について、開発用GUIアプリのminase-guiに追随の作業が残っている。詰み探索は、探索を始めた局面（問題図）以降に同じ局面が再び現れた手順を攻め方の失敗とする規則に改まり、対局の反復規則と問題図より前の着手列を使わなくなった。minase-guiは、返された詰みの手順を、問題図より前の着手列を付けたまま`minase-core`の`Game`で再生して確かめているので、問題図の局面を表す拡張SFENから履歴なしで再生するように改める必要がある（[USI独自拡張の手引き](guides/usi-extensions.md)の`go mate`の節）。この変更では詰み探索の公開APIも問題図の局面を受け取る形に変わったが、ブラウザ版のminase-chushogi-wasmはこのAPIを直接使っておらず、共通の画面部品のminase-chushogi-uiは詰みの手順を再生する処理を持たないので、どちらも変更は要らない。
 
 ### 合法手生成と対局ハーネス

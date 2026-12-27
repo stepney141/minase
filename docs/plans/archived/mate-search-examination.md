@@ -11,23 +11,14 @@
 グラフを作るときは、各局面のすべての候補手について「決まった手数以内に詰むか」を探索で調べ、その結果を、規則どおりに1手ずつ再生して確かめる現行の検証の処理に通す。
 エンジンと画面の通信規約であるUSIでは、現行の探索目標`shortest_and_cooks`と余詰を報告する行を、検討用の目標`examine`と新しい行に置き換えるので、互換性を壊す変更になる。
 完了の判定は「完了条件」の節の8項目で行い、その要点は、現行の版が得ている最短手数と本手順を失わないこと、古典作品集121問のすべてで検討が終わること、置換表（探索した局面の結果を保持する表）の容量を変えても結果が変わらないこと、およびfmcsの出力との食い違いに説明のつかないものがないことである。
+最終の版は8項目をすべて満たした。
+古典作品集121問は、置換表の容量によらず全問で検討が終わって結果が一致し、fmcsの出力と比べた注記の食い違い132件にも、原因の分からないものは残らなかった（[最終測定記録](../../measurements/mate-search-examination/mate-search-examination-final.md)と[照合の記録](../../measurements/mate-search-examination/mate-search-examination-fmcs.md)）。
 
 ## 状態
 
-状態は進行中である。
-2026年12月26日に起案し、同日に利用者の指示で着手した。
-フェーズ0からフェーズ6までを終え、フェーズ7（fmcsとの照合、最終の測定、および文書）のうち、fmcsの出力との照合で残った食い違いの原因を調べている。
-フェーズ0の試作による試算では、「完了条件」の節の3つ目から6つ目までを満たせる見込みが立った（[フェーズ0の測定記録](../measurements/mate-search-examination/mate-search-examination-phase0.md)）。
-利用者は、この結果を受けて、「完了条件」の節に提案値として挙げた3つの数値（総訪問数の上限は現行の版の5倍、最大常駐メモリの増加の上限は130 MiB、置換表の容量を変えて比べる問題数の下限は61問）をそのまま確定し、フェーズ1からフェーズ7まで続けて進めると決めた。
-「依存関係」の節に挙げたminase-guiの追随は、利用者の決定により、本計画の完了後に別の作業として行う。
-最終の版は、「完了条件」の節の1つ目から7つ目までを満たした（[最終測定記録](../measurements/mate-search-examination/mate-search-examination-final.md)）。
-8つ目（fmcsの出力との照合で、未説明の食い違いが0件）は満たしていない。
-注記の食い違い132件のうち、同節の手順6から手順8の理由で説明できたのは31件である。
-残る101件は、fmcsの探索の記録と逆コンパイル結果で調べて70件を説明したが、23件は証拠が足りず、8件は原因を特定できていない（[照合の記録](../measurements/mate-search-examination/mate-search-examination-fmcs.md)）。
-minaseの不具合を示す食い違いは見つかっていない。
-利用者は、計画を閉じずに、特定できていない8件の原因の調査を続けると決めた。
-8件のうち7件は同じ形であり、fmcsが、自身の探索の木に末端まで展開した、詰上がりが本手順と同じ手順を、非限定に分類しない。
-次に行うのは、この7件の原因を、同じ形の小さな図でfmcsの動作を確かめて特定することである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+状態は完了（採用）であり、2026年12月26日に起案して着手し、2026年12月27日にフェーズ0からフェーズ7までを完了した。検討を行う探索目標`examine`と、王駒1枚への当たりを王手とする条件を選べる設定`MateCheck`を加えた版を採用した。最終の版は8つの完了条件をすべて満たした。古典作品集121問は、置換表1,024 MiBと16 MiBの双方で全問の検討が完了して結果が一致した。置換表1,024 MiBでの総訪問数は着手時の版の1.44倍、問題ごとの最大常駐メモリの増加は大きいものでも約23.9 MiBだった。検討を行わない探索目標（`any`と`shortest`）の結果と訪問数は着手時の版と全問で一致し、5回の交互測定で、測定値の最大と最小の差を超える速度の悪化はなかった（[最終測定記録](../../measurements/mate-search-examination/mate-search-examination-final.md)）。完了条件の5つ目と6つ目の数値（総訪問数の上限は着手時の版の5倍、最大常駐メモリの増加の上限は130 MiB、置換表の容量を変えて比べる問題数の下限は61問）は、フェーズ0の試算（[フェーズ0の測定記録](../../measurements/mate-search-examination/mate-search-examination-phase0.md)）の後に、利用者が提案値のまま確定した。fmcsの出力との照合では、起案時に挙げた理由で説明できた注記の食い違いが132件のうち31件にとどまったので、利用者の決定で原因の調査を続け、照合の途中で確かめたfmcsの4つの動作を、「fmcsの出力との照合」節の手順8に加えた。その結果、80件をこの4つの動作で説明し、21件を証拠不足とした。原因の分からない食い違いと、minaseの不具合を示す食い違いは残らず、未説明の食い違いを0件とする完了条件の8つ目を満たした（[照合の記録](../../measurements/mate-search-examination/mate-search-examination-fmcs.md)）。採った方式と退けた代案は、[検討のADR](../../adr/examine-a-shortest-mate-by-expanding-the-best-line-graph-classifying-alternatives-by-merging-and-selecting-the-main-line-by-the-finishing-position.md)、[探索核のADR](../../adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-returning-attacks-under-a-selectable-check-condition.md)、および[公開のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-with-examination-across-native-and-wasm-usi-behind-isready.md)へ移した。開発用GUIアプリのminase-guiの追随は、利用者の決定により、別の作業として残っている。
 
 ## 目的
 
@@ -38,11 +29,11 @@ minaseの不具合を示す食い違いは見つかっていない。
 - 同じ手数で詰む攻め方の別の手を1件見つけると検査を止めるので、ほかの分岐にも別の手があるかどうかが分からない。
 - 受け方に同じ手数だけ粘る応手が複数あっても、報告されない。
 - 見つかった別の手が、手を指す順序を入れ替えただけですぐに本手順と同じ局面へ戻るもの（手順前後）なのか、別の詰み方なのかが区別されない。
-- 同じ手数の手順が複数あるとき、返される本手順が、置換表（探索した局面の結果を保持する表）の容量によって入れ替わる。2026年12月12日の[最終測定記録](../measurements/mate-search-shortest-and-cooks/mate-search-shortest-and-cooks-final.md)では、置換表1,024 MiBと16 MiBの双方で本手順を復元した114問のうち、12問で本手順が違った。
+- 同じ手数の手順が複数あるとき、返される本手順が、置換表（探索した局面の結果を保持する表）の容量によって入れ替わる。2026年12月12日の[最終測定記録](../../measurements/mate-search-shortest-and-cooks/mate-search-shortest-and-cooks-final.md)では、置換表1,024 MiBと16 MiBの双方で本手順を復元した114問のうち、12問で本手順が違った。
 
 fmcsは、神無次郎氏が公開している詰中将棋のソルバであり、その探索の規則「最善詰」は、本手順のほかに5種類の注記（変化、非限定、余詰、最終手余詰、および最終手前変化）を出力する。
 最終手前変化は、変化のうち、受け方の最後の応手で分かれるものである。
-fmcsの仕様は[fmcsの最善詰の仕様の調査](../research/fmcs-best-mate-spec.md)にある。
+fmcsの仕様は[fmcsの最善詰の仕様の調査](../../research/fmcs-best-mate-spec.md)にある。
 利用者は、この仕様のうち「先に読む要約」に挙げた6つを取り込むと決めた。
 
 作品が完全かどうか（余詰がなく、変化や非限定が許される範囲に収まるか）の判定は、本計画の目的に含めない。
@@ -50,7 +41,7 @@ fmcsの仕様は[fmcsの最善詰の仕様の調査](../research/fmcs-best-mate-
 本計画が返すのは、判定の材料になる事実である。
 
 以下で使う語と記号を定義する。
-規則の語（先獅子、成り権の保留、駒枯れなど）の定義は、規則書[chu-shogi.md](../rules/chu-shogi.md)にある。
+規則の語（先獅子、成り権の保留、駒枯れなど）の定義は、規則書[chu-shogi.md](../../rules/chu-shogi.md)にある。
 
 - **審判**は、規則に従って合法手と勝敗を裁定する部品である。詰み探索の審判は、問題図から1手ずつ着手を進め、着手のたびに、対局が続くか、どちらかの勝ちで終わるか、既に通った局面に戻ったか（再出現）を返す。再出現は攻め方の失敗として扱う（規則書第34条）。
 - **手数**は、問題図から数えた双方の着手の数である。**詰手数** $N$ は最短の詰み手数であり、審判が攻め方の勝ちを裁定した着手までを数える。
@@ -70,7 +61,7 @@ fmcsの仕様は[fmcsの最善詰の仕様の調査](../research/fmcs-best-mate-
 
 変更するのは、クレート`minase`の詰み探索（`crates/minase/src/search/mate/`）と、USIの詰み探索の入出力（`crates/minase/src/protocol/usi/mate.rs`と`usi.rs`）である。
 合法手生成と対局の規則を持つクレート`minase-core`は変更しない。
-文書は、規則書の第11章、[USI独自拡張の手引き](../guides/usi-extensions.md)、[詰み探索の変更を測る手順](../guides/mate-search-measurement.md)、およびADRを改める。
+文書は、規則書の第11章、[USI独自拡張の手引き](../../guides/usi-extensions.md)、[詰み探索の変更を測る手順](../../guides/mate-search-measurement.md)、およびADRを改める。
 
 次のものは扱わない。
 
@@ -85,26 +76,26 @@ fmcsの仕様は[fmcsの最善詰の仕様の調査](../research/fmcs-best-mate-
 
 本計画は、次の決定と資料の上に立つ。
 
-- 最短手数の確定、本手順の復元、および余詰の検査の現行の方式は、[最短手数と余詰のADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)と[本手順復元のADR](../adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。本計画は、前者が定める現行の余詰の検査（「現行の構造」の節で述べる工程4）を置き換える。
-- 攻め方の候補手と王手の定義は、[探索核のADR](../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)と[王手の判定のADR](../adr/judge-gives-check-on-the-post-move-occupancy-without-precomputation.md)が定める。前者は、王駒2枚のうち1枚への利きを王手とする案を退けている。本計画は、この案を既定の定義の置き換えではなく、選べる条件として加える。
-- 再出現の裁定と、検証結果を再利用できる条件は、[詰み探索用の審判のADR](../adr/adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)と、凍結した設計書[詰み探索の反復の裁定の固定](archived/mate-search-tsume-repetition.md)の「再利用が健全である条件」の節にある。本書の「最善の手が履歴によらないこと」の節は、同節の補題1と補題2を使う。
-- USIの探索目標と選択肢は、[USIへ公開するADR](../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)と[USI独自拡張の手引き](../guides/usi-extensions.md)が定める。
-- 測定の道具と条件は、[詰み探索の変更を測る手順](../guides/mate-search-measurement.md)が定める。
-- fmcsの出力は、[fmcsによる付属作品集150問の解答測定](../measurements/adhoc/fmcs-tsume-collection.md)で保存したものを使う。作品の局面とfmcsの出力はリポジトリに含めない。
+- 最短手数の確定、本手順の復元、および余詰の検査の現行の方式は、[最短手数と余詰のADR](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)と[本手順復元のADR](../../adr/restore-principal-mate-lines-from-recorded-defending-replies-and-the-records-of-the-latest-proof-verification.md)が定める。本計画は、前者が定める現行の余詰の検査（「現行の構造」の節で述べる工程4）を置き換える。
+- 攻め方の候補手と王手の定義は、[探索核のADR](../../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)と[王手の判定のADR](../../adr/judge-gives-check-on-the-post-move-occupancy-without-precomputation.md)が定める。前者は、王駒2枚のうち1枚への利きを王手とする案を退けている。本計画は、この案を既定の定義の置き換えではなく、選べる条件として加える。
+- 再出現の裁定と、検証結果を再利用できる条件は、[詰み探索用の審判のADR](../../adr/adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)と、凍結した設計書[詰み探索の反復の裁定の固定](mate-search-tsume-repetition.md)の「再利用が健全である条件」の節にある。本書の「最善の手が履歴によらないこと」の節は、同節の補題1と補題2を使う。
+- USIの探索目標と選択肢は、[USIへ公開するADR](../../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)と[USI独自拡張の手引き](../../guides/usi-extensions.md)が定める。
+- 測定の道具と条件は、[詰み探索の変更を測る手順](../../guides/mate-search-measurement.md)が定める。
+- fmcsの出力は、[fmcsによる付属作品集150問の解答測定](../../measurements/adhoc/fmcs-tsume-collection.md)で保存したものを使う。作品の局面とfmcsの出力はリポジトリに含めない。
 
 minase-guiは、エンジンが宣言する選択肢に、`MateGoal`の値`shortest_and_cooks`と、最終手の別解を数えるかどうかの選択肢`MateCookFinalMove`があることを起動時に確かめ、余詰を報告する`mate-cook`の行を解析している（`minase-gui`の`web/src/mate/protocol.ts`）。
 本計画の変更の後は、minase-guiが追随するまで、詰み探索の画面が新しいエンジンを受け付けない。
-追随は別リポジトリの作業であり、本計画の完了時に[ROADMAP.md](../ROADMAP.md)の現在地へ残作業として書く。
+追随は別リポジトリの作業であり、本計画の完了時に[ROADMAP.md](../../ROADMAP.md)の現在地へ残作業として書く。
 ブラウザ版のminase-chushogi-wasmと共通部品のminase-chushogi-uiには、これらの名前を使う箇所は見つからなかった。
 
 着手の前に読む教訓は、次の6つである。
 
-- [探索木の終局判定は審判層の裁定を共有する](../lessons/share-terminal-adjudication-with-the-referee.md)
-- [予算切れの未解決を難問と数える前に空回りを確かめる](../lessons/check-search-stalls-on-cases-with-known-small-answers.md)
-- [採否の判定条件は候補の式にも事前に当てて試算する](../lessons/simulate-acceptance-criteria-on-the-candidate.md)
-- [合法手生成を疑似利きへ置き換える判定では例外を固定例で試験する](../lessons/pin-rule-exceptions-when-replacing-generation-with-attacks.md)
-- [テストは判断のある段で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)
-- [比較に使う外部のデータは記録した規模と照合値で同定する](../lessons/identify-external-data-by-recorded-size-and-checksum.md)
+- [探索木の終局判定は審判層の裁定を共有する](../../lessons/share-terminal-adjudication-with-the-referee.md)
+- [予算切れの未解決を難問と数える前に空回りを確かめる](../../lessons/check-search-stalls-on-cases-with-known-small-answers.md)
+- [採否の判定条件は候補の式にも事前に当てて試算する](../../lessons/simulate-acceptance-criteria-on-the-candidate.md)
+- [合法手生成を疑似利きへ置き換える判定では例外を固定例で試験する](../../lessons/pin-rule-exceptions-when-replacing-generation-with-attacks.md)
+- [テストは判断のある段で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)
+- [比較に使う外部のデータは記録した規模と照合値で同定する](../../lessons/identify-external-data-by-recorded-size-and-checksum.md)
 
 ## 設計判断
 
@@ -128,15 +119,15 @@ minase-guiは、エンジンが宣言する選択肢に、`MateGoal`の値`short
 | 余詰の全件の列挙 | 本手順上の全候補に結論を付ける。訪問数の上限は探索全体で1本を共有し、尽きたら確定済みの結論を保持して、未検査の範囲を明示する。 | 最初の1件で止める現行の方式は、分岐ごとの結論が残らないので置き換える。候補ごとに訪問数の上限を置く案は、少数の候補に費用が集中する実測に合わないので退けた。条件M（「比較する入力と実行条件」の節）の現行の余詰の検査では、121問のうち5問が訪問数の約59%を占める。 |
 | 最終手余詰 | 本手順の最終手の別解は、審判で1手指して攻め方の勝ちが裁定されるかどうかだけで決め、余詰と別の区分で全件を報告する。1手詰の別解もこの区分に入れる。選択肢`MateCookFinalMove`は廃止する。 | 最終手の別解を数えるかどうかを設定で切り替える現行の方式は、常に別の区分で報告すれば設定が要らないので廃止する。 |
 | 合流の判定と本手順の選択の土台 | どちらも、最善手順のグラフから導く。合流は、別の手の先から本手順上の局面へグラフの辺をたどって届くかどうかで決める。 | 準備調査で検討した、盤面の差を手がかりに合法手の列を枝刈りしながら合流する経路を探し、見つけた経路の最善性だけを照会する案は採らなかった。本手順を全手順から選ぶにはグラフの完成が要るので、合流の判定だけを別の方式にしても照会は減らず、仕組みが2つになるからである。別の手の後を1本だけ復元して比べる案は、復元が選ぶ応手が置換表に依存し、分類が容量で変わるので退けた。fmcs 0.03.003と同じく、手順1本ごとに分類して同じ手に非限定と余詰を併記する案は退けた。本手順に同手数の変化があると、手順前後で本手順へ戻った後にその変化へ進む手順も別の詰上がりになるので、手順前後にも余詰が付くからである。 |
-| 本手順の選択 | 最善手順のグラフの全手順のうち、詰上がりの図が4つの基準の辞書式の順で最も先になる手順を選ぶ。4つとも等しいときは、着手の生成順で先の手順を選ぶ。 | fmcs 0.03.003の選択結果そのものを再現する案は、比較の誤りや、選択の時点で探索木に残っていた手順まで仕様にする必要があるので退けた（詳細は[fmcsの調査](../research/fmcs-best-mate-spec.md)の「本手順の選び方」節）。最終手より前の攻め方の各局面で採る手を1手だけに限って、比べる手順の数を減らす案は2つあり、どちらも退けた。復元で得た1手に限る案は、本手順が置換表に依存する。生成順で最初に詰む手に限る案は、置換表には依存しないが、合流する最善の経路を見落とすので利用者の決定3と両立しない。 |
-| 選択を課す目標 | 4つの基準による選択は、目標`examine`だけで行う。目標`shortest`は現行の復元のままとする。 | `shortest`にも課す案は、長手数の作品で本手順を返せない問題が出るので退けた。選択にはグラフの完成が要るが、3,257手詰の作品は、制限時間1,800秒の条件で、最短手数の確定と本手順の復元に1,597秒を使っている（[最終測定記録](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-final.md)）。2つの目標が返す本手順は異なり得る。 |
+| 本手順の選択 | 最善手順のグラフの全手順のうち、詰上がりの図が4つの基準の辞書式の順で最も先になる手順を選ぶ。4つとも等しいときは、着手の生成順で先の手順を選ぶ。 | fmcs 0.03.003の選択結果そのものを再現する案は、比較の誤りや、選択の時点で探索木に残っていた手順まで仕様にする必要があるので退けた（詳細は[fmcsの調査](../../research/fmcs-best-mate-spec.md)の「本手順の選び方」節）。最終手より前の攻め方の各局面で採る手を1手だけに限って、比べる手順の数を減らす案は2つあり、どちらも退けた。復元で得た1手に限る案は、本手順が置換表に依存する。生成順で最初に詰む手に限る案は、置換表には依存しないが、合流する最善の経路を見落とすので利用者の決定3と両立しない。 |
+| 選択を課す目標 | 4つの基準による選択は、目標`examine`だけで行う。目標`shortest`は現行の復元のままとする。 | `shortest`にも課す案は、長手数の作品で本手順を返せない問題が出るので退けた。選択にはグラフの完成が要るが、3,257手詰の作品は、制限時間1,800秒の条件で、最短手数の確定と本手順の復元に1,597秒を使っている（[最終測定記録](../../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-final.md)）。2つの目標が返す本手順は異なり得る。 |
 | グラフを作る順序 | 暫定の本手順上の局面を終局の側から調べ、次に、本手順から外れた先を、終局の側の分岐から順に深さ優先で調べる。 | 本手順から離れた手数の少ない順に幅優先で調べる案は、調べる局面ごとに問題図からの着手列を保持して審判を進め直す必要があるので退けた。深さ優先なら、審判を1手ずつ進めて戻すだけで、問題図からの履歴が常に保たれる。 |
 | グラフの保持量 | 置換表の確保バイト数の8分の1を上限とし、超えたら検討を理由つきの未完で止める。 | 上限を置かない案は、長手数の作品や、合流と分岐を繰り返す作品で、メモリの使用量が訪問数の上限だけでは抑えられないので退けた。 |
 | 王手の条件 | 詰み探索の規則`MateRules`に、攻め方の候補手の条件として加え、詰み探索のモジュールの中だけで実装する。受け方の合法手、終局の裁定、逃れにならない応手の判定、および再出現の裁定は変えない。 | 対局の規則に加えて`minase-core`の王手の判定を切り替える案は、対局の合法手、終局、および通常探索に波及するので退けた。`minase-core`の王手専用の着手生成に条件の引数を足す案は、公開APIを壊すうえ、王駒が2枚の局面では全合法手を生成してから判定すれば足りるので退けた。既に当たっている王駒への当たりを保つだけの手を王手から除く案は、fmcsの`!MGY`とも、着手後の局面の状態で王手を決める定義とも食い違うので退けた。 |
 | 注記に添える手順 | グラフが完成した範囲では、注記に添える手順をグラフから決定的に求める。余詰の手数を締め付けて手順を復元する現行の処理（`complete_cook`）は廃止する。 | 照会が返した検証済みの手順をそのまま添える案は、手順が置換表の状態に依存し、容量を変えると注記の行が変わるので、グラフが未完の範囲と長い余詰に限った。現行の処理は、受け方の手番ごとに不詰の照会を重ねるので、全件に行うと費用が件数に比例して増える。 |
 | fmcsとの照合 | 完了条件を一致率ではなく、食い違いに説明のつかないものが0件であることに置く。 | fmcsの出力は正解ではない。規則が違ううえ、fmcsの注記は後続の手順を出力しないので、一致率は実装の正しさを表さない。 |
 
-準備調査では、[設計書の規約](README.md)が確認を求める実装と、ほかの詰将棋ソルバの該当機能を、版を固定して調べた。
+準備調査では、[設計書の規約](../README.md)が確認を求める実装と、ほかの詰将棋ソルバの該当機能を、版を固定して調べた。
 やねうら王、Stockfish、Fairy-Stockfish、HaChu、cutechess-cli、およびfastchessには、変化の列挙、余詰の複数件の報告、および同手数の本手順の選択規則のどれもなかった。
 詰将棋ソルバのKomoringHeightsは、本手順上の攻め方の局面で置換表に証明済みで残る別の手を表示するだけで、追加の探索をしない。
 チェスプロブレムのソルバPopeyeは、条件を満たす初手をすべて出力し、探索木を保持せずに判定と出力のたびに解き直す。
@@ -340,7 +331,7 @@ fmcsの元になった同じ作者の汎用のソルバfmzaは、7.04.018版で�
 番号は歩兵の1から始まり、仲人、香車、反車、猛豹、銅将、銀将、金将、盲虎、横行、竪行、角行、飛車、龍馬、龍王、麒麟、鳳凰、奔王、獅子、醉象の順に1ずつ増えて、王将と玉将が21である。
 成駒は成る前の駒の番号で数えるので、太子の値は醉象の番号20の2倍に5を足した45になり、と金の値は歩兵の番号1の2倍に5を足した7になる。
 成り権を保留している駒は、元の駒の種類の番号で数える。
-1から4の向きと、番号、2倍、および5の値は、fmcsの基準をそのまま採ったものである（[fmcsの調査](../research/fmcs-best-mate-spec.md)の「本手順の選び方」節）。
+1から4の向きと、番号、2倍、および5の値は、fmcsの基準をそのまま採ったものである（[fmcsの調査](../../research/fmcs-best-mate-spec.md)の「本手順の選び方」節）。
 5は、合法手の生成順が局面と規則だけで決まることを使って、選択を探索の経過によらないものにする。
 
 fmcs 0.03.003と同じ本手順になることは保証しない。
@@ -423,7 +414,7 @@ fmcsの`!MGY`も、攻め方の王手の義務だけを変え、受け方の合�
 照会は、問題図から照会を始める局面までの局面を既出として行うので、答えは一般には経路に依存する。
 グラフの辺を決める照会に限っては、答えが経路によらないことを示す。
 
-記法は、凍結した設計書[詰み探索の反復の裁定の固定](archived/mate-search-tsume-repetition.md)の「再利用が健全である条件」の節に合わせる。
+記法は、凍結した設計書[詰み探索の反復の裁定の固定](mate-search-tsume-repetition.md)の「再利用が健全である条件」の節に合わせる。
 既出局面の集合を $S$ として、「$S$ を既出として局面 $v$ から残り $d$ 手以内に詰む」ことを $W_S(v, d)$ と書く。
 問題図と同じ局面へ着手で入ることだけを攻め方の失敗とし、ほかの再出現を裁定しないゲームを $G_*$ と呼ぶ。
 同節の補題2は、問題図から始めた規則書第34条のもとでの詰みの有無と手数が、$G_*$ での詰みの有無と手数に一致することを示している。
@@ -497,8 +488,8 @@ USIは、`go mate`の引数と`checkmate`の行を変えない。
 - 全体の状態は、同手数の判定を全局面で終え、すべての分岐の先を調べ終え、本手順を4つの基準で選び、長い余詰の照会も終えたときに限って`complete`になり、それ以外では未完を示す`partial`になる。
 - 工程の進捗行`mate-stage`の`cooks`は、`examined`と`selected`に置き換える。`examined`は、暫定の本手順上の全局面の走査を、途中で止まらずに問題図まで終えたことを示す。探索核の近似によって結論が不明の候補手が残っていても、走査を終えていれば出す。同手数の判定を終えた範囲も、このときに全部とする。`selected`は、本手順を4つの基準で選んだことを示す。
 
-行の正確な項目と並びは、フェーズ2で[USI独自拡張の手引き](../guides/usi-extensions.md)に書いて確定する。
-これらは互換性を壊す変更であり、[CONTRIBUTING.md](../../CONTRIBUTING.md)に従って、コミットの件名に`!`を付け、本文に`BREAKING CHANGE:`のフッターを書く。
+行の正確な項目と並びは、フェーズ2で[USI独自拡張の手引き](../../guides/usi-extensions.md)に書いて確定する。
+これらは互換性を壊す変更であり、[CONTRIBUTING.md](../../../CONTRIBUTING.md)に従って、コミットの件名に`!`を付け、本文に`BREAKING CHANGE:`のフッターを書く。
 
 ### fmcsの出力との照合
 
@@ -516,11 +507,11 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 5. 本手順が同じ問題と、手順4でグラフから注記を求め直せた問題について、分岐点ごとに注記を比べる。fmcsが同じ手に非限定と余詰（または変化）を併記している場合は、非限定を優先して読む。fmcsの受け方の非限定は、minaseの合流する変化と対応させる。最終手余詰は余詰に混ぜない。
 6. minaseだけが報告する別の手について、fmcsの2つの仕組み（8種の駒の不成の手を生成しないことと、経由升だけが違う手順を捨てること）で説明できるかを、成立の条件まで確かめる。不成の省略は、対象の8種の駒であること、成れる移動であること、成り権を保留している駒でないこと、および成る手がfmcsの側にあることを確かめる。経由升の省略は、手順の全体で、動かす駒、移動元、移動先、および成否が、fmcsが先に集めた別の手順と一致することを確かめる。
 7. 規則の差（じっとの手、付け喰い、成り権を保留している駒の成り、先獅子、駒枯れ、王手放置、および受け方の再出現）で合法性か裁定が分かれた箇所を特定する。
-8. fmcsの固有の動作で説明できるかを確かめる。対象は、[fmcsの調査](../research/fmcs-best-mate-spec.md)が確かめた、注記を128件までしか登録しないこと、早詰を見つけた問題で余詰の検索を行わないこと、および同じ手への非限定と余詰の併記の3つに限る。
+8. fmcsの固有の動作で説明できるかを確かめる。対象は、[fmcsの調査](../../research/fmcs-best-mate-spec.md)が確かめた3つの動作（注記を128件までしか登録しないこと、早詰を見つけた問題で余詰の検索を行わないこと、および同じ手への非限定と余詰の併記）と、照合の途中で、逆コンパイル結果の読解とfmcsの実行の両方で確かめた4つの動作である。後者は、余詰の検索が既知の詰みの局面へ合流した節点を展開しないこと、別の手を探索木に残った手順1本ごとに分類すること、獅子を取った印によって、同じ局面でも局面を識別する鍵が食い違うこと、および非限定の判定が応手の最善を見ないことであり、成立の判定の基準と件ごとの証拠は[照合の記録](../../measurements/mate-search-examination/mate-search-examination-fmcs.md)にある。
 9. fmcsの保存された出力に後続の手順がないために、手順6から手順8の成立を確かめられないときは、fmcsを手順指定`/EMOVES`つきで実行して確かめる。それでも確かめられないものを証拠不足とし、理由を記録する。
 10. どれにも当たらないものを未説明とする。規則の差には自動で入れない。
 
-[最終測定記録](../measurements/mate-search-shortest-and-cooks/mate-search-shortest-and-cooks-final.md)の照合は、分岐の位置を着手列の文字列で比べていたので、同記録が余詰の有無の食い違った21問に付けた分類は、正解の表として使わない。
+[最終測定記録](../../measurements/mate-search-shortest-and-cooks/mate-search-shortest-and-cooks-final.md)の照合は、分岐の位置を着手列の文字列で比べていたので、同記録が余詰の有無の食い違った21問に付けた分類は、正解の表として使わない。
 
 ### 削除する処理
 
@@ -538,7 +529,7 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 
 ### フェーズ0　測定の道具、基準の測定、および試作による試算
 
-[詰み探索の変更を測る手順](../guides/mate-search-measurement.md)の道具を、本計画の測定記録のディレクトリへ複製し、現行の`mate-cook`の行に加えて、新しい行（`mate-note`と`mate-notes`）も読めるように直す。
+[詰み探索の変更を測る手順](../../guides/mate-search-measurement.md)の道具を、本計画の測定記録のディレクトリへ複製し、現行の`mate-cook`の行に加えて、新しい行（`mate-note`と`mate-notes`）も読めるように直す。
 そのうえで、着手時の`master`を基準として、「比較する入力と実行条件」の節の全条件を測る。
 続いて、最善手順のグラフを作る処理を試作し、条件M、条件M16、条件L、および条件Pで、問題ごとに次の量を測る。
 試作は測定用の別のworktreeに置き、本体へは入れない。
@@ -608,7 +599,7 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 
 ### 正しさの検査
 
-テストは[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」節に従い、プロセス内で完結するユニットテストとして書く。
+テストは[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」節に従い、プロセス内で完結するユニットテストとして書く。
 対局用の評価ネット、既定の容量の表、および子プロセスの起動は使わない。
 規則の条文に対応するテストは、テスト名に条番号を含める。
 期待値は、規則書の条文と手計算、または参照用の全幅探索から導き、本番の実装の出力を写さない。
@@ -631,7 +622,7 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 
 ### 比較する入力と実行条件
 
-[詰み探索の変更を測る手順](../guides/mate-search-measurement.md)の16条件を使う。
+[詰み探索の変更を測る手順](../../guides/mate-search-measurement.md)の16条件を使う。
 16条件の入力、探索目標、置換表の容量、および打ち切りは、同手引きと、同手引きが指す基準の測定の記録のとおりである。
 16条件は、訪問数で打ち切る11条件（V、N、A、C、C2、L、M、NS、TAIL、TAILH、およびP）と、時間で打ち切る5条件（S、MS、B、D、およびT）に分かれる。
 このうち、余詰の検査まで行うのは条件L、条件M、および条件Pである。
@@ -662,8 +653,8 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 「基準」は、フェーズ0で測った着手時の`master`の結果である。
 工程の進捗行の段階は、基準の`exists`、`upper`、`shortest`、および`main_line`を最終の版の同じ名前の段階に、基準の`cooks`を最終の版の`examined`に対応させる。
 
-1. 「正しさの検査」の表のテストと、[マージ前の検査](../guides/testing-operations.md#マージ前の検査)がすべて通る。
-2. 全条件で、検証の矛盾、異常終了、および返した手順の再生の失敗が0件である。時間で打ち切る条件（S、MS、B、D、およびT）では、[詰み探索の変更を測る手順](../guides/mate-search-measurement.md)の判定の方法で、基準が得た段階のうち`main_line`までを失わない。
+1. 「正しさの検査」の表のテストと、[マージ前の検査](../../guides/testing-operations.md#マージ前の検査)がすべて通る。
+2. 全条件で、検証の矛盾、異常終了、および返した手順の再生の失敗が0件である。時間で打ち切る条件（S、MS、B、D、およびT）では、[詰み探索の変更を測る手順](../../guides/mate-search-measurement.md)の判定の方法で、基準が得た段階のうち`main_line`までを失わない。
 3. 訪問数で打ち切る条件（V、N、A、C、C2、NS、TAIL、TAILH、およびM0）で、時間の項目を除く統計行、時間の項目を除く工程の進捗行、最短手数の行、および返した手順が、基準と全問で一致する。条件L、条件M、および条件Pでは、工程の進捗行の`main_line`までの手数と訪問数が、基準と全問で一致する。
 4. 条件L、条件M、および条件Pで、基準が`cooks`の段階を得た問題のすべてで、最終の版が`examined`の段階を得る。最終の版が基準と同じ本手順を返した問題のうち、基準が余詰を報告した問題では、その分岐の手が、余詰、非限定、同手数の別の手、または最終手余詰の注記に含まれる。同じく、基準が余詰なしと報告し、最終の版の全体の状態が`complete`である問題では、余詰、非限定、および同手数の別の手の注記がない。基準は、詰手数が1手の問題を除いて、最終手の別解を余詰に数えない設定で測るので、後者では最終手余詰を対象にしない。
 5. 条件Mの全121問で、全体の状態が`complete`、本手順の選択の状態が`selected`である。あわせて、121問の総訪問数が基準の5倍（357,330,935）以下であり、各問題の最大常駐メモリが、基準の同じ問題の値に130 MiBを足した値以下である。
@@ -676,26 +667,26 @@ fmcsが時間切れで止まった問題では、fmcsが出力した注記だけ
 4つ目の後半は、基準の余詰の検査が得ていた結論を、新しい注記が失っていないことを確かめる条件である。
 時間で打ち切る条件Tで`examined`の段階を求めないのは、検討が現行の余詰の検査より多くの候補手を調べるからである。
 7つ目は、改善ではなく、測定の幅を超える悪化がないことだけを求める条件である。
-2,048 KiBは、[前の設計書](archived/mate-search-tsume-repetition.md)が、測定機の巨大ページ1ページ分の段差として、最大常駐メモリの最小の許容幅に使った値である。
+2,048 KiBは、[前の設計書](mate-search-tsume-repetition.md)が、測定機の巨大ページ1ページ分の段差として、最大常駐メモリの最小の許容幅に使った値である。
 
 5つ目と6つ目の数値は提案値である。
 条件Mの1問あたり6,000万訪問は、同条件の現行の上限である。
 総訪問数の5倍は、現行の版が121問の合計で使う71,466,187訪問に対する歯止めとして置いた。
-既存の記録から分かるのは、余詰のない57問で、現行の余詰の検査が本手順上の攻め方の全候補を調べ終えるのに使った訪問数が、最短手数の確定と本手順の復元の13.0%だったことだけである（[最終測定記録](../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-final.md)の問題ごとの結果から求めた）。
+既存の記録から分かるのは、余詰のない57問で、現行の余詰の検査が本手順上の攻め方の全候補を調べ終えるのに使った訪問数が、最短手数の確定と本手順の復元の13.0%だったことだけである（[最終測定記録](../../measurements/mate-search-tsume-repetition/mate-search-tsume-repetition-final.md)の問題ごとの結果から求めた）。
 受け方の手番の展開と、本手順から外れた節点の展開の費用は測られていないので、5倍に収まるかどうかはフェーズ0で試算する。
 130 MiBは、グラフの保持量の上限（1,024 MiBの8分の1である128 MiB）に、上の2,048 KiBを足した値である。
 61問は、121問の過半であり、比較の対象が空にならないための下限として置いた。
 
 条件Pと条件Lで検討が完了するかどうか、条件Tで`examined`の段階を得た問題の数、および王駒1枚の条件での探索量は、測定記録に残すが、完了の条件にはしない。
 
-完了の前に、[設計書の規約](README.md#完了時の移し替えと凍結)に従って、有効な仕様をコードのコメントとrustdocへ、採った方式と退けた代案をADRへ、USIの行の定義と測定の手順を手引きへ移す。
-[最短手数と余詰のADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)、[探索核のADR](../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)、および[USIへ公開するADR](../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)は、後継のADRで置き換える。
-minase-guiの追随は、[ROADMAP.md](../ROADMAP.md)の現在地に残作業として書く。
+完了の前に、[設計書の規約](../README.md#完了時の移し替えと凍結)に従って、有効な仕様をコードのコメントとrustdocへ、採った方式と退けた代案をADRへ、USIの行の定義と測定の手順を手引きへ移す。
+[最短手数と余詰のADR](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-df-pn-verified-upper-bound-handoff-stepwise-restoration-and-shared-lower-bounds-under-recurrence-as-the-attackers-failure.md)、[探索核のADR](../../adr/archive/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins-excluding-attacking-moves-that-return-along-the-path.md)、および[USIへ公開するADR](../../adr/archive/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)は、後継のADRで置き換える。
+minase-guiの追随は、[ROADMAP.md](../../ROADMAP.md)の現在地に残作業として書く。
 
 ## 参考資料
 
-- [fmcsの最善詰の仕様の調査](../research/fmcs-best-mate-spec.md)（fmcs 0.03.003、2026年12月26日調査）と、[最短の詰み手数の確定と余詰の検索の調査メモ](../research/mate-shortest-and-cook-prior-art.md)。
+- [fmcsの最善詰の仕様の調査](../../research/fmcs-best-mate-spec.md)（fmcs 0.03.003、2026年12月26日調査）と、[最短の詰み手数の確定と余詰の検索の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)。
 - fmzaの更新履歴 https://k7ro.sakura.ne.jp/history.html （2026年12月26日閲覧）。7.04.018（2025年6月26日）の項に、同じ手が非限定と余詰の両方になるときに非限定を優先して出力する変更がある。
-- 凍結した設計書[詰み探索の最短手数の確定と余詰の検査](archived/mate-search-shortest-and-cooks.md)と[詰み探索の反復の裁定の固定](archived/mate-search-tsume-repetition.md)。
+- 凍結した設計書[詰み探索の最短手数の確定と余詰の検査](mate-search-shortest-and-cooks.md)と[詰み探索の反復の裁定の固定](mate-search-tsume-repetition.md)。
 - 準備調査で調べた実装と版は、次のとおりである。やねうら王（`360caa07`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（`4779441`、`src/variants.ini`の`dupleCheck`）、HaChu（`822d512`）、cutechess-cli（タグ`v1.5.1`）、fastchess（タグ`v1.8.3-alpha`）、KomoringHeights（タグ`kh-v0.5.0`の`komoring_heights.cpp`の`PrintYozume`、およびタグ`kh-v1.1.0`）、およびPopeye（タグ`v4.103`）。
 - 山口成夫「普通詰中将棋のルール」 http://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechurule.html （規則書の典拠［J7］）。
