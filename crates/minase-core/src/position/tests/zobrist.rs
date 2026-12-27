@@ -15,6 +15,42 @@ use std::collections::HashSet;
 use std::hash::{BuildHasherDefault, DefaultHasher};
 
 #[test]
+fn validate_rejects_overlapping_kind_bitboards() {
+    let square = sq(5, 5);
+    let mut position =
+        position_with_pieces(Color::Black, &[(square, Color::Black, PieceKind::Pawn)]);
+    position.by_kind[Color::Black.index()][PieceKind::Lion.index()].set(square);
+    assert_eq!(
+        position.validate(),
+        Err(PositionError::ColorAggregateMismatch {
+            color: Color::Black
+        })
+    );
+}
+
+#[test]
+fn validate_rejects_lion_capture_on_side_to_move_only() {
+    let square = sq(5, 5);
+    for (occupant, expected) in [
+        (
+            Some(Color::Black),
+            Err(PositionError::InvalidLionCapture { square }),
+        ),
+        (Some(Color::White), Ok(())),
+        (None, Ok(())),
+    ] {
+        let pieces: Vec<_> = occupant
+            .into_iter()
+            .map(|color| (square, color, PieceKind::Pawn))
+            .collect();
+        let mut position = position_with_pieces(Color::Black, &pieces);
+        position.lion_taken_by_non_lion = Some(square);
+        position.zobrist = position.recompute_zobrist();
+        assert_eq!(position.validate(), expected, "{occupant:?}");
+    }
+}
+
+#[test]
 fn equal_positions_have_equal_hashes() {
     // impl Hash for Positionの契約に従い、等しい局面は等しいハッシュになり、衝突時はEqで区別する。
     let first = positions_with_distinct_temporary_states();

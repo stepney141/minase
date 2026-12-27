@@ -35,7 +35,7 @@ pub enum PositionError {
     },
     /// The per-color bitboards for Black and White overlap.
     ColorOverlap,
-    /// A per-color bitboard disagrees with the union of its per-kind bitboards or with occupancy.
+    /// A per-color bitboard disagrees with occupancy or is not a disjoint union of its per-kind bitboards.
     ColorAggregateMismatch {
         /// The color whose aggregate bitboard is inconsistent.
         color: Color,
@@ -81,6 +81,8 @@ impl std::error::Error for PositionError {}
 impl Position {
     /// Validates internal representation invariants across the board array, bitboard aggregates,
     /// deferred promotion flags, and both Zobrist hashes.
+    /// Each per-color bitboard must be the disjoint union of its per-kind bitboards.
+    /// The lion-capture square must not contain a piece belonging to the side to move.
     ///
     /// Both the main Zobrist hash (board, side to move, and lion capture trigger) and the
     /// deferred-promotion Zobrist hash are recomputed from scratch and compared against the
@@ -90,6 +92,12 @@ impl Position {
     ///
     /// Returns the first [`PositionError`] variant describing any detected inconsistency.
     pub fn validate(&self) -> Result<(), PositionError> {
+        if let Some(square) = self.lion_capture_square()
+            && self.by_color[self.side_to_move().index()].contains(square)
+        {
+            return Err(PositionError::InvalidLionCapture { square });
+        }
+
         let union = self.by_color[0] | self.by_color[1];
         if union != self.occupied {
             return Err(PositionError::ColorAggregateMismatch {
@@ -103,7 +111,11 @@ impl Position {
         for color in Color::ALL {
             let mut kinds = Bitboard::EMPTY;
             for kind in PieceKind::ALL {
-                kinds |= self.by_kind[color.index()][kind.index()];
+                let squares = self.by_kind[color.index()][kind.index()];
+                if kinds.intersects(squares) {
+                    return Err(PositionError::ColorAggregateMismatch { color });
+                }
+                kinds |= squares;
             }
             if kinds != self.by_color[color.index()] {
                 return Err(PositionError::ColorAggregateMismatch { color });

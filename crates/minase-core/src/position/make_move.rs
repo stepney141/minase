@@ -89,6 +89,7 @@ impl Position {
     /// 先獅子トリガーは意図的にそのまま保持する。対局管理層の利き調査は、
     /// どちらの合法手を問うかが変わるだけで、直前の着手による一時状態は
     /// 変わらないという解釈を採るためである。
+    /// 利き調査用の複製には、先獅子トリガーの升に手番側の駒がないという条件を課さない。
     pub(crate) fn clone_with_side_to_move(&self, side_to_move: Color) -> Self {
         let mut position = self.clone();
         if position.side_to_move != side_to_move {
