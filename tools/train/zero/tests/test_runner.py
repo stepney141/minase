@@ -521,8 +521,8 @@ class StorageTests(RunnerCase):
         self.assertFalse((self.remote_root / snapshot).exists())
         self.assertEqual((self.remote_root / relative).read_bytes(), b"new checkpoint")
 
-    def test_receive_timeout_assumes_one_megabyte_per_second(self):
-        for sizes, timeout in (((300_000_000, 0), 420), ((0, 0), 120), ((1_000_000, 250_000), 121.25)):
+    def test_receive_timeout_assumes_two_hundred_fifty_kilobytes_per_second(self):
+        for sizes, timeout in (((300_000_000, 0), 1320), ((0, 0), 120), ((1_000_000, 250_000), 125.0)):
             with self.subTest(sizes=sizes):
                 files = [f"{sizes}/first.mnsd", f"{sizes}/second.json"]
                 for name in files:
@@ -535,19 +535,37 @@ class StorageTests(RunnerCase):
     def test_receive_replacement_timeout_uses_snapshot_size(self):
         relative = "train/checkpoint.pt"
         write(self.remote_root / relative, b"a" * 1_000_000)
+        stale_tmp = (self.root / relative).with_name(".checkpoint.pt.tmp")
+        write(stale_tmp, b"stale-partial")
         copy = self.remote.copy
+        seen_targets = []
 
         def copy_then_replace(source, target):
             copy(source, target)
             write(self.remote_root / relative, b"b" * 2_000_000)
 
+        original_download = self.remote.download
+
+        def track_download(source, target, timeout):
+            seen_targets.append(Path(target))
+            write(Path(target).parent / ".checkpoint.pt.XXXXXX", b"rsync-receiver-partial")
+            return original_download(source, target, timeout)
+
         with patch.object(self.remote, "copy", side_effect=copy_then_replace), \
                 patch.object(self.remote, "size", wraps=self.remote.size) as remote_size, \
-                patch.object(self.remote, "download", wraps=self.remote.download) as download:
+                patch.object(self.remote, "download", side_effect=track_download) as download:
             self.assertTrue(receive(self.remote, self.root, relative))
         snapshot = self.remote.copies[0][1]
         remote_size.assert_called_once_with(snapshot)
-        self.assertEqual(download.call_args.args[2:], (121,))
+        self.assertEqual(download.call_args.args[2:], (124,))
+        self.assertEqual(len(seen_targets), 1)
+        self.assertNotEqual(seen_targets[0], stale_tmp)
+        self.assertEqual(seen_targets[0].name, "checkpoint.pt")
+        self.assertEqual(seen_targets[0].parent.parent, (self.root / relative).parent)
+        self.assertTrue(seen_targets[0].parent.name.startswith(".checkpoint.pt-"))
+        self.assertFalse(seen_targets[0].exists())
+        self.assertFalse(seen_targets[0].parent.exists())
+        self.assertEqual(stale_tmp.read_bytes(), b"stale-partial")
         self.assertEqual((self.root / relative).read_bytes(), b"a" * 1_000_000)
         self.assertFalse((self.remote_root / snapshot).exists())
 
@@ -570,7 +588,9 @@ class StorageTests(RunnerCase):
 
         def inspect_download(name, target):
             self.assertEqual((self.root / relative).read_bytes(), b"old checkpoint")
-            self.assertEqual(target.name, ".checkpoint.pt.tmp")
+            self.assertEqual(target.parent.parent, (self.root / relative).parent)
+            self.assertTrue(target.parent.name.startswith(".checkpoint.pt-"))
+            self.assertEqual(target.name, "checkpoint.pt")
 
         self.remote.on_download = inspect_download
         self.assertTrue(receive(self.remote, self.root, relative))
@@ -715,12 +735,12 @@ class StorageTests(RunnerCase):
         with patch.object(self.remote, "exists", side_effect=AssertionError("per-file exists")), \
                 patch.object(self.remote, "sha256", side_effect=AssertionError("per-file hash")):
             send(self.remote, self.root, files)
-        self.assertEqual(self.remote.upload_batches, [(files[1:], 122.5)])
-        self.assertEqual(self.remote.hash_batches, [(files, 122.5)])
+        self.assertEqual(self.remote.upload_batches, [(files[1:], 130.0)])
+        self.assertEqual(self.remote.hash_batches, [(files, 130.0)])
         self.assertTrue(all((self.remote_root / name).read_bytes() == (self.root / name).read_bytes() for name in files))
         send(self.remote, self.root, files)
         self.assertEqual(len(self.remote.upload_batches), 1)
-        self.assertEqual(self.remote.hash_batches, [(files, 122.5)])
+        self.assertEqual(self.remote.hash_batches, [(files, 130.0)])
 
     def test_batch_rejects_a_mismatch_in_any_file(self):
         files = ["old/chunk-00000.mnsd", "new/chunk-00000.mnsd", "new/chunk-00001.mnsd"]
@@ -1191,10 +1211,10 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(len(commands), 3)
             self.assertEqual(commands[0][1], 120)
             self.assertEqual(commands[1][0][0], "rsync")
-            self.assertEqual(commands[1][1], 122.5)
+            self.assertEqual(commands[1][1], 130.0)
             checksum_script = shlex.split(commands[2][0][-1])[-1].splitlines()[-1]
             self.assertEqual(shlex.split(checksum_script), ["xargs", "-0", "-r", "sha256sum", "--zero", "--"])
-            self.assertEqual(commands[2][1], 122.5)
+            self.assertEqual(commands[2][1], 130.0)
             self.assertEqual(len(manifests), 1)
             self.assertEqual(manifests[0][1], b"new/chunk-00001.mnsd\0new/chunk-00000.mnsd\0")
             self.assertFalse(manifests[0][0].exists())
@@ -1203,8 +1223,8 @@ class RemoteTests(unittest.TestCase):
 
     def test_batch_receive_uses_one_metadata_call_and_one_files_from_rsync(self):
         for received, missing, timeout in (
-            (["old/chunk-00000.mnsd"], ["new/局面 '\n.mnsd", "new/summary.json"], 122.5),
-            ([], ["cycles/cycle-0001/train/model.onnx"], 120.000017),
+            (["old/chunk-00000.mnsd"], ["new/局面 '\n.mnsd", "new/summary.json"], 130.0),
+            ([], ["cycles/cycle-0001/train/model.onnx"], 120.000068),
         ):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory) / "NAS with spaces"
@@ -1542,6 +1562,128 @@ class RemoteTests(unittest.TestCase):
                     colab_remote("l4-one").exists("file")
                 self.assertEqual(run.call_count, 1)
             sleep.assert_not_called()
+
+    def test_rsync_retries_timeout_and_stream_disconnects_up_to_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = Path(directory) / "rsync-trace.jsonl"
+            remote = colab_remote("local")
+            remote.trace = Trace(trace_path)
+            self.addCleanup(remote.trace.close)
+            outcomes = [
+                subprocess.TimeoutExpired(["rsync"], 320),
+                subprocess.CompletedProcess(["rsync"], 12, "", "rsync error: error in rsync protocol data stream (code 12)"),
+                subprocess.CompletedProcess(["rsync"], 30, "", "rsync error: timeout in data send/receive (code 30)"),
+                subprocess.CompletedProcess(["rsync"], 35, "", "rsync error: timeout waiting for daemon connection (code 35)"),
+                subprocess.CompletedProcess(["rsync"], 0, "", ""),
+            ]
+            with (
+                patch("minase_zero.runner.time.sleep") as sleep,
+                patch("minase_zero.runner.subprocess.run", side_effect=outcomes) as run,
+            ):
+                remote.download("train/checkpoint.pt", Path(directory) / "out.pt", 320)
+            self.assertEqual(run.call_count, 5)
+            self.assertEqual(sleep.call_args_list, [unittest.mock.call(30)] * 4)
+            rows = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(
+                [(row["program"], row["returncode"]) for row in rows],
+                [("rsync", None), ("rsync", 12), ("rsync", 30), ("rsync", 35), ("rsync", 0)],
+            )
+
+            # Six consecutive rsync timeouts exhaust the 5 retries and raise RuntimeError.
+            before_retries = []
+            with (
+                patch.object(remote, "_before_retry", side_effect=lambda argv: before_retries.append(argv[0])),
+                patch("minase_zero.runner.time.sleep") as sleep_fail,
+                patch("minase_zero.runner.subprocess.run", side_effect=subprocess.TimeoutExpired(["rsync"], 320)) as run_fail,
+                self.assertRaisesRegex(RuntimeError, "rsync timed out"),
+            ):
+                remote.download("train/checkpoint.pt", Path(directory) / "out2.pt", 320)
+            self.assertEqual(run_fail.call_count, 6)
+            self.assertEqual(before_retries, ["rsync"] * 5)
+            self.assertEqual(sleep_fail.call_args_list, [unittest.mock.call(30)] * 5)
+
+    def test_cycle_worker_budgeted_remote_charges_real_remote_rsync_retries(self):
+        repo_root = Path(__file__).resolve().parents[4]
+        sys.path.insert(0, str(repo_root))
+        self.addCleanup(lambda: sys.path.remove(str(repo_root)) if str(repo_root) in sys.path else None)
+        from scripts.vast.zero import cycle_worker, rental, zero_vast
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            minase_stub = root / "minase"
+            write(minase_stub, b"stub")
+
+            def run_case(file_size: int, outcomes: list):
+                journal_path = root / f"transfers-{file_size}.json"
+                rental.TransferJournal(
+                    journal_path, zero_vast.TransferTracker(upload_bytes_cap=100, download_bytes_cap=500)
+                ).save()
+
+                def fake_connect(self_remote, kind, vast_instance):
+                    self_remote.kind = kind
+                    self_remote.vast_instance = vast_instance
+                    self_remote.paths = runner_module.RemotePaths("vast")
+                    self_remote.verified = {}
+                    self_remote.host = "127.0.0.1"
+                    self_remote.ssh = ["ssh"]
+                    self_remote.rsync_root = "root@127.0.0.1:/workspace/az/"
+
+                def fake_runner_run(self_runner):
+                    self_runner.remote.download("b/cycle-0106/train/.checkpoint.pt.snapshot", root / "ckpt.pt", 320)
+
+                argv = [
+                    "cycle_worker", "--transfer-journal", str(journal_path),
+                    "--root", str(root), "--minase", str(minase_stub), "--cycles-dir", "b",
+                    "--base-cycles-dir", "base", "--machine", "vast", "--vast-instance", "123",
+                    "--generation-commit", "a" * 40, "--trainer-commit", "a" * 40,
+                    "--deadline", "2026-12-30T00:00:00+00:00", "--branch-from", "100",
+                    "--first-cycle", "106", "--last-cycle", "106",
+                    "--generation-seed-offset", "5000000", "--train-seed-base", "2000000",
+                    "--cycle-minutes", "54", "--target-positions", "100000", "--chunks", "20",
+                    "--simulations", "32", "--threads-per-gpu", "8", "--games-per-thread", "8",
+                    "--replay-buffer-games", "2000", "--batch-size", "1024", "--checkpoint-steps", "500",
+                    "--micro-batch-size", "256", "--sample-multiplier", "2", "--nn-cp-per-logit", "1072.65",
+                    "--lr", "0.02", "--momentum", "0.9", "--weight-decay", "0.0001",
+                    "--clip-grad-norm", "1.0", "--value-lambda", "1.0", "--poll-seconds", "60",
+                    "--start-position", "shuffled-setup", "--lr-schedule", "constant",
+                    "--weight-decay-targets", "all", "--precision", "bf16",
+                ]
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(Remote, "connect", fake_connect),
+                    patch.object(Remote, "size", return_value=file_size),
+                    patch.object(runner_module.Runner, "run", fake_runner_run),
+                    patch("minase_zero.runner.subprocess.run", side_effect=outcomes) as run_mock,
+                    patch("minase_zero.runner.time.sleep") as sleep_mock,
+                ):
+                    rc = cycle_worker.main()
+                loaded = rental.TransferJournal.load(journal_path)
+                return rc, run_mock.call_count, sleep_mock.call_args_list, loaded.tracker.downloaded
+
+            rc_ok, calls_ok, sleeps_ok, dl_ok = run_case(
+                150,
+                [
+                    subprocess.TimeoutExpired(["rsync"], 320),
+                    subprocess.CompletedProcess(["rsync"], 12, "", "code 12"),
+                    subprocess.CompletedProcess(["rsync"], 0, "", ""),
+                ],
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(calls_ok, 3)
+            self.assertEqual(sleeps_ok, [unittest.mock.call(30), unittest.mock.call(30)])
+            self.assertEqual(dl_ok, 450)
+
+            rc_cap, calls_cap, sleeps_cap, dl_cap = run_case(
+                300,
+                [
+                    subprocess.TimeoutExpired(["rsync"], 320),
+                    subprocess.CompletedProcess(["rsync"], 0, "", ""),
+                ],
+            )
+            self.assertEqual(rc_cap, 75)
+            self.assertEqual(calls_cap, 1)
+            self.assertEqual(sleeps_cap, [])
+            self.assertEqual(dl_cap, 300)
 
     def test_remote_status_detects_live_dead_and_completed_processes(self):
         with tempfile.TemporaryDirectory() as directory:

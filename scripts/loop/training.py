@@ -161,12 +161,31 @@ class TrainingBranchCoordinator:
                 and self.can_rent())
 
     def _train(self, branch):
-        if branch.verdict != "queued" or not self._may_rent():
+        if branch.verdict != "queued" or self._halted():
             return
+        label = zero_vast.branch_label(self.run_name, branch.branch_id)
+        first = self.config["branch_from"] + 1
+        target = self.config["cycles_per_branch"]
+        initial_completed = zero_vast.completed_branch_cycles(
+            self.root, label, first_cycle=first, cycles_per_branch=target,
+            expected_commit=self.commit, expected_base_cycles_dir=self.config["base_cycles_dir"],
+            expected_branch_from=self.config["branch_from"], expected_generation_seed_offset=branch.generation_seed_offset,
+            expected_train_seed_base=branch.train_seed_base, expected_settings=branch.settings,
+        )
+        if initial_completed == target:
+            final_path = str(self.root / label / f"cycle-{first + target - 1:04d}/train/model.onnx")
+            self._update(branch, verdict="trained", final_network_path=final_path, reason=None)
+            return
+        if not self._may_rent():
+            return
+        remaining_cycles = target - initial_completed
         state = self.run_ledger.derive_state()
         colab_available = self.run_ledger.colab_budget_summary(self.colab_budget)["available_cu"]
-        colab_branch_cu = (colab_rental.branch_estimate(self.config, self.colab_gpu)
-                           if self.colab_budget > 0 and self.colab_gpu else None)
+        colab_branch_cu = (colab_rental.estimate_colab_branch_cu(
+            cycles_per_branch=remaining_cycles, profile=self.config["colab_profiles"][self.colab_gpu],
+            session_limit_hours=self.config["colab_session_limit_hours"],
+            stop_margin_minutes=self.config["colab_session_stop_margin_minutes"],
+        )[1] if self.colab_budget > 0 and self.colab_gpu else None)
         colab_balance = None
         colab_disabled = state.colab_disabled_reason
         if (self.colab_budget > 0 and not colab_disabled and colab_branch_cu is not None
@@ -212,10 +231,13 @@ class TrainingBranchCoordinator:
             alphazero_root=self.root, base_cycles_dir=config["base_cycles_dir"],
             branch_from=config["branch_from"], num_cycles=config["cycles_per_branch"],
             replay_buffer_games=branch.settings["replay_buffer_games"], commit=self.commit,
+            cycles_dir=label, completed_cycles=initial_completed,
         )
         microbatches = branch.settings["batch_size"] // branch.settings["micro_batch_size"]
+        estimated_branch_hours = config["estimated_branch_hours"]
+        if initial_completed > 0:
+            estimated_branch_hours = 0.5 + estimated_branch_hours * remaining_cycles / target
         excluded = set()
-        label = zero_vast.branch_label(self.run_name, branch.branch_id)
         base_id = self._reservation_id(branch)
         next_id = 1
         for attempt in range(3):
@@ -225,7 +247,7 @@ class TrainingBranchCoordinator:
             selected = zero_vast.select_offers(
                 [offer for offer in self.offers() if offer.get("id") not in excluded],
                 available_budget_usd=vast_available,
-                estimated_branch_hours=config["estimated_branch_hours"], disk_gb=config["disk_gb"],
+                estimated_branch_hours=estimated_branch_hours, disk_gb=config["disk_gb"],
                 **asdict(estimate),
             )
             selected = [(offer, quote) for offer, quote in selected if microbatches % offer["num_gpus"] == 0]
@@ -318,7 +340,7 @@ class TrainingBranchCoordinator:
         def train_queued():
             queued = False
             for branch in branches.values():
-                if branch.verdict == "queued" and self._may_rent():
+                if branch.verdict == "queued":
                     self._train(branch)
                     if self._halted():
                         return False

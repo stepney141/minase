@@ -158,6 +158,104 @@ def _size(path):
         return os.fstat(source.fileno()).st_size
 
 
+def _reject_path_symlinks(root: Path, path: Path) -> None:
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError(f"missing regular AlphaZero directory: {root}")
+    for part in path.relative_to(root).parts:
+        root = root / part
+        if root.is_symlink():
+            raise ValueError(f"unexpected symlink: {root}")
+
+
+def completed_branch_cycles(alphazero_root: Path, cycles_dir: str, *,
+                            first_cycle: int, cycles_per_branch: int,
+                            expected_commit: str | None = None,
+                            expected_base_cycles_dir: str | None = None,
+                            expected_branch_from: int | None = None,
+                            expected_generation_seed_offset: int | None = None,
+                            expected_train_seed_base: int | None = None,
+                            expected_settings: dict | None = None) -> int:
+    rel = _relative(cycles_dir)
+    ledger = alphazero_root / f"{rel.as_posix()}.jsonl"
+    sessions_ledger = alphazero_root / f"{rel.as_posix()}-sessions.jsonl"
+    _reject_path_symlinks(alphazero_root, ledger)
+    _reject_path_symlinks(alphazero_root, sessions_ledger)
+
+    def read_rows(path):
+        _size(path)
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if any(not isinstance(row, dict) or type(row.get("cycle")) is not int for row in rows):
+            raise ValueError(f"invalid cycle record: {path}")
+        return rows
+
+    try:
+        rows = read_rows(ledger) if ledger.exists() else []
+        cycles = [row["cycle"] for row in rows]
+        count = len(cycles)
+        if count > cycles_per_branch or cycles != list(range(first_cycle, first_cycle + count)):
+            raise ValueError(f"non-contiguous or out-of-range cycles: {ledger}")
+        if sessions_ledger.exists() and [row["cycle"] for row in read_rows(sessions_ledger)] != cycles:
+            raise ValueError(f"cycle and session ledgers disagree: {ledger}")
+
+        def require_file(path):
+            _reject_path_symlinks(alphazero_root, path)
+            if _size(path) <= 0:
+                raise ValueError(f"empty cycle artifact: {path}")
+
+        for cycle, row in zip(cycles, rows):
+            pub_net = alphazero_root / "nets" / rel / f"cycle-{cycle:04d}.onnx"
+            require_file(pub_net)
+            folder = alphazero_root / rel / f"cycle-{cycle:04d}"
+            for name in ("train/model.onnx", "train/summary.json", "check/pytorch.json", "selfplay/summary.json"):
+                require_file(folder / name)
+            digest = row.get("network_sha256")
+            if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                    or _digest(pub_net) != digest or _digest(folder / "train/model.onnx") != digest):
+                raise ValueError(f"network SHA-256 mismatch: {folder}")
+            train_summary = json.loads((folder / "train/summary.json").read_text(encoding="utf-8"))
+            if (not isinstance(train_summary, dict) or train_summary.get("cycle") != cycle
+                    or train_summary.get("network_sha256") != digest):
+                raise ValueError(f"training summary mismatch: {folder}")
+            expected_fields = {"generation_commit": expected_commit, "trainer_commit": expected_commit,
+                               "base_cycles_dir": expected_base_cycles_dir, "branch_from": expected_branch_from,
+                               "generation_seed_offset": expected_generation_seed_offset}
+            for key, value in expected_fields.items():
+                if value is not None and row.get(key) != value:
+                    raise ValueError(f"{key} mismatch: {folder}")
+            generation = row.get("generation")
+            if expected_generation_seed_offset is not None and (
+                not isinstance(generation, dict)
+                or generation.get("seed") != cycle * 10**9 + expected_generation_seed_offset
+            ):
+                raise ValueError(f"generation seed mismatch: {folder}")
+            config = train_summary.get("config")
+            if expected_train_seed_base is not None and (
+                not isinstance(config, dict) or config.get("seed") != expected_train_seed_base + cycle
+            ):
+                raise ValueError(f"training seed mismatch: {folder}")
+            if expected_settings is not None:
+                for key in ("lr", "nn_cp_per_logit", "batch_size", "micro_batch_size", "lr_schedule",
+                            "sample_multiplier", "weight_decay_targets", "replay_buffer_games"):
+                    if key in expected_settings and row.get(key) != expected_settings[key]:
+                        raise ValueError(f"{key} mismatch: {folder}")
+            if expected_base_cycles_dir is not None and expected_branch_from is not None:
+                if cycle == first_cycle:
+                    parent_net = (alphazero_root / _relative(expected_base_cycles_dir)
+                                  / f"cycle-{expected_branch_from:04d}/train/model.onnx")
+                    require_file(parent_net)
+                    previous_digest = _digest(parent_net)
+                else:
+                    previous_digest = rows[cycle - first_cycle - 1]["network_sha256"]
+                if not isinstance(generation, dict) or generation.get("network_sha256") != previous_digest:
+                    raise ValueError(f"generation network SHA-256 mismatch: {folder}")
+        if 0 < count < cycles_per_branch:
+            last = first_cycle + count - 1
+            require_file(alphazero_root / rel / f"cycle-{last:04d}/train/checkpoint.pt")
+        return count
+    except OSError as error:
+        raise ValueError(f"cannot read branch artifacts: {ledger}") from error
+
+
 def ensure_source_archive(*, repo_root: Path, alphazero_root: Path, commit: str) -> Path:
     """Reuse a nonempty regular archive or atomically publish a complete tar from Git."""
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -199,43 +297,111 @@ def ensure_source_archive(*, repo_root: Path, alphazero_root: Path, commit: str)
     return archive
 
 
-def replay_upload_files(base, branch_from, replay_buffer_games):
+def _replay_files(root, folders, replay_buffer_games):
     selected = []
-    for cycle in range(branch_from, 0, -1):
-        folder = base / f"cycle-{cycle:04d}/selfplay"
-        summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
-        games = summary["games"]
-        if type(games) is not int or games < 1:
-            raise ValueError(f"invalid replay game count: {folder}")
-        if games > replay_buffer_games:
-            if cycle == branch_from:
-                raise ValueError("newest cycle exceeds replay cap")
-            break
-        selected.extend(folder / name for name in _training_files(summary, folder))
-        replay_buffer_games -= games
-        if not replay_buffer_games:
-            break
+    for folder in folders:
+        try:
+            path = folder / "summary.json"
+            _reject_path_symlinks(root, path)
+            _size(path)
+            summary = json.loads(path.read_text(encoding="utf-8"))
+            games = summary["games"]
+            if type(games) is not int or games < 1:
+                raise ValueError(f"invalid replay game count: {folder}")
+            if games > replay_buffer_games:
+                if not selected:
+                    raise ValueError("newest cycle exceeds replay cap")
+                break
+            for name in _training_files(summary, folder):
+                path = folder / name
+                _reject_path_symlinks(root, path)
+                _size(path)
+                selected.append(path)
+            replay_buffer_games -= games
+            if not replay_buffer_games:
+                break
+        except (OSError, KeyError, TypeError) as error:
+            raise ValueError(f"invalid replay summary or files: {folder}") from error
     return selected
 
 
-def estimate_transfer_bytes(*, alphazero_root: Path, base_cycles_dir: str, branch_from: int,
-                            num_cycles: int, replay_buffer_games: int, commit: str) -> TransferEstimate:
+def replay_upload_files(base, branch_from, replay_buffer_games):
+    folders = (base / f"cycle-{cycle:04d}/selfplay" for cycle in range(branch_from, 0, -1))
+    return _replay_files(base, folders, replay_buffer_games)
+
+
+def branch_replay_upload_files(alphazero_root: Path, *, base_cycles_dir: str, cycles_dir: str,
+                               branch_from: int, start_cycle: int, replay_buffer_games: int) -> list[Path]:
     base = alphazero_root / _relative(base_cycles_dir)
-    parent = base / f"cycle-{branch_from:04d}"
+    branch = alphazero_root / _relative(cycles_dir)
+    current = branch / f"cycle-{start_cycle:04d}/selfplay"
+    summary = current / "summary.json"
+    _reject_path_symlinks(alphazero_root, summary)
+    folders = chain(
+        (current,) if summary.exists() else (),
+        ((branch if cycle > branch_from else base) / f"cycle-{cycle:04d}/selfplay"
+         for cycle in range(start_cycle - 1, 0, -1)),
+    )
+    return _replay_files(alphazero_root, folders, replay_buffer_games)
+
+
+def estimate_transfer_bytes(*, alphazero_root: Path, base_cycles_dir: str, branch_from: int,
+                            num_cycles: int, replay_buffer_games: int, commit: str,
+                            cycles_dir: str | None = None, completed_cycles: int = 0) -> TransferEstimate:
+    if not 0 <= completed_cycles <= num_cycles or (completed_cycles > 0 and cycles_dir is None):
+        raise ValueError("invalid completed cycle count or missing branch directory")
+    remaining_cycles = num_cycles - completed_cycles
+    if remaining_cycles == 0:
+        return TransferEstimate(0, 0)
+    base = alphazero_root / _relative(base_cycles_dir)
+    start_cycle = branch_from + completed_cycles + 1
+    parent_series = base if completed_cycles == 0 else alphazero_root / _relative(cycles_dir)
+    parent = parent_series / f"cycle-{start_cycle - 1:04d}"
     try:
-        upload = sum(map(_size, replay_upload_files(base, branch_from, replay_buffer_games)))
-        upload += sum(_size(parent / name) for name in (
+        extra_branch_uploads = []
+        branch_uploaded_bytes = 0
+        parent_uploads = [parent / name for name in (
             "train/checkpoint.pt", "train/model.onnx", "check/pytorch.json",
-        ))
+        )]
+        if cycles_dir is None:
+            replay = replay_upload_files(base, branch_from, replay_buffer_games)
+        else:
+            branch_dir = alphazero_root / _relative(cycles_dir)
+            start_dir = branch_dir / f"cycle-{start_cycle:04d}"
+            replay = branch_replay_upload_files(
+                alphazero_root, base_cycles_dir=base_cycles_dir, cycles_dir=cycles_dir,
+                branch_from=branch_from, start_cycle=start_cycle, replay_buffer_games=replay_buffer_games,
+            )
+            selfplay = start_dir / "selfplay"
+            config = selfplay / "config.json"
+            _reject_path_symlinks(alphazero_root, config)
+            if not (selfplay / "summary.json").exists() and config.exists():
+                extra_branch_uploads.append(config)
+                for path in chain(selfplay.glob("chunk-*.mnsd"), selfplay.glob("chunk-*.json")):
+                    _reject_path_symlinks(alphazero_root, path)
+                    if path.is_file():
+                        extra_branch_uploads.append(path)
+            for name in ("train/checkpoint.pt", "train/model.onnx"):
+                path = start_dir / name
+                _reject_path_symlinks(alphazero_root, path)
+                if path.exists():
+                    extra_branch_uploads.append(path)
+            branch_uploaded_bytes = sum(_size(path) for path in replay if path.is_relative_to(branch_dir))
+            branch_uploaded_bytes += sum(map(_size, extra_branch_uploads))
+            if completed_cycles > 0:
+                branch_uploaded_bytes += sum(map(_size, parent_uploads))
+        upload = sum(map(_size, chain(replay, parent_uploads, extra_branch_uploads)))
         upload += sum(_size(alphazero_root / "src" / name) for name in (
             f"minase-{commit}.tar", ORT_ARCHIVE,
         ))
         upload += sum(_size(Path(__file__).with_name(name)) for name in ("vast-setup.sh", "check_outputs.py"))
         download = sum(_size(path) for name in ("selfplay", "train", "check")
-                       for path in (parent / name).rglob("*") if not path.is_dir())
+                       for path in (parent / name).rglob("*")
+                       if not any(part.startswith(".") for part in path.relative_to(parent).parts)
+                       and not path.is_dir())
     except (OSError, KeyError, TypeError) as error:
         raise ValueError(f"cannot estimate transfer bytes: {error}") from error
-    return TransferEstimate(2 * upload, 2 * download * num_cycles)
+    return TransferEstimate(2 * upload, 2 * (download * remaining_cycles + branch_uploaded_bytes))
 
 
 @dataclass(frozen=True)

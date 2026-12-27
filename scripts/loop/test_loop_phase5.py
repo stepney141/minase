@@ -910,6 +910,11 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             dst.mkdir(parents=True, exist_ok=True)
             (dst / "artifact.bin").write_bytes(b"x" * 1000)
 
+        # Pre-existing salvage artifact from an earlier rental must NOT be double-charged on stopped copy!
+        prior_salvage = b99_dir / "salvage/prior.bin"
+        prior_salvage.parent.mkdir(parents=True, exist_ok=True)
+        prior_salvage.write_bytes(b"p" * 2500)
+
         with (
             mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [unsalvaged_stopped])),
             mock.patch("scripts.vast.common.common.copy", side_effect=fake_copy),
@@ -921,6 +926,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertEqual(destroyed_999, [999])
         reloaded_j = vast_rental.TransferJournal.load(b99_dir / "transfers.json")
         self.assertEqual(reloaded_j.tracker.downloaded, 1000)
+        self.assertEqual((b99_dir / "salvage/prior.bin").read_bytes(), b"p" * 2500)
+        self.assertEqual((b99_dir / "salvage/artifact.bin").read_bytes(), b"x" * 1000)
         self.assertEqual(loop_runner.run_ledger.derive_state().pending_vast_intents, {})
         self.assertAlmostEqual(loop_runner.status()["remaining_vast_usd"], 58.97499999, places=12)
 
@@ -1927,6 +1934,174 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                 lr_ext.extend(add_vast_budget_usd=60.0)
         finally:
             os.environ["PATH"] = old_path
+
+    def test_extend_requeues_unfinished_held_control_preserving_trained_control_and_screening_holds(self):
+        offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001)
+        lr = self._build_started_training_loop_runner("ext-ctrl-ws", "extctrl")
+        for early in ("strength", "speed", "cleanup"):
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": early, "decision": "empty"})
+
+        c1_net = self.root / "control-1-final.onnx"
+        c1_net.write_bytes(b"c1-onnx")
+        c2_label = "minase-loop-extctrl-control-2"
+        c4_dir = self.az / c2_label / "cycle-0004"
+        for sub in ("selfplay", "train", "check"):
+            (c4_dir / sub).mkdir(parents=True, exist_ok=True)
+        (c4_dir / "selfplay/chunk-00000.mnsd").write_bytes(b"c4-mnsd" * 20)
+        (c4_dir / "selfplay/chunk-00000.json").write_text('{"chunk": 0}\n', encoding="utf-8")
+        (c4_dir / "selfplay/config.json").write_text('{"games": 50}\n', encoding="utf-8")
+        (c4_dir / "selfplay/summary.json").write_text(
+            json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                        "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+            encoding="utf-8",
+        )
+        settings = lr.kind_defs["training"].settings["control_settings"]
+        c4_bytes = b"c4-onnx" * 20
+        c4_sha = hashlib.sha256(c4_bytes).hexdigest()
+        base_sha = hashlib.sha256((self.az / "cycles-loop-rl3-base/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
+        (c4_dir / "train/model.onnx").write_bytes(c4_bytes)
+        (c4_dir / "train/checkpoint.pt").write_bytes(b"c4-ckpt" * 30)
+        (c4_dir / "train/summary.json").write_text(
+            json.dumps({"cycle": 4, "network_sha256": c4_sha, "config": {"seed": 2_000_004}}) + "\n",
+            encoding="utf-8",
+        )
+        (c4_dir / "check/pytorch.json").write_text('{"positions": 16}\n', encoding="utf-8")
+        pub4 = self.az / "nets" / c2_label / "cycle-0004.onnx"
+        pub4.parent.mkdir(parents=True, exist_ok=True)
+        pub4.write_bytes(c4_bytes)
+        (self.az / f"{c2_label}.jsonl").write_text(
+            json.dumps({
+                **settings, "cycle": 4, "cycles_dir": c2_label,
+                "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                "generation_commit": lr.config["start_commit"], "trainer_commit": lr.config["start_commit"],
+                "generation_seed_offset": 5_000_000,
+                "generation": {"seed": 4 * 10**9 + 5_000_000, "network_sha256": base_sha},
+                "network_sha256": c4_sha, "machine": {"vast_instance": 10},
+            }) + "\n",
+            encoding="utf-8",
+        )
+        (self.az / f"{c2_label}-sessions.jsonl").write_text(json.dumps({"cycle": 4}) + "\n", encoding="utf-8")
+
+        # Prior settled reservations for control-1 ($1.50) and control-2's interrupted first attempt ($0.80).
+        for res_id, spent in (("extctrl:control-1", 1.50), ("extctrl:control-2", 0.80)):
+            lr.shared_ledger.reserve_vast_budget(
+                reservation_id=res_id, run_name="extctrl", amount_usd=5.0,
+                run_budget_usd=60.0, external_rl3_spent_usd=0.0,
+            )
+            lr.shared_ledger.settle_vast_budget(reservation_id=res_id, actual_cost_usd=spent)
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered", "branch_id": "control-1",
+            "settings": settings, "generation_seed_offset": 4_000_000, "train_seed_base": 1_000_000,
+            "verdict": "trained", "final_network_path": str(c1_net),
+            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(c1_net),
+                       "actual_cost_usd": 1.50, "destroyed": True, "held_reason": None},
+        })
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered", "branch_id": "control-2",
+            "settings": settings, "generation_seed_offset": 5_000_000, "train_seed_base": 2_000_000,
+            "verdict": "held", "final_network_path": None, "reason": "rsync timed out",
+            "result": {"completed_cycles": 1, "all_cycles_complete": False, "final_network_path": None,
+                       "actual_cost_usd": 0.80, "destroyed": True, "held_reason": "rsync timed out"},
+            "rental": {"reservation_id": "extctrl:control-2", "backend": "vast"},
+        })
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered", "branch_id": "b0099",
+            "settings": settings, "generation_seed_offset": 6_000_000, "train_seed_base": 3_000_000,
+            "verdict": "held", "final_network_path": None, "reason": "candidate failed",
+        })
+        lr.run_ledger.append({"event_type": "run_status", "status": "needs_investigation", "reason": "rsync timed out"})
+
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+
+        after_ext = lr.status()
+        self.assertEqual(after_ext["status"], "interrupted")
+        self.assertAlmostEqual(after_ext["vast_spent_usd"], 2.30, places=12)
+        self.assertEqual(after_ext["training_branches"]["control-1"]["verdict"], "trained")
+        self.assertEqual(after_ext["training_branches"]["control-2"]["verdict"], "queued")
+        self.assertIsNone(after_ext["training_branches"]["control-2"]["result"])
+        self.assertEqual(after_ext["training_branches"]["b0099"]["verdict"], "held")
+
+        # Now resume run(): control-1 must NOT be re-rented, control-2 must rent under extctrl:control-2:2 and screen.
+        rented_calls = []
+        c2_net = self.root / "control-2-final.onnx"
+        c2_net.write_bytes(b"c2-onnx")
+
+        def fake_rent(*, branch, **_kwargs):
+            rented_calls.append((branch.branch_id, branch.rental["reservation_id"]))
+            return {
+                "completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(c2_net),
+                "actual_cost_usd": 0.90, "destroyed": True, "held_reason": None,
+            }
+
+        minase_bin = lr.directory / "bin/minase"
+        minase_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import hashlib, json, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "if '--run-dir' in args:\n"
+            "    run_dir = pathlib.Path(args[args.index('--run-dir') + 1])\n"
+            "    seed = int(args[args.index('--seed') + 1])\n"
+            "    pairs = int(args[args.index('--pairs') + 1])\n"
+            "    (run_dir / 'pairs').mkdir(parents=True, exist_ok=True)\n"
+            "    opts = [o.split('=', 1) for o in [args[i + 1] for i, a in enumerate(args) if a == '--candidate-option']]\n"
+            "    nn_sha = hashlib.sha256(pathlib.Path(dict(opts)['NnModel']).read_bytes()).hexdigest()\n"
+            "    (run_dir / 'manifest.json').write_text(json.dumps({"
+            "'seed': seed, 'rules_source': 'lishogi', 'max_ply': 4096, 'mode': {'kind': 'elo', 'pairs': pairs}, "
+            "'candidate': {'identity': {'kind': 'commit', 'hash': args[args.index('--candidate') + 1].removeprefix('commit:')}, "
+            "'options': opts, 'limit': {'nodes': 800}, 'network_sha256': nn_sha}, "
+            "'baseline': {'identity': {'kind': 'commit', 'hash': args[args.index('--baseline') + 1].removeprefix('commit:')}, "
+            "'limit': {'nodes': 500}}}))\n"
+            "    (run_dir / 'invocations.json').write_text(json.dumps([{'target_pairs': pairs}]))\n"
+            "    (run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 1000, 'interrupted': False, 'invocation_active': False}))\n"
+            "    term = {'kind': 'adjudicated_win', 'winner': 'black', 'reason': 'royal_capture'}\n"
+            "    for i in range(1, pairs + 1):\n"
+            "        cat = 4 if i <= 25 else 0\n"
+            "        (run_dir / 'pairs' / f'{i:020d}.json').write_text(json.dumps("
+            "{'pair_number': i, 'category': cat, 'opening': {'seed': seed + i, 'moves': []}, 'games': [{'termination': term}, {'termination': term}]}))\n",
+            encoding="utf-8",
+        )
+        minase_bin.chmod(0o755)
+        lr.config["minase_sha256"] = hashlib.sha256(minase_bin.read_bytes()).hexdigest()
+        (lr.directory / "config.json").write_text(json.dumps(lr.config) + "\n", encoding="utf-8")
+
+        fake_bin = self.root / "ext-ctrl-bin"
+        fake_bin.mkdir()
+        (fake_bin / "compute").write_text("#!/bin/sh\nexec \"$@\"\n", encoding="utf-8")
+        (fake_bin / "compute").chmod(0o755)
+        exhausted_omp = session.SessionResult(
+            output=session.TrainingSessionOutput(outcome="exhausted", branches=(), reason=None, out_of_scope_ideas=None),
+            cost_usd=0.05, failure=None, cost_verified=True,
+        )
+        with (
+            self._no_external_measurement(fake_bin),
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch("scripts.vast.zero.rental.list_offers", return_value=[offer]),
+            mock.patch("scripts.vast.zero.rental.run_branch", side_effect=fake_rent),
+            mock.patch("scripts.loop.session.run_omp_session", return_value=exhausted_omp),
+        ):
+            lr.run()
+
+        self.assertEqual(rented_calls, [("control-2", "extctrl:control-2:2")])
+        done = lr.status()
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(done["training_branches"]["control-1"]["verdict"], "screened")
+        self.assertEqual(done["training_branches"]["control-2"]["verdict"], "screened")
+        self.assertAlmostEqual(done["vast_spent_usd"], 3.20, places=12)
+
+        # A control branch held during screening (screening is not None) must NOT be re-queued by extend().
+        lr_scr = self._build_started_training_loop_runner("ext-scr-ws", "extscr")
+        lr_scr.run_ledger.append({
+            "event_type": "training_branch_registered", "branch_id": "control-1",
+            "settings": settings, "generation_seed_offset": 4_000_000, "train_seed_base": 1_000_000,
+            "verdict": "held", "final_network_path": str(c1_net),
+            "screening": {"summary": {"score_rate": 0.02, "held": True, "hold_reason": "score rate below 0.10"}},
+            "reason": "score rate below 0.10",
+        })
+        lr_scr.run_ledger.append({"event_type": "run_status", "status": "needs_investigation", "reason": "score rate below 0.10"})
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr_scr.extend(add_vast_budget_usd=0.0)
+        self.assertEqual(lr_scr.status()["training_branches"]["control-1"]["verdict"], "held")
 
 
 if __name__ == "__main__":

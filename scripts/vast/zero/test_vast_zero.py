@@ -456,7 +456,7 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             ):
                 result = rental.run_branch(
                     repo=REPO_ROOT, root=az, directory=root / "branch", commit=COMMIT,
-                    kind={"base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 1, "disk_gb": 100},
+                    kind={"base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 1, "cycles_per_branch": 2, "disk_gb": 100},
                     branch=branch, harness=Path("/bin/true"), record=records.append,
                     notify=notifications.append, run_deadline=20_000, may_continue=lambda: True,
                 )
@@ -850,6 +850,262 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             self.assertEqual(intermediate_checkpoint_queries, [])
             self.assertFalse(output.exists())
             self.assertEqual(rental.TransferJournal.load(journal_path).tracker.downloaded, 0)
+
+    def test_cycle_worker_charges_each_rsync_retry_and_exits_75_before_unfunded_retry(self):
+        from scripts.vast.zero import cycle_worker
+
+        with tempfile.TemporaryDirectory(prefix="minase-cycle-worker-retry-") as tmp:
+            root = Path(tmp)
+            checkpoint = "b/cycle-0106/train/.checkpoint.pt.snapshot"
+            target_file = root / "ckpt.pt"
+
+            def run_case(file_size: int, outcomes: list):
+                journal_path = root / f"transfers-{file_size}.json"
+                rental.TransferJournal(
+                    journal_path, zero_vast.TransferTracker(upload_bytes_cap=100, download_bytes_cap=500)
+                ).save()
+                attempts = []
+                sleeps = []
+
+                def fake_subprocess_run(argv, **_kwargs):
+                    outcome = outcomes[len(attempts)]
+                    attempts.append(argv[0])
+                    if isinstance(outcome, BaseException):
+                        raise outcome
+                    return subprocess.CompletedProcess(argv, 0, outcome, "")
+
+                class FakeRetryBaseRemote:
+                    def __init__(self, _trace):
+                        pass
+
+                    def _before_retry(self, argv):
+                        pass
+
+                    def size(self, _relative):
+                        return file_size
+
+                    def _call(self, argv, timeout, input_text=None):
+                        for attempt in range(6):
+                            try:
+                                return subprocess.run(
+                                    argv, check=True, capture_output=True, text=True, timeout=timeout
+                                ).stdout
+                            except subprocess.TimeoutExpired as error:
+                                if argv[0] != "rsync" or attempt == 5:
+                                    raise RuntimeError("rsync timed out") from error
+                                self._before_retry(argv)
+                                sleeps.append(30)
+                        raise AssertionError("unreachable")
+
+                    def download(self, relative, target, timeout):
+                        self._call(["rsync", "-a", "-s", "--", relative, str(target)], timeout)
+
+                class FakeRunnerDownload:
+                    def __init__(self, _opts, remote):
+                        self.remote = remote
+
+                    def run(self):
+                        self.remote.download(checkpoint, target_file, 320)
+
+                fake_module = type(sys)("minase_zero.runner")
+                fake_module.Options = lambda **kw: kw
+                fake_module.Remote = FakeRetryBaseRemote
+                fake_module.Runner = FakeRunnerDownload
+                fake_module.add_arguments = lambda p: p.add_argument("--dummy", default="1")
+                pkg_module = type(sys)("minase_zero")
+                pkg_module.runner = fake_module
+
+                with (
+                    mock.patch.dict(sys.modules, {"minase_zero": pkg_module, "minase_zero.runner": fake_module}),
+                    mock.patch.object(sys, "argv", ["cycle_worker", "--transfer-journal", str(journal_path)]),
+                    mock.patch.object(subprocess, "run", side_effect=fake_subprocess_run),
+                ):
+                    rc = cycle_worker.main()
+                return rc, attempts, sleeps, rental.TransferJournal.load(journal_path).tracker.downloaded
+
+            # Case 1: Retry fits within download_bytes_cap (200 + 200 <= 500) -> succeeds with 400 recorded.
+            rc_ok, attempts_ok, sleeps_ok, dl_ok = run_case(
+                200, [subprocess.TimeoutExpired(["rsync"], 320), ""]
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(attempts_ok, ["rsync", "rsync"])
+            self.assertEqual(sleeps_ok, [30])
+            self.assertEqual(dl_ok, 400)
+
+            # Case 2: Retry exceeds download_bytes_cap (300 + 300 > 500) -> exits 75 before 2nd rsync or sleep.
+            rc_cap, attempts_cap, sleeps_cap, dl_cap = run_case(
+                300, [subprocess.TimeoutExpired(["rsync"], 320), ""]
+            )
+            self.assertEqual(rc_cap, 75)
+            self.assertEqual(attempts_cap, ["rsync"])
+            self.assertEqual(sleeps_cap, [])
+            self.assertEqual(dl_cap, 300)
+
+    def test_completed_branch_cycles_and_resume_transfer_estimate_validate_contiguous_artifacts(self):
+        with tempfile.TemporaryDirectory(prefix="minase-branch-resume-") as tmp:
+            az, parent = build_mini_alphazero_root(Path(tmp), cycles=2)
+            zero_vast.prepare_parent_reference(alphazero_root=az, parent_run_dir=parent, last_cycle=2)
+            label = "minase-loop-run-02-control-2"
+            settings = {
+                "lr": 0.02, "nn_cp_per_logit": 1072.65, "batch_size": 1024, "micro_batch_size": 256,
+                "lr_schedule": "constant", "sample_multiplier": 2, "weight_decay_targets": "all",
+                "replay_buffer_games": 120,
+            }
+            gen_offset = 5_000_000
+            train_seed_base = 2_000_000
+            base_parent_sha = hashlib.sha256(
+                (az / "cycles-loop-rl3-base/cycle-0002/train/model.onnx").read_bytes()
+            ).hexdigest()
+
+            def check_completed(**overrides):
+                kwargs = dict(
+                    first_cycle=3, cycles_per_branch=3, expected_commit=COMMIT,
+                    expected_base_cycles_dir="cycles-loop-rl3-base", expected_branch_from=2,
+                    expected_generation_seed_offset=gen_offset, expected_train_seed_base=train_seed_base,
+                    expected_settings=settings,
+                ) | overrides
+                return zero_vast.completed_branch_cycles(az, label, **kwargs)
+
+            # 0 completed when neither ledger exists; fails if sessions ledger exists alone!
+            self.assertEqual(check_completed(), 0)
+            (az / f"{label}-sessions.jsonl").write_text(json.dumps({"cycle": 3}) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                check_completed()
+            (az / f"{label}-sessions.jsonl").unlink()
+
+            def make_cycle_record(cycle: int, prev_net_sha: str, net_bytes: bytes):
+                net_sha = hashlib.sha256(net_bytes).hexdigest()
+                return {
+                    **settings, "cycle": cycle, "cycles_dir": label, "base_cycles_dir": "cycles-loop-rl3-base",
+                    "branch_from": 2, "generation_commit": COMMIT, "trainer_commit": COMMIT,
+                    "generation_seed_offset": gen_offset,
+                    "generation": {"seed": cycle * 10**9 + gen_offset, "network_sha256": prev_net_sha},
+                    "network_sha256": net_sha,
+                    "machine": {"kind": "vast", "vast_instance": 100},
+                }
+
+            def write_completed_cycle(cycle: int, prev_net_sha: str, *, with_checkpoint: bool = True):
+                cdir = az / label / f"cycle-{cycle:04d}"
+                (cdir / "selfplay").mkdir(parents=True, exist_ok=True)
+                (cdir / "train").mkdir(parents=True, exist_ok=True)
+                (cdir / "check").mkdir(parents=True, exist_ok=True)
+                (cdir / "selfplay/chunk-00000.mnsd").write_bytes(f"c{cycle}-mnsd".encode() * 40)
+                (cdir / "selfplay/chunk-00000.json").write_text('{"chunk": 0}\n', encoding="utf-8")
+                (cdir / "selfplay/config.json").write_text('{"games": 50}\n', encoding="utf-8")
+                (cdir / "selfplay/summary.json").write_text(
+                    json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                                "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+                    encoding="utf-8",
+                )
+                net_bytes = f"onnx-{cycle}".encode() * 30
+                net_sha = hashlib.sha256(net_bytes).hexdigest()
+                (cdir / "train/model.onnx").write_bytes(net_bytes)
+                if with_checkpoint:
+                    (cdir / "train/checkpoint.pt").write_bytes(b"ckpt" * 50)
+                (cdir / "train/summary.json").write_text(
+                    json.dumps({"cycle": cycle, "network_sha256": net_sha,
+                                "config": {"seed": train_seed_base + cycle}}) + "\n",
+                    encoding="utf-8",
+                )
+                (cdir / "check/pytorch.json").write_text('{"positions": 16}\n', encoding="utf-8")
+                net_pub = az / "nets" / label / f"cycle-{cycle:04d}.onnx"
+                net_pub.parent.mkdir(parents=True, exist_ok=True)
+                net_pub.write_bytes(net_bytes)
+                return make_cycle_record(cycle, prev_net_sha, net_bytes)
+
+            rec3 = write_completed_cycle(3, base_parent_sha, with_checkpoint=True)
+            (az / f"{label}.jsonl").write_text(json.dumps(rec3) + "\n", encoding="utf-8")
+            (az / f"{label}-sessions.jsonl").write_text(json.dumps({"cycle": 3}) + "\n", encoding="utf-8")
+            self.assertEqual(check_completed(), 1)
+
+            # Extra cycle 4 in -sessions.jsonl not in .jsonl must fail fast before renting!
+            (az / f"{label}-sessions.jsonl").write_text(
+                json.dumps({"cycle": 3}) + "\n" + json.dumps({"cycle": 4}) + "\n", encoding="utf-8"
+            )
+            with self.assertRaises(ValueError):
+                check_completed()
+            (az / f"{label}-sessions.jsonl").write_text(json.dumps({"cycle": 3}) + "\n", encoding="utf-8")
+
+            # Provenance / digest mismatches must fail fast!
+            with self.assertRaises(ValueError):
+                check_completed(expected_commit="f" * 40)
+            with self.assertRaises(ValueError):
+                check_completed(expected_generation_seed_offset=9_000_000)
+            with self.assertRaises(ValueError):
+                check_completed(expected_settings={**settings, "lr": 0.05})
+            orig_pub3 = (az / "nets" / label / "cycle-0003.onnx").read_bytes()
+            (az / "nets" / label / "cycle-0003.onnx").write_bytes(b"tampered")
+            with self.assertRaises(ValueError):
+                check_completed()
+            (az / "nets" / label / "cycle-0003.onnx").write_bytes(orig_pub3)
+
+            # Stale dot-prefixed temp files/dirs under cycle-0003/train must NOT inflate download estimate,
+            # while pre-completed selfplay + mid-cycle checkpoint on start_cycle (cycle 4) and branch-uploaded
+            # files ARE included in upload and stopped-instance recovery download cap!
+            stale_dir = az / label / "cycle-0003/train/.checkpoint.pt-stale"
+            stale_dir.mkdir(parents=True)
+            (stale_dir / "checkpoint.pt").write_bytes(b"x" * 10_000)
+            (az / label / "cycle-0003/train/.checkpoint.pt.tmp").write_bytes(b"y" * 10_000)
+
+            c4_sp = az / label / "cycle-0004/selfplay"
+            c4_sp.mkdir(parents=True)
+            (c4_sp / "chunk-00000.mnsd").write_bytes(b"c4-pre-selfplay" * 30)
+            (c4_sp / "chunk-00000.json").write_text('{"chunk": 0}\n', encoding="utf-8")
+            (c4_sp / "summary.json").write_text(
+                json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                            "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+                encoding="utf-8",
+            )
+            c4_tr = az / label / "cycle-0004/train"
+            c4_tr.mkdir(parents=True)
+            (c4_tr / "checkpoint.pt").write_bytes(b"c4-mid-ckpt" * 40)
+
+            replay_files = zero_vast.branch_replay_upload_files(
+                az, base_cycles_dir="cycles-loop-rl3-base", cycles_dir=label,
+                branch_from=2, start_cycle=4, replay_buffer_games=120,
+            )
+            self.assertIn(c4_sp / "chunk-00000.mnsd", replay_files)
+            self.assertIn(az / label / "cycle-0003/selfplay/chunk-00000.mnsd", replay_files)
+
+            est_resumed = zero_vast.estimate_transfer_bytes(
+                alphazero_root=az, base_cycles_dir="cycles-loop-rl3-base", branch_from=2,
+                num_cycles=3, replay_buffer_games=120, commit=COMMIT,
+                cycles_dir=label, completed_cycles=1,
+            )
+            c3_dir = az / label / "cycle-0003"
+            c3_download = sum(
+                p.stat().st_size for sub in ("selfplay", "train", "check")
+                for p in (c3_dir / sub).rglob("*")
+                if p.is_file() and not any(part.startswith(".") for part in p.relative_to(c3_dir).parts)
+            )
+            branch_uploaded = (
+                (c4_sp / "chunk-00000.mnsd").stat().st_size
+                + (c3_dir / "selfplay/chunk-00000.mnsd").stat().st_size
+                + (c3_dir / "train/checkpoint.pt").stat().st_size
+                + (c3_dir / "train/model.onnx").stat().st_size
+                + (c3_dir / "check/pytorch.json").stat().st_size
+                + (c4_tr / "checkpoint.pt").stat().st_size
+            )
+            self.assertEqual(est_resumed.download_bytes_cap, 2 * (c3_download * 2 + branch_uploaded))
+
+            # Missing checkpoint on last completed cycle when cycles remain must fail fast with ValueError.
+            (az / label / "cycle-0003/train/checkpoint.pt").unlink()
+            with self.assertRaises(ValueError):
+                check_completed()
+            (az / label / "cycle-0003/train/checkpoint.pt").write_bytes(b"ckpt" * 50)
+
+            # Non-contiguous cycle gap (3 and 5 recorded without 4) must fail fast with ValueError.
+            rec5 = write_completed_cycle(5, rec3["network_sha256"], with_checkpoint=True)
+            (az / f"{label}.jsonl").write_text(
+                json.dumps(rec3) + "\n" + json.dumps(rec5) + "\n",
+                encoding="utf-8",
+            )
+            (az / f"{label}-sessions.jsonl").write_text(
+                json.dumps({"cycle": 3}) + "\n" + json.dumps({"cycle": 5}) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                check_completed()
 
     def test_source_archive_contains_requested_revision_not_head(self):
         import tarfile
@@ -1265,6 +1521,161 @@ class RentalBranchTests(unittest.TestCase):
         self.assertIn("exceed", message)
         self.assertTrue(self.records)
         self.assertTrue(self.records[-1].get("transfer_cap_exceeded"))
+
+    def test_rental_run_branch_resumes_from_completed_cycles_on_nas(self):
+        self.kind["cycles_per_branch"] = 3
+        c2 = self.az / self.label / "cycle-0002"
+        for sub in ("selfplay", "train", "check"):
+            (c2 / sub).mkdir(parents=True, exist_ok=True)
+        (c2 / "selfplay/chunk-00000.mnsd").write_bytes(b"c2-mnsd" * 20)
+        (c2 / "selfplay/chunk-00000.json").write_text('{"chunk": 0}\n', encoding="utf-8")
+        (c2 / "selfplay/config.json").write_text('{"games": 50}\n', encoding="utf-8")
+        (c2 / "selfplay/summary.json").write_text(
+            json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                        "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+            encoding="utf-8",
+        )
+        c2_bytes = b"c2-onnx" * 20
+        c2_sha = hashlib.sha256(c2_bytes).hexdigest()
+        base_sha = hashlib.sha256((self.az / "cycles-loop-rl3-base/cycle-0001/train/model.onnx").read_bytes()).hexdigest()
+        (c2 / "train/model.onnx").write_bytes(c2_bytes)
+        (c2 / "train/checkpoint.pt").write_bytes(b"c2-ckpt" * 30)
+        (c2 / "train/summary.json").write_text(
+            json.dumps({"cycle": 2, "network_sha256": c2_sha,
+                        "config": {"seed": self.branch.train_seed_base + 2}}) + "\n",
+            encoding="utf-8",
+        )
+        (c2 / "check/pytorch.json").write_text('{"positions": 16}\n', encoding="utf-8")
+        pub2 = self.az / "nets" / self.label / "cycle-0002.onnx"
+        pub2.parent.mkdir(parents=True, exist_ok=True)
+        pub2.write_bytes(c2_bytes)
+        (self.az / f"{self.label}.jsonl").write_text(
+            json.dumps({
+                **self.branch.settings, "cycle": 2, "cycles_dir": self.label,
+                "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 1,
+                "generation_commit": COMMIT, "trainer_commit": COMMIT,
+                "generation_seed_offset": self.branch.generation_seed_offset,
+                "generation": {"seed": 2 * 10**9 + self.branch.generation_seed_offset, "network_sha256": base_sha},
+                "network_sha256": c2_sha, "machine": {"vast_instance": 111},
+            }) + "\n",
+            encoding="utf-8",
+        )
+        (self.az / f"{self.label}-sessions.jsonl").write_text(json.dumps({"cycle": 2}) + "\n", encoding="utf-8")
+
+        uploaded_paths = []
+        shell_commands = []
+        orig_remote = rental.Remote
+
+        class InspectingRemote(orig_remote):
+            def shell(self, command, **kwargs):
+                shell_commands.append(command)
+                return super().shell(command, **kwargs)
+
+            def upload(self, paths, destination, **kwargs):
+                uploaded_paths.append((tuple(paths), destination))
+                return super().upload(paths, destination, **kwargs)
+
+            def upload_replay(self, root_dir, paths, **kwargs):
+                uploaded_paths.append(("replay", tuple(paths)))
+                return super().upload_replay(root_dir, paths, **kwargs)
+
+        with mock.patch.object(rental, "Remote", InspectingRemote):
+            result = self.run_branch()
+
+        self.assertEqual(self.cycles, [3, 4])
+        self.assertEqual(result["completed_cycles"], 3)
+        self.assertTrue(result["all_cycles_complete"])
+        self.assertEqual(result["final_network_path"], str(self.az / self.label / "cycle-0004/train/model.onnx"))
+        self.assertTrue(any(f"/workspace/az/{self.label}/cycle-0002/train/model.onnx" in cmd for cmd in shell_commands))
+        replay_entries = [entry[1] for entry in uploaded_paths if entry[0] == "replay"]
+        self.assertEqual(len(replay_entries), 1)
+        self.assertIn(c2 / "train/checkpoint.pt", replay_entries[0])
+        self.assertIn(c2 / "selfplay/chunk-00000.mnsd", replay_entries[0])
+
+class RentalRemoteRetryTests(unittest.TestCase):
+    def test_rental_remote_retries_rsync_with_budget_accounting_on_upload_replay_and_salvage(self):
+        with tempfile.TemporaryDirectory(prefix="minase-rental-retry-") as tmp:
+            root = Path(tmp)
+            f1 = root / "base/cycle-0001/selfplay/chunk-00000.mnsd"
+            f1.parent.mkdir(parents=True)
+            f1.write_bytes(b"r" * 200)
+
+            j_ok = rental.TransferJournal(
+                root / "j-ok.json", zero_vast.TransferTracker(upload_bytes_cap=500, download_bytes_cap=500)
+            )
+            j_ok.save()
+            r_ok = rental.Remote("127.0.0.1", 2222, j_ok)
+            seen_timeouts = []
+            clock = [100.0]
+
+            def rem_fn():
+                val = clock[0]
+                clock[0] -= 30.0
+                return val
+
+            def run_upload(argv, **kw):
+                seen_timeouts.append(kw.get("timeout"))
+                if len(seen_timeouts) == 1:
+                    raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            with (
+                mock.patch.object(rental.subprocess, "run", side_effect=run_upload),
+                mock.patch.object(rental.time, "sleep") as sleep_up,
+            ):
+                r_ok.upload_replay(root, [f1], timeout=100.0, remaining_fn=rem_fn)
+            self.assertEqual(len(seen_timeouts), 2)
+            self.assertLess(seen_timeouts[1], seen_timeouts[0])
+            self.assertEqual(sleep_up.call_count, 1)
+            self.assertEqual(j_ok.tracker.uploaded, 400)
+
+            # Unfunded retry on upload_replay raises TransferCapExceededError before 2nd rsync.
+            j_cap = rental.TransferJournal(
+                root / "j-cap.json", zero_vast.TransferTracker(upload_bytes_cap=300, download_bytes_cap=500)
+            )
+            j_cap.save()
+            r_cap = rental.Remote("127.0.0.1", 2222, j_cap)
+            with (
+                mock.patch.object(rental.subprocess, "run", side_effect=subprocess.TimeoutExpired(["rsync"], 50)) as run_cap,
+                mock.patch.object(rental.time, "sleep") as sleep_cap,
+                self.assertRaises(zero_vast.TransferCapExceededError),
+            ):
+                r_cap.upload_replay(root, [f1], timeout=50.0)
+            self.assertEqual(run_cap.call_count, 1)
+            sleep_cap.assert_not_called()
+            self.assertEqual(j_cap.tracker.uploaded, 200)
+
+            # salvage retries exit code 12 once within download_bytes_cap, charging both attempts.
+            payload = b"salvaged-bytes" * 10
+            payload_sha = hashlib.sha256(payload).hexdigest()
+            j_salv = rental.TransferJournal(
+                root / "j-salv.json", zero_vast.TransferTracker(upload_bytes_cap=500, download_bytes_cap=500)
+            )
+            j_salv.save()
+            r_salv = rental.Remote("127.0.0.1", 2222, j_salv)
+            rsync_attempts = [0]
+
+            def fake_salv_run(argv, **kw):
+                if argv[0] == "rsync":
+                    rsync_attempts[0] += 1
+                    if rsync_attempts[0] == 1:
+                        return subprocess.CompletedProcess(argv, 12, "", "code 12")
+                    dest_dir = Path(argv[-1])
+                    out_f = dest_dir / "lbl/out.txt"
+                    out_f.parent.mkdir(parents=True, exist_ok=True)
+                    out_f.write_bytes(payload)
+                    return subprocess.CompletedProcess(argv, 0, "", "")
+                return subprocess.CompletedProcess(argv, 0, f"{payload_sha}  /workspace/az/lbl/out.txt\n", "")
+
+            with (
+                mock.patch.object(rental.subprocess, "run", side_effect=fake_salv_run),
+                mock.patch.object(rental.time, "sleep") as sleep_salv,
+            ):
+                r_salv.salvage(root / "nas", root / "salv", "lbl", files={"lbl/out.txt": len(payload)})
+            self.assertEqual(rsync_attempts[0], 2)
+            self.assertEqual(sleep_salv.call_count, 1)
+            self.assertEqual(j_salv.tracker.downloaded, 2 * len(payload))
+            self.assertEqual((root / "salv/lbl/out.txt").read_bytes(), payload)
 
 
 if __name__ == "__main__":

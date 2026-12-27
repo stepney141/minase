@@ -241,7 +241,7 @@ def _wait_ssh(config_path, session_name, deadline):
 def _transfer(config_path, session_name, sources, destination, byte_count, *, options=(), time_left=math.inf):
     subprocess.run(["rsync", "-a", "-s", *options, "-e", shlex.join(_ssh(config_path, session_name)),
                     "--", *map(str, sources), str(destination)],
-                   check=True, stdin=subprocess.DEVNULL, timeout=min(time_left, 120 + byte_count / 1e6))
+                   check=True, stdin=subprocess.DEVNULL, timeout=min(time_left, 120 + byte_count / 250_000))
 
 
 def _prepare(*, repo, config_path, session_name, root, archive, kind, branch, gpu, label, cycle,
@@ -274,21 +274,12 @@ def _prepare(*, repo, config_path, session_name, root, archive, kind, branch, gp
     net = parent / "train/model.onnx"
     reference = parent / "check/pytorch.json"
     files = [root / net, root / reference, root / parent / "train/checkpoint.pt"]
-    replay_games = branch.settings["replay_buffer_games"]
-    remaining_games = replay_games
-    for previous in range(cycle - 1, kind["branch_from"], -1):
-        output = root / label / f"cycle-{previous:04d}" / "selfplay"
-        summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
-        games = summary["games"]
-        if type(games) is not int or games < 1:
-            raise ValueError(f"invalid replay game count: {output}")
-        training_names = zero_vast._training_files(summary, output)
-        files.extend([output / "summary.json", *(output / name for name in training_names)])
-        remaining_games -= games
-        if remaining_games <= 0:
-            break
-    if remaining_games > 0:
-        files.extend(zero_vast.replay_upload_files(root / base, kind["branch_from"], remaining_games))
+    replay = zero_vast.branch_replay_upload_files(
+        root, base_cycles_dir=base, cycles_dir=label, branch_from=kind["branch_from"],
+        start_cycle=cycle, replay_buffer_games=branch.settings["replay_buffer_games"],
+    )
+    files.extend(replay)
+    files.extend(path.parent / "summary.json" for path in replay if path.is_relative_to(root / label))
     unique_files = list(dict.fromkeys(files))
     for path in unique_files:
         _reject_path_symlinks(path, stop_at=root)
@@ -452,6 +443,16 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
     label = zero_vast.branch_label(run_name, branch.branch_id)
     target = kind["cycles_per_branch"]
     first = kind["branch_from"] + 1
+    initial_completed = zero_vast.completed_branch_cycles(
+        root, label, first_cycle=first, cycles_per_branch=target,
+        expected_commit=commit, expected_base_cycles_dir=kind["base_cycles_dir"],
+        expected_branch_from=kind["branch_from"], expected_generation_seed_offset=branch.generation_seed_offset,
+        expected_train_seed_base=branch.train_seed_base, expected_settings=branch.settings,
+    )
+    completed = initial_completed
+    if completed == target:
+        final = root / label / f"cycle-{first + target - 1:04d}/train/model.onnx"
+        return BranchRunResult(completed, True, str(final), 0.0, True, None, "colab", gpu)
     profile = kind["colab_profiles"][gpu]
     limit = kind["colab_session_limit_hours"]
     margin = kind["colab_session_stop_margin_minutes"]
@@ -459,14 +460,19 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
     directory.mkdir(parents=True, exist_ok=True)
     zero_vast.verify_parent_reference(root / kind["base_cycles_dir"], expected_last_cycle=first - 1)
     archive = zero_vast.ensure_source_archive(repo_root=repo, alphazero_root=root, commit=commit)
-    branch_cu_estimate = branch_estimate(kind, gpu)
-    completed = 0
+    branch_cu_estimate = estimate_colab_branch_cu(
+        cycles_per_branch=target - initial_completed, profile=profile,
+        session_limit_hours=limit, stop_margin_minutes=margin,
+    )[1]
     final = None
     spent = 0.0
     reason = None
     cleaned = True
     switch = False
     learning_sessions = 0
+
+    def can_switch_to_vast():
+        return learning_sessions == 0 and completed == initial_completed
     attempt_index = run_ledger.next_colab_attempt_index(run_name, branch.branch_id) - 1
     while learning_sessions < kind["colab_max_sessions_per_branch"]:
         if not may_continue():
@@ -484,7 +490,7 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
             reason = str(error)
             _event(run_ledger, "colab_rental_disabled", reason=reason)
             notify(reason)
-            switch = learning_sessions == 0 and completed == 0
+            switch = can_switch_to_vast()
             break
         if expected_account_email is not None and before.account_email != expected_account_email:
             cleaned, reason = False, "Colab account changed"
@@ -500,7 +506,7 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
         available = run_ledger.colab_budget_summary(run_colab_budget_cu)["available_cu"]
         if cu > min(available, before.consumption.balance_cu) or hours * 3600 < min_session_seconds:
             reason = "insufficient Colab CU or time for a session"
-            switch = learning_sessions == 0 and completed == 0
+            switch = can_switch_to_vast()
             break
         intent = dict(reservation_id=reservation, branch_id=branch.branch_id, session_name=session_name,
                       gpu=gpu, account_email=before.account_email, balance_cu=before.consumption.balance_cu,
@@ -521,13 +527,13 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
             if isinstance(error, colab_ops.ColabAuthError):
                 _event(run_ledger, "colab_rental_disabled", reason=reason)
                 notify(reason)
-                switch = learning_sessions == 0 and completed == 0
+                switch = can_switch_to_vast()
                 if switch:
                     _event(run_ledger, "training_branch_updated", branch_id=branch.branch_id, verdict="queued")
                 break
             disabled = _record_allocation(run_ledger, False, notify)
             if disabled:
-                switch = learning_sessions == 0 and completed == 0
+                switch = can_switch_to_vast()
                 if switch:
                     _event(run_ledger, "training_branch_updated", branch_id=branch.branch_id, verdict="queued")
                 break
@@ -582,13 +588,13 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
                     reason = reason or f"cycle {cycle} did not complete"
                     break
                 completed += 1
-                if cycle == first and completed < target:
+                if cycle == first + initial_completed and completed < target:
                     first_cycle_cu = compute_colab_actual_cu(
                         rate_cu_per_hour=rate, started_at=cycle_started_at, stopped_at=time.time(),
                     )
                     if exceeds_colab_first_cycle_projection(
                         setup_cu=setup_cu, first_cycle_cu=first_cycle_cu,
-                        num_cycles=target, estimated_branch_cu=branch_cu_estimate,
+                        num_cycles=target - initial_completed, estimated_branch_cu=branch_cu_estimate,
                     ):
                         reason = "first-cycle CU projects above branch estimate"
                         break
@@ -620,7 +626,7 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
         if gpu_mismatched:
             disabled = _record_allocation(run_ledger, False, notify)
             if disabled:
-                switch = learning_sessions == 0 and completed == 0
+                switch = can_switch_to_vast()
                 if switch:
                     _event(run_ledger, "training_branch_updated", branch_id=branch.branch_id, verdict="queued")
                 break

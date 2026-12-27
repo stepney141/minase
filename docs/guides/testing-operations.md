@@ -153,7 +153,7 @@ AlphaZero型の学習の道具`tools/train/zero`（以下、zero）のテスト�
 手元の計算機で2〜3分かかり学習環境の全体を要するため標準のRust検査には入れていないが、次のいずれかを変えたときはマージの前に開発用のコンテナ内で実行する。
 
 - `tools/train/zero`のファイル
-- zeroのテストが読む`scripts/vast/common/common.py`および`scripts/colab/colab_ops.py`
+- zeroのテストが読む`scripts/vast/common/common.py`、`scripts/vast/zero/cycle_worker.py`、`scripts/vast/zero/rental.py`、`scripts/vast/zero/zero_vast.py`、および`scripts/colab/colab_ops.py`
 - `docs/measurements/alphazero-multi-gpu/`の`compare-validation.py`、`compile-gradients.py`、および`launch-vast.py`
 - `crates/minase/tests/fixtures/nn-positions.jsonl`
 - 教師データを読むzeroの拡張モジュール`mnsd_reader`が依存する`crates/minase`と`crates/minase-core`
