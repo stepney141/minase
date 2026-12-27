@@ -397,6 +397,9 @@ pub(super) fn run_main_worker_with_iteration_hook(
                     .collect(),
             });
         }
+        if shared.observe_external_stop() {
+            break;
+        }
         if shared
             .node_limit
             .is_some_and(|limit| shared.nodes() >= limit)
@@ -548,6 +551,9 @@ pub(super) fn run_auxiliary_worker(
         pv: vec![root_moves[0]],
     }];
     for depth in auxiliary_depths(worker_index, depth_limit) {
+        if shared.observe_external_stop() || shared.team_stop.load(AtomicOrdering::Acquire) {
+            break;
+        }
         let prev = if result.depth > 0 {
             completed_lines.as_slice()
         } else {

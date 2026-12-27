@@ -26,9 +26,11 @@ pub(super) struct FiniteSearchLimits {
 /// remaining time so the target allocation can adjust for clock imbalance; clocks with positive
 /// byoyomi or paired with `movetime` do not apply that adjustment.
 ///
-/// An infinite search ([`Self::infinite`]) has neither soft nor hard limits and stops only on an
-/// external stop request. When started in ponder mode via [`crate::search::Searcher::start`], time
-/// limits remain inactive until a ponderhit notification arrives.
+/// An infinite search ([`Self::infinite`]) has no time or node limits. It can stop on an external
+/// stop request or finish naturally, for example at the maximum depth or with a proven win at
+/// the root. The protocol layer is responsible for withholding the response until requested.
+/// When started in ponder mode via [`crate::search::Searcher::start`], time limits remain inactive
+/// until a ponderhit notification arrives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SearchLimits {
     kind: SearchLimitKind,
@@ -39,7 +41,7 @@ pub struct SearchLimits {
 enum SearchLimitKind {
     /// 1個以上の停止条件を持つ有限探索。
     Finite(FiniteSearchLimits),
-    /// 外部停止要求だけを停止条件とする探索。
+    /// 時間とノード数の制限を持たない探索。
     Infinite,
 }
 
@@ -91,7 +93,7 @@ impl SearchLimits {
         })
     }
 
-    /// Returns limits for an infinite search that stops only on an external stop request.
+    /// Returns limits for an infinite search without a time or node limit.
     pub const fn infinite() -> Self {
         Self {
             kind: SearchLimitKind::Infinite,

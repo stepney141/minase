@@ -3,6 +3,114 @@
 use super::*;
 use minase_core::Rules;
 
+fn final_royal_only_snapshot() -> SearchSnapshot {
+    let position = position(
+        Color::Black,
+        &[
+            (fs(6, 1), Color::White, PieceKind::King),
+            (fs(6, 10), Color::Black, PieceKind::Rook),
+            (fs(6, 12), Color::Black, PieceKind::King),
+        ],
+    );
+    let capture = legal_moves(&position)
+        .into_iter()
+        .find(|&mv| captures_last_royal(&position, mv))
+        .unwrap();
+    let key = search_key(&position);
+    SearchSnapshot::from_parts(
+        position,
+        engine_rules(),
+        SearchRepetition::R1 {
+            consecutive_attacking_moves: [0; 2],
+        },
+        vec![key],
+        vec![capture],
+    )
+    .unwrap()
+}
+
+#[test]
+fn final_royal_only_main_worker_observes_stop_after_progress() {
+    let snapshot = final_royal_only_snapshot();
+    let control = crate::search::CurrentThreadSearchControl::new(false);
+    let completion = crate::search::search_on_current_thread(
+        test_network(),
+        &snapshot,
+        &SearchLimits::infinite(),
+        &mut small_tt(),
+        &mut crate::search::HistoryTables::new(worker_count(1)),
+        &ManualClock::new(Duration::ZERO),
+        &control,
+        Some(&mut |progress| {
+            if progress.lines[0].depth == 1 {
+                control.request_stop();
+            }
+        }),
+        Some(&mut |nodes| panic!("unexpected input poll at {nodes} nodes")),
+    )
+    .unwrap();
+    assert_eq!(completion.stop_reason, StopReason::ExternalStop);
+    assert_eq!(completion.result.depth, 1);
+    assert_eq!(completion.result.nodes, 0);
+}
+
+fn stopped_auxiliary_worker(external_stop: bool, team_stop: bool) -> (u32, Option<StopReason>) {
+    let snapshot = final_royal_only_snapshot();
+    let external_stop = AtomicBool::new(external_stop);
+    let shared = SharedSearch {
+        external_stop: &external_stop,
+        team_stop: AtomicBool::new(false),
+        stop_reason: AtomicU8::new(0),
+        total_nodes: AtomicU64::new(0),
+        best_move_changes: AtomicU64::new(0),
+        increase_depth: AtomicBool::new(false),
+        node_limit: None,
+        clock: &ManualClock::new(Duration::ZERO),
+        hard_limit: None,
+    };
+    if team_stop {
+        shared.stop(StopReason::ExternalStop);
+    }
+    let mut histories = crate::search::HistoryTables::new(worker_count(1));
+    let outcome = run_auxiliary_worker(
+        test_network().into(),
+        snapshot.position(),
+        snapshot.rules(),
+        snapshot.repetition(),
+        DRAW_SCORE,
+        snapshot.root_moves(),
+        1,
+        &RepetitionHistory::new(snapshot.history_keys()),
+        2,
+        1,
+        &shared,
+        &small_tt(),
+        &mut histories.workers[0],
+        &mut histories.capture[0],
+        &histories.correction,
+        &mut histories.continuation_correction[0],
+        &histories.continuation,
+        &histories.pawn,
+    );
+    let reason = shared
+        .team_stop
+        .load(AtomicOrdering::Acquire)
+        .then(|| shared.reason());
+    (outcome.result.depth, reason)
+}
+
+#[test]
+fn final_royal_only_auxiliary_worker_does_not_start_when_team_stopped() {
+    let (depth, _) = stopped_auxiliary_worker(false, true);
+    assert_eq!(depth, 0);
+}
+
+#[test]
+fn final_royal_only_auxiliary_worker_observes_external_stop_before_starting() {
+    let (depth, reason) = stopped_auxiliary_worker(true, false);
+    assert_eq!((depth, reason), (0, Some(StopReason::ExternalStop)));
+}
+
 // 深さ制約は1以上、最大探索ply（256）
 // 以下だけを受理し、範囲外は`SearchLimits`の検証で拒否する。
 #[test]
