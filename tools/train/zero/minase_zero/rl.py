@@ -33,12 +33,8 @@ def _seed_interval(name: str, seed: int, games: int) -> tuple[int, int]:
     return seed + 1, seed + games
 
 
-def register_seed_range(ledger: Path, name: str, seed: int, games: int) -> dict:
-    """既存の台帳を検査し、重ならない区間を確定させて登録内容を返す。"""
-    low, high = _seed_interval(name, seed, games)
-    contents = ledger.read_bytes()
-    entries = []
-    names = set()
+def _validate_seed_ledger(ledger: Path, contents: bytes) -> dict[str, dict]:
+    entries: dict[str, dict] = {}
     fields = {"name", "seed", "games", "low", "high", "registered_at"}
     for number, line in enumerate(contents.decode("utf-8").splitlines(), start=1):
         try:
@@ -55,16 +51,29 @@ def register_seed_range(ledger: Path, name: str, seed: int, games: int) -> dict:
             ) is None:
                 raise ValueError("registered_at must be UTC ISO 8601 to seconds ending in Z")
             datetime.fromisoformat(timestamp)
-            if entry["name"] in names:
+            if entry["name"] in entries:
                 raise ValueError(f"duplicate name: {entry['name']}")
-            names.add(entry["name"])
-            entries.append(entry)
+            entries[entry["name"]] = entry
         except ValueError as error:
             raise ValueError(f"{ledger}:{number}: {error}") from error
+    return entries
 
-    if name in names:
-        raise ValueError(f"duplicate name: {name}")
-    for entry in entries:
+
+def register_seed_range(
+    ledger: Path, name: str, seed: int, games: int, *, reuse_existing: bool = False,
+) -> dict:
+    """台帳を全行検査し、区間を登録するか、再利用を許した同一の登録を返す。"""
+    low, high = _seed_interval(name, seed, games)
+    contents = ledger.read_bytes()
+    entries = _validate_seed_ledger(ledger, contents)
+    if name in entries:
+        if not reuse_existing:
+            raise ValueError(f"duplicate name: {name}")
+        entry = entries[name]
+        if (entry["seed"], entry["games"]) != (seed, games):
+            raise ValueError(f"{ledger}: seed or games differ for {name}")
+        return entry
+    for entry in entries.values():
         if low <= entry["high"] and entry["low"] <= high:
             raise ValueError(
                 f"[{low}, {high}] overlaps {entry['name']} [{entry['low']}, {entry['high']}]"

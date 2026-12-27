@@ -488,6 +488,26 @@ class StorageTests(RunnerCase):
                 seed_registration(ledger, "cycle-0001-gen", seed, games)
         self.assertEqual(ledger.read_bytes(), original)
 
+    def test_seed_reuse_rejects_corrupt_ledger_without_writing(self):
+        ledger = self.root / "seed-ledger.jsonl"
+        existing = {
+            "name": "cycle-0001-gen", "seed": 100, "games": 10, "low": 101, "high": 110,
+            "registered_at": "2026-10-28T01:02:03Z",
+        }
+        other = {**existing, "name": "trial", "seed": 200, "low": 201, "high": 210}
+        for case, matching, unrelated, reason in (
+            ("unrelated low", existing, {**other, "low": 202}, "low and high"),
+            ("unrelated high", existing, {**other, "high": 209}, "low and high"),
+            ("unrelated timestamp", existing, {**other, "registered_at": "not a timestamp"}, "registered_at"),
+            ("matching timestamp", {**existing, "registered_at": "not a timestamp"}, other, "registered_at"),
+        ):
+            with self.subTest(case=case):
+                original = (json.dumps(matching) + "\n" + json.dumps(unrelated) + "\n").encode()
+                ledger.write_bytes(original)
+                with self.assertRaisesRegex(ValueError, reason):
+                    seed_registration(ledger, "cycle-0001-gen", 100, 10)
+                self.assertEqual(ledger.read_bytes(), original)
+
     def test_new_seed_rejects_overlap_with_registered_range(self):
         ledger = self.root / "seed-ledger.jsonl"
         ledger.touch()

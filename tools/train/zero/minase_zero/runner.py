@@ -457,18 +457,7 @@ def append_cycle(path: Path, row: dict) -> None:
 
 
 def seed_registration(ledger: Path, name: str, seed: int, games: int) -> dict:
-    entries = read_rows(ledger)
-    names = [entry["name"] for entry in entries]
-    if len(set(names)) != len(names):
-        raise ValueError(f"{ledger}: duplicate seed names")
-    for entry in entries:
-        if entry["name"] == name:
-            if (entry["seed"], entry["games"], entry["low"], entry["high"]) != (
-                seed, games, seed + 1, seed + games,
-            ):
-                raise ValueError(f"{ledger}: seed or games differ for {name}")
-            return entry
-    return rl.register_seed_range(ledger, name, seed, games)
+    return rl.register_seed_range(ledger, name, seed, games, reuse_existing=True)
 
 
 def load_vast_common():
