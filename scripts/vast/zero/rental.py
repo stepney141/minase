@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -91,15 +93,41 @@ class Remote:
             if digest != zero_vast._digest(path):
                 raise ValueError(f"upload SHA-256 mismatch: {path}")
 
-    def upload_replay(self, root, paths, *, timeout):
+    def _rsync(self, argv, *, direction, byte_count, timeout, remaining_fn=None, staging=None):
+        size_timeout = 120 + byte_count / 250_000
+        for attempt in range(6):
+            self.journal.record(direction, byte_count)
+            if attempt:
+                time.sleep(30)
+                if staging is not None:
+                    shutil.rmtree(staging)
+                    staging.mkdir()
+            attempt_timeout = min(remaining_fn(), size_timeout) if remaining_fn is not None else timeout
+            try:
+                result = subprocess.run(argv, check=False, capture_output=True, text=True,
+                                        stdin=subprocess.DEVNULL, timeout=attempt_timeout)
+            except subprocess.TimeoutExpired as error:
+                if attempt == 5:
+                    raise RuntimeError(f"rsync timed out after {attempt_timeout} seconds") from error
+            else:
+                if result.returncode == 0:
+                    return
+                detail = result.stderr + result.stdout
+                transient = (result.returncode in (12, 30, 35, 255)
+                             or re.search(r"\bHTTP(?:\s+Error|/[0-9.]+)?\s*:?\s*429\b", detail) is not None
+                             or re.search(r"\b(?:code|status) 255\b", detail) is not None)
+                if not transient or attempt == 5:
+                    raise RuntimeError(f"rsync exited {result.returncode}: {detail.strip()}")
+
+    def upload_replay(self, root, paths, *, timeout, remaining_fn=None):
         names = [path.relative_to(root).as_posix() for path in paths]
-        self.journal.record("upload", sum(map(zero_vast._size, paths)))
+        byte_count = sum(map(zero_vast._size, paths))
         with tempfile.NamedTemporaryFile() as manifest:
             manifest.write(b"".join(os.fsencode(name) + b"\0" for name in names))
             manifest.flush()
-            subprocess.run(["rsync", "-a", "-s", "--from0", "--files-from", manifest.name,
-                            "-e", shlex.join(self.ssh), "--", f"{root}/",
-                            f"{self.address}:/workspace/az/"], check=True, timeout=timeout)
+            self._rsync(["rsync", "-a", "-s", "--from0", "--files-from", manifest.name,
+                         "-e", shlex.join(self.ssh), "--", f"{root}/", f"{self.address}:/workspace/az/"],
+                        direction="upload", byte_count=byte_count, timeout=timeout, remaining_fn=remaining_fn)
         # The cycle runner compares all replay input digests before training.
 
     def salvage_inventory(self, label):
@@ -146,14 +174,15 @@ print(json.dumps(files))
                 pending.append(name)
         if not pending:
             return
-        self.journal.record("download", sum(files[name] for name in pending))
+        byte_count = sum(files[name] for name in pending)
         output.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile() as manifest, tempfile.TemporaryDirectory(dir=output) as temporary:
             manifest.write(b"".join(os.fsencode(name) + b"\0" for name in pending))
             manifest.flush()
-            subprocess.run(["rsync", "-a", "-s", "--from0", "--files-from", manifest.name,
-                            "-e", shlex.join(self.ssh), "--", f"{self.address}:/workspace/az/", temporary],
-                           check=True, timeout=120 + sum(files[name] for name in pending) / 1_000_000)
+            self._rsync(["rsync", "-a", "-s", "--from0", "--files-from", manifest.name,
+                         "-e", shlex.join(self.ssh), "--", f"{self.address}:/workspace/az/", temporary],
+                        direction="download", byte_count=byte_count, timeout=120 + byte_count / 250_000,
+                        staging=Path(temporary))
             for name in pending:
                 if zero_vast._digest(Path(temporary) / name) != hashes[name]:
                     raise ValueError(f"salvage SHA-256 mismatch: {name}")
@@ -184,6 +213,19 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
     """Return the recorded result after cleanup or leave its reservation open."""
     rental = branch.rental.copy()
     label, offer, quote = (rental[key] for key in ("label", "offer", "quote"))
+    cycles = kind["cycles_per_branch"]
+    first = kind["branch_from"] + 1
+    initial_completed = zero_vast.completed_branch_cycles(
+        root, label, first_cycle=first, cycles_per_branch=cycles,
+        expected_commit=commit, expected_base_cycles_dir=kind["base_cycles_dir"],
+        expected_branch_from=kind["branch_from"], expected_generation_seed_offset=branch.generation_seed_offset,
+        expected_train_seed_base=branch.train_seed_base, expected_settings=branch.settings,
+    )
+    if initial_completed == cycles:
+        final = str(root / label / f"cycle-{first + cycles - 1:04d}/train/model.onnx")
+        return dict(completed_cycles=cycles, all_cycles_complete=True, final_network_path=final,
+                    actual_cost_usd=0.0, destroyed=True, held_reason=None)
+    start_cycle = first + initial_completed
     directory.mkdir(parents=True, exist_ok=True)
     journal_path = directory / "transfers.json"
     journal = TransferJournal(journal_path, zero_vast.TransferTracker(**rental["transfer"]))
@@ -194,7 +236,7 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
     if not ok:
         reason = "Vast authentication expired"
         _safe_notify(notify, reason)
-        return dict(completed_cycles=0, all_cycles_complete=False, final_network_path=None,
+        return dict(completed_cycles=initial_completed, all_cycles_complete=False, final_network_path=None,
                     actual_cost_usd=0, destroyed=True, held_reason=reason)
     started = time.time()
     self_stop = int(min(run_deadline, started + quote["self_stop_hours"] * 3600))
@@ -218,15 +260,15 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
             create_error += f"; instance lookup failed: {listing_error}"
         if not ok or len(matches) > 1:
             _safe_notify(notify, create_error)
-            return dict(completed_cycles=0, all_cycles_complete=False, final_network_path=None,
+            return dict(completed_cycles=initial_completed, all_cycles_complete=False, final_network_path=None,
                         actual_cost_usd=None, destroyed=False, held_reason=create_error)
         if not matches:
-            return dict(completed_cycles=0, all_cycles_complete=False, final_network_path=None,
+            return dict(completed_cycles=initial_completed, all_cycles_complete=False, final_network_path=None,
                         actual_cost_usd=0.0, destroyed=True, held_reason=create_error, transient_create_failure=True)
         instance = matches[0]
     remote = None
     reason = create_error
-    count = 0
+    count = initial_completed
     final = None
     destroyed = False
     actual = None
@@ -258,12 +300,14 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
         runtime = root / "src" / zero_vast.ORT_ARCHIVE
         remote.shell("mkdir -p /workspace")
         remote.upload([archive, runtime, SCRIPT_DIR / "vast-setup.sh", SCRIPT_DIR / "check_outputs.py"],
-                      "/workspace/", timeout=min(remaining(), 120 + (archive.stat().st_size + runtime.stat().st_size) / 1e6))
+                      "/workspace/", timeout=min(remaining(), 120 + (archive.stat().st_size + runtime.stat().st_size) / 250_000))
         remote.shell(shlex.join(["bash", "/workspace/vast-setup.sh", f"/workspace/{archive.name}",
                                  f"/workspace/{runtime.name}"]) + " > /workspace/setup.log 2>&1",
                      timeout=remaining())
-        parent = root / kind["base_cycles_dir"] / f"cycle-{kind['branch_from']:04d}"
-        remote_parent = f"/workspace/az/{kind['base_cycles_dir']}/cycle-{kind['branch_from']:04d}"
+        parent_series = kind["base_cycles_dir"] if initial_completed == 0 else label
+        parent_rel = f"{parent_series}/cycle-{start_cycle - 1:04d}"
+        parent = root / parent_rel
+        remote_parent = f"/workspace/az/{parent_rel}"
         remote.shell(shlex.join(["mkdir", "-p", f"{remote_parent}/train", f"{remote_parent}/check"]))
         remote.upload([parent / "train/model.onnx"], f"{remote_parent}/train/", timeout=remaining())
         remote.upload([parent / "check/pytorch.json"], f"{remote_parent}/check/", timeout=remaining())
@@ -277,19 +321,18 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
         rental["phase"] = "network_checked"
         record(rental)
         ready = True
-        cycles = kind["cycles_per_branch"]
-        first = kind["branch_from"] + 1
-
         def cost():
             return (time.time() - started) / 3600 * offer["dph_total"] + journal.cost(offer)
 
-        replay = zero_vast.replay_upload_files(
-            root / kind["base_cycles_dir"], kind["branch_from"], branch.settings["replay_buffer_games"],
+        replay = zero_vast.branch_replay_upload_files(
+            root, base_cycles_dir=kind["base_cycles_dir"], cycles_dir=label,
+            branch_from=kind["branch_from"], start_cycle=start_cycle,
+            replay_buffer_games=branch.settings["replay_buffer_games"],
         )
         replay.append(parent / "train/checkpoint.pt")
-        remote.upload_replay(root, replay, timeout=remaining())
+        remote.upload_replay(root, replay, timeout=remaining(), remaining_fn=remaining)
         setup_cost = cost()
-        for cycle in range(first, first + cycles):
+        for cycle in range(start_cycle, first + cycles):
             if not may_continue():
                 reason = "training interrupted"
                 break
@@ -320,9 +363,9 @@ def run_branch(*, repo, root, directory, commit, kind, branch, harness, record, 
             for name in ("train/model.onnx", "train/summary.json", "check/pytorch.json", "selfplay/summary.json"):
                 zero_vast._size(output / name)
             count += 1
-            if cycle == first and zero_vast.exceeds_first_cycle_projection(
+            if cycle == start_cycle and zero_vast.exceeds_first_cycle_projection(
                 setup_cost_usd=setup_cost, first_cycle_cost_usd=cost() - setup_cost,
-                num_cycles=cycles, reserved_usd=quote["total_usd"],
+                num_cycles=cycles - initial_completed, reserved_usd=quote["total_usd"],
             ):
                 reason = "first-cycle cost projects above reservation"
                 break

@@ -151,6 +151,8 @@ from typing import BinaryIO
 
 from . import rl
 
+MIN_TRANSFER_BYTES_PER_SECOND = 250_000
+
 
 class RemotePaths:
     """機械の種類から作業場所と実行ファイルの配置を導く。"""
@@ -583,6 +585,9 @@ class Remote:
         host = f"[{self.host}]" if ":" in self.host else self.host
         self.rsync_root = f"root@{host}:{self.paths.work}/"
 
+    def _before_retry(self, argv: list[str]) -> None:
+        pass
+
     def _call(self, argv: list[str], timeout: float, input_text: str | None = None) -> str:
         for attempt in range(6):
             started = time.time()
@@ -593,17 +598,21 @@ class Remote:
             except subprocess.TimeoutExpired as error:
                 if self.trace is not None:
                     self.trace.write("call", program=argv[0], started=started, ended=time.time(), returncode=None)
-                raise RuntimeError(f"{argv[0]} timed out after {timeout} seconds") from error
-            if self.trace is not None:
-                self.trace.write("call", program=argv[0], started=started, ended=time.time(), returncode=result.returncode)
-            if result.returncode == 0:
-                return result.stdout
-            detail = result.stderr + result.stdout
-            transient = (result.returncode == 255
-                         or re.search(r"\bHTTP(?:\s+Error|/[0-9.]+)?\s*:?\s*429\b", detail) is not None
-                         or (argv[0] == "rsync" and re.search(r"\b(?:code|status) 255\b", detail) is not None))
-            if not transient or attempt == 5:
-                raise RuntimeError(f"{argv[0]} exited {result.returncode}: {detail.strip()}")
+                if argv[0] != "rsync" or attempt == 5:
+                    raise RuntimeError(f"{argv[0]} timed out after {timeout} seconds") from error
+            else:
+                if self.trace is not None:
+                    self.trace.write("call", program=argv[0], started=started, ended=time.time(), returncode=result.returncode)
+                if result.returncode == 0:
+                    return result.stdout
+                detail = result.stderr + result.stdout
+                transient = (result.returncode == 255
+                             or re.search(r"\bHTTP(?:\s+Error|/[0-9.]+)?\s*:?\s*429\b", detail) is not None
+                             or (argv[0] == "rsync" and (result.returncode in (12, 30, 35)
+                                 or re.search(r"\b(?:code|status) 255\b", detail) is not None)))
+                if not transient or attempt == 5:
+                    raise RuntimeError(f"{argv[0]} exited {result.returncode}: {detail.strip()}")
+            self._before_retry(argv)
             print(f"{datetime.now(UTC).isoformat()} connection retry={attempt + 1}/5", file=sys.stderr)
             time.sleep(30)
         raise AssertionError("retry loop did not return")
@@ -838,7 +847,7 @@ def receive_many(remote: Remote, root: Path, files: list[str]) -> int:
             return 0
         staging = Path(tempfile.mkdtemp(dir=root, prefix=".receive-"))
         try:
-            remote.download_many(pending, staging, 120 + total_bytes / 1_000_000)
+            remote.download_many(pending, staging, 120 + total_bytes / MIN_TRANSFER_BYTES_PER_SECOND)
             for name in pending:
                 if sha256(staging / name) != digests[name][0]:
                     raise ValueError(f"checksum mismatch: {name}")
@@ -861,16 +870,17 @@ def receive(remote: Remote, root: Path, relative: str) -> bool:
             expected = remote.sha256(source)
             if path.exists() and sha256(path) == expected:
                 return False
-            timeout = 120 + remote.size(source) / 1_000_000
+            timeout = 120 + remote.size(source) / MIN_TRANSFER_BYTES_PER_SECOND
             path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_name(f".{path.name}.tmp")
+            staging = Path(tempfile.mkdtemp(dir=path.parent, prefix=f".{path.name}-"))
+            temporary = staging / path.name
             try:
                 remote.download(source, temporary, timeout)
                 if sha256(temporary) != expected:
                     raise ValueError(f"checksum mismatch: {relative}")
                 _sync_replace(temporary, path)
             finally:
-                temporary.unlink(missing_ok=True)
+                shutil.rmtree(staging)
             return True
         finally:
             remote.remove(source)
@@ -885,7 +895,7 @@ def send(remote: Remote, root: Path, files: list[str]) -> None:
         expected = {name: sha256(root / name) for name in files if name not in remote.verified}
         if not expected:
             return
-        timeout = 120 + sum((root / name).stat().st_size for name in missing) / 1_000_000
+        timeout = 120 + sum((root / name).stat().st_size for name in missing) / MIN_TRANSFER_BYTES_PER_SECOND
         if missing:
             remote.upload(root, missing, timeout)
         actual = remote.sha256_many(list(expected), timeout)

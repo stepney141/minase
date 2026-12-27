@@ -1360,6 +1360,218 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         self.assertAlmostEqual(res2.actual_cost, 1.0, places=4)
         self.assertIsNone(rl2.derive_state().colab_disabled_reason)
 
+    def test_colab_branch_resumes_from_completed_nas_cycles_and_switches_on_pre_session_refusals(self):
+        az, parent = build_mini_alphazero_root(self.root / "az-colab-resume", cycles=3)
+        zero_vast.prepare_parent_reference(alphazero_root=az, parent_run_dir=parent, last_cycle=3)
+        training_kind = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
+        settings = {
+            **training_kind.settings,
+            "branch_from": 3,
+            "cycles_per_branch": 2,
+            "control_settings": {**training_kind.settings["control_settings"], "replay_buffer_games": 300},
+        }
+        branch = ledger.TrainingBranch(
+            branch_id="control-2",
+            settings=settings["control_settings"],
+            generation_seed_offset=5_000_000,
+            train_seed_base=3_000_000,
+        )
+        label = "minase-loop-r-cres-control-2"
+        c4 = az / label / "cycle-0004"
+        for sub in ("selfplay", "train", "check"):
+            (c4 / sub).mkdir(parents=True, exist_ok=True)
+        (c4 / "selfplay/chunk-00000.mnsd").write_bytes(b"c4-mnsd" * 20)
+        (c4 / "selfplay/chunk-00000.json").write_text('{"chunk": 0}\n', encoding="utf-8")
+        (c4 / "selfplay/config.json").write_text('{"games": 50}\n', encoding="utf-8")
+        (c4 / "selfplay/summary.json").write_text(
+            json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                        "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+            encoding="utf-8",
+        )
+        c4_bytes = b"c4-onnx" * 20
+        c4_sha = hashlib.sha256(c4_bytes).hexdigest()
+        base_sha = hashlib.sha256((az / "cycles-loop-rl3-base/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
+        (c4 / "train/model.onnx").write_bytes(c4_bytes)
+        (c4 / "train/checkpoint.pt").write_bytes(b"c4-ckpt" * 30)
+        (c4 / "train/summary.json").write_text(
+            json.dumps({"cycle": 4, "network_sha256": c4_sha,
+                        "config": {"seed": branch.train_seed_base + 4}}) + "\n",
+            encoding="utf-8",
+        )
+        (c4 / "check/pytorch.json").write_text('{"positions": 16}\n', encoding="utf-8")
+        pub4 = az / "nets" / label / "cycle-0004.onnx"
+        pub4.parent.mkdir(parents=True, exist_ok=True)
+        pub4.write_bytes(c4_bytes)
+        # Cycle 4 was previously completed on vast!
+        (az / f"{label}.jsonl").write_text(
+            json.dumps({
+                **branch.settings, "cycle": 4, "cycles_dir": label,
+                "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                "generation_commit": COMMIT, "trainer_commit": COMMIT,
+                "generation_seed_offset": branch.generation_seed_offset,
+                "generation": {"seed": 4 * 10**9 + branch.generation_seed_offset, "network_sha256": base_sha},
+                "network_sha256": c4_sha, "machine": {"kind": "vast", "vast_instance": 42},
+            }) + "\n",
+            encoding="utf-8",
+        )
+        (az / f"{label}-sessions.jsonl").write_text(json.dumps({"cycle": 4}) + "\n", encoding="utf-8")
+
+        # 1. Three consecutive Colab allocation refusals before any Colab session starts MUST still switch_backend=True!
+        rl_refuse = ledger.RunLedger(self.root / "run-cres-refuse.jsonl")
+        rl_refuse.append({"event_type": "training_branch_registered", **vars(branch)})
+        empty_snap = colab_ops.ColabStateSnapshot(
+            account_email="pinned@example.com",
+            consumption=colab_ops.ColabConsumption(500.0, 0.0, 0),
+            assignments=(),
+        )
+        with (
+            mock.patch("scripts.colab.colab_ops.check_cli_version", return_value="0.7.5"),
+            mock.patch("scripts.colab.colab_ops.query_state", return_value=empty_snap),
+            mock.patch("scripts.colab.colab_ops.create_session", side_effect=colab_ops.ColabAllocationRefused("503")),
+        ):
+            res_refuse = colab_rental.run_colab_branch(
+                repo=REPO_ROOT, root=az, directory=self.root / "training/cres-refuse",
+                run_name="r-cres", commit=COMMIT, kind=settings, branch=branch, gpu="G4",
+                run_ledger=rl_refuse, run_colab_budget_cu=300.0, harness=Path("/bin/true"),
+                record=lambda _i: None, notify=lambda _m: None, run_deadline=2_000_000_000.0,
+                may_continue=lambda: True, expected_account_email="pinned@example.com",
+            )
+        self.assertTrue(res_refuse.switch_backend)
+        self.assertEqual(res_refuse.completed_cycles, 1)
+
+        # 2. When Colab allocates a session, it prepares from cycle 5 (skipping 4) and finishes cycle 5!
+        rl_ok = ledger.RunLedger(self.root / "run-cres-ok.jsonl")
+        rl_ok.append({"event_type": "training_branch_registered", **vars(branch)})
+        active_eps = set()
+        prepared_cycles = []
+        executed_cycles = []
+
+        def q_ok():
+            return colab_ops.ColabStateSnapshot(
+                account_email="pinned@example.com",
+                consumption=colab_ops.ColabConsumption(500.0, 8.9 if active_eps else 0.0, len(active_eps)),
+                assignments=tuple(colab_ops.ColabAssignment(ep, "G4", "GPU", "STANDARD") for ep in sorted(active_eps)),
+            )
+
+        def c_ok(*, config_path, session_name, **_kw):
+            ep = "m-s-cres"
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            config_path.write_text(json.dumps({session_name: {"endpoint": ep}}), encoding="utf-8")
+            active_eps.add(ep)
+            return ep
+
+        def u_ok(*, endpoint, **_kw):
+            active_eps.discard(endpoint)
+            return q_ok()
+
+        def fake_prep(*, cycle, **_kw):
+            prepared_cycles.append(cycle)
+            return ("NVIDIA RTX PRO 6000 Blackwell Server Edition", "97887 MiB")
+
+        def fake_run_c(*, cycle, **_kw):
+            executed_cycles.append(cycle)
+            c5 = az / label / f"cycle-{cycle:04d}"
+            c5_bytes = b"c5-art"
+            c5_sha = hashlib.sha256(c5_bytes).hexdigest()
+            for name in ("train/model.onnx", "check/pytorch.json", "selfplay/chunk-00000.mnsd"):
+                p = c5 / name
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(c5_bytes)
+            (c5 / "selfplay/summary.json").write_text(
+                json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                            "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+                encoding="utf-8",
+            )
+            (c5 / "train/summary.json").write_text(
+                json.dumps({"cycle": cycle, "network_sha256": c5_sha,
+                            "config": {"seed": branch.train_seed_base + cycle}}) + "\n",
+                encoding="utf-8",
+            )
+            pub5 = az / "nets" / label / f"cycle-{cycle:04d}.onnx"
+            pub5.write_bytes(c5_bytes)
+            with (az / f"{label}.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    **branch.settings, "cycle": cycle, "cycles_dir": label,
+                    "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                    "generation_commit": COMMIT, "trainer_commit": COMMIT,
+                    "generation_seed_offset": branch.generation_seed_offset,
+                    "generation": {"seed": cycle * 10**9 + branch.generation_seed_offset, "network_sha256": c4_sha},
+                    "network_sha256": c5_sha, "machine": {"kind": "colab"},
+                }) + "\n")
+            with (az / f"{label}-sessions.jsonl").open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"cycle": cycle}) + "\n")
+            return True, None
+
+        with (
+            mock.patch("scripts.colab.colab_ops.check_cli_version", return_value="0.7.5"),
+            mock.patch("scripts.colab.colab_ops.query_state", side_effect=q_ok),
+            mock.patch("scripts.colab.colab_ops.create_session", side_effect=c_ok),
+            mock.patch("scripts.colab.colab_ops.unassign_and_verify", side_effect=u_ok),
+        ):
+            res_ok = colab_rental.run_colab_branch(
+                repo=REPO_ROOT, root=az, directory=self.root / "training/cres-ok",
+                run_name="r-cres", commit=COMMIT, kind=settings, branch=branch, gpu="G4",
+                run_ledger=rl_ok, run_colab_budget_cu=300.0, harness=Path("/bin/true"),
+                record=lambda _i: None, notify=lambda _m: None, run_deadline=2_000_000_000.0,
+                may_continue=lambda: True, expected_account_email="pinned@example.com",
+                prepare_session_fn=fake_prep, run_cycle_fn=fake_run_c, salvage_fn=lambda **_kw: None,
+            )
+        self.assertEqual(prepared_cycles, [5])
+        self.assertEqual(executed_cycles, [5])
+        self.assertTrue(res_ok.all_cycles_complete)
+        self.assertEqual(res_ok.completed_cycles, 2)
+        self.assertEqual(res_ok.final_network_path, str(az / label / "cycle-0005/train/model.onnx"))
+
+        # 3. Coordinator marks an already-completed branch on NAS as trained even when can_rent() is False!
+        rl_done = ledger.RunLedger(self.root / "run-cres-done.jsonl")
+        sh_done = ledger.SharedLedger(self.root / "sh-cres-done.jsonl")
+        kind_def = replace(kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml"), settings=settings)
+        b_done = ledger.TrainingBranch(
+            branch_id="control-2", settings=settings["control_settings"],
+            generation_seed_offset=5_000_000, train_seed_base=3_000_000,
+        )
+        rl_done.append({"event_type": "training_branch_registered", **vars(b_done)})
+        coord_done = training.TrainingBranchCoordinator(
+            run_name="r-cres", alphazero_root=az, commit=COMMIT, kind=kind_def,
+            run_ledger=rl_done, shared_ledger=sh_done, run_vast_budget_usd=30.0,
+            external_rl3_spent_usd=0.0, offers_fn=lambda: [], session_fn=lambda: [],
+            rent_fn=lambda _b: self.fail("must not rent when all cycles complete"),
+            eval_fn=lambda _b, _s, _p: None, can_rent=lambda: False,
+        )
+        coord_done._train(b_done)
+        self.assertEqual(rl_done.derive_state().training_branches["control-2"].verdict, "trained")
+
+        # 4. On partial resume (1 of 2 cycles remaining, estimated_branch_hours=9.0), Vast reservation
+        # uses 0.5 + 9.0 * (1 / 2) = 5.0h -> runtime 10.0h (36000s), accepting an offer with duration=36000s (< 18h)!
+        (az / f"{label}.jsonl").write_text((az / f"{label}.jsonl").read_text().splitlines()[0] + "\n", encoding="utf-8")
+        (az / f"{label}-sessions.jsonl").write_text(json.dumps({"cycle": 4}) + "\n", encoding="utf-8")
+        short_offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001, duration=36000)
+        rl_part = ledger.RunLedger(self.root / "run-cres-part.jsonl")
+        sh_part = ledger.SharedLedger(self.root / "sh-cres-part.jsonl")
+        b_part = ledger.TrainingBranch(
+            branch_id="control-2", settings=settings["control_settings"],
+            generation_seed_offset=5_000_000, train_seed_base=3_000_000,
+        )
+        rl_part.append({"event_type": "training_branch_registered", **vars(b_part)})
+        rented_quotes = []
+
+        def fake_part_rent(br):
+            rented_quotes.append(br.rental["quote"]["max_runtime_hours"])
+            return training.VastBranchRunResult(
+                completed_cycles=2, all_cycles_complete=True,
+                final_network_path=str(az / label / "cycle-0005/train/model.onnx"),
+                actual_cost_usd=1.0, destroyed=True, held_reason=None,
+            )
+
+        coord_part = training.TrainingBranchCoordinator(
+            run_name="r-cres", alphazero_root=az, commit=COMMIT, kind=kind_def,
+            run_ledger=rl_part, shared_ledger=sh_part, run_vast_budget_usd=30.0,
+            external_rl3_spent_usd=0.0, offers_fn=lambda: [short_offer], session_fn=lambda: [],
+            rent_fn=fake_part_rent, eval_fn=lambda _b, _s, _p: None,
+        )
+        coord_part._train(b_part)
+        self.assertEqual(rented_quotes, [10.0])
+
 
 if __name__ == "__main__":
     unittest.main()

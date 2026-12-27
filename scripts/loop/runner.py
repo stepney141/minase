@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from uuid import uuid4
 
@@ -1203,11 +1204,17 @@ class LoopRunner:
                     if tracker.download_bytes_cap - tracker.downloaded < branch.rental["transfer"]["download_bytes_cap"] // 2:
                         raise zero_vast.TransferCapExceededError("insufficient download allowance for stopped instance copy")
                     salvage_dest = (directory / "salvage").resolve()
-                    zero_vast.common.copy(instance_id, f"/workspace/az/{instance['label']}", salvage_dest)
-                    zero_vast._reject_symlinks(salvage_dest)
-                    journal.record("download", sum(
-                        zero_vast._size(path) for path in salvage_dest.rglob("*") if not path.is_dir()
-                    ))
+                    with tempfile.TemporaryDirectory(dir=directory, prefix=".salvage-copy-") as temporary:
+                        copy_dest = Path(temporary).resolve() / "copy"
+                        copy_dest.mkdir()
+                        zero_vast.common.copy(instance_id, f"/workspace/az/{instance['label']}", copy_dest)
+                        zero_vast._reject_symlinks(copy_dest)
+                        files = [path for path in copy_dest.rglob("*") if not path.is_dir()]
+                        journal.record("download", sum(map(zero_vast._size, files)))
+                        for path in files:
+                            target = salvage_dest / path.relative_to(copy_dest)
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            path.replace(target)
                 else:
                     host, port = zero_vast.common.ssh_address(instance_id, 60)
                     remote = rental.Remote(host, port, journal)
@@ -1716,6 +1723,14 @@ class LoopRunner:
             temporary.replace(self.directory / "config.json")
             if state.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
                 self._event("colab_rental_enabled")
+            current = self.run_ledger.derive_state()
+            if not current.pending_vast_intents and not current.pending_colab_intents:
+                for branch_id in ("control-1", "control-2"):
+                    branch = current.training_branches.get(branch_id)
+                    if (branch is not None and branch.verdict == "held"
+                            and branch.final_network_path is None and branch.screening is None):
+                        self._event("training_branch_updated", branch_id=branch_id, verdict="queued",
+                                    rental={}, result=None, reason=None)
             if state.run_status == "needs_investigation":
                 for proposal in state.proposals.values():
                     if proposal.status == "needs_investigation":
