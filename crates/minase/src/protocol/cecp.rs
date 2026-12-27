@@ -98,10 +98,12 @@ enum PlayMode {
 /// `st`は小数を許す1手の固定秒数、`sd`は1〜256の深さ上限である。
 /// 不正な値は`Error (invalid command): <コマンド>`を返す。
 /// `otim`は相手の残り時間として保持し、`time`との受信順にかかわらず探索へ渡す。
-/// 新規対局では保持した相手の残り時間を消す。探索への変換は[`Self::search_limits`]に従う。
+/// 新規対局では時計と深さの制限を初期化する。探索への変換は[`Self::search_limits`]に従う。
 #[derive(Default)]
 struct TimeControl {
-    /// `time`が通知したエンジン側の残り時間(ms)。
+    /// `level`が設定したエンジン側の初期持ち時間(ms)。
+    level_base_ms: Option<u64>,
+    /// `time`が通知した、または`level`が初期化したエンジン側の残り時間(ms)。
     engine_remaining_ms: Option<u64>,
     /// `otim`が通知した相手側の残り時間(ms)。
     opponent_remaining_ms: Option<u64>,
@@ -674,7 +676,7 @@ impl CecpProtocol {
             self.play_mode = PlayMode::Playing {
                 engine_side: Color::White,
             };
-            self.time_control.opponent_remaining_ms = None;
+            self.time_control.reset_for_new_game();
             self.searcher
                 .as_mut()
                 .expect("idle protocol must own its searcher")
@@ -921,6 +923,7 @@ impl CecpProtocol {
         let Some((_moves_per_control, base_ms, increment_ms)) = parsed else {
             return writeln!(output, "Error (invalid command): level");
         };
+        self.time_control.level_base_ms = Some(base_ms);
         self.time_control.engine_remaining_ms = Some(base_ms);
         self.time_control.opponent_remaining_ms = None;
         self.time_control.increment_ms = increment_ms;
@@ -932,6 +935,7 @@ impl CecpProtocol {
         let Some(milliseconds) = tokens
             .first()
             .and_then(|value| parse_seconds_milliseconds(value))
+            .filter(|&milliseconds| milliseconds != 0)
         else {
             return writeln!(output, "Error (invalid command): st");
         };
@@ -954,6 +958,12 @@ impl CecpProtocol {
 }
 
 impl TimeControl {
+    fn reset_for_new_game(&mut self) {
+        self.engine_remaining_ms = self.level_base_ms;
+        self.opponent_remaining_ms = None;
+        self.depth = None;
+    }
+
     /// 自分と相手の残り時間、加算、秒読み0、および[`Engine::ply`]から探索の時計を作る。
     ///
     /// 残り時間がなければ時計は作らず、保持した`st`と`sd`を併せて制限にする。
@@ -1347,6 +1357,42 @@ mod tests {
     }
 
     #[test]
+    fn st_rejects_zero_milliseconds_without_overwriting_fixed_time() {
+        let mut protocol = test_protocol();
+        assert_eq!(run(&mut protocol, "st 3.25\n"), "");
+        for invalid in ["st 0\n", "st 0.0009\n"] {
+            assert_eq!(run(&mut protocol, invalid), "Error (invalid command): st\n");
+            assert_eq!(protocol.time_control.movetime_ms, Some(3_250), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn new_game_restores_clocks_and_clears_depth_without_discarding_configuration() {
+        for (settings, base, fixed, increment) in [
+            ("level 40 5 2\n", Some(300_000), None, 2_000),
+            ("st 3\n", None, Some(3_000), 0),
+            ("", None, None, 0),
+        ] {
+            let mut protocol = test_protocol();
+            assert_eq!(run(&mut protocol, settings), "");
+            assert_eq!(run(&mut protocol, "sd 4\ntime 6000\notim 123\n"), "");
+            protocol.time_control.reset_for_new_game();
+
+            assert_eq!(protocol.time_control.depth, None, "{settings}");
+            assert_eq!(
+                protocol.time_control.opponent_remaining_ms, None,
+                "{settings}"
+            );
+            assert_eq!(
+                protocol.time_control.engine_remaining_ms, base,
+                "{settings}"
+            );
+            assert_eq!(protocol.time_control.movetime_ms, fixed, "{settings}");
+            assert_eq!(protocol.time_control.increment_ms, increment, "{settings}");
+        }
+    }
+
+    #[test]
     fn new_and_level_clear_the_stored_opponent_time() {
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
@@ -1359,15 +1405,12 @@ mod tests {
             )
             .unwrap();
         assert!(setup_output.is_empty());
-        let output = run(&mut protocol, "time 6000\notim 123\nnew\n");
+        let output = run(&mut protocol, "sd 4\ntime 6000\notim 123\nnew\n");
 
         assert!(output.is_empty());
-        assert_eq!(protocol.time_control.engine_remaining_ms, Some(60_000));
+        assert_eq!(protocol.time_control.engine_remaining_ms, None);
         assert_eq!(protocol.time_control.opponent_remaining_ms, None);
-        assert!(matches!(
-            protocol.time_control.search_limits(0),
-            Err(search::SearchError::MissingOpponentClock)
-        ));
+        assert_eq!(protocol.time_control.depth, None);
 
         let output = run(&mut protocol, "otim 456\nlevel 40 5 0\n");
         assert!(output.is_empty());
@@ -1887,7 +1930,7 @@ mod tests {
     fn usermove_triggers_exactly_one_automatic_reply() {
         // [`PlayMode`]とモジュールdocのコマンド表: usermove後、¬force∧継続中∧手番=担当なら探索する。
         // [`CecpProtocol::handle_new`]の契約: newは初期局面でInGameへ入り、エンジンは着手を自発しない。
-        let output = search_session(&[RuleCode::R1], "sd 1\nnew\nping 1\nusermove g4g5\n");
+        let output = search_session(&[RuleCode::R1], "new\nsd 1\nping 1\nusermove g4g5\n");
         let (after_new, reply) = output.split_once('\n').unwrap_or((&output, ""));
         assert_eq!(after_new, "pong 1");
 
@@ -1906,7 +1949,7 @@ mod tests {
         assert_eq!(
             run(
                 &mut protocol,
-                "sd 1\nnew\nforce\nusermove g4g5\nusermove g9g8\n"
+                "new\nsd 1\nforce\nusermove g4g5\nusermove g9g8\n"
             ),
             ""
         );

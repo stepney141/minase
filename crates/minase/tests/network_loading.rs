@@ -195,7 +195,7 @@ fn cecp_prepares_at_setboard_go_and_after_changing_network_before_usermove() {
         ),
         (
             format!(
-                "option RuleSet=JCSA\noption EvalFile={NETWORK}\nmemory 1\nsd 1\nnew\noption EvalFile={}\n",
+                "option RuleSet=JCSA\noption EvalFile={NETWORK}\nmemory 1\nnew\nsd 1\noption EvalFile={}\n",
                 missing.display()
             ),
             "usermove g4g5\n",
