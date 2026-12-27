@@ -305,6 +305,8 @@ impl<B: TrainerBackend> Session<B> {
             validation = reconcile_log(
                 &resume.join("training.jsonl"),
                 progress.completed_superbatches,
+                args.validation_patience
+                    .map(|_| args.validation_superbatches),
             )?;
         }
         let previous_elapsed = progress.elapsed_seconds;
@@ -1187,6 +1189,128 @@ mod tests {
                 "superbatch {step}"
             );
         }
+    }
+
+    #[test]
+    fn resume_without_patience_can_change_validation_interval() {
+        use super::backend::{Buffer, Queue, StepMetrics};
+        use std::path::Path;
+
+        struct CountingBackend(u64);
+
+        impl TrainerBackend for CountingBackend {
+            fn name(&self) -> &str {
+                "counting backend"
+            }
+
+            fn feature_set(&self) -> FeatureSet {
+                FeatureSet::A
+            }
+
+            fn step(&self) -> u64 {
+                self.0
+            }
+
+            fn memory(&self) -> Result<Option<(usize, usize)>> {
+                Ok(None)
+            }
+
+            fn queue(&self, _: usize) -> Result<(Queue, [Buffer; 3])> {
+                Ok((Queue::Cpu, std::array::from_fn(|_| Buffer::Cpu(None))))
+            }
+
+            fn train_step(
+                &mut self,
+                _: &mut Queue,
+                _: &mut Buffer,
+                targets: &[f32],
+                _: f64,
+            ) -> Result<Option<StepMetrics>> {
+                self.0 += 1;
+                Ok(Some(StepMetrics {
+                    loss_sum: targets.len() as f64,
+                    positions: targets.len(),
+                    compute_seconds: 0.0,
+                }))
+            }
+
+            fn flush_pending_loss(&mut self) -> Result<Option<StepMetrics>> {
+                Ok(None)
+            }
+
+            fn validate_step(&mut self, _: &BatchSlot, targets: &[f32]) -> Result<Validation> {
+                Ok(Validation {
+                    loss_sum: targets.len() as f64,
+                    positions: targets.len(),
+                    sums: Default::default(),
+                })
+            }
+
+            fn statistics(&mut self, _: Option<&Validation>) -> Result<Value> {
+                Ok(json!({}))
+            }
+
+            fn save_checkpoint(&mut self, path: &Path, progress: &Progress) -> Result<()> {
+                write_json(path, progress)
+            }
+
+            fn export(
+                &mut self,
+                _: &Path,
+                _: &[(Position, Color)],
+                _: Option<(&Path, u64)>,
+            ) -> Result<Value> {
+                panic!("this test stops at the committed checkpoint")
+            }
+        }
+
+        let fixture = ValidationFixture::new();
+        let mut args = valid_args();
+        args.data = vec![fixture.write()];
+        args.output_dir = fixture.0.join("run");
+        args.superbatches = NonZeroU64::new(3).unwrap();
+        args.validation_superbatches = NonZeroU64::new(4).unwrap();
+        let architecture = json!({"kind": "Counting"});
+        let mut session = Session::new(args, architecture.clone(), |_, progress| {
+            Ok((CountingBackend(0), progress))
+        })
+        .unwrap();
+        let store = Arc::clone(&session.dataset);
+        let mut epoch = None;
+        for _ in 0..3 {
+            assert!(session.advance(&store, &mut epoch).unwrap());
+        }
+        let rows = fs::read_to_string(session.log_path()).unwrap();
+        let recorded: Vec<_> = rows
+            .lines()
+            .map(|line| {
+                let row: SuperbatchRecord = serde_json::from_str(line).unwrap();
+                (row.superbatch, row.validation_loss)
+            })
+            .collect();
+        assert_eq!(
+            recorded,
+            [(0, Some(1.0)), (1, None), (2, None), (3, Some(1.0))]
+        );
+
+        let mut args = session.args;
+        args.resume = Some(args.output_dir.clone());
+        args.superbatches = NonZeroU64::new(5).unwrap();
+        args.validation_superbatches = NonZeroU64::new(2).unwrap();
+        let mut resumed = Session::new(args, architecture, |args, _| {
+            let progress: Progress =
+                serde_json::from_slice(&fs::read(args.output_dir.join("latest.npz"))?)?;
+            Ok((CountingBackend(progress.completed_steps), progress))
+        })
+        .expect("validation frequency can change when resuming without patience");
+        let store = Arc::clone(&resumed.dataset);
+        assert!(resumed.advance(&store, &mut None).unwrap());
+        let rows = fs::read_to_string(resumed.log_path()).unwrap();
+        let last: SuperbatchRecord = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+        assert_eq!(
+            (last.superbatch, last.total_steps, last.validation_loss),
+            (4, 4, Some(1.0))
+        );
     }
 
     #[test]

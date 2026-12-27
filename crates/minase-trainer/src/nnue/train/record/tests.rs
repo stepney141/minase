@@ -147,6 +147,53 @@ fn validation_history_excludes_initial_and_keeps_first_tie() {
     assert_eq!(history.unimproved, 0);
 }
 
+fn write_validation_rows(path: &Path, losses: [Option<f64>; 4]) {
+    let mut rows = String::new();
+    for (k, loss) in losses.into_iter().enumerate() {
+        rows.push_str(
+            &json!({
+                "device":"cpu", "superbatch":k, "epochs":k, "validation_loss":loss,
+                "statistics":{}, "elapsed_seconds":k, "steps":usize::from(k != 0), "total_steps":k
+            })
+            .to_string(),
+        );
+        rows.push('\n');
+    }
+    std::fs::write(path, rows).unwrap();
+}
+
+#[test]
+fn resume_rejects_missing_scheduled_validation_loss() {
+    let dir = TempDir::new();
+    let path = dir.join("training.jsonl");
+    write_validation_rows(&path, [Some(0.25), None, None, None]);
+    let result = reconcile_log(&path, 3, NonZeroU64::new(2));
+    assert!(
+        result.is_err(),
+        "superbatch 2 must have validation loss at interval 2"
+    );
+}
+
+#[test]
+fn resume_accepts_missing_validation_loss_between_scheduled_rows() {
+    let dir = TempDir::new();
+    let path = dir.join("training.jsonl");
+    write_validation_rows(&path, [Some(0.25), None, Some(0.5), None]);
+    let history = reconcile_log(&path, 3, NonZeroU64::new(2)).unwrap();
+    assert_eq!(history.last, Some((2, 0.5)));
+    assert_eq!(history.best, Some((2, 0.5)));
+}
+
+#[test]
+fn resume_without_interval_accepts_missing_validation_loss() {
+    let dir = TempDir::new();
+    let path = dir.join("training.jsonl");
+    write_validation_rows(&path, [Some(0.25), Some(0.5), None, Some(0.375)]);
+    let history = reconcile_log(&path, 3, None).unwrap();
+    assert_eq!(history.last, Some((3, 0.375)));
+    assert_eq!(history.best, Some((3, 0.375)));
+}
+
 #[test]
 fn resume_reconciles_validation_history_at_committed_checkpoint() {
     let dir = TempDir::new();
@@ -168,7 +215,7 @@ fn resume_reconciles_validation_history_at_committed_checkpoint() {
         + 1;
     expected.push_str("{\"superbatch\":5");
     std::fs::write(&path, &expected).unwrap();
-    let history = reconcile_log(&path, 3).unwrap();
+    let history = reconcile_log(&path, 3, None).unwrap();
     assert_eq!(history.last, Some((3, 0.5)));
     assert_eq!(history.best, Some((1, 0.5)));
     assert_eq!(history.unimproved, 1);

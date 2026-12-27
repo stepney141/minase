@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::{
     fs::OpenOptions,
     io::{Read, Write},
+    num::NonZeroU64,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -193,7 +194,13 @@ impl ValidationHistory {
 /// 確定したsuperbatchまで連番を検査し、以後の行と改行のない末尾を捨てる。
 /// ログの追記後に`latest.npz`を保存し、その保存を確定の時点とする。
 /// 確定済みの行だけから検証の履歴を復元する。
-pub(super) fn reconcile_log(path: &Path, superbatch: u64) -> Result<ValidationHistory> {
+/// `validation_interval`を指定した場合、番号がその倍数の確定済みの行には検証損失が要る。
+/// 最初の行（番号0）には、間隔の指定にかかわらず検証損失が要る。
+pub(super) fn reconcile_log(
+    path: &Path,
+    superbatch: u64,
+    validation_interval: Option<NonZeroU64>,
+) -> Result<ValidationHistory> {
     let bytes = std::fs::read(path)?;
     let mut keep = 0;
     let mut history = ValidationHistory::default();
@@ -214,9 +221,12 @@ pub(super) fn reconcile_log(path: &Path, superbatch: u64) -> Result<ValidationHi
         }
         if let Some(loss) = record.validation_loss {
             history.record(record.superbatch, loss);
-        }
-        if expected == 0 && history.last.is_none() {
+        } else if expected == 0 {
             return Err(Error::Invalid("training log has no initial validation").into());
+        } else if validation_interval
+            .is_some_and(|interval| expected.is_multiple_of(interval.get()))
+        {
+            return Err(Error::Invalid("training log is missing scheduled validation").into());
         }
         keep += line.len();
         if expected == superbatch {
