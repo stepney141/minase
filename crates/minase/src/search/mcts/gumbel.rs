@@ -29,6 +29,10 @@ impl Gumbel {
     /// Creates a Gumbel selection rule from per-edge root Gumbel samples, a positive simulation
     /// budget, and a Q-value scale (`value_scale` in `mctx`'s `qtransform_completed_by_mix_value`).
     ///
+    /// Choose `value_scale` so that `(50.0 + max_visits as f32) * value_scale` stays finite in
+    /// `f32` for the visit counts used, and adding a scaled Q-value to a policy logit also stays
+    /// finite in `f32`.
+    ///
     /// # Errors
     ///
     /// Returns [`TreeError::InvalidGumbelConfig`] if `root_gumbel` is empty, `num_simulations` is
@@ -74,7 +78,7 @@ impl Gumbel {
     ///
     /// Returns [`TreeError::InvalidGumbelConfig`] if `gumbel_scale` is negative or non-finite or
     /// if `root.edges.len()` does not match the length of `root_gumbel`, [`TreeError::NotEvaluated`]
-    /// if `root` has not been evaluated, or [`TreeError::NoSelectableEdge`] if `root` has no edges.
+    /// if `root` has not been evaluated.
     pub fn action(&self, root: &Node, gumbel_scale: f32) -> Result<usize, TreeError> {
         if !gumbel_scale.is_finite() || gumbel_scale < 0.0 {
             return Err(TreeError::InvalidGumbelConfig);

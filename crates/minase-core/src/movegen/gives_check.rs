@@ -45,8 +45,7 @@ impl Position {
     ///
     /// # Panics
     ///
-    /// Panics if `mv.from` does not contain a piece, or if `mv.promote` is `true` for a piece
-    /// that cannot promote.
+    /// May panic if `mv` does not meet the legality precondition above.
     pub fn gives_check(&self, generator: &MoveGenerator, mv: Move) -> bool {
         CheckContext::default().gives_check(self, generator, mv)
     }
@@ -85,8 +84,7 @@ impl CheckContext {
     ///
     /// # Panics
     ///
-    /// Panics if `mv.from` does not contain a piece, or if `mv.promote` is `true` for a piece
-    /// that cannot promote.
+    /// May panic if `mv` does not meet the legality precondition above.
     pub fn gives_check(
         &mut self,
         position: &Position,

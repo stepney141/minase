@@ -13,7 +13,7 @@ pub struct PonderCounts {
     pub predictions: u64,
     /// 不合法な予想手の回数。
     pub illegal_predictions: u64,
-    /// 先読みを開始した回数。
+    /// 先読みの開始の条件を満たした予想手の数。
     pub starts: u64,
     /// 予想手が的中した回数。
     pub hits: u64,
@@ -21,7 +21,8 @@ pub struct PonderCounts {
     pub moves: u64,
 }
 
-/// 候補・基準に同じ審判規則を適用し、通信を再現する。
+/// 候補と基準に同じ審判規則を適用し、保存済みの応答列から先読みを集計する。
+/// 先読みの開始の条件を満たした予想手を数え、`go ponder`の送信成否は数えない。
 pub fn count_ponder_game(
     record: &GameRecord,
     mut game: Game,

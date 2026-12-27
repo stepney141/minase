@@ -137,8 +137,9 @@ pub fn parse_player_spec(input: &str) -> Result<PlayerSpec, String> {
 
 /// エンジン指定を起動コマンドと実効制限へ解決する。
 ///
-/// 追加のUSIオプションは[`PlayerConfig::options`]に従う。
-/// `random`またはCECP指定で追加オプションがあれば、プロセスを起動する前に入力エラーを返す。
+/// 追加のオプションは[`PlayerConfig::options`]に従う。
+/// `random`に追加オプションを指定すると、プロセスを起動する前に入力エラーを返す。
+/// CECPの追加オプションは、起動後にエンジンの`feature option`宣言と照合する。
 /// コミット指定は通常ビルドを使い、`startup_args`を`--protocol usi`の後に足す。
 /// コミット以外に`startup_args`を指定すると、空配列でも起動前に入力エラーを返す。
 /// `random`は`std::env::current_exe()`で得た実行中の実行ファイルを`dev usi-random`で起動し、

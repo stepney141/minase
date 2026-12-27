@@ -258,7 +258,8 @@ pub(crate) fn move_is_irreversible(mv: Move, undo: &Undo) -> bool {
 ///
 /// # Panics
 ///
-/// Panics if `played.to` does not contain a piece belonging to `mover`.
+/// If `mover` does not attack an opponent royal piece, this may panic when `played.to` does not
+/// contain a piece belonging to `mover`.
 pub fn move_was_attacking(
     position: &Position,
     generator: &MoveGenerator,

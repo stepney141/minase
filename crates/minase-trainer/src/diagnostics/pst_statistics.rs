@@ -17,8 +17,7 @@ use std::collections::HashMap;
 /// `report.json`の`outcome_metrics.base`と`.candidate`に保存する終局結果との比較。
 /// 教師の混合比に依存せず、全検証局面の評価値をそのモデルの勝率尺度で確率へ変換する。
 /// `records`は検証局面数、`cp_per_logit`はモデルの勝率尺度である。
-/// `games`は[`Dataset::game_key`]で識別する対局数で、人間の棋譜は棋譜ID、乱数開始の自己対局は生成シードと対局番号で区別する。
-/// 複数ファイルに現れる同じ棋譜IDは1対局と数える。
+/// `games`は[`Dataset::game_key`]で識別する対局数で、入力ファイルの番号と対局番号の組を1対局と数える。
 ///
 /// `bce_position_mean`は目標`result/2`への二値交差エントロピーの局面平均で、局面0件なら`null`である。
 /// `bce_game_mean`は対局ごとの局面平均を対局間で等しい重みで平均した値で、対局0件なら`null`である。

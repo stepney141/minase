@@ -58,8 +58,9 @@ pub(super) fn validate_scale(scale: f32) -> Result<(), Error> {
 /// Pending leaf position, legal moves, and tree path awaiting neural-network evaluation.
 ///
 /// Requests gathered from one or more [`Driver`] instances can be borrowed via [`Self::query`]
-/// for a single batched inference call. Each request must be resolved exactly once on its
-/// originating driver through [`Driver::evaluate`] or [`Driver::cancel`].
+/// for a single batched inference call. A request is identified by its path in the tree.
+/// Resolve it on its originating driver through [`Driver::evaluate`] or [`Driver::cancel`].
+/// Do not reuse it after either operation succeeds: a later request can use the same path.
 pub struct EvaluationRequest {
     path: Vec<usize>,
     position: Box<Position>,
@@ -221,13 +222,13 @@ impl Driver {
 
     /// Supplies neural-network `logits` and win probability `value` for a pending `request`.
     ///
-    /// Increments the simulation counter only on success. On error, `request` remains pending so
-    /// the caller may retry or abort it via [`Self::cancel`].
+    /// Increments the simulation counter only on success. Invalid evaluation data leaves the
+    /// request pending so the caller may retry or abort it via [`Self::cancel`].
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Tree`] if `request` is not pending, `logits` has the wrong length or
-    /// contains non-finite values, or `value` is not in `0.0..=1.0`.
+    /// Returns [`Error::Tree`] if no request is pending at the request's path, `logits` has the
+    /// wrong length or contains non-finite values, or `value` is not in `0.0..=1.0`.
     pub fn evaluate(
         &mut self,
         request: &EvaluationRequest,
@@ -259,8 +260,8 @@ impl Driver {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Tree`] with [`TreeError::InvalidSelection`] if `request` is not currently
-    /// pending.
+    /// Returns [`Error::Tree`] with [`TreeError::InvalidSelection`] if no request is pending at
+    /// the request's path.
     pub fn cancel(&mut self, request: &EvaluationRequest) -> Result<(), Error> {
         self.cancel_path(&request.path)
     }

@@ -790,7 +790,8 @@ impl CecpProtocol {
 
     /// `RuleSet`と`EvalFile`の`option`を処理し、他のオプション名は無視する。
     ///
-    /// `EvalFile`はパスを保存し、ネット、置換表、history表を破棄する。読み取りは準備時に行う。
+    /// `EvalFile`はパスを保存し、ネットを破棄する。読み取りは準備時に行う。
+    /// 確保済みの置換表とhistory表は、確保した領域を残して内容を消す。
     /// `RuleSet`との指定順は自由である。
     /// 規則の値はUSIの規則オプションと同じ[`parse_rule_set`]の文法で読む。
     /// 最初の有効な指定で対局状態を生成し、以後は次局の規則だけを更新する。受理時は置換表とhistory表を空にする。
@@ -971,6 +972,8 @@ impl TimeControl {
     /// 時計があり、相手の残り時間も`st`による固定時間もなければ、探索を始める時点で
     /// [`SearchLimits::new`]が拒否する。
     /// `level`の初期持ち時間を相手の残り時間として補わない。
+    /// `st`または`sd`だけを設定した場合でも、`time 0`を受けると[`ClockLimits::new`]が時計を拒否し、
+    /// 呼び出し側は探索を開始せずに`tellusererror search clock must contain non-zero time`を出す。
     fn search_limits(&self, ply: u32) -> Result<Option<SearchLimits>, search::SearchError> {
         let clock = self
             .engine_remaining_ms
