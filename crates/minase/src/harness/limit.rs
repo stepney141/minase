@@ -32,11 +32,11 @@ pub enum SearchLimit {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TimeControl {
     /// 持ち時間(ms)。
-    pub base_ms: u64,
+    pub base_ms: u32,
     /// 1手ごとの加算時間(ms)。
-    pub increment_ms: u64,
+    pub increment_ms: u32,
     /// 1手ごとの秒読み(ms)。
-    pub byoyomi_ms: u64,
+    pub byoyomi_ms: u32,
 }
 
 impl SearchLimit {
@@ -151,7 +151,7 @@ pub fn parse_search_limit(input: &str) -> Result<SearchLimit, SearchLimitError> 
             .next()
             .and_then(|field| field.strip_prefix("timemargin="))
             .ok_or_else(|| "movetime must be followed by 'timemargin=<ms>'".to_owned())?;
-        let timemargin_ms = parse_nonnegative_u64(timemargin_ms)?;
+        let timemargin_ms = parse_nonnegative(timemargin_ms)?;
         if fields.next().is_some() {
             return Err("limit has too many comma-separated fields"
                 .to_owned()
@@ -169,15 +169,15 @@ pub fn parse_search_limit(input: &str) -> Result<SearchLimit, SearchLimitError> 
         if increment_ms.contains('+') {
             return Err("time limit must contain exactly one '+'".to_owned().into());
         }
-        let base_ms = parse_nonnegative_u64(base_ms)?;
-        let increment_ms = parse_nonnegative_u64(increment_ms)?;
+        let base_ms = parse_nonnegative(base_ms)?;
+        let increment_ms = parse_nonnegative(increment_ms)?;
         let byoyomi_ms = fields
             .next()
             .map(|field| {
                 field
                     .strip_prefix("byoyomi=")
                     .ok_or_else(|| "time limit may only be followed by 'byoyomi=<ms>'".to_owned())
-                    .and_then(parse_nonnegative_u64)
+                    .and_then(parse_nonnegative)
             })
             .transpose()?
             .unwrap_or(0);
@@ -222,9 +222,11 @@ pub fn parse_search_limit(input: &str) -> Result<SearchLimit, SearchLimitError> 
     Ok(SearchLimit::Fixed { depth, nodes })
 }
 
-/// 0以上の`u64`を解析する。
-fn parse_nonnegative_u64(text: &str) -> Result<u64, String> {
-    text.parse::<u64>()
+/// 時間をミリ秒単位の符号なし整数として解析する。
+fn parse_nonnegative<T: std::str::FromStr<Err = std::num::ParseIntError>>(
+    text: &str,
+) -> Result<T, String> {
+    text.parse::<T>()
         .map_err(|error| format!("invalid nonnegative integer '{text}': {error}"))
 }
 
@@ -264,6 +266,55 @@ fn parse_search_depth(text: &str) -> Result<u32, SearchLimitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn time_limit_rejects_u64_max_increment() {
+        let result = parse_search_limit("time=1+18446744073709551615");
+        assert!(result.is_err(), "expected rejection, got {result:?}");
+    }
+
+    #[test]
+    fn time_limit_fields_accept_u32_max_and_reject_one_more() {
+        for (accepted, rejected, expected) in [
+            (
+                "time=4294967295+0",
+                "time=4294967296+0",
+                TimeControl {
+                    base_ms: u32::MAX,
+                    increment_ms: 0,
+                    byoyomi_ms: 0,
+                },
+            ),
+            (
+                "time=0+4294967295",
+                "time=0+4294967296",
+                TimeControl {
+                    base_ms: 0,
+                    increment_ms: u32::MAX,
+                    byoyomi_ms: 0,
+                },
+            ),
+            (
+                "time=0+0,byoyomi=4294967295",
+                "time=0+0,byoyomi=4294967296",
+                TimeControl {
+                    base_ms: 0,
+                    increment_ms: 0,
+                    byoyomi_ms: u32::MAX,
+                },
+            ),
+        ] {
+            assert_eq!(
+                parse_search_limit(accepted),
+                Ok(SearchLimit::Time(expected))
+            );
+            let result = parse_search_limit(rejected);
+            assert!(
+                matches!(result, Err(SearchLimitError::InvalidSyntax(_))),
+                "{rejected}: {result:?}"
+            );
+        }
+    }
 
     // docs/plans/archived/movetime-deadline.md: 固定時間と許容時間は両方必須である。
     #[test]

@@ -9,9 +9,7 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 impl ManifestMode {
     fn llr(&self, results: &[u64; 5]) -> f64 {
         match self {
-            Self::Gsprt { h0_elo, h1_elo, .. } => {
-                gsprt_llr_with_hypotheses(results, *h0_elo, *h1_elo)
-            }
+            Self::Gsprt { hypotheses, .. } => gsprt_llr_with_hypotheses(results, *hypotheses),
             Self::Elo => 0.0,
         }
     }
@@ -143,12 +141,12 @@ pub(super) fn integrate_pair_statistics(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use minase::stats::GsprtHypotheses;
 
     #[test]
     fn recorded_gsprt_hypotheses_and_error_rates_control_statistics() {
         let mode = |h0_elo, h1_elo, alpha, beta| ManifestMode::Gsprt {
-            h0_elo,
-            h1_elo,
+            hypotheses: GsprtHypotheses::new(h0_elo, h1_elo).unwrap(),
             alpha,
             beta,
         };
@@ -196,8 +194,7 @@ mod tests {
     fn completed_pairs_stop_at_the_boundary_of_the_recorded_hypotheses() {
         use crate::match_runner::scheduler::tests::completed_pair;
         let mode = ManifestMode::Gsprt {
-            h0_elo: -12.5,
-            h1_elo: 7.25,
+            hypotheses: GsprtHypotheses::new(-12.5, 7.25).unwrap(),
             alpha: 0.49,
             beta: 0.49,
         };

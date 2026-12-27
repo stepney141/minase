@@ -102,7 +102,7 @@ pub(super) fn main(arguments: Arguments) {
             .new_run_settings()
             .unwrap_or_else(|error| {
                 crate::subcommand_command(&["match", "run", "gsprt"])
-                    .error(ErrorKind::ValueValidation, error)
+                    .error(ErrorKind::ValueValidation, error.to_string())
                     .exit()
             });
         let (candidate_limit, baseline_limit) = arguments.search_limits();
@@ -183,10 +183,11 @@ pub(super) fn main(arguments: Arguments) {
     println!("run_dir: {}", store.path().display());
     println!("rules: {rules_text}");
     println!("seed: {base_seed}");
-    if let ManifestMode::Gsprt { h0_elo, h1_elo, .. } = manifest.mode
-        && (h0_elo != 0.0 || h1_elo != GSPRT_H1_ELO)
-    {
-        println!("hypotheses: elo0={h0_elo} elo1={h1_elo}");
+    if let ManifestMode::Gsprt { hypotheses, .. } = manifest.mode {
+        let (h0_elo, h1_elo) = hypotheses.elo();
+        if h0_elo != 0.0 || h1_elo != GSPRT_H1_ELO {
+            println!("hypotheses: elo0={h0_elo} elo1={h1_elo}");
+        }
     }
     println!("max_ply: {max_ply}");
     println!("candidate: {}", candidate.name());

@@ -27,6 +27,61 @@ const SCORES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// 既定の値の理由は`docs/adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md`に、既定でない仮説を使う場合は`docs/guides/sprt.md`にある。
 pub const GSPRT_H1_ELO: f64 = 10.0;
 
+/// 検査済みのロジスティックElo仮説と、その期待得点。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GsprtHypotheses {
+    elo: (f64, f64),
+    expected: (f64, f64),
+}
+
+/// GSPRTの仮説の構築に失敗した理由。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GsprtHypothesesError {
+    /// 仮説が有限の値ではない。
+    NonFinite,
+    /// 仮説の絶対値が600 Eloを超えている。
+    OutOfRange,
+    /// 期待得点でH0がH1より小さくない。
+    NotIncreasing,
+}
+
+impl std::fmt::Display for GsprtHypothesesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NonFinite => "Elo must be finite",
+            Self::OutOfRange => "Elo must be between -600 and 600",
+            Self::NotIncreasing => "H0 Elo must be less than H1 Elo in expected score",
+        })
+    }
+}
+
+impl std::error::Error for GsprtHypothesesError {}
+
+impl GsprtHypotheses {
+    /// 有限で絶対値が600以下の2値を受け取り、期待得点でH0 < H1を検査する。
+    pub fn new(h0_elo: f64, h1_elo: f64) -> Result<Self, GsprtHypothesesError> {
+        if !h0_elo.is_finite() || !h1_elo.is_finite() {
+            return Err(GsprtHypothesesError::NonFinite);
+        }
+        if h0_elo.abs() > 600.0 || h1_elo.abs() > 600.0 {
+            return Err(GsprtHypothesesError::OutOfRange);
+        }
+        let expected = (logistic_score(h0_elo), logistic_score(h1_elo));
+        if expected.0 >= expected.1 {
+            return Err(GsprtHypothesesError::NotIncreasing);
+        }
+        Ok(Self {
+            elo: (h0_elo, h1_elo),
+            expected,
+        })
+    }
+
+    /// 検査済みのEloを(H0, H1)の順に返す。
+    pub const fn elo(self) -> (f64, f64) {
+        self.elo
+    }
+}
+
 /// (正規化ペア得点, 確率)の5分類分布。
 type Pdf = [(f64, f64); 5];
 
@@ -110,14 +165,14 @@ fn results_to_pdf(results: &[u64; 5]) -> (f64, Pdf) {
 /// 指定したH0とH1によるペンタノミアルGSPRTの対数尤度比を返す。
 ///
 /// `results`は候補側のペア得点0、0.5、1、1.5、2の度数をこの順に持つ。
-/// `h0_elo`と`h1_elo`の単位はロジスティックEloである。
 /// 観測分布を各仮説の期待値に制約した最尤分布を、永年方程式の二分法で求める。
 /// 戻り値は、H1とH0の最尤分布の対数比を観測分布で重み付けした和に、
 /// 度数0の分類を正則化した総数を掛けた値である。
-pub fn gsprt_llr_with_hypotheses(results: &[u64; 5], h0_elo: f64, h1_elo: f64) -> f64 {
+pub fn gsprt_llr_with_hypotheses(results: &[u64; 5], hypotheses: GsprtHypotheses) -> f64 {
     let (count, observed) = results_to_pdf(results);
-    let null_pdf = mle_expected(&observed, logistic_score(h0_elo));
-    let alternative_pdf = mle_expected(&observed, logistic_score(h1_elo));
+    let (h0, h1) = hypotheses.expected;
+    let null_pdf = mle_expected(&observed, h0);
+    let alternative_pdf = mle_expected(&observed, h1);
     count
         * observed
             .iter()
@@ -132,7 +187,8 @@ pub fn gsprt_llr_with_hypotheses(results: &[u64; 5], h0_elo: f64, h1_elo: f64) -
 ///
 /// `results`の並びと計算法は[`gsprt_llr_with_hypotheses`]に従う。
 pub fn gsprt_llr(results: &[u64; 5]) -> f64 {
-    gsprt_llr_with_hypotheses(results, 0.0, GSPRT_H1_ELO)
+    let hypotheses = GsprtHypotheses::new(0.0, GSPRT_H1_ELO).expect("valid default hypotheses");
+    gsprt_llr_with_hypotheses(results, hypotheses)
 }
 
 /// LLRを上側境界`ln((1 - β) / α)`、下側境界`ln(β / (1 - α))`と比較する。
@@ -197,6 +253,39 @@ mod tests {
     use super::*;
     use minase_core::rng::XorShift64;
 
+    #[test]
+    fn hypotheses_accept_both_elo_endpoints() {
+        assert_eq!(
+            GsprtHypotheses::new(-600.0, 600.0).map(GsprtHypotheses::elo),
+            Ok((-600.0, 600.0))
+        );
+    }
+
+    #[test]
+    fn hypotheses_reject_out_of_range_nonfinite_and_nonincreasing_scores() {
+        use GsprtHypothesesError::{NonFinite, NotIncreasing, OutOfRange};
+        for (h0, h1, expected) in [
+            (-601.0, 0.0, OutOfRange),
+            (601.0, 0.0, OutOfRange),
+            (0.0, -601.0, OutOfRange),
+            (0.0, 601.0, OutOfRange),
+            (0.0, 0.0, NotIncreasing),
+            (5.0, 0.0, NotIncreasing),
+            (0.0, 1e-15, NotIncreasing),
+            (f64::NAN, 0.0, NonFinite),
+            (0.0, f64::NAN, NonFinite),
+            (f64::NEG_INFINITY, 0.0, NonFinite),
+            (0.0, f64::NEG_INFINITY, NonFinite),
+            (0.0, f64::INFINITY, NonFinite),
+        ] {
+            assert_eq!(
+                GsprtHypotheses::new(h0, h1),
+                Err(expected),
+                "H0={h0} H1={h1}"
+            );
+        }
+    }
+
     // docs/guides/sprt.md統計的手続き節に従い、fishtest本家LLRcalc.pyで事前計算した
     // 参照値5件との1e-6以内の一致が外部契約である。この5組は旧テストから
     // 引き継ぐ再取得困難な資産であり、絶対に失ってはならない。
@@ -211,7 +300,8 @@ mod tests {
             ([141, 593, 1112, 666, 158], 2.146_607_391_5),
         ];
         for (results, expected) in references {
-            let actual = gsprt_llr_with_hypotheses(&results, 0.0, 5.0);
+            let actual =
+                gsprt_llr_with_hypotheses(&results, GsprtHypotheses::new(0.0, 5.0).unwrap());
             assert!(
                 (actual - expected).abs() <= 1e-6,
                 "pentanomial {results:?}: expected {expected}, got {actual}"

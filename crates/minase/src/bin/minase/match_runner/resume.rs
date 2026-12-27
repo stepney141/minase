@@ -18,17 +18,18 @@ pub(super) fn verify_mode(
     let Some(Mode::Gsprt { elo0, elo1, .. }) = requested else {
         return Ok(());
     };
-    let ManifestMode::Gsprt { h0_elo, h1_elo, .. } = recorded else {
+    let ManifestMode::Gsprt { hypotheses, .. } = recorded else {
         return Err(ModeMismatch::Mode);
     };
+    let (h0_elo, h1_elo) = hypotheses.elo();
     for (name, requested, saved) in [("elo0", elo0, h0_elo), ("elo1", elo1, h1_elo)] {
         if let Some(value) = requested
-            && value != saved
+            && *value != saved
         {
             return Err(ModeMismatch::Hypothesis {
                 name,
                 requested: *value,
-                saved: *saved,
+                saved,
             });
         }
     }
@@ -149,11 +150,16 @@ fn restore_search_limit(limit: &StoredSearchLimit) -> io::Result<SearchLimit> {
             base_ms,
             increment_ms,
             byoyomi_ms,
-        } => SearchLimit::Time(TimeControl {
-            base_ms,
-            increment_ms,
-            byoyomi_ms,
-        }),
+        } => {
+            let narrow = |ms| {
+                u32::try_from(ms).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            };
+            SearchLimit::Time(TimeControl {
+                base_ms: narrow(base_ms)?,
+                increment_ms: narrow(increment_ms)?,
+                byoyomi_ms: narrow(byoyomi_ms)?,
+            })
+        }
         StoredSearchLimit::Movetime {
             movetime_ms,
             timemargin_ms,
@@ -293,6 +299,19 @@ done
         }
     }
 
+    #[test]
+    fn time_limit_resume_rejects_increment_above_u32_max() {
+        let result = restore_search_limit(&StoredSearchLimit::Time {
+            base_ms: 1,
+            increment_ms: 4_294_967_296,
+            byoyomi_ms: 0,
+        });
+        assert_eq!(
+            result.err().as_ref().map(io::Error::kind),
+            Some(io::ErrorKind::InvalidData)
+        );
+    }
+
     // 保存値0はNonZero型に戻せないため、不正な記録として扱う。
     #[test]
     fn movetime_resume_rejects_zero_as_invalid_data() {
@@ -309,8 +328,7 @@ done
     #[test]
     fn verify_mode_checks_only_explicit_hypotheses() {
         let recorded = ManifestMode::Gsprt {
-            h0_elo: 20.0,
-            h1_elo: 30.0,
+            hypotheses: minase::stats::GsprtHypotheses::new(20.0, 30.0).unwrap(),
             alpha: 0.05,
             beta: 0.05,
         };

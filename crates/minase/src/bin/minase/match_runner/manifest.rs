@@ -9,13 +9,13 @@ use minase::harness::*;
 use std::{io, time::Duration};
 
 /// 探索制限を実行条件記録へ変換する。
-const fn stored_search_limit(limit: SearchLimit) -> StoredSearchLimit {
+fn stored_search_limit(limit: SearchLimit) -> StoredSearchLimit {
     match limit {
         SearchLimit::Fixed { depth, nodes } => StoredSearchLimit::Fixed { depth, nodes },
         SearchLimit::Time(time) => StoredSearchLimit::Time {
-            base_ms: time.base_ms,
-            increment_ms: time.increment_ms,
-            byoyomi_ms: time.byoyomi_ms,
+            base_ms: u64::from(time.base_ms),
+            increment_ms: u64::from(time.increment_ms),
+            byoyomi_ms: u64::from(time.byoyomi_ms),
         },
         SearchLimit::Movetime {
             movetime_ms,

@@ -2,7 +2,7 @@
 
 use clap::{ArgGroup, Parser, Subcommand};
 use minase::harness::*;
-use minase::stats::GSPRT_H1_ELO;
+use minase::stats::{GSPRT_H1_ELO, GsprtHypotheses, GsprtHypothesesError};
 use minase_core::RuleCode;
 use minase_core::rules::parse_rule_set;
 use std::path::PathBuf;
@@ -237,8 +237,10 @@ pub(super) enum Mode {
 }
 
 impl Mode {
-    /// 新規実行の既定値を補い、仮説の順序を検証する。
-    pub(super) fn new_run_settings(&self) -> Result<(u64, super::storage::ManifestMode), String> {
+    /// 新規実行の既定値を補い、仮説を検査する。
+    pub(super) fn new_run_settings(
+        &self,
+    ) -> Result<(u64, super::storage::ManifestMode), GsprtHypothesesError> {
         use super::storage::ManifestMode;
         match self {
             Self::Gsprt {
@@ -246,16 +248,12 @@ impl Mode {
                 elo0,
                 elo1,
             } => {
-                let h0_elo = elo0.unwrap_or(0.0);
-                let h1_elo = elo1.unwrap_or(GSPRT_H1_ELO);
-                if h0_elo >= h1_elo {
-                    return Err("--elo0 must be less than --elo1".to_owned());
-                }
+                let hypotheses =
+                    GsprtHypotheses::new(elo0.unwrap_or(0.0), elo1.unwrap_or(GSPRT_H1_ELO))?;
                 Ok((
                     max_pairs.unwrap_or(DEFAULT_MAX_PAIRS),
                     ManifestMode::Gsprt {
-                        h0_elo,
-                        h1_elo,
+                        hypotheses,
                         alpha: 0.05,
                         beta: 0.05,
                     },
@@ -537,10 +535,29 @@ mod tests {
         let (target, mode) = arguments.mode.unwrap().new_run_settings().unwrap();
         assert_eq!(target, 100_000);
         assert_eq!(
-            serde_json::to_value(&mode).unwrap(),
+            serde_json::to_value(mode).unwrap(),
             serde_json::json!({
                 "kind": "gsprt", "h0_elo": 0.0, "h1_elo": 10.0, "alpha": 0.05, "beta": 0.05
             })
+        );
+    }
+
+    #[test]
+    fn gsprt_cli_rejects_601_elo() {
+        let arguments = Arguments::try_parse_from([
+            "match_runner",
+            "--run-dir",
+            "run",
+            "--rules",
+            "JCSA",
+            "gsprt",
+            "--elo1",
+            "601",
+        ])
+        .unwrap();
+        assert_eq!(
+            arguments.mode.unwrap().new_run_settings().map(|_| ()),
+            Err(GsprtHypothesesError::OutOfRange)
         );
     }
 

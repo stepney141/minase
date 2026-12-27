@@ -21,9 +21,9 @@ impl Clock {
     /// 時間制御から時計を初期化する。
     pub(super) fn new(time: TimeControl) -> Self {
         Self {
-            remaining: Duration::from_millis(time.base_ms),
-            increment: Duration::from_millis(time.increment_ms),
-            byoyomi: Duration::from_millis(time.byoyomi_ms),
+            remaining: Duration::from_millis(u64::from(time.base_ms)),
+            increment: Duration::from_millis(u64::from(time.increment_ms)),
+            byoyomi: Duration::from_millis(u64::from(time.byoyomi_ms)),
         }
     }
 
@@ -59,7 +59,7 @@ impl Clock {
     /// CECPへ送るセンチ秒単位の残り時間を返す。10 ms未満は切り捨てる。
     fn remaining_cs(self) -> u64 {
         u64::try_from(self.remaining.as_millis() / 10)
-            .expect("a clock created from u64 milliseconds must fit in u64 centiseconds")
+            .expect("u32 time controls over at most u32::MAX plies fit in u64 centiseconds")
     }
 
     /// CECPへ送る残り時間と秒読みの合計をセンチ秒で返す。10 ms未満は切り捨てる。

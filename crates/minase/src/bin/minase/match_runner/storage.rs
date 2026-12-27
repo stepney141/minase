@@ -49,6 +49,7 @@ use minase::harness::{
     CpuRecord, EngineIdentity, HarnessRecord, PairRecord, ResumeError, RunLock,
     atomic_replace_json, atomic_write_json, lock_run_directory,
 };
+use minase::stats::{GsprtHypotheses, GsprtHypothesesError};
 use serde::{Deserialize, Serialize};
 
 /// 再開で受け付ける実行記録形式の版8。
@@ -126,15 +127,12 @@ pub(super) struct EngineHashSizes {
 }
 
 /// 統計モードの実験同一性を決める部分。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(into = "StoredManifestMode", try_from = "StoredManifestMode")]
 pub(super) enum ManifestMode {
     /// ペンタノミアルGSPRT。
     Gsprt {
-        /// 帰無仮説のElo。
-        h0_elo: f64,
-        /// 対立仮説のElo。
-        h1_elo: f64,
+        hypotheses: GsprtHypotheses,
         /// 第1種過誤率。
         alpha: f64,
         /// 第2種過誤率。
@@ -142,6 +140,59 @@ pub(super) enum ManifestMode {
     },
     /// 固定ペア数Elo推定。
     Elo,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum StoredManifestMode {
+    Gsprt {
+        h0_elo: f64,
+        h1_elo: f64,
+        alpha: f64,
+        beta: f64,
+    },
+    Elo,
+}
+
+impl From<ManifestMode> for StoredManifestMode {
+    fn from(mode: ManifestMode) -> Self {
+        match mode {
+            ManifestMode::Gsprt {
+                hypotheses,
+                alpha,
+                beta,
+            } => {
+                let (h0_elo, h1_elo) = hypotheses.elo();
+                Self::Gsprt {
+                    h0_elo,
+                    h1_elo,
+                    alpha,
+                    beta,
+                }
+            }
+            ManifestMode::Elo => Self::Elo,
+        }
+    }
+}
+
+impl TryFrom<StoredManifestMode> for ManifestMode {
+    type Error = GsprtHypothesesError;
+
+    fn try_from(mode: StoredManifestMode) -> Result<Self, Self::Error> {
+        Ok(match mode {
+            StoredManifestMode::Gsprt {
+                h0_elo,
+                h1_elo,
+                alpha,
+                beta,
+            } => Self::Gsprt {
+                hypotheses: GsprtHypotheses::new(h0_elo, h1_elo)?,
+                alpha,
+                beta,
+            },
+            StoredManifestMode::Elo => Self::Elo,
+        })
+    }
 }
 
 /// 新規実行時に確定する実行条件記録。
@@ -641,8 +692,7 @@ pub(super) mod tests {
             rules_source: "JCSA".to_owned(),
             canonical_rules: vec!["L1".to_owned(), "P0".to_owned()],
             mode: ManifestMode::Gsprt {
-                h0_elo: 0.0,
-                h1_elo: 5.0,
+                hypotheses: GsprtHypotheses::new(0.0, 5.0).unwrap(),
                 alpha: 0.05,
                 beta: 0.05,
             },
@@ -821,6 +871,20 @@ pub(super) mod tests {
         assert_eq!(history.len(), 2);
         assert_eq!(history[1].target_pairs, 2);
         assert!(!path.join(".invocations.json.tmp").exists());
+    }
+
+    #[test]
+    fn resume_rejects_out_of_range_saved_hypotheses() {
+        let path = write_resume_fixture("out-of-range-hypotheses", &manifest(), &[]);
+        let manifest_path = path.join(MANIFEST_FILE);
+        let mut value: serde_json::Value = read_json(&manifest_path).unwrap();
+        value["mode"]["h1_elo"] = serde_json::json!(601.0);
+        fs::write(manifest_path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let err = RunStore::resume(&path, None).err();
+        assert_eq!(
+            err.as_ref().map(io::Error::kind),
+            Some(io::ErrorKind::InvalidData)
+        );
     }
 
     #[test]
