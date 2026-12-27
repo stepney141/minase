@@ -141,12 +141,13 @@ struct SkipEstimate {
     previous_present: usize,
     width: usize,
     parameter_count: usize,
+    adamw_can_skip: bool,
     adamw: Fractions,
     clear: Fractions,
 }
 
 impl SkipEstimate {
-    fn new(weights: &Parameters, marks: Vec<bool>) -> Self {
+    fn new(weights: &Parameters, marks: Vec<bool>, weight_decay: f64) -> Self {
         let initial_marked_rows = marks.iter().filter(|&&marked| marked).count();
         Self {
             marks,
@@ -155,6 +156,7 @@ impl SkipEstimate {
             previous_present: 0,
             width: weights.width(),
             parameter_count: Parameter::ALL.into_iter().map(|p| weights[p].len()).sum(),
+            adamw_can_skip: weight_decay == 0.0,
             adamw: Fractions::default(),
             clear: Fractions::default(),
         }
@@ -175,11 +177,13 @@ impl SkipEstimate {
         self.clear
             .record((rows - self.previous_present) as f64 / rows as f64, first);
         self.mark_batch(batch);
-        let remaining_parameters = (rows - self.marked_rows) * self.width;
-        self.adamw.record(
-            remaining_parameters as f64 / self.parameter_count as f64,
-            first,
-        );
+        if self.adamw_can_skip {
+            let remaining_parameters = (rows - self.marked_rows) * self.width;
+            self.adamw.record(
+                remaining_parameters as f64 / self.parameter_count as f64,
+                first,
+            );
+        }
     }
 
     fn report(&self, steps: f64) -> Value {
@@ -217,7 +221,11 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
     let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
         let checkpoint = Checkpoint::read(path)?;
         check_checkpoint_settings(&checkpoint.settings, width, scale)?;
-        let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
+        let estimate = SkipEstimate::new(
+            &checkpoint.parameters,
+            checkpoint.ft_update_marks,
+            checkpoint.settings.optimizer.ft.weight_decay,
+        );
         (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
     } else {
         (

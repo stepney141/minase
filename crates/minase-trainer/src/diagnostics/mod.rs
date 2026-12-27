@@ -59,12 +59,16 @@ pub fn run(command: Command) -> Result<()> {
         Command::NnueRemoval(args) => &args.output,
         Command::NnueMoves(args) => &args.output,
     };
-    if path.try_exists()? {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            format!("{}: diagnostic output already exists", path.display()),
-        )
-        .into());
+    match fs::symlink_metadata(path) {
+        Ok(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{}: diagnostic output already exists", path.display()),
+            )
+            .into());
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     match command {
         Command::PstCompare(args) => pst_compare::run(&args),
@@ -80,6 +84,51 @@ pub fn run(command: Command) -> Result<()> {
             let report = nnue_moves::run(&args)?;
             save(&args.output, &report, report.error.as_deref())
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dangling_output_symlink_is_rejected_before_opening_input() {
+        #[derive(clap::Parser)]
+        struct Cli {
+            #[command(subcommand)]
+            command: Command,
+        }
+
+        use clap::Parser;
+        let directory = crate::test_support::TempDir::new();
+        let missing = directory.join("missing");
+        let output = directory.join("output");
+        std::os::unix::fs::symlink(&missing, &output).unwrap();
+        let cli = Cli::parse_from([
+            "diag",
+            "nnue-distribution",
+            "--data",
+            missing.to_str().unwrap(),
+            "--sample",
+            "1",
+            "--seed",
+            "1",
+            "--pair",
+            "pair",
+            "baseline",
+            "candidate",
+            "--output",
+            output.to_str().unwrap(),
+        ]);
+        let error = run(cli.command).unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::AlreadyExists),
+            "{error}"
+        );
+        assert_eq!(fs::read_link(&output).unwrap(), missing);
     }
 }
 

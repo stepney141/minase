@@ -49,6 +49,7 @@ fn simple_checkpoint_bench_report_excludes_diagnostic_seconds() {
         previous_present: 0,
         width: 2,
         parameter_count: 123,
+        adamw_can_skip: true,
         adamw: Fractions {
             first: 0.75,
             last: 0.25,
@@ -173,10 +174,25 @@ fn skip_fractions_distinguish_previous_present_and_cumulative_marks() {
     let real_rows = 964_224;
     let mut marks = vec![false; real_rows];
     marks[real_rows - 1] = true; // neither batch uses this row
-    let mut estimate = SkipEstimate::new(&Parameters::zeros(2).unwrap(), marks);
-    estimate.sample(&slot(a), true);
-    estimate.sample(&slot(b), false);
+    let a = slot(a);
+    let b = slot(b);
+    let weights = Parameters::zeros(2).unwrap();
+    let mut estimate = SkipEstimate::new(&weights, marks.clone(), 0.0);
+    estimate.sample(&a, true);
+    estimate.sample(&b, false);
     let report = estimate.report(2.0);
+    let mut decayed = SkipEstimate::new(&weights, marks, 0.1);
+    decayed.sample(&a, true);
+    decayed.sample(&b, false);
+    let decayed = decayed.report(2.0);
+    assert_eq!(
+        decayed["adamw_skippable_fraction"],
+        serde_json::json!({"first": 0.0, "last": 0.0, "mean": 0.0}),
+    );
+    assert_eq!(
+        decayed["clear_skippable_fraction"],
+        report["clear_skippable_fraction"]
+    );
     // Two views of each non-king piece: four rows in A, six in B, two
     // of them shared. The checkpoint's marked row adds one to each union.
     let parameter_count = (964_224 + 13_392 + 1 + 64) * 2 + 32 * 32 + 3 * 32 + 1;
