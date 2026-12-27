@@ -339,6 +339,14 @@ pub(super) struct RunReport {
 }
 
 impl RunReport {
+    fn positions_per_second(&self) -> f64 {
+        if self.elapsed.is_zero() {
+            0.0
+        } else {
+            self.generated_positions as f64 / self.elapsed.as_secs_f64()
+        }
+    }
+
     pub(super) fn print(&self, config: &Config) -> Result<(), Error> {
         let mut stdout = io::stdout().lock();
         writeln!(stdout, "seed: {}", config.seed)?;
@@ -364,7 +372,7 @@ impl RunReport {
         writeln!(
             stdout,
             "positions_per_second: {:.6}",
-            self.generated_positions as f64 / seconds
+            self.positions_per_second()
         )?;
         Ok(())
     }

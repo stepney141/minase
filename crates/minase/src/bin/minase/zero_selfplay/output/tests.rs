@@ -10,6 +10,19 @@ use minase_core::{
     rng::{XorShift64, derive_seed},
 };
 
+#[test]
+fn positions_per_second_is_zero_without_elapsed_time() {
+    let mut report = RunReport {
+        summary: summarize(&[], 100, StartPosition::Initial).unwrap(),
+        generated_games: 1,
+        generated_positions: 15,
+        elapsed: Duration::ZERO,
+    };
+    assert_eq!(report.positions_per_second(), 0.0);
+    report.elapsed = Duration::from_millis(2_500);
+    assert!((report.positions_per_second() - 6.0).abs() < f64::EPSILON);
+}
+
 fn two_ply_calibration_record(config: &Config) -> CompletedGame {
     let start = match config.start_position {
         StartPosition::Initial => Position::initial(),
