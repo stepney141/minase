@@ -3,7 +3,7 @@
 ## 先に読む要約
 
 本書は、[中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](desktop-distribution.md)のトラック0として、一般向けデスクトップアプリ（`apps/desktop/`）の本格的な実装へ入る前に、あとから変更すると手戻りの大きい技術構成を事前検証で確定する計画を定める。
-トラック0はエンジン単体バイナリのリリース整備を担う[トラック1](cross-platform-binary-release.md)と並行して進められ、双方の成果物が最初の公開版である[トラック2](desktop-app-mvp.md)以降の前提となる。
+トラック0はエンジン単体バイナリのリリース整備を担う[トラック1](archived/cross-platform-binary-release.md)と並行して進められ、双方の成果物が最初の公開版である[トラック2](desktop-app-mvp.md)以降の前提となる。
 確定する領域は5つある。
 第1に`stepney141/minase`内のmonorepo（単一リポジトリ）配置と既存CI・Cargoワークスペースとの隔離境界、第2にTauri v2のWindows、macOS、およびLinuxでの最小ビルドとOS標準WebView（WebView2、WKWebView、WebKitGTK）の動作である。
 第3に、標準同梱する`minase`エンジンの組み込み方式（単一バイナリ内包方式とTauri sidecar方式の比較検証）を確定する。

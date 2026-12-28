@@ -16,7 +16,7 @@
 
 ## 状態
 
-2026年12月18日に起案し、2026年12月28日にトラック1（[クロスプラットフォーム配布バイナリ整備](cross-platform-binary-release.md)）へ着手した。
+2026年12月18日に起案し、トラック1（[クロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)）は2026年12月28日に完了した。
 残りのトラックにはまだ着手していない。
 2026年12月18日の利用者の決定により、次の4点が確定した。
 
@@ -25,7 +25,7 @@
 - ShogiHomeとXBoardの主要機能（適用範囲の節で定めるカテゴリ1から6）を段階的にすべて計画へ含める。
 - 配布バイナリはWindows 64ビット、AVX2、ARM64、Intel Mac、Apple Silicon、およびLinuxをすべて対象とし、署名・公証には費用をかけない。
 
-次の一手は、トラック1のフェーズ1を進めることと、利用者の承認と着手指示を受けてトラック0（[技術構成の確定と事前検証](desktop-architecture-verification.md)）に着手することである。
+次の一手は、利用者の承認と着手指示を受けてトラック0（[技術構成の確定と事前検証](desktop-architecture-verification.md)）に着手することである。
 
 ## 目的
 
@@ -58,7 +58,7 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 | トラック | 設計書 | 主な役割 | 前提 |
 |---|---|---|---|
 | 0 | [デスクトップアプリの技術構成の確定と事前検証](desktop-architecture-verification.md) | monorepoの境界、Tauri v2のOS別検証、minase組み込み方式の比較検証、正準棋譜形式と永続化設計、およびアプリ識別・ライセンス構成の確定 | なし |
-| 1 | [minase本体のクロスプラットフォーム配布バイナリ整備](cross-platform-binary-release.md) | Windows、macOS、およびLinux向けエンジンバイナリ9系統の自動ビルド、スモークテスト、および下書きGitHub Releaseへの添付 | なし |
+| 1 | [minase本体のクロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md) | Windows、macOS、およびLinux向けエンジンバイナリ9系統の自動ビルド、スモークテスト、および下書きGitHub Releaseへの添付 | なし |
 | 2 | [デスクトップアプリ基盤と最初の公開版（v0.1）](desktop-app-mvp.md) | Tauri v2アプリ構築、標準minaseと標準評価ネットの同梱、基本対局、リアルタイム検討、詰み探索、局面編集、棋譜と設定の永続化、初期下書きリリース生成 | トラック0、トラック1 |
 | 3 | [デスクトップアプリの棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md) | 分岐編集、コメント、しおり、履歴、同梱エンジンの複数設定同時検討、一括棋譜解析、勝率グラフ、矢印、待った等の対局操作、フィッシャー時間制、中将棋固有の局面編集 | トラック2 |
 | 4 | [デスクトップアプリのエンジン管理・連続対局・カスタマイズ](desktop-app-engines-and-customization.md) | GUIからのUSIおよびCECPエンジン登録とオプション管理、外部エンジンでの同時検討、連続対局、盤駒テーマとレイアウト調整、局面図画像出力、OSファイル関連付け、通信ログ出力 | トラック2、トラック3 |
@@ -156,7 +156,7 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 
 やねうら王のGitHub Releases構成（Windows 64ビットのSSE4.2・AVX2・ARM64、macOSのIntel SSE4.2・Intel AVX2・Apple Silicon）を参考に、トラック1のエンジン単体バイナリおよびトラック2以降のデスクトップアプリは以下のプラットフォームを網羅する。
 x86_64を汎用版（`x86-64-v2`、SSE4.2およびPOPCNT対応）とAVX2版（`x86-64-v3`）の2系統に分けるのは、古いパソコンでの互換性を保ちつつ、新しいCPUでNNUE評価やビット演算の拡張命令を活かせるようにするためである。
-細かなターゲットトリプル、`-C target-cpu`フラグ、およびGitHub Actionsランナー構成は[トラック1の設計書](cross-platform-binary-release.md)で定める。
+細かなターゲットトリプル、`-C target-cpu`フラグ、およびGitHub Actionsランナー構成は[トラック1の設計書](archived/cross-platform-binary-release.md)で定める。
 
 - Windows：64ビット汎用（`x86-64-v2`）、64ビットAVX2（`x86-64-v3`）、およびARM64（`aarch64`）。アプリはポータブルzipを基本とする。
 - macOS：Apple Silicon（`aarch64`）、Intel Mac汎用（`x86-64-v2`）、およびIntel Mac AVX2（`x86-64-v3`）。アプリはアドホック署名つき`.dmg`または`.zip`とする。

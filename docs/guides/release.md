@@ -10,7 +10,7 @@
 | 対象 | 版数方式 | タグの形 | 変更履歴と配布先 |
 |---|---|---|---|
 | ライブラリ`minase-core` | セマンティックバージョニング（0.x系） | `minase-core-vX.Y.Z` | `crates/minase-core/CHANGELOG.md`、GitHubリリース、およびcrates.io |
-| エンジン`minase` | セマンティックバージョニング | `vX.Y.Z`（プレリリースは`-alpha.N`、`-rc.N`を添える） | リポジトリルートの`CHANGELOG.md`、GitHubリリース、およびcrates.io |
+| エンジン`minase` | セマンティックバージョニング | `vX.Y.Z`（プレリリースは`-alpha.N`、`-rc.N`を添える） | リポジトリルートの`CHANGELOG.md`、GitHubリリース（9系統のビルド済みバイナリを添付する）、およびcrates.io |
 | 学習器`minase-trainer` | 対象外（`publish = false`） | 付けない | 開発専用ツールのため配布しない |
 | 評価ネット（NNUEの`.nnue`、PV-MCTSの`.onnx`） | `minase-<方式>-<構造>-<規則>-<YYYYMMDD>-<SHA256先頭8桁>` | コードリポジトリにはタグを付けない | Hugging Face Hubのモデルリポジトリ（`stepney141/minase-nets`） |
 
@@ -162,7 +162,9 @@ git push origin v3.0.0
 この分離が要るのは、エンジンのワークフローが行う`cargo package -p minase`が、`--no-verify`を付けても依存をcrates.ioの版で解決するため、未公開のライブラリ版を要求すると失敗するからである（2026年11月27日のv3.1.1で起きた）。
 
 `v[0-9]*`または`minase-core-v[0-9]*`のタグをpushすると、[.github/workflows/release.yml](../../.github/workflows/release.yml)が自動で起動する（[GitHub Actionsでの検証と下書きリリースのADR](../adr/verify-commits-and-draft-releases-in-github-actions.md)）。
-ワークフローは次の5段階を実行し、問題がなければGitHubリリースの下書きを作成する。
+ワークフローは5段階の検査を実行し、エンジンのタグではこれと並行して[ビルド済みバイナリ](#ビルド済みバイナリの生成と確認)の生成と実行検証を行う。
+これらがすべて成功すると、最後のジョブがGitHubリリースの下書きを作成し、エンジンのタグでは配布アーカイブと`SHA256SUMS.txt`を添付する。
+5段階の検査の内容は次のとおりである。
 
 1. タグ名と対象クレートの`Cargo.toml`の版数の一致を検査する。
 2. `cargo fmt`、`cargo clippy`、テストランナーcargo-nextestによるワークスペースのテスト`cargo nextest run --workspace`、およびフィーチャ付きテスト`scripts/ci/run_feature_only_tests.sh`を実行する。
@@ -170,8 +172,42 @@ git push origin v3.0.0
 4. パッケージ内容を検査し、`minase`では`cargo package -p minase --list`の`nets/`以下に本番のNNUEネットが混入していないことを確かめる。
 5. `scripts/release/release_checks.py`で変更履歴から該当版の節を抽出し、`--draft`付きでGitHubリリースを作成する（プレリリース版には自動で`--prerelease`を付ける）。
 
-ワークフローの成功を確認したら、GitHub上の下書きリリースを開き、エンジンでは推奨する評価ネットのHugging Face Hub上のダウンロードURLとSHA-256（PV-MCTSのネットを含む場合は`NnCpPerLogit`も）を追記してから公開する。
+ワークフローの成功を確認したら、GitHub上の下書きリリースを開き、エンジンでは次節の手順で添付物を確かめたうえで、推奨する評価ネットのHugging Face Hub上のダウンロードURLとSHA-256（PV-MCTSのネットを含む場合は`NnCpPerLogit`も）を追記してから公開する。
 ネットのバイナリ自体はGitHubリリースへ添付しない。
+
+#### ビルド済みバイナリの生成と確認
+
+エンジンのタグでは、ワークフローがWindows、macOS、およびLinuxの9系統の実行ファイルをビルドし、配布アーカイブにまとめる（[9系統で配布するADR](../adr/distribute-prebuilt-engine-binaries-for-nine-targets-built-with-explicit-cpu-baselines.md)）。
+系統の一覧、Rustターゲット、ビルドのフラグ、および使うランナーは、[scripts/release/dist.py](../../scripts/release/dist.py)の表が定める。
+アーカイブの名前は`minase-vX.Y.Z-<ターゲットID>.zip`（WindowsとmacOS）または`minase-vX.Y.Z-<ターゲットID>.tar.gz`（Linux）であり、ターゲットIDは次の9つである。
+
+| OS | x86_64の汎用版（`x86-64-v2`） | x86_64の高速版（`x86-64-v3`） | ARM64 |
+|---|---|---|---|
+| Windows | `windows-x86_64-sse42` | `windows-x86_64-avx2` | `windows-aarch64` |
+| macOS | `macos-x86_64-sse42` | `macos-x86_64-avx2` | `macos-aarch64` |
+| Linux | `linux-x86_64-sse42` | `linux-x86_64-avx2` | `linux-aarch64` |
+
+各アーカイブは、実行ファイル、`COPYING`、`LICENSE-MIT-minase-core`、`NOTICE.txt`、`THIRD-PARTY-LICENSES.txt`、および利用案内`README-BINARY.txt`を含む（[同梱物のADR](../adr/bundle-generated-third-party-license-texts-and-name-the-source-tag-in-binary-archives.md)）。
+
+ワークフローは、次の3段階で配布アーカイブを作って下書きへ添付する。
+
+1. ビルドジョブが、系統ごとに実行ファイルをビルドし、OSが標準で備えるもの以外のライブラリに動的に依存していないことを検査したうえで、`cargo-about`で第三者ライセンス文書（`THIRD-PARTY-LICENSES.txt`）を生成してアーカイブを作る。
+2. 実行検証ジョブが、系統ごとに、対応するCPUアーキテクチャのランナーでアーカイブを展開し、テスト用の固定ネットを使うスモークテスト（[scripts/release/smoke_test.py](../../scripts/release/smoke_test.py)）を、USIとCECP（Chess Engine Communication Protocol）の両方で実行する。
+3. 9系統すべての実行検証と上の5段階の検査が成功すると、最後のジョブが9個のアーカイブとそれらのSHA-256をまとめた`SHA256SUMS.txt`を下書きへ添付する。
+
+ワークフローが失敗したときの対処は、原因が設定にあるか一時的な障害かで分かれる。
+ビルドジョブが依存クレートのライセンスで失敗したときは、新しく入ったライセンスを受け入れてよいかを判断し、受け入れるなら`scripts/release/dist/about.toml`の`accepted`へ足してコミットし、タグを付け直してpushし直す。
+一時的な障害で失敗したジョブは、GitHubの画面から再実行できる。
+下書きがある状態で再実行すると、ワークフローは下書きの題名と本文を変えずに添付物だけを上書きする。
+同じタグのリリースが公開済みの場合は、ワークフローは何も変更せずにエラーで終了するので、公開した後に添付物を差し替えたいときは新しい版を出す。
+
+下書きを公開する前に、次の3点を確かめる。
+
+1. 添付物が、9個のアーカイブと`SHA256SUMS.txt`の計10個であること。
+2. 手元のOSに合うアーカイブを1つダウンロードし、`sha256sum -c SHA256SUMS.txt --ignore-missing`で検証してから展開して、[リリース前の手動確認一覧](#リリース前の手動確認一覧)の2と同じ起動の確認が通ること。
+3. 下書きの本文に、対応するソースコードの場所を示す段落（ワークフローが末尾に足す）と、推奨する評価ネットの案内があること。
+
+ビルド済みバイナリは、利用者がRustのビルド環境なしで使うためのものであり、作業機での自己対局や速度の測定には、配布バイナリではなく手元でビルドした実行ファイルを使う。
 
 ### 5. crates.ioへの手動公開
 
