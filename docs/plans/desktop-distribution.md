@@ -113,8 +113,8 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 
 既存の`crates/minase`のUSI実装（`crates/minase/src/protocol/usi.rs`）は、`depth`、`nodes`、`movetime`、`btime`、`wtime`、`binc`、`winc`、`byoyomi`、`ponder`、`infinite`、`mate`、`MultiPV`、`EvalFile`、`RuleSet`、`ResignValue`、`ByoyomiMargin`、および`DrawValueBlack`と`DrawValueWhite`をすでに備えている。
 そのため、フィッシャー時間制、深さ・ノード数制限、リアルタイム検討（`go infinite`）、および詰み探索（`go mate`）はエンジン側の大きな改修なしに利用できる。
-一方で、起案中の[規則コードの英語オプション表記への移行](english-rule-options.md)や[XBoardでの人間対局に向けたCECP機能追加](cecp-xboard-human-play.md)は、規則表記やCECP対局の契約に関わるため、着手の時期が重なる場合は規則文字列の扱いを合わせて調整する。
-なお、現行の`minase`には`hachu`というプリセット名はまだ存在しないため、英語オプション表記への移行前にHaChu既定規則を指定する場合は規則コード列（`L1,L3,P0,P5,P6,R2,E1,E2`）を用いる。
+一方で、進行中の[規則コードの英語オプション表記への移行](english-rule-options.md)や起案中の[XBoardでの人間対局に向けたCECP機能追加](cecp-xboard-human-play.md)は、規則表記やCECP対局の仕様に関わるため、着手の時期が重なる場合は規則文字列とCECP対局の扱いを合わせて調整する。
+なお、プリセット`hachu`は英語オプション表記への移行で新たに加わるため、移行より前の版の`minase`でHaChu既定規則を指定する場合は、プリセットではなく移行前の規則コードの列を用いる。
 
 共通UIパッケージ`minase-chushogi-ui`は引き続き40桁のコミットSHAで固定して取り込む（`minase-gui`の`docs/plans/shared-ui-package.md`）。
 デスクトップアプリ向けの純粋な画面部品（分岐ツリー表示、盤面矢印、勝率グラフ、盤駒テーマ等）を`minase-chushogi-ui`へ追加する場合は、既存の`minase-chushogi-wasm`の型検査とテストを壊さない後方互換の追加とするか、両側を同時に更新する。

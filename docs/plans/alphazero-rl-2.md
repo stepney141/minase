@@ -158,7 +158,7 @@ NNUEの世代反復は、外部ファイル化とtatara化の完了の後に着�
 | 論点 | 採る方式 | 棄却した代案 |
 |---|---|---|
 | やり直し | 20ブロック256チャネルの新しいランダム初期化のネットからサイクル1を始め、決まっている変更をすべて最初から入れる | サイクル32から続ける、1回目と同じ10ブロック128チャネルの初期ネットから始める |
-| 規則 | 自己対局を規則セット`lishogi`（L1＋L2＋P0＋P3＋R1＋E1＋E3）で行う | 1回目と同じ`JCSA`（L0＋P0＋R1＋E0）を続ける |
+| 規則 | 自己対局を規則セット`lishogi`（`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`）で行う | 1回目と同じ`JCSA`（`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）を続ける |
 | 自己対局の開始局面 | 全サイクルで標準の初期局面から始め、最初の30手を訪問回数に比例して抽選する（学習レシピを先行実装に揃える設計書） | 1回目と同じ8〜16手の乱択、前半を初期配置を組み替えた局面、後半を標準の局面にして切り替える、組み替えた局面を一定の割合で混ぜる |
 | 学習データの水増し（データ拡張、data augmentation） | 行わない | 学習の標本を50%の確率で左右反転する |
 | 千日手で終わった対局 | 引き分けとして学習に使う（1回目と同じ） | 対局ごと抽出から外す、指した手が反復になる局面だけを外す |
@@ -193,7 +193,7 @@ NNUEの世代反復は、外部ファイル化とtatara化の完了の後に着�
 | ネット | 10ブロック128チャネル、シード20261031（パラメータ4,780,200） | 20ブロック256チャネル、AlphaZeroの胴体とヘッド（パラメータ25,182,204） |
 | リプレイバッファの上限 | 47,802,000局面 | 直近150万局 |
 | 機械 | ColabのL4 | 1サイクルの料金で選ぶ（「費用」の節） |
-| 規則 | `JCSA`（L0＋P0＋R1＋E0） | `lishogi`（L1＋L2＋P0＋P3＋R1＋E1＋E3、「規則セット」の節） |
+| 規則 | `JCSA`（`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`） | `lishogi`（`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`、「規則セット」の節） |
 | 葉の王駒の判定 | なし | あり（判定のADR） |
 | 手数の上限 | サイクル9まで1,000手、サイクル10から3,000手。上限に達した対局は捨てた | 最初から3,000手。上限に達した対局は引き分けとして学習に使う |
 | リプレイバッファの最古のサイクル | サイクル13までの学習でサイクル1、サイクル14からサイクル3（サイクル10の測定の後に決めた） | 決めない。直近150万局に入る対局を使う |
@@ -231,28 +231,28 @@ NNUEの世代反復は、外部ファイル化とtatara化の完了の後に着�
 ### 規則セット
 
 2回目の学習の自己対局は、規則セット`lishogi`で行う（2026年11月13日の利用者の決定）。
-`lishogi`は、オンライン対局サイトlishogiの実装に近い規則コードの組L1＋L2＋P0＋P3＋R1＋E1＋E3であり、定義は[競技規則](../rules/chu-shogi.md)第33条第6項にある。
-規則コードは、獅子の規則のL、成りの規則のP、反復の規則のR、および終局の規則のEの4つの群からなる。
-1回目の規則セット`JCSA`（L0＋P0＋R1＋E0）との違いは次の4点であり、反復の規則はどちらもR1である。
+`lishogi`は、オンライン対局サイトlishogiの実装に近い規則オプションの組`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`であり、定義は[競技規則](../rules/chu-shogi.md)第33条第6項にある。
+規則セットは、獅子の規則、成りの規則、反復の規則、および駒枯れの規則の4つの群から1つずつ選ぶ規則オプションと、必要に応じて追加する修飾規則からなる。
+1回目の規則セット`JCSA`（`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）との違いは次の4点であり、反復の規則はどちらも`repetition:fourfold-draw`である。
 
-- 獅子以外の駒が獅子を取った直後の1手で、獅子を取られた側が相手の獅子を取り返すことを禁じる規則を先獅子という。獅子の足とは、その獅子のいる升に利いて守っている味方の駒をいう。`JCSA`では取った側に残る獅子に足がある場合だけ、どの駒で取ることも禁じるが、`lishogi`では足の有無によらず、獅子以外の駒で取ることを禁じる（L1）。麒麟が獅子を取って同じ手で獅子に成った場合だけは、その獅子を直ちに取れる（L2）。
-- 香車も、歩兵と同じく最奥段で駒を取らずに成れる（P3）。
-- 詰みでは終局せず、最後の王駒を実際に取るまで指す（E1）。
-- 駒枯れの代わりに、王駒だけが残った側を条件つきで直ちに負けとする裸玉の裁定を使う（E3）。
+- 獅子以外の駒が獅子を取った直後の1手で、獅子を取られた側が相手の獅子を取り返すことを禁じる規則を先獅子という。獅子の足とは、その獅子のいる升に利いて守っている味方の駒をいう。`JCSA`では取った側に残る獅子に足がある場合だけ、どの駒で取ることも禁じるが、`lishogi`では足の有無によらず、獅子以外の駒で取ることを禁じる（`lion-counter:unconditional-non-lion`）。麒麟が獅子を取って同じ手で獅子に成った場合だけは、その獅子を直ちに取れる（`kirin-promotion-recapture`）。
+- 香車も、歩兵と同じく最奥段で駒を取らずに成れる（`lance-last-rank-rescue`）。
+- 詰みでは終局せず、最後の王駒を実際に取るまで指す（`royal-capture-only`）。
+- 駒枯れの代わりに、王駒だけが残った側を条件つきで直ちに負けとする裸玉の裁定を使う（`exhaustion:immediate-bare-king`）。
 
 規則を変えても、ネットの入出力の形と初期ネットはそのまま使える。
 ネットの入力は、駒の配置、先獅子に関わる升、および駒の利きを表す159面である。
-この159面だけで次の合法手が決まるのは、成れる手で成らなかった駒が後で成れるかを追跡する規則P1、P2、P5と、対局の経過によって着手を禁じる反復の規則R2、R3の、どれも含まない規則セットに限られる（入力のADR）。
+この159面だけで次の合法手が決まるのは、成れる手で成らなかった駒が後で成れるかを追跡する規則`promotion:one-move-recovery`、`promotion:zone-with-entry-delay`、`deferred-pawn-last-rank-only`と、対局の経過によって着手を禁じる反復の規則`repetition:forbid-any`、`repetition:forbid-fourth`の、どれも含まない規則セットに限られる（入力のADR）。
 `lishogi`は、この5つの規則をどれも含まないので、規則を切り替えても入力に面を足す必要がない。
 探索が使う合法手は、どの規則セットでも、対局の経過を持つ審判層`Game`が作る。
 先獅子による禁止は、直前の着手で獅子以外の駒が獅子を取った升を示す入力の面と、盤面から決まる。
-その升に着手の後で獅子が立つのは、獅子を取った麒麟が同じ手で獅子に成った場合に限られるので、L2の例外も同じ面と盤面から決まる（判定は`crates/minase-core/src/movegen/lion_capture.rs`の`special_move_is_legal`）。
+その升に着手の後で獅子が立つのは、獅子を取った麒麟が同じ手で獅子に成った場合に限られるので、`kirin-promotion-recapture`の例外も同じ面と盤面から決まる（判定は`crates/minase-core/src/movegen/lion_capture.rs`の`special_move_is_legal`）。
 方策の取り得るラベルの総数は、経路が盤に収まるかと、成りでは移動元か移動先が敵陣にあるかだけで数えた定数なので（[監査](../audits/alphazero-rl-readiness-2026-10-28.md)の「方策の損失の正規化」の節）、規則によらない。
 
 自己対局の終局の扱いも変える必要がない。
 生成器は、着手のたびに、次に指す側が王手と王駒の捕獲だけで3手以内に勝ちを強制できるかを調べ、強制できれば対局をその勝ちとして打ち切る。
 終局とこの打ち切りは、どちらも対局を管理する審判層`Game`が規則セットに従って裁定する。
-E1では詰みが終局にならず、勝ちが決まるのは王駒を取る手である。判定の範囲は3手のままなので、`JCSA`なら3手以内の詰みとして捉えられた勝ちの一部は、王駒を取るまでの手数が3手を超えて、判定から外れる（推論）。
+`royal-capture-only`では詰みが終局にならず、勝ちが決まるのは王駒を取る手である。判定の範囲は3手のままなので、`JCSA`なら3手以内の詰みとして捉えられた勝ちの一部は、王駒を取るまでの手数が3手を超えて、判定から外れる（推論）。
 このため1局の手数が1回目より延びる可能性があり、フェーズ2の最初のセッションで1局の手数と1サイクルの時間を確かめる。
 
 切り替えでは、規則を`JCSA`に固定している次の箇所を、`lishogi`に固定するように改める。
@@ -272,7 +272,7 @@ E1では詰みが終局にならず、勝ちが決まるのは王駒を取る手
 この照合は、学習に使うPyTorch、CPUの推論に使うONNX Runtime、およびGPUの推論に使うTensorRTの出力の一致を確かめるものであり、規則の切り替えの確認には使えない。
 規則の切り替えは、生成した教師データのヘッダと、学習器が`JCSA`のファイルを拒むことで確かめる。
 
-テストでは、生成器が`lishogi`のコード列を教師データのヘッダに書くことと、学習器が`JCSA`のファイルを拒むことを確かめる。
+テストでは、生成器が`lishogi`の規則セットを教師データのヘッダに書くことと、学習器が`JCSA`のファイルを拒むことを確かめる。
 学習器が受け付ける規則は、教師データの形式MNSDを学習器で読む方式を定めた[ADR](../adr/archive/read-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)が`JCSA`としていたので、規則の切り替えと同じ変更の中で、このADRを、受け付ける規則を`lishogi`とする[ADR](../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)へ置き換えた。
 自己対局と強さの測定の規則についての決定は、NNUEとMCTSのうち先に規則を切り替える方の作業でADRに書く（統括計画の「自己対局と測定の規則」の節）。
 
@@ -297,7 +297,7 @@ dlshogiの開発者は2019年に、引き分けを含めた学習と除いた学
 統括計画の目標はminaseのαβ探索とNNUEの組合せと同等以上になることなので、この対局は目標までの距離の目安になる。
 副次の指標は、深さを3に固定したHaChuとの100ペアの対局である。
 HaChuは中将棋の外部エンジンであり、minaseとは探索も評価関数も独立している。
-この対局は、HaChuの既定の設定に対応する規則`L1,L3,P0,P5,P6,R2,E1,E2`で行うので、自己対局と強さの測定を`lishogi`で行うという統括計画の決定の例外になる。
+この対局は、HaChuの既定の設定に対応する規則`lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only`で行うので、自己対局と強さの測定を`lishogi`で行うという統括計画の決定の例外になる。
 当初はHaChuとの対局を主な指標としていたが、HaChuの深さの選定で、どの深さでも、手数の上限に達してペアごと破棄した対局と、HaChuの不正着手で終わる対局を含むペアが13%から17%を占めたので、主と副を入れ替えた（[記録](../measurements/mcts-fixed-opponents/mcts-fixed-opponents-hachu-depth.md)、[ADR](../adr/measure-zero-networks-against-a-pinned-alphabeta-search-first-and-depth-3-hachu-second.md)）。
 どちらの対局でも、MCTSは対局用のPUCTの1手800シミュレーションで指す。
 対局は先後を入れ替えた2局を1ペアとし、引き分けは0.5点として数える。

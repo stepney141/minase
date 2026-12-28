@@ -401,7 +401,7 @@ SPSAは、正負の設定の得点が等しいペアからは係数を更新で�
 値は調整に使うネットに合わせて測定の前に決め、本書のすべての対局と再探索で同じ値を使う。
 `NnBatchSize`は1回のネットの計算に送る局面の数の上限であり、16はこれまでのMCTS同士の段階ゲートと同じ値である（[温度のSTC](../measurements/mcts-royal-capture-temperature/mcts-royal-capture-temperature-temperature-stc.md)）。
 規則は、本書のすべての対局で、ネットを学ぶ自己対局と同じ規則セット`lishogi`とする（2026年11月13日の利用者の決定、[統括計画](alphazero.md)の「自己対局と測定の規則」の節）。
-`lishogi`は、規則コードL1、L2、P0、P3、R1、E1、およびE3の組であり、各コードの意味は同じ節にある。
+`lishogi`は、規則オプション`lion-counter:unconditional-non-lion`、`kirin-promotion-recapture`、`promotion:standard`、`lance-last-rank-rescue`、`repetition:fourfold-draw`、`royal-capture-only`、および`exhaustion:immediate-bare-king`の組であり、各規則オプションの意味は同じ節にある。
 1手の回数を測るSTC、SPSAの対局、および段階ゲートのいずれでも、`minase spsa`と`minase match run`の`--rules`で`lishogi`を与える。
 
 ## 実装前の診断
