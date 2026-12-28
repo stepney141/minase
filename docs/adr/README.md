@@ -171,6 +171,7 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年12月3日 [履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は、それらを構築の時点ではなく準備の時点で確保する](archive/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)（置き換え済み）
 - 2026年12月15日 [補正版の評価関数に合わせて探索係数83項目をv2.6.0の値に戻す](use-the-v260-search-coefficients-with-the-corrected-direct-network.md)
 - 2026年12月16日 [履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は準備の時点でそれらを確保し、USIの詰み探索の要求を受理した時点で通常の置換表だけを解放する](carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md)
+- 2026年12月24日 [反復深化は、反復の境界でも停止の要求を確かめる](observe-stop-requests-at-iteration-boundaries-of-iterative-deepening.md)
 
 ### 時間管理と先読み
 
@@ -441,6 +442,8 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
 - 2026年12月22日 [MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)
 - 2026年12月23日 [凍結したネットに後付けした価値誤差の推定器で対局用MCTSの葉に重みを付けない](do-not-weight-mcts-playouts-by-a-post-hoc-value-error-estimator.md)
+- 2026年12月24日 [転送記録を読めないときは回収せず、ジョブを始めた借用機と予約を残す](keep-started-rentals-and-reservations-when-the-transfer-journal-is-unreadable.md)
+- 2026年12月28日 [強化学習のサイクルの記録には、生成器の起動に最初に成功した機械の構成を書く](record-the-first-successful-generator-launch-in-the-zero-cycle-record.md)
 
 ### 棋力測定と係数調整
 
@@ -483,6 +486,8 @@ GSPRTと段階ゲートによる採否判定、対局ハーネス、SPSAによ�
 - 2026年11月17日 [棋力測定はコミットからビルドした別プロセスのエンジン同士で行い、ネットは追加のオプションで渡してチェックサムで固定する](compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md)
 - 2026年12月3日 [対局ハーネスの相手のエンジンとの接続を型`Link`の裏に置き、テストでは台本のエンジンに差し替える](put-the-match-engine-connection-behind-a-link-type-that-tests-replace-with-a-scripted-engine.md)
 - 2026年12月17日 [GSPRTの対立仮説H1を10 Eloにし、棋力の向上を目的としない変更は許容差10 Eloの非劣性で判定する](set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)
+- 2026年12月28日 [GSPRTの仮説は、絶対値600 Elo以下で期待得点の順序を満たす組だけを、検査つきの型で受け付ける](bound-gsprt-hypotheses-to-600-elo-in-a-checked-type.md)
+- 2026年12月28日 [対局ハーネスの時間制御は、持ち時間、加算、および秒読みを`u32`のミリ秒で持つ](hold-harness-time-controls-in-u32-milliseconds.md)
 
 ### プロトコル、起動引数、および診断
 
@@ -504,6 +509,7 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年11月17日 [上位N手の読み筋を出すUSIオプション`MultiPV`は、USIの層が宣言して保持し、値が2以上のときだけ`info`行に順位を付ける](declare-multipv-in-the-usi-layer-and-rank-info-lines-only-when-it-is-two-or-more.md)
 - 2026年11月17日 [エンジンの実装を検証する診断はUSIの独自コマンドにして準備済みのセッションで実行し、実験の管理とデータの生産はサブコマンドに残す](run-engine-diagnostics-as-usi-commands-on-the-prepared-session.md)
 - 2026年12月21日 [ストリーム切断時に進行中の探索を直ちに無効化し、成否不明のPOSTを`gameFull`で照合する](revoke-bot-searches-on-stream-disconnect-and-reconcile-uncertain-posts-via-gamefull.md)
+- 2026年12月24日 [CECPの`new`は時計と深さの制限を初期化し、`st`と`level`の設定を保つ](reset-cecp-clocks-and-depth-on-new-and-keep-st-and-level.md)
 
 ### クレート構成、テスト、ビルド、および運用
 

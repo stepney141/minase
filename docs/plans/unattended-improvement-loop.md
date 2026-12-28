@@ -26,7 +26,7 @@
 フェーズ8の通しの確認も、手元の作業機で行う6項目と借用機で行う2項目のすべてを終えた（[作業機の測定記録](../measurements/unattended-improvement-loop/unattended-improvement-loop-local-verification.md)、[借用機の測定記録](../measurements/unattended-improvement-loop/unattended-improvement-loop-rented-verification.md)）。
 2026年12月24日にはColabのGPUである`G4`、`A100`、`L4`、および`H100`がいずれもHTTP 503で確保できなかったため、Colabでの1サイクル（自己対局と学習の1巡）の確認は、利用者の指示に基づき代替機`T4`で規模を100,000局面に縮小し、単精度の浮動小数点形式`fp32`を用いて実施した。
 あわせて、同じ日に3回連続でGPUの割当に失敗したときにCUの予約を0.00 CUで精算してColabを無効化する経路も確認した。
-その後、[テストの棚卸し監査](../audits/test-audit-2026-12-24.md)でvast.aiでの送受信の量の記録が壊れたときの後始末に不具合が見つかったため、[契約違反を修正する設計書](test-audit-contract-fixes.md)のフェーズ1で直して2026年12月26日に`master`へ取り込み、同日にフェーズ9にあたる最初のループの実行`run-01`を開始した。
+その後、[テストの棚卸し監査](../audits/test-audit-2026-12-24.md)でvast.aiでの送受信の量の記録が壊れたときの後始末に不具合が見つかったため、[契約違反を修正する設計書](archived/test-audit-contract-fixes.md)のフェーズ1で直して2026年12月26日に`master`へ取り込み、同日にフェーズ9にあたる最初のループの実行`run-01`を開始した。
 
 フェーズ9の実行では、実運用で見つかった借用条件、転送時間、および再開の手順に関する不足を段階的に解消している。
 最初の`run-01`では、学習系列の短い試行（後述の分岐）でColabの`G4`が3回連続で割当を拒否されて貸し手がvast.aiへ切り替わった際、時間あたりの料金の安さで選ばれた`RTX 5060 Ti` 1枚の借用機が第100サイクルの親のネットに続く第101サイクルに約46.9分を要した。
