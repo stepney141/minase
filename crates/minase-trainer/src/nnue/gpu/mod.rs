@@ -11,6 +11,31 @@ mod tests;
 use cudarc::{driver::DriverError, nvrtc::CompileError};
 use std::fmt;
 
+pub(super) const ATOL: f64 = 1e-6;
+pub(super) const RTOL: f64 = 1e-5;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Equivalence {
+    pub(super) comparisons: u64,
+    pub(super) max_absolute: f64,
+    pub(super) max_relative: f64,
+}
+
+impl Equivalence {
+    pub(super) fn compare(&mut self, actual: f64, expected: f64) -> Result<()> {
+        let absolute = (actual - expected).abs();
+        if !actual.is_finite() || !expected.is_finite() || absolute > ATOL + RTOL * expected.abs() {
+            return Err(Error::Equivalence(format!("GPU={actual}, CPU={expected}")));
+        }
+        self.comparisons += 1;
+        self.max_absolute = self.max_absolute.max(absolute);
+        if expected != 0.0 {
+            self.max_relative = self.max_relative.max(absolute / expected.abs());
+        }
+        Ok(())
+    }
+}
+
 /// GPU基盤と等価性検査の失敗。
 #[derive(Debug)]
 pub enum Error {

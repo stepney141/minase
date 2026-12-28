@@ -116,15 +116,12 @@ impl Configuration {
         Ok(Self {
             settings: document
                 .get("settings")
-                .ok_or(Error::Format("missing settings"))?
+                .ok_or(Error::MissingSettings)?
                 .clone(),
-            inputs: document
-                .get("inputs")
-                .ok_or(Error::Format("missing inputs"))?
-                .clone(),
+            inputs: document.get("inputs").ok_or(Error::MissingInputs)?.clone(),
             preprocessing: document
                 .get("preprocessing")
-                .ok_or(Error::Format("missing preprocessing"))?
+                .ok_or(Error::MissingPreprocessing)?
                 .clone(),
         })
     }
@@ -296,12 +293,12 @@ impl Reader {
             .remove("meta")
             .ok_or(Error::Format("missing checkpoint meta"))?;
         if meta.dtype != "|u1" || meta.shape != [meta.data.len()] {
-            return Err(Error::Format("checkpoint meta dtype or shape"));
+            return Err(Error::CheckpointMetadataShape);
         }
         let meta: Meta<P> = serde_json::from_slice(&meta.data)
             .map_err(|_| Error::Format("checkpoint meta JSON"))?;
         if meta.kind != kind {
-            return Err(Error::Format("checkpoint kind mismatch"));
+            return Err(Error::CheckpointKindMismatch);
         }
         Ok((reader, meta.progress))
     }
@@ -311,7 +308,7 @@ impl Reader {
             .remove(name)
             .ok_or(Error::Format("missing checkpoint array"))?;
         if array.dtype != dtype || array.shape != shape {
-            return Err(Error::Format("checkpoint array dtype or shape"));
+            return Err(Error::CheckpointArrayShape);
         }
         Ok(array)
     }
@@ -476,22 +473,22 @@ mod tests {
     #[test]
     fn array_schema_rejects_missing_extra_type_and_shape() {
         for (name, dtype, shape, extra, expected) in [
-            ("other", "<f4", &[2][..], false, "missing checkpoint array"),
             (
-                "data",
-                "<i4",
-                &[2],
+                "other",
+                "<f4",
+                &[2][..],
                 false,
-                "checkpoint array dtype or shape",
+                Error::Format("missing checkpoint array"),
             ),
+            ("data", "<i4", &[2], false, Error::CheckpointArrayShape),
+            ("data", "<f4", &[1, 2], false, Error::CheckpointArrayShape),
             (
                 "data",
                 "<f4",
-                &[1, 2],
-                false,
-                "checkpoint array dtype or shape",
+                &[2],
+                true,
+                Error::Format("unexpected checkpoint array"),
             ),
-            ("data", "<f4", &[2], true, "unexpected checkpoint array"),
         ] {
             let mut arrays = vec![(
                 name,
@@ -518,7 +515,11 @@ mod tests {
                 .values::<f32>("data", &[2])
                 .and_then(|_| reader.finish());
             assert!(
-                matches!(result, Err(Error::Format(cause)) if cause == expected),
+                match (&result, &expected) {
+                    (Err(Error::Format(cause)), Error::Format(expected)) => cause == expected,
+                    (Err(Error::CheckpointArrayShape), Error::CheckpointArrayShape) => true,
+                    _ => false,
+                },
                 "{name} {dtype} {shape:?}: {result:?}"
             );
         }
@@ -528,8 +529,12 @@ mod tests {
     fn mask_rejects_non_boolean_bytes_and_wrong_shape() {
         for (shape, data, expected) in [
             (&[2][..], [0, 1], Ok(vec![false, true])),
-            (&[2], [0, 2], Err("checkpoint mask must be bool")),
-            (&[1, 2], [0, 1], Err("checkpoint array dtype or shape")),
+            (
+                &[2],
+                [0, 2],
+                Err(Error::Format("checkpoint mask must be bool")),
+            ),
+            (&[1, 2], [0, 1], Err(Error::CheckpointArrayShape)),
         ] {
             let bytes = schema_archive(vec![(
                 "marks",
@@ -541,11 +546,16 @@ mod tests {
             )]);
             let (mut reader, _): (_, Value) =
                 Reader::with_metadata(bytes.as_slice(), "test").unwrap();
-            let actual = reader.mask("marks", 2).map_err(|error| match error {
-                Error::Format(reason) => reason,
-                other => panic!("{shape:?} {data:?}: expected a format error, got {other:?}"),
-            });
-            assert_eq!(actual, expected, "{shape:?} {data:?}");
+            let actual = reader.mask("marks", 2);
+            assert!(
+                match (&actual, &expected) {
+                    (Ok(actual), Ok(expected)) => actual == expected,
+                    (Err(Error::Format(cause)), Err(Error::Format(expected))) => cause == expected,
+                    (Err(Error::CheckpointArrayShape), Err(Error::CheckpointArrayShape)) => true,
+                    _ => false,
+                },
+                "{shape:?} {data:?}: expected {expected:?}, got {actual:?}"
+            );
         }
     }
 
@@ -606,16 +616,38 @@ mod tests {
     fn configuration_reports_which_required_field_is_missing() {
         let document = json!({"settings": {}, "inputs": {}, "preprocessing": {}});
         for (key, expected) in [
-            ("settings", "missing settings"),
-            ("inputs", "missing inputs"),
-            ("preprocessing", "missing preprocessing"),
+            ("settings", Error::MissingSettings),
+            ("inputs", Error::MissingInputs),
+            ("preprocessing", Error::MissingPreprocessing),
         ] {
             let mut incomplete = document.clone();
             incomplete.as_object_mut().unwrap().remove(key);
-            assert!(
-                matches!(Configuration::from_document(&incomplete), Err(Error::Format(reason)) if reason == expected)
+            let error = Configuration::from_document(&incomplete).unwrap_err();
+            assert_eq!(
+                std::mem::discriminant(&error),
+                std::mem::discriminant(&expected),
+                "{key}: expected {expected:?}, got {error:?}"
             );
         }
+    }
+
+    #[test]
+    fn checkpoint_rejects_metadata_with_wrong_shape() {
+        let bytes = npz::encode(&[(
+            "meta",
+            Array {
+                dtype: "|u1".into(),
+                shape: vec![],
+                data: vec![b'0'],
+            },
+        )])
+        .unwrap();
+        let result = Reader::with_metadata::<Value>(bytes.as_slice(), "test");
+        assert!(
+            matches!(result, Err(Error::CheckpointMetadataShape)),
+            "expected a metadata shape mismatch, got {:?}",
+            result.err()
+        );
     }
 
     #[test]
@@ -625,7 +657,7 @@ mod tests {
         assert_eq!(reader.values::<f32>("data", &[1]).unwrap(), [1.25]);
         let result = Reader::with_metadata::<Value>(bytes.as_slice(), "fm");
         assert!(
-            matches!(result, Err(Error::Format("checkpoint kind mismatch"))),
+            matches!(result, Err(Error::CheckpointKindMismatch)),
             "expected a checkpoint kind mismatch, got {:?}",
             result.err()
         );

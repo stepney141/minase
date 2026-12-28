@@ -23,6 +23,18 @@ pub use stopping::{BestEpoch, patience_reached, update_best};
 pub enum Error {
     /// 再開条件が保存時の値と異なる。
     CheckpointMismatch(checkpoint::MismatchField),
+    /// 保存された設定に`settings`がない。
+    MissingSettings,
+    /// 保存された設定に`inputs`がない。
+    MissingInputs,
+    /// 保存された設定に`preprocessing`がない。
+    MissingPreprocessing,
+    /// チェックポイントのメタデータ配列の型か形状が異なる。
+    CheckpointMetadataShape,
+    /// チェックポイントのデータ配列の型か形状が異なる。
+    CheckpointArrayShape,
+    /// チェックポイントのモデルの種別が異なる。
+    CheckpointKindMismatch,
     /// ファイル操作またはスレッドの起動に失敗した。
     Io(std::io::Error),
     /// 引数が演算の定義域にない。
@@ -34,6 +46,12 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::CheckpointMismatch(field) => write!(f, "checkpoint {field} mismatch"),
+            Self::MissingSettings => f.write_str("missing settings"),
+            Self::MissingInputs => f.write_str("missing inputs"),
+            Self::MissingPreprocessing => f.write_str("missing preprocessing"),
+            Self::CheckpointMetadataShape => f.write_str("checkpoint meta dtype or shape"),
+            Self::CheckpointArrayShape => f.write_str("checkpoint array dtype or shape"),
+            Self::CheckpointKindMismatch => f.write_str("checkpoint kind mismatch"),
             Self::Io(error) => error.fmt(f),
             Self::Invalid(reason) | Self::Format(reason) => f.write_str(reason),
         }

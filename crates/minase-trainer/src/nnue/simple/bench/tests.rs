@@ -1,30 +1,10 @@
 use super::*;
-use crate::nnue::data::synthetic::synthetic_batch;
 use minase_core::{
     Color::{Black, White},
     PieceKind::{King, Pawn},
     test_util::{position, sq},
 };
-use std::{cell::RefCell, time::Duration};
-
-#[test]
-fn simple_cpu_bench_reports_backward_and_optimizer_intervals() {
-    let batch = synthetic_batch(FeatureSet::HalfKpVm, 1, 1).unwrap();
-    let width = 2;
-    let mut execution = Execution::Cpu {
-        weights: Box::new(Parameters::zeros(width).unwrap()),
-        optimizer: Box::new(AdamW::new(OptimizerConfig::default(), width).unwrap()),
-        scale: Scale::new(1072.65).unwrap(),
-    };
-    let start = crate::test_support::instant_anchor();
-    let instants = RefCell::new([0, 8, 11, 15].into_iter());
-    let now = || start + Duration::from_millis(instants.borrow_mut().next().unwrap());
-    let timing = execution.update(&batch, &[0.5], &now).unwrap();
-    assert_eq!(
-        (timing.forward, timing.backward, timing.optimizer),
-        (0.0, 8.0, 4.0)
-    );
-}
+use std::time::Duration;
 
 #[test]
 fn simple_checkpoint_bench_report_excludes_diagnostic_seconds() {

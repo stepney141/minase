@@ -651,20 +651,17 @@ fn fm_checkpoint_rejects_crc_corruption_and_another_model_kind() {
         checkpoint.progress
     );
 
-    let reject_format = |input: &[u8], case: &str| {
-        let error = Checkpoint::decode(input).err();
-        assert!(
-            matches!(
-                error
-                    .as_ref()
-                    .and_then(|error| error.downcast_ref::<nn::Error>()),
-                Some(nn::Error::Format(_))
-            ),
-            "{case}: {error:?}"
-        );
-    };
     let other_kind = checkpoint_contract::with_meta(&bytes, |meta| meta["kind"] = json!("pst"));
-    reject_format(&other_kind, "FM archive with PST kind");
+    let error = Checkpoint::decode(&other_kind).err();
+    assert!(
+        matches!(
+            error
+                .as_deref()
+                .and_then(|error| error.downcast_ref::<nn::Error>()),
+            Some(nn::Error::CheckpointKindMismatch)
+        ),
+        "FM archive with PST kind: {error:?}"
+    );
     checkpoint_contract::rejects_invalid_schema(&bytes, |input| Checkpoint::decode(input).is_ok());
     let pst_checkpoint = pst_trainer::Checkpoint {
         model: pst_trainer::Model::initialize(&vec![[0.0; 2]; FEATURE_COUNT], 317.25).unwrap(),
@@ -681,8 +678,11 @@ fn fm_checkpoint_rejects_crc_corruption_and_another_model_kind() {
         checkpoint_contract::with_meta(&pst_bytes, |meta| meta["kind"] = json!("fm"));
     let decoded = pst_trainer::Checkpoint::decode(&pst_with_fm_kind);
     assert!(
-        matches!(decoded, Err(pst_trainer::Error::Nn(nn::Error::Format(_)))),
-        "PST archive with FM kind: expected a format error, got {:?}",
+        matches!(
+            decoded,
+            Err(pst_trainer::Error::Nn(nn::Error::CheckpointKindMismatch))
+        ),
+        "PST archive with FM kind: expected a model kind mismatch, got {:?}",
         decoded.err()
     );
 

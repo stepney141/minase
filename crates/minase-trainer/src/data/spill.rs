@@ -577,6 +577,18 @@ impl SpillStore {
         epoch: u64,
         deadline: Instant,
     ) -> Result<Option<EpochReader<'_>>> {
+        self.epoch_from(seed, epoch, RawRecords::new(self, false), || {
+            spill_deadline_reached(deadline)
+        })
+    }
+
+    fn epoch_from(
+        &self,
+        seed: u64,
+        epoch: u64,
+        records: impl Iterator<Item = Result<([u8; RECORD_LEN], usize)>>,
+        expired: impl Fn() -> bool,
+    ) -> Result<Option<EpochReader<'_>>> {
         let directory = self.directory.0.join("epoch");
         if directory.exists() {
             fs::remove_dir_all(&directory)?;
@@ -590,8 +602,8 @@ impl SpillStore {
             File::create(directory.join(format!("bucket-{k}.bin")))?;
         }
         let mut assigner = BucketAssigner::new(seed, epoch, self.buckets);
-        for (i, record) in RawRecords::new(self, false).enumerate() {
-            if i % 65_536 == 0 && spill_deadline_reached(deadline) {
+        for (i, record) in records.enumerate() {
+            if checks_epoch_deadline(i) && expired() {
                 return Ok(None);
             }
             let (bytes, file) = record?;
@@ -621,7 +633,7 @@ impl SpillStore {
                 });
             }
         }
-        if spill_deadline_reached(deadline) {
+        if expired() {
             return Ok(None);
         }
         Ok(Some(EpochReader {
@@ -805,6 +817,10 @@ impl EpochReader<'_> {
         }
         Ok((!result.is_empty()).then_some(result))
     }
+}
+
+fn checks_epoch_deadline(records_processed: usize) -> bool {
+    records_processed.is_multiple_of(65_536)
 }
 
 #[expect(
@@ -1075,6 +1091,70 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn epoch_deadline_is_checked_at_zero_and_every_65536_records() {
+        for (i, expected) in [(0, true), (65_535, false), (65_536, true), (65_537, false)] {
+            assert_eq!(checks_epoch_deadline(i), expected, "{i}");
+        }
+    }
+
+    #[test]
+    fn epoch_checks_deadline_before_consuming_first_or_periodic_record_error() {
+        for count in [0, 65_536] {
+            let (directory, paths) = fixture();
+            let spill = open(&directory, &paths, 2, 65_537);
+            let expired = std::cell::Cell::new(false);
+            let records = (0..=count).map(|index| {
+                if index == count {
+                    expired.set(true);
+                    Err(Error::Invalid("unreadable spill record"))
+                } else {
+                    Ok(([0; RECORD_LEN], 0))
+                }
+            });
+            assert!(
+                matches!(spill.epoch_from(1, 1, records, || expired.get()), Ok(None)),
+                "{count} records"
+            );
+        }
+    }
+
+    #[test]
+    fn epoch_checks_deadline_after_all_records_are_written() {
+        let (directory, paths) = fixture();
+        let spill = open(&directory, &paths, 2, 10);
+        let start = instant_anchor();
+        let deadline = start + Duration::from_secs(1);
+        let clock = std::cell::Cell::new(start);
+        let mut first = true;
+        let records = std::iter::from_fn(|| {
+            if std::mem::take(&mut first) {
+                Some(Ok(([0; RECORD_LEN], 0)))
+            } else {
+                clock.set(deadline);
+                None
+            }
+        });
+        assert!(matches!(
+            spill.epoch_from(1, 1, records, || clock.get() >= deadline),
+            Ok(None)
+        ));
+        assert_eq!(
+            [0, 1]
+                .into_iter()
+                .map(|bucket| {
+                    spill
+                        .directory()
+                        .join(format!("epoch/bucket-{bucket}.bin"))
+                        .metadata()
+                        .unwrap()
+                        .len()
+                })
+                .sum::<u64>(),
+            RECORD_LEN as u64
+        );
     }
 
     #[test]

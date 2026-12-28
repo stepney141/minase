@@ -1,9 +1,3 @@
-#![expect(
-    unsafe_code,
-    reason = "cudarcのnvrtc::sys::is_culib_presentでNVRTCの共有ライブラリの有無をテスト対象とは別に調べる"
-)]
-
-use super::super::commands::{ATOL, RTOL};
 use super::engine::{BackwardBuffers, ForwardBuffers, Targets};
 use super::*;
 use super::{
@@ -11,6 +5,7 @@ use super::{
     step::Step,
 };
 use crate::data::{Outcome, Sample};
+use crate::nnue::gpu::{ATOL, RTOL};
 use crate::nnue::{
     data::{BatchSlot, FeatureSet},
     gpu::HostRing,
@@ -132,18 +127,10 @@ fn forward_values(f: &super::super::Forward) -> Vec<f64> {
 }
 
 #[test]
-fn cuda_sources_match_the_available_nvrtc_environment() {
-    // SAFETY: the independent loader probe only checks for the NVRTC shared library.
-    let available = unsafe { cudarc::nvrtc::sys::is_culib_present() };
-    let result = crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6));
-    if available {
-        result.expect("NVRTC is installed, so LayerStack CUDA sources must compile");
-    } else {
-        assert!(matches!(
-            result,
-            Err(InfrastructureError::CompilerUnavailable)
-        ));
-    }
+#[ignore = "requires NVRTC but not a CUDA GPU"]
+fn cuda_sources_compile_with_nvrtc() {
+    crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6))
+        .expect("LayerStack CUDA sources must compile");
 }
 #[test]
 fn memory_16384_uses_block_partials_and_forward_only_evaluation() {

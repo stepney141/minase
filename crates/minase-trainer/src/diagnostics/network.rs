@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub(super) enum Error {
     MissingFmWeights(PathBuf),
+    UnsupportedFloatCheckpoint,
     Format(FormatError),
 }
 impl std::fmt::Display for Error {
@@ -19,6 +20,9 @@ impl std::fmt::Display for Error {
                 "{}: baseline must contain FM weights (rank 32)",
                 path.display()
             ),
+            Self::UnsupportedFloatCheckpoint => {
+                f.write_str("Direct networks have no supported floating-point checkpoint")
+            }
             Self::Format(e) => e.fmt(f),
         }
     }
@@ -88,7 +92,7 @@ impl FloatCheckpoint {
             Network::LayerStack(_) => Self::LayerStack(ls::Checkpoint::read(path)?),
             Network::Simple(_) => Self::Simple(simple::Checkpoint::read(path)?),
             Network::Direct(_) => {
-                return Err("Direct networks have no supported floating-point checkpoint".into());
+                return Err(Error::UnsupportedFloatCheckpoint.into());
             }
         })
     }
@@ -244,9 +248,12 @@ mod tests {
         let Err(error) = FloatCheckpoint::read(Path::new(""), &net) else {
             panic!("Direct has no supported float checkpoint");
         };
-        assert_eq!(
-            error.to_string(),
-            "Direct networks have no supported floating-point checkpoint"
+        assert!(
+            matches!(
+                error.downcast_ref::<Error>(),
+                Some(Error::UnsupportedFloatCheckpoint)
+            ),
+            "{error:?}"
         );
     }
 

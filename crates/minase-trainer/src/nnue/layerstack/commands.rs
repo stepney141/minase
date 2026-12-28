@@ -5,15 +5,13 @@ use super::{
 };
 use crate::nnue::{
     data::{FeatureSet, synthetic::synthetic_batch},
-    gpu::{Device, HostRing},
+    gpu::{ATOL, Device, Equivalence, HostRing, RTOL},
     options::{DeviceKind, TrainingOptions},
     train,
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-pub(crate) const ATOL: f64 = 1e-6;
-pub(crate) const RTOL: f64 = 1e-5;
 #[derive(Clone, clap::Args)]
 /// CPU/CUDA一致検査の条件。
 pub struct CheckArgs {
@@ -52,20 +50,6 @@ pub struct BenchArgs {
     #[arg(long)]
     pub profile: bool,
 }
-fn compare(report: &mut [f64; 3], actual: f64, expected: f64) -> train::Result<()> {
-    let absolute = (actual - expected).abs();
-    if !actual.is_finite() || !expected.is_finite() || absolute > ATOL + RTOL * expected.abs() {
-        return Err(
-            crate::nnue::gpu::Error::Equivalence(format!("GPU={actual}, CPU={expected}")).into(),
-        );
-    }
-    report[0] += 1.0;
-    report[1] = report[1].max(absolute);
-    if expected != 0.0 {
-        report[2] = report[2].max(absolute / expected.abs());
-    }
-    Ok(())
-}
 /// 前進、検証、連続更新の重みと両モーメントを照合する。
 pub fn check(args: CheckArgs) -> train::Result<Value> {
     args.training.validate()?;
@@ -83,14 +67,14 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
     let mut evaluator = Evaluator::new(device.clone(), &weights, scale, args.batch)?;
     let validation_device_bytes = evaluator.device_bytes()?;
     let actual = evaluator.evaluate(&batch, &targets)?;
-    let mut report = [0.0; 3];
+    let mut report = Equivalence::default();
     for (feature, actual) in features.iter().zip(&actual.forward) {
         let expected = forward(&weights, feature)?;
         for (actual, expected) in forward_values(actual)
             .into_iter()
             .zip(forward_values(&expected))
         {
-            compare(&mut report, actual, expected)?;
+            report.compare(actual, expected)?;
         }
     }
     let (expected, lower, upper) = super::trainer::validation(&weights, scale, &batch, &targets)?;
@@ -106,7 +90,7 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
                 .chain([lower as f64, upper as f64]),
         )
     {
-        compare(&mut report, actual, expected)?;
+        report.compare(actual, expected)?;
     }
     drop(evaluator);
     let mut step = Step::new(device.clone(), &weights, &optimizer, scale, args.batch)?;
@@ -116,14 +100,14 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
         optimizer.update(&mut weights, &gradients, 1.0)?;
         let ticket = ring.upload(&batch)?;
         let actual = step.enqueue(&mut ring, &ticket, &targets, 1.0)?.collect()?;
-        compare(&mut report, actual.loss, loss)?;
+        report.compare(actual.loss, loss)?;
         if actual.step != optimizer.step {
             return Err(train::Error::Invalid("CPU/CUDA update count differs").into());
         }
         let gpu_gradients = step.gradients()?;
         for p in Parameter::ALL {
             for (&a, &e) in gpu_gradients[p].iter().zip(&gradients[p]) {
-                compare(&mut report, f64::from(a), f64::from(e))?;
+                report.compare(f64::from(a), f64::from(e))?;
             }
         }
         let (gpu, adam) = step.snapshot()?;
@@ -134,13 +118,13 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
         ] {
             for p in Parameter::ALL {
                 for (&a, &e) in gpu[p].iter().zip(&cpu[p]) {
-                    compare(&mut report, f64::from(a), f64::from(e))?;
+                    report.compare(f64::from(a), f64::from(e))?;
                 }
             }
         }
     }
     Ok(
-        json!({"device": device.name(), "validation_device_bytes": validation_device_bytes, "comparisons": report[0] as u64, "max_absolute_error": report[1], "max_relative_error": report[2], "atol": ATOL, "rtol": RTOL}),
+        json!({"device": device.name(), "validation_device_bytes": validation_device_bytes, "comparisons": report.comparisons, "max_absolute_error": report.max_absolute, "max_relative_error": report.max_relative, "atol": ATOL, "rtol": RTOL}),
     )
 }
 fn forward_values(f: &Forward) -> Vec<f64> {
@@ -170,23 +154,6 @@ mod tests {
         for field in ["max_absolute_error", "max_relative_error"] {
             let value = report[field].as_f64().unwrap();
             assert!(value.is_finite() && value >= 0.0, "{field}: {value}");
-        }
-    }
-
-    #[test]
-    fn equivalence_comparator_rejects_excess_errors_and_nonfinite_values() {
-        let mut errors = [0.0; 3];
-        super::compare(&mut errors, 1e-6, 0.0).unwrap();
-        super::compare(&mut errors, 1.0 + 1e-5, 1.0).unwrap();
-        for (gpu, cpu) in [
-            (1.5e-6, 0.0),
-            (1.0 + 1.2e-5, 1.0),
-            (f64::NAN, 1.0),
-            (1.0, f64::INFINITY),
-        ] {
-            let previous = errors;
-            assert!(super::compare(&mut errors, gpu, cpu).is_err());
-            assert_eq!(errors, previous);
         }
     }
 

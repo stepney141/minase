@@ -12,10 +12,77 @@ use minase_core::{
 #[test]
 fn time_limit_before_initial_validation_exits_incomplete_without_network() {
     use crate::{
-        nnue::train,
+        nnue::{
+            data::{BatchSlot, FeatureSet},
+            train::{
+                self, Progress, TrainerBackend, Validation,
+                backend::{Buffer, Queue, StepMetrics},
+            },
+        },
         test_support::{TempDir, nnue_args, two_games},
     };
     use serde_json::Value;
+    use std::path::Path;
+
+    struct ExpiredBackend;
+
+    impl TrainerBackend for ExpiredBackend {
+        fn name(&self) -> &str {
+            "test CPU"
+        }
+
+        fn feature_set(&self) -> FeatureSet {
+            FeatureSet::A
+        }
+
+        fn step(&self) -> u64 {
+            0
+        }
+
+        fn memory(&self) -> train::Result<Option<(usize, usize)>> {
+            Ok(None)
+        }
+
+        fn queue(&self, _: usize) -> train::Result<(Queue, [Buffer; 3])> {
+            Ok((Queue::Cpu, std::array::from_fn(|_| Buffer::Cpu(None))))
+        }
+
+        fn train_step(
+            &mut self,
+            _: &mut Queue,
+            _: &mut Buffer,
+            _: &[f32],
+            _: f64,
+        ) -> train::Result<Option<StepMetrics>> {
+            panic!("expired budget must prevent updates")
+        }
+
+        fn flush_pending_loss(&mut self) -> train::Result<Option<StepMetrics>> {
+            Ok(None)
+        }
+
+        fn validate_step(&mut self, _: &BatchSlot, _: &[f32]) -> train::Result<Validation> {
+            panic!("expired budget must prevent validation")
+        }
+
+        fn statistics(&mut self, _: Option<&Validation>) -> train::Result<Value> {
+            Ok(serde_json::json!({}))
+        }
+
+        fn save_checkpoint(&mut self, path: &Path, progress: &Progress) -> train::Result<()> {
+            Ok(std::fs::write(path, serde_json::to_vec(progress)?)?)
+        }
+
+        fn export(
+            &mut self,
+            path: &Path,
+            _: &[(Position, Color)],
+            _: Option<(&Path, u64)>,
+        ) -> train::Result<Value> {
+            std::fs::write(path, b"test network")?;
+            Ok(serde_json::json!({}))
+        }
+    }
 
     let dir = TempDir::new();
     let data = dir.join("data.mnsd");
@@ -29,10 +96,10 @@ fn time_limit_before_initial_validation_exits_incomplete_without_network() {
     let result = train::run_with(
         args,
         serde_json::json!({"kind": "LayerStack"}),
-        |args, mut progress| {
+        |_, mut progress| {
             // 前処理や検証にかかる実時間と無関係に、開始時点で1時間の予算を超過させる。
             progress.elapsed_seconds = 7_200.0;
-            super::trainer::Trainer::new(args, progress)
+            Ok((ExpiredBackend, progress))
         },
     );
 
@@ -47,7 +114,7 @@ fn time_limit_before_initial_validation_exits_incomplete_without_network() {
     assert_eq!(summary["completed_steps"], 0);
     assert_eq!(summary.get("final_validation_loss"), Some(&Value::Null));
     assert_eq!(summary.get("selected_superbatch"), Some(&Value::Null));
-    for file in ["nnue.bin", "latest.npz", "training.jsonl"] {
+    for file in ["nnue.bin", "latest.npz", "best.npz", "training.jsonl"] {
         assert!(!output.join(file).try_exists().unwrap(), "{file}");
     }
 }
@@ -891,8 +958,11 @@ fn checkpoint_rejects_wrong_layerstack_weight_name_and_dimensions() {
     let dir = crate::test_support::TempDir::new();
     let path = dir.join("bad.npz");
     for (name, cause) in [
-        ("weights.ft_biases", "missing checkpoint array"),
-        ("weights.ft_weights", "checkpoint array dtype or shape"),
+        (
+            "weights.ft_biases",
+            nn::Error::Format("missing checkpoint array"),
+        ),
+        ("weights.ft_weights", nn::Error::CheckpointArrayShape),
     ] {
         let mut writer = Writer::with_metadata(std::fs::File::create(&path).unwrap(), "layerstack", &serde_json::json!({
             "architecture":"LayerStack", "feature_set":"A", "rules":"JCSA", "progress":progress(),
@@ -908,9 +978,18 @@ fn checkpoint_rejects_wrong_layerstack_weight_name_and_dimensions() {
             .unwrap();
         writer.values(name, &[1, 2], &[0.0_f32; 2]).unwrap();
         writer.finish().unwrap();
+        let result = Checkpoint::read(&path).map(|_| ());
         assert!(
-            matches!(Checkpoint::read(&path), Err(Error::Common(nn::Error::Format(reason))) if reason == cause),
-            "{name}"
+            match (&result, &cause) {
+                (Err(Error::Common(nn::Error::Format(reason))), nn::Error::Format(expected)) =>
+                    reason == expected,
+                (
+                    Err(Error::Common(nn::Error::CheckpointArrayShape)),
+                    nn::Error::CheckpointArrayShape,
+                ) => true,
+                _ => false,
+            },
+            "{name}: expected {cause:?}, got {result:?}"
         );
     }
 }

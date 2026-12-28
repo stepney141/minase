@@ -249,6 +249,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn move_rows_never_evaluates_terminal_positions() {
+        use minase_core::{
+            Color::{Black, White},
+            PieceKind::{King, Rook},
+            test_util::{position, sq},
+        };
+
+        let rules = Rules::LISHOGI;
+        let board = position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(11, 11), White, King),
+                (sq(11, 8), Black, Rook),
+                (sq(8, 8), White, Rook),
+            ],
+        );
+        let game = Game::from_position(rules, board);
+        let generator = MoveGenerator::new(rules.moves);
+        let mut terminals = Vec::new();
+        let mut expected = BTreeMap::new();
+        for mv in game.legal_moves() {
+            let mut child = game.clone();
+            child.play(mv).unwrap();
+            if child.result().is_some() {
+                terminals.push(child.position().clone());
+            } else {
+                let text = usi::text(game.position(), mv, &generator).unwrap();
+                // Before: 100; after from Black: 175, from White: -125.
+                expected.insert(
+                    text,
+                    [Components {
+                        delta: 25,
+                        placement: 75,
+                        turn: -50,
+                    }],
+                );
+            }
+        }
+        assert!(!terminals.is_empty() && !expected.is_empty());
+
+        let result = move_rows(&game, rules, |pos, side| {
+            if terminals.contains(pos) {
+                return Err("a terminal position must not be evaluated".into());
+            }
+            Ok([if pos == game.position() {
+                100
+            } else if side == Black {
+                175
+            } else {
+                -125
+            }])
+        });
+        assert!(
+            result.is_ok(),
+            "only nonterminal positions may be evaluated: {result:?}"
+        );
+        let (rows, terminal_count) = result.unwrap();
+        assert_eq!(terminal_count, terminals.len());
+        assert_eq!(rows, expected);
+    }
+
+    #[test]
     fn article_32_terminal_moves_are_counted_but_excluded_from_delta_statistics() {
         use crate::{
             nnue::simple,

@@ -2,8 +2,7 @@ use super::options::DeviceKind;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-/// Takes a time source so tests can drive the actual CPU update paths with manual time and
-/// catch an update that reports zero for an interval instead of measuring it.
+/// Measures one interval using the caller's clock.
 pub(super) fn measure_interval<T>(
     now: &impl Fn() -> Instant,
     work: impl FnOnce() -> T,
@@ -24,6 +23,19 @@ pub(super) struct Timing {
 }
 
 impl Timing {
+    pub(super) fn measure_cpu<W, G>(
+        now: &impl Fn() -> Instant,
+        weights: &mut W,
+        backward: impl FnOnce(&W) -> super::train::Result<(f64, G)>,
+        update: impl FnOnce(&mut W, &G) -> super::train::Result<()>,
+    ) -> super::train::Result<Self> {
+        let (result, backward) = measure_interval(now, || backward(weights));
+        let (loss, gradient) = result?;
+        let (result, optimizer) = measure_interval(now, || update(weights, &gradient));
+        result?;
+        Ok(Self::cpu(backward, optimizer, loss))
+    }
+
     pub(super) fn cpu(backward: Duration, optimizer: Duration, loss: f64) -> Self {
         Self {
             backward: backward.as_secs_f64() * 1000.0,

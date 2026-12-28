@@ -1,22 +1,30 @@
 use super::*;
-use crate::nnue::data::synthetic::synthetic_batch;
-use std::{cell::RefCell, time::Duration};
+use std::{cell::Cell, time::Duration};
 
 #[test]
-fn layerstack_cpu_bench_reports_backward_and_optimizer_intervals() {
-    let batch = synthetic_batch(FeatureSet::A, 1, 1).unwrap();
-    let scale = Scale::new(1072.65).unwrap();
-    let mut execution = Execution::Cpu {
-        weights: Box::new(Parameters::zeros()),
-        optimizer: Box::new(AdamW::new(OptimizerConfig::default()).unwrap()),
-        scale,
-    };
-    let start = crate::test_support::instant_anchor();
-    let instants = RefCell::new([0, 4, 7, 9].into_iter());
-    let now = || start + Duration::from_millis(instants.borrow_mut().next().unwrap());
-    let timing = execution.update(&batch, &[0.5], &now).unwrap();
+fn cpu_bench_reports_backward_and_optimizer_intervals() {
+    let clock = Cell::new(crate::test_support::instant_anchor());
+    let advance = |ms| clock.set(clock.get() + Duration::from_millis(ms));
+    let timing = Timing::measure_cpu(
+        &|| clock.get(),
+        &mut (),
+        |()| {
+            advance(8);
+            Ok((0.125, ()))
+        },
+        |(), ()| {
+            advance(4);
+            Ok(())
+        },
+    )
+    .unwrap();
     assert_eq!(
-        (timing.forward, timing.backward, timing.optimizer),
-        (0.0, 4.0, 2.0)
+        (
+            timing.forward,
+            timing.backward,
+            timing.optimizer,
+            timing.loss
+        ),
+        (0.0, 8.0, 4.0, 0.125)
     );
 }

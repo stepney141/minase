@@ -448,8 +448,11 @@ fn checkpoint_rejects_wrong_simple_weight_name_and_dimensions() {
     let directory = Directory::new("checkpoint-shape");
     let path = directory.0.join("bad.npz");
     for (key, expected) in [
-        ("weights.ft_virtual", "missing checkpoint array"),
-        ("weights.ft_weights", "checkpoint array dtype or shape"),
+        (
+            "weights.ft_virtual",
+            nn::Error::Format("missing checkpoint array"),
+        ),
+        ("weights.ft_weights", nn::Error::CheckpointArrayShape),
     ] {
         let mut writer = Writer::with_metadata(std::fs::File::create(&path).unwrap(), "simple", &serde_json::json!({
             "architecture":"Simple", "feature_set":"HalfKPVm", "rules":"JCSA", "progress":progress(),
@@ -465,9 +468,18 @@ fn checkpoint_rejects_wrong_simple_weight_name_and_dimensions() {
             .unwrap();
         writer.values(key, &[1, 2], &[0.0_f32; 2]).unwrap();
         writer.finish().unwrap();
+        let result = Checkpoint::read(&path).map(|_| ());
         assert!(
-            matches!(Checkpoint::read(&path), Err(Error::Common(nn::Error::Format(reason))) if reason == expected),
-            "{key}"
+            match (&result, &expected) {
+                (Err(Error::Common(nn::Error::Format(reason))), nn::Error::Format(expected)) =>
+                    reason == expected,
+                (
+                    Err(Error::Common(nn::Error::CheckpointArrayShape)),
+                    nn::Error::CheckpointArrayShape,
+                ) => true,
+                _ => false,
+            },
+            "{key}: expected {expected:?}, got {result:?}"
         );
     }
 }
@@ -528,9 +540,7 @@ fn checkpoint_restores_missing_marks_but_rejects_malformed_marks() {
     write_npz_members(std::fs::File::create(&path).unwrap(), &members);
     assert!(matches!(
         Checkpoint::read(&path),
-        Err(Error::Common(crate::nn::Error::Format(
-            "checkpoint array dtype or shape"
-        )))
+        Err(Error::Common(crate::nn::Error::CheckpointArrayShape))
     ));
 }
 

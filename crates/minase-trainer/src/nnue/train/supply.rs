@@ -104,7 +104,7 @@ impl Build<'_> {
         seed: u64,
         steps: usize,
         now: &impl Fn() -> Instant,
-        mut update: impl FnMut(Batch) -> super::Result<()>,
+        update: impl FnMut(Batch) -> super::Result<()>,
     ) -> super::Result<(Duration, Duration)> {
         if steps == 0 {
             return Ok((Duration::ZERO, Duration::ZERO));
@@ -130,39 +130,55 @@ impl Build<'_> {
             workers,
             deadline: None,
         };
-        let (batches, supply) = measure_interval(now, || {
-            order
-                .indexed(
-                    steps,
-                    |index| {
-                        let start = (index % full_batches) * self.batch;
-                        &permutations[index / full_batches][start..start + self.batch]
-                    },
-                    |indices| Ok(self.one(dataset, indices)?),
-                    |batches| {
-                        let mut prepared = Vec::new();
-                        prepared.try_reserve_exact(steps)?;
-                        for _ in 0..steps {
-                            if batches.use_next(|batch| prepared.push(batch))?.is_none() {
-                                return Err(super::Error::Invalid(
-                                    "batch worker stopped before completing the benchmark",
-                                )
-                                .into());
+        measure_batches(
+            started,
+            now,
+            permutations,
+            |permutations| {
+                order
+                    .indexed(
+                        steps,
+                        |index| {
+                            let start = (index % full_batches) * self.batch;
+                            &permutations[index / full_batches][start..start + self.batch]
+                        },
+                        |indices| Ok(self.one(dataset, indices)?),
+                        |batches| {
+                            let mut prepared = Vec::new();
+                            prepared.try_reserve_exact(steps)?;
+                            for _ in 0..steps {
+                                if batches.use_next(|batch| prepared.push(batch))?.is_none() {
+                                    return Err(super::Error::Invalid(
+                                        "batch worker stopped before completing the benchmark",
+                                    )
+                                    .into());
+                                }
                             }
-                        }
-                        Ok(prepared)
-                    },
-                )
-                .and_then(|batches| batches)
-                .map_err(caller_error)
-        });
-        let batches = batches?;
-        drop(permutations);
-        for batch in batches {
-            update(batch)?;
-        }
-        Ok((supply, now().duration_since(started)))
+                            Ok(prepared)
+                        },
+                    )
+                    .and_then(|batches| batches)
+                    .map_err(caller_error)
+            },
+            update,
+        )
     }
+}
+
+fn measure_batches(
+    started: Instant,
+    now: &impl Fn() -> Instant,
+    permutations: Vec<Vec<u64>>,
+    build: impl FnOnce(&[Vec<u64>]) -> super::Result<Vec<Batch>>,
+    mut update: impl FnMut(Batch) -> super::Result<()>,
+) -> super::Result<(Duration, Duration)> {
+    let (batches, supply) = measure_interval(now, || build(&permutations));
+    let batches = batches?;
+    drop(permutations);
+    for batch in batches {
+        update(batch)?;
+    }
+    Ok((supply, now().duration_since(started)))
 }
 
 #[derive(Clone, Copy)]
@@ -476,6 +492,36 @@ mod tests {
         sync::atomic::{AtomicUsize, Ordering::SeqCst},
         time::Duration,
     };
+
+    #[test]
+    fn bench_supply_counts_batch_construction_but_not_updates() {
+        use crate::nnue::data::synthetic::synthetic_batch;
+        use std::cell::Cell;
+
+        let started = instant_anchor();
+        let clock = Cell::new(started + Duration::from_millis(3));
+        let advance = |ms| clock.set(clock.get() + Duration::from_millis(ms));
+        let (supply, elapsed) = measure_batches(
+            started,
+            &|| clock.get(),
+            Vec::new(),
+            |_| {
+                let slot = synthetic_batch(FeatureSet::A, 1, 1)?;
+                advance(5);
+                Ok(vec![Batch {
+                    slot,
+                    targets: vec![0.5],
+                }])
+            },
+            |_| {
+                advance(9);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(supply, Duration::from_millis(5));
+        assert_eq!(elapsed, Duration::from_millis(17));
+    }
 
     fn order(workers: usize) -> Order {
         Order {

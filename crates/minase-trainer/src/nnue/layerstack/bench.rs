@@ -2,7 +2,7 @@ use super::{commands::BenchArgs, gpu::step::Step, *};
 use crate::{
     data::Dataset,
     nnue::{
-        bench::{Measurements, ReportInfo, Timing, aggregate, measure_interval},
+        bench::{Measurements, ReportInfo, Timing, aggregate},
         data::{BatchSlot, FeatureSet, MAX_BATCH_SIZE},
         gpu::{Device, HostRing},
         options::{self, DeviceKind},
@@ -38,13 +38,12 @@ impl Execution {
                 scale,
             } => {
                 let features = Features::from_batch(batch)?;
-                let (gradient, backward) =
-                    measure_interval(now, || backward(weights, *scale, &features, targets));
-                let (loss, gradient) = gradient?;
-                let (updated, optimizer) =
-                    measure_interval(now, || optimizer.update(weights, &gradient, 1.0));
-                updated?;
-                Ok(Timing::cpu(backward, optimizer, loss))
+                Timing::measure_cpu(
+                    now,
+                    weights.as_mut(),
+                    |weights| Ok(backward(weights, *scale, &features, targets)?),
+                    |weights, gradient| Ok(optimizer.update(weights, gradient, 1.0)?),
+                )
             }
             Self::Cuda { step, ring } => {
                 let ticket = ring.upload(batch)?;

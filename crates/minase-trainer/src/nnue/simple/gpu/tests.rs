@@ -1,9 +1,5 @@
-#![expect(
-    unsafe_code,
-    reason = "cudarcでNVRTCの共有ライブラリの有無を独立に調べ、勾配のCUDAカーネルをテストから直接起動する"
-)]
+#![expect(unsafe_code, reason = "勾配のCUDAカーネルをテストから直接起動する")]
 
-use super::super::commands::{ATOL, RTOL};
 use super::engine::{BackwardBuffers, ForwardBuffers, Targets};
 use super::*;
 use super::{
@@ -11,6 +7,7 @@ use super::{
     step::Step,
 };
 use crate::data::{Outcome, Sample};
+use crate::nnue::gpu::{ATOL, RTOL};
 use crate::nnue::{
     data::{BatchSlot, FeatureSet},
     gpu::HostRing,
@@ -131,18 +128,10 @@ fn bits(a: &Parameters, b: &Parameters) {
 use super::super::commands::forward_values;
 
 #[test]
-fn cuda_sources_match_the_available_nvrtc_environment() {
-    // SAFETY: the independent loader probe only checks for the NVRTC shared library.
-    let available = unsafe { cudarc::nvrtc::sys::is_culib_present() };
-    let result = crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6));
-    if available {
-        result.expect("NVRTC is installed, so Simple CUDA sources must compile");
-    } else {
-        assert!(matches!(
-            result,
-            Err(InfrastructureError::CompilerUnavailable)
-        ));
-    }
+#[ignore = "requires NVRTC but not a CUDA GPU"]
+fn cuda_sources_compile_with_nvrtc() {
+    crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6))
+        .expect("Simple CUDA sources must compile");
 }
 #[test]
 fn memory_16384_fits_budget_without_folded_weights_or_sparse_partials() {
