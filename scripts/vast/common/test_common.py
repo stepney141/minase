@@ -231,6 +231,31 @@ class CommonTests(unittest.TestCase):
         common.stop(17)
         self.assertFalse(self.fake.remaining())
 
+    def test_stop_confirms_already_deleted_instance(self) -> None:
+        """一覧から既に消えているインスタンスへの停止確認は10分待たずに完了する。"""
+        self.fake.add('vastai', ['stop', 'instance', '17'], stderr='Failed with error 404: Instance 17 not found.\n')
+        self.show([])
+        now = 0
+
+        def fail_sleep(_seconds):
+            raise AssertionError('削除済みインスタンスの停止確認で待機してはならない')
+
+        with patch.object(common, 'time', SimpleNamespace(monotonic=lambda: now, sleep=fail_sleep)):
+            common.stop(17)
+        self.assertFalse(self.fake.remaining())
+
+    def test_malformed_instance_listing_does_not_confirm_stop_or_destroy(self) -> None:
+        """配列でない一覧やid欠損の応答を停止または削除の確認済みとみなさない。"""
+        for payload in ('{}', '""', '[{"id": null}]', '[{}]'):
+            for action in ('stop', 'destroy'):
+                with self.subTest(payload=payload, action=action):
+                    self.fake.responses = []
+                    self.fake.add('vastai', [action, 'instance', '17'])
+                    self.fake.add('vastai', ['show', 'instances', '--raw'], payload)
+                    with self.assertRaisesRegex(common.VastError, '状態照会'):
+                        getattr(common, action)(17)
+                    self.assertFalse(self.fake.remaining())
+
     def test_destroy_requires_disappearance(self) -> None:
         """削除要求の後も一覧に残っている間は成功しない。"""
         self.fake.add('vastai', ['destroy', 'instance', '17', '-y'])

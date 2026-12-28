@@ -23,6 +23,10 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.vast.common import common as vast_common
 from scripts.vast.zero import rental, zero_vast
 
+_ORIG_VAST_COMMON = {
+    name: getattr(vast_common, name) for name in ("wait_running", "stop", "destroy", "instance")
+}
+
 
 COMMIT = "a" * 40
 
@@ -1308,6 +1312,51 @@ class RentalBranchTests(unittest.TestCase):
         self.assertEqual(result["actual_cost_usd"], 0)
         self.assertTrue(result.get("transient_create_failure"))
         self.assertEqual(self.events, [])
+        self.worker.assert_not_called()
+
+    def test_wait_running_boot_failure_cleanup_does_not_notify_or_hang_on_stop(self):
+        # When wait_running destroys a non-booting instance, finally's stop/destroy must confirm
+        # disappearance immediately without spinning 10 minutes or notifying (which disables Vast).
+        responses = [
+            json.dumps([{"id": self.instance, "label": self.label, "actual_status": "offline", "intended_status": "running"}]),
+            f"destroying instance {self.instance}.\n",
+            "[]",
+            f"Failed with error 404: Instance {self.instance} not found.\n",
+            "[]",
+            f"Failed with error 404: Instance {self.instance} not found.\n",
+            "[]",
+        ]
+        calls = []
+
+        def fake_call(_seconds, *args, **_kwargs):
+            calls.append(args)
+            return responses.pop(0)
+
+        now = [0.0]
+
+        def advance_sleep(seconds):
+            now[0] += seconds
+
+        with (
+            redirect_stderr(io.StringIO()),
+            mock.patch.object(vast_common, "wait_running", _ORIG_VAST_COMMON["wait_running"]),
+            mock.patch.object(vast_common, "stop", _ORIG_VAST_COMMON["stop"]),
+            mock.patch.object(vast_common, "destroy", _ORIG_VAST_COMMON["destroy"]),
+            mock.patch.object(vast_common, "instance", _ORIG_VAST_COMMON["instance"]),
+            mock.patch.object(vast_common, "call", side_effect=fake_call),
+            mock.patch.object(vast_common, "POLL_SECONDS", 600),
+            mock.patch.object(vast_common.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(vast_common.time, "sleep", side_effect=advance_sleep) as sleep_mock,
+        ):
+            result = self.run_branch()
+
+        self.assertEqual(responses, [])
+        sleep_mock.assert_not_called()
+        self.assertTrue(result["destroyed"])
+        self.assertIsNotNone(result["actual_cost_usd"])
+        self.assertIn("起動を確認できないため削除します", result["held_reason"])
+        self.assertNotIn("stop unconfirmed", result["held_reason"])
+        self.assertEqual(self.notifications, [])
         self.worker.assert_not_called()
 
     def test_first_cycle_projection_at_reservation_allows_next_cycle(self):
