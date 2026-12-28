@@ -1,31 +1,115 @@
-# 開発の規約
+# Contributing to Minase
 
-## 開発ドキュメント
+This guide explains how to report issues, build and test the workspace, and submit pull requests to Minase.
+English is the default language for issues, pull requests, commit messages, and public API documentation, though Japanese is also welcome in issue and pull request discussions.
 
-- `docs/` の文書構成、設計書、ADR（設計判断の記録）、提案、調査メモ、監査報告、測定記録、教訓、手引き、および ROADMAP の汎用的な書式とライフサイクルは `docs-driven-dev` スキルに従い、minase に固有の規則と索引は [docs/README.md](docs/README.md) と各ディレクトリの `README.md` で定める。このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) を参照する。
-- 調査と議論、設計書のレビュー、実装、および文書の推敲を別のエージェントへ任せる分担と手順は `agent-delegation` スキルに従い、minase に固有の規則は `.omp/rules/minase-delegation.md` で定める。このスキルは omp 用の agent 定義（`lead`、`implementer` など）を同梱しており、導入していない環境では、公開リポジトリ [`agent-delegation`](https://github.com/stepney141/agent-delegation) の手順で導入する。
-- 公開クレート（`minase-core` と `minase`）の非 `#[doc(hidden)]` な公開 API の `//!` と `///` は、docs.rs の読者向けに英語で記述し、リポジトリ内部の相対パス（`docs/adr/` 等）や内部開発手順を含めない。内部共有モジュールは互換性を保ったまま `#[doc(hidden)]` とし、開発者向けの日本語仕様コメントを残してよい。
-- 学習の系列が進むたびに書き換える記録は `docs/training/<系列名>/` に、1回の測定で凍結する記録は `docs/measurements/` に置く。ただし、minaseを無人で改善するループの実行で作った振り返りと測定記録は `docs/loop/<実行の名前>/` に置く。系列のページの節と道具は [docs/training/README.md](docs/training/README.md) に、ループの記録の規則と索引は [docs/loop/README.md](docs/loop/README.md) に従う。
-- テストの設計、期待値の導出、および検出力の確認に関する汎用原則は `spec-first-testing` スキルに従い、テストを書く範囲、検証の層、および決定性の規則は [docs/guides/testing-minase-rules.md](docs/guides/testing-minase-rules.md) で、マージ前のローカル検査とテスト運用は [docs/guides/testing-operations.md](docs/guides/testing-operations.md) で定める。このスキルを導入していない環境では、公開リポジトリ [`spec-first-testing`](https://github.com/stepney141/spec-first-testing) を参照する。
-- Markdown の文書を移すか名前を変えたときは、その文書を指すリンクと、その文書の中の相対リンクを同じコミットで直す。リンク先の Markdown の文書が存在するかは `python3 scripts/ci/check_doc_links.py` で検査でき、CI と push 前の git のフック（`.githooks/pre-push`）も同じ検査を行う。このフックは、クローンごとに一度 `git config core.hooksPath .githooks` を実行して有効にする。
-- 現役の調査メモにプロジェクト固有の節が混在していないか、当時の前提と切り離せない旧メモが決着時に `docs/research/archived/` へ移されているか、および [docs/research/README.md](docs/research/README.md) の索引と整合しているかは `python3 scripts/ci/check_research_archive.py` で検査でき、CI も同じ検査を行う。
+## Ways to contribute
 
-## コミットとリリース
+Contributions generally fall into three categories.
 
-- コミットメッセージは Conventional Commits 1.0.0 に従い、件名を `<type>(<scope>): <summary>` の形の英語の命令形で書く。scopeは変更したモジュール名（`search`、`eval`、`movegen`、`usi`、`match` など）とし、省略してもよい。
-- typeは次のとおり使い分ける。`feat`は利用者から見える機能の追加と、探索・評価・時間管理のうち棋力に影響する変更に使う。`fix`は不具合の修正、`perf`は探索結果を変えない速度改善、`refactor`は挙動を変えない構造変更、`test`はテストだけの変更、`docs`は docs/、chu-shogi.md および測定記録の変更、`build`は依存関係とビルド設定の変更、`ci`は .github/workflows/ と scripts/ci/ の変更、`revert`は過去のコミットの取り消し、`chore`はそれ以外に使う。探索木を変える速度改善は`perf`ではなく`feat`と書き、SPRTにかける。
-- typeは、そのコミットが探索結果を変えるかどうかの申告でもある。`feat`と`fix`は探索結果を変えてよいという申告であり、`revert`を除くそれ以外のtypeは、探索結果を変えないという申告である。CIと`scripts/bench/check_bench_unchanged.py`は、探索結果を変えないと申告したコミットが続く並びについて、並びの直前のコミットと並びの最後のコミットで、固定の局面を探索するコマンド`bench`の探索結果が一致することを検査する。typeの直後の`!`は、この申告を変えない。`bench`の出力の形式や局面集を変えるコミットと、テスト用の固定ネットを変えるコミットは、比べる前提が変わるので`feat`と書く。
-- 過去のコミットを取り消すときは、git の既定の件名`Revert "<元の件名>"`を使わず、`revert(<scope>): <summary>`の形で書く（scopeは省略してもよい）。本文には、`This reverts commit <完全なハッシュ>.`の行を1行だけ書く。`revert`の申告は、取り消すコミットの申告と同じとして扱う。取り消すコミットがマージなら、探索結果を変えてよいコミットとして扱う。
-- 探索結果を変えないと申告したコミットが実際には探索結果を変えていたときは、そのコミットの件名を書き直さず、後のコミットのメッセージの本文に`Changes-search-results: <完全なハッシュ>`の行を書いて申告を訂正する。この行で指定できるのは、その行を書いたコミットの祖先にある、`feat`、`fix`、および`revert`以外のtypeの、マージでないコミットだけである。
-- マージコミットを除き、件名の形が上の規則に合わないコミット、`This reverts commit`の行が上の規則に合わない`revert`、および上の規則に合わない訂正の行は、この検査で失敗する。
-- USIオプション、エンジンの起動引数（`--protocol`、`--search`、`--io-log`）、規則コードまたはライブラリの公開APIの互換性を壊す変更は、typeの直後に`!`を付け、本文に`BREAKING CHANGE:`フッターを書く。補助ツールのサブコマンド（`minase match run`など）とその引数は開発者向けであり、互換性の対象としない。
-- リリースノートは git-cliff（cliff.toml）がコミット履歴から CHANGELOG.md へ生成し、`feat`、`fix`、`perf`、`refactor`と互換性を壊す変更だけを載せる。マージコミットの件名は既定の`Merge branch '<名前>'`のままでよい。
-- 日常の開発は`master`へのトランクベース開発とし、既公開版のパッチ保守や次期版の安定化が必要な場合だけ`release/*`ブランチを切る。評価ネットはエンジン本体から分離してHugging Face Hubのモデルリポジトリで配布し、クレートのタグのpush時にGitHub Actionsが検査と下書きリリースを作る。出口条件、手動確認一覧、および公開手順は [docs/guides/release.md](docs/guides/release.md) に従う。
-- 設計書の内容を実装するときは `master` から設計書ごとのブランチを切り、`data/worktrees/<ブランチ名>/` に worktree を作って作業する。ブランチを `master` へマージするとき、早送り（fast-forward）でマージできなければ、リベースせずにマージコミットを作る。測定記録や設計書がブランチのコミットハッシュを参照していることがあり、リベースするとその参照が切れるからである。
-- 複数の作業が同じ作業ツリーを共有しているときは、`git add`にファイルのパスを1つずつ指定し、globや`-A`を使わない。コミットの前に`git diff --cached --stat`で、インデックスに載った変更を確かめる。
+- **Bug reports**: Open an issue with the Minase version or commit hash, the rule set in use, minimal reproduction steps, and any relevant protocol transcripts or position strings in Shogi Forsyth-Edwards Notation (SFEN).
+- **Rules and protocol fixes**: Report or fix discrepancies against supported chu shogi rules, the Universal Shogi Interface (USI), or the Chess Engine Communication Protocol (CECP). The rule definitions and rule codes supported by Minase are documented in [docs/rules/chu-shogi.md](docs/rules/chu-shogi.md) (Japanese).
+- **Code improvements and features**: Submit pull requests for bug fixes, performance improvements, library enhancements, or engine features. For large architectural changes or modifications to search, evaluation, or time management, open an issue first to agree on the approach and testing requirements before starting major work.
 
-## 棋力測定
+## Repository layout and licensing
 
-- 探索・評価・時間管理など棋力に影響し得る変更の採否は、SPRTによる自己対局測定で判定する。
-    - SPRT測定はコミット対コミットの対局で行い、ハーネスに機能比較のスイッチを追加してはならない。
-    - 測定手順、標準コマンド、統計的契約、および記録項目は [docs/guides/sprt.md](docs/guides/sprt.md) を、拡張測定条件、再開と集計、エンジン指定形式、および統計手続きの詳細は [docs/guides/sprt-reference.md](docs/guides/sprt-reference.md) を参照。
+Different parts of this repository carry different licenses, so check which area your change touches before opening a pull request.
+
+| Path | Contents | License |
+|---|---|---|
+| `crates/minase-core` | Rules library (boards, pieces, legal-move generation, rule sets, and notation) | MIT |
+| `crates/minase` | Engine binary and library (search, evaluation, USI/CECP front ends, and bundled tools) | GPL-3.0-or-later |
+| `crates/minase-trainer` | Internal training crate (`publish = false`) | Unlicensed (all rights reserved) |
+| `docs/`, `scripts/`, `tools/` | Internal design records, guides, automation scripts, and auxiliary tooling | Unlicensed (all rights reserved) |
+
+External contributions are primarily expected under `crates/minase-core` and `crates/minase`.
+Because files outside those two crates are unlicensed and maintained internally, open an issue to discuss any proposed changes under `crates/minase-trainer`, `docs/`, `scripts/`, or `tools/` before submitting a pull request.
+Internal development documents under `docs/` are maintained primarily in Japanese; see [docs/README.md](docs/README.md) for their layout.
+
+## Development setup and local checks
+
+Building from source requires Rust 1.92 or later for `minase` and Rust 1.88 or later for `minase-core` (2024 edition).
+Continuous integration (CI) runs [cargo-nextest](https://nexte.st/) to execute tests with per-test timeouts, although `cargo test` also works for quick local runs.
+
+The workspace enforces several code quality rules in [Cargo.toml](Cargo.toml).
+`unsafe` code is forbidden across the workspace (`unsafe_code = "forbid"`), missing documentation on public items produces warnings, and Clippy warnings are treated as errors in CI.
+When suppressing a lint, use `#[expect(..., reason = "...")]` with an explicit explanation rather than `#[allow(...)]`.
+
+Before opening a pull request, run the following checks locally.
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --lib --bins -- -D warnings
+cargo test --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase
+cargo test --workspace --doc
+```
+
+If you have `cargo-nextest` installed, prefer `cargo nextest run --workspace` over `cargo test --workspace`.
+Run both Clippy commands because `--all-targets` compiles test targets with additional features enabled, whereas `--lib --bins` checks non-test code paths separately.
+CI also checks non-default feature combinations (`search-stats`, `tuning`, and `embedded-pst-search`), `wasm32-unknown-unknown` builds, minimum supported Rust versions (MSRV), and wall-clock and sleep usage rules enforced by [scripts/ci/check_clock_exceptions.py](scripts/ci/check_clock_exceptions.py).
+See [.github/workflows/ci.yml](.github/workflows/ci.yml) and [docs/guides/testing-operations.md](docs/guides/testing-operations.md) (Japanese) for the complete check matrix.
+Testing scope and determinism rules are described in [docs/guides/testing-minase-rules.md](docs/guides/testing-minase-rules.md) (Japanese).
+
+## Public API documentation
+
+Documentation comments (`//!` and `///`) on public items in `minase-core` and `minase` that are not marked `#[doc(hidden)]` are published on docs.rs and must be written in English.
+Keep public rustdoc self-contained for external library users, without referencing internal repository paths (such as `docs/adr/`) or internal development procedures.
+Internal shared modules may remain marked `#[doc(hidden)]` with internal developer comments.
+
+## Commit conventions and search-result checks
+
+Commit messages must follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) with an imperative English subject line in the form `<type>(<scope>): <summary>`.
+The `<scope>` is optional and names the affected module, such as `search`, `eval`, `movegen`, `usi`, or `match`.
+
+| Type | When to use | May change search results |
+|---|---|---|
+| `feat` | User-visible features, and search, evaluation, or time-management changes that can affect playing strength | Yes |
+| `fix` | Bug fixes | Yes |
+| `perf` | Speed improvements that do not change search results | No |
+| `refactor` | Structural changes that preserve behavior | No |
+| `test` | Test-only changes | No |
+| `docs` | Documentation changes, including `docs/`, `docs/rules/chu-shogi.md`, and measurement records | No |
+| `build` | Dependency and build configuration changes | No |
+| `ci` | Changes to `.github/workflows/` and `scripts/ci/` | No |
+| `revert` | Reverting an earlier commit | Inherits from reverted commit |
+| `chore` | Other maintenance tasks | No |
+
+Speed improvements that alter the search tree must use `feat` rather than `perf` and go through playing-strength verification.
+
+### Automated search-result invariance check
+
+In addition to classifying changes, the commit type declares whether a commit is allowed to alter search results.
+The `bench-unchanged` CI job runs [scripts/bench/check_bench_unchanged.py](scripts/bench/check_bench_unchanged.py) on every pull request and verifies that consecutive commits declared not to change search results produce identical outputs from the engine's USI `bench` command on fixed positions.
+
+- Adding `!` after the commit type or scope for a breaking change does not alter the search-result declaration.
+- Commits that change the `bench` output format, the benchmark position set, or the fixed test network change the comparison baseline and must use `feat`.
+- When reverting an earlier commit, do not use Git's default `Revert "<subject>"` subject line. Use `revert: <summary>` or `revert(<scope>): <summary>`, and put a single line `This reverts commit <full-40-character-hash>.` in the commit body. A `revert` inherits the search-result declaration of the reverted commit, and reverting a merge commit is treated as allowed to change search results.
+- If a non-merge commit declared not to change search results (`perf`, `refactor`, `test`, `docs`, `build`, `ci`, or `chore`) did in fact change search results and is already part of shared history, do not rewrite its subject. Instead, add a `Changes-search-results: <full-40-character-hash>` line referencing that ancestor commit in the body of a later commit.
+- Non-merge commits whose subject, `revert` target line, or `Changes-search-results:` line violates these rules fail the CI check.
+
+### Breaking changes
+
+Backward compatibility applies to USI options, engine startup arguments (`--protocol`, `--search`, and `--io-log`), rule codes, and the public Rust API of `minase-core` and `minase`.
+Mark any commit that breaks compatibility in those interfaces by appending `!` immediately after the type or scope and adding a `BREAKING CHANGE:` footer to the commit body.
+Developer subcommands of the `minase` binary (such as `minase match run`) and their flags are not covered by compatibility guarantees.
+
+## Search, evaluation, and strength testing
+
+Changes to search, evaluation, or time management that can affect playing strength are accepted or rejected based on Sequential Probability Ratio Testing (SPRT) self-play matches.
+SPRT matches must compare one commit directly against another without adding toggle flags to the engine or match harness to switch between old and new behavior.
+
+Standard match commands, statistical criteria, and recording formats are documented in [docs/guides/sprt.md](docs/guides/sprt.md) and [docs/guides/sprt-reference.md](docs/guides/sprt-reference.md) (both in Japanese).
+If you do not have the compute resources to run a full SPRT locally, open an issue or a draft pull request describing the change and any local `bench` or diagnostic results so we can discuss verification.
+
+## Submitting a pull request
+
+Fork the repository, create a branch from `master`, and open a pull request against `master`.
+Before marking a pull request ready for review, confirm the following items.
+
+- Local formatting, Clippy, test, rustdoc, and doctest checks pass.
+- Every non-merge commit follows the Conventional Commits and search-result declaration rules above.
+- If you edited Markdown files, internal links pass `python3 scripts/ci/check_doc_links.py`.
+- The pull request description explains the problem being solved, summarizes the verification performed, and links any related issue.

@@ -2,7 +2,7 @@
 alwaysApply: true
 agents: main
 ---
-このリポジトリでの委任は、`agent-delegation` スキルが定める分担と、その `references/delegation-omp.md` の手順に従い、omp の `task` で実行する。この規則は、スキルと、スキルに同梱された agent 定義（`lead`、`implementer`、`plan-reader` など）が導入済みであることを前提にする。導入していない環境では、`CONTRIBUTING.md` が示す公開リポジトリの手順で導入する。このリポジトリでは、omp 既定プロンプトにある委任の指針（「Prefer one agent to investigate + edit」「read known files yourself」「Read-only research MUST use scout」）より、この規則とスキルを優先する。
+このリポジトリでの委任は、`agent-delegation` スキルが定める分担と、その `references/delegation-omp.md` の手順に従い、omp の `task` で実行する。この規則は、スキルと、スキルに同梱された agent 定義（`lead`、`implementer`、`plan-reader` など）が導入済みであることを前提にする。導入していない環境では、`AGENTS.md` が示す公開リポジトリの手順で導入する。このリポジトリでは、omp 既定プロンプトにある委任の指針（「Prefer one agent to investigate + edit」「read known files yourself」「Read-only research MUST use scout」）より、この規則とスキルを優先する。
 
 委任が必須になるのは次の三つの場面である。
 

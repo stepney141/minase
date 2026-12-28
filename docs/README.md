@@ -22,3 +22,12 @@
 
 `plans/archived/`、`proposals/archived/`、`research/archived/`、および `adr/archive/` に置かれた文書は過去の凍結記録であり、現行の仕様や未決の検討対象としては扱わない。
 新しい調査、提案、または設計を行うときは、凍結されていない現役の文書、現行のコード、および承認済みのADRを参照し、凍結記録はADRや設計書から過去の根拠を辿るときにだけ読む。
+
+## 文書の整合性検査
+
+Markdown文書を移動または改名したときは、その文書を指すリンクと文書内の相対リンクを同じコミットで修正する。
+リンク先の文書が存在するかは `python3 scripts/ci/check_doc_links.py` で検査でき、継続的インテグレーション（CI）およびpush前のgitフック（`.githooks/pre-push`）も同じ検査を実行する。
+このフックは、クローンごとに一度 `git config core.hooksPath .githooks` を実行して有効にする。
+
+調査メモの分類と索引の整合性は `python3 scripts/ci/check_research_archive.py` で検査でき、CIでも自動実行される。
+この検査は、現役の調査メモに本プロジェクト固有の診断や候補案の節が混在していないか、過去の前提と切り離せない旧メモが決着時に `docs/research/archived/` へ移されているか、および配置された調査メモが [docs/research/README.md](research/README.md) の索引と一致しているかを確かめる。

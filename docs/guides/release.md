@@ -1,7 +1,7 @@
 # リリースの手引き
 
 本書は、ブランチ運用、版数の決定と出口条件、クレートのリリース手順、および評価ネットの独立配布の手順を定める。
-コミットメッセージの規約と、変更履歴に載せるコミットの種別は[CONTRIBUTING.md](../../CONTRIBUTING.md)にある。
+版数推定や変更履歴生成の前提となるコミットメッセージの規約は、[CONTRIBUTING.md](../../CONTRIBUTING.md)にある。
 
 ## 版数管理の対象と方針
 
@@ -19,8 +19,11 @@
 
 ## ブランチ運用
 
-日常の開発はトランクベース開発とし、計画書ごとの作業ブランチを`master`へ統合する。
+日常の開発はトランクベースとし、設計書ごとの作業ブランチを`master`へ統合する。
 常設の`develop`ブランチは作らない（[トランクベースと必要時リリースブランチのADR](../adr/release-from-master-with-on-demand-release-branches-and-milestone-criteria.md)）。
+作業ブランチを`master`へ統合するときは、早送り（fast-forward）でマージできなければリベースせずにマージコミットを作る。
+測定記録や設計書がブランチのコミットハッシュを参照していることがあり、リベースするとその参照が切れるためである。
+マージコミットにはコミット規約を適用しないため、件名はgitの既定の`Merge branch '<名前>'`のままでよい。
 
 ### 既公開版のパッチ保守（`release/X.Y`）
 
@@ -78,9 +81,10 @@ git cherry-pick <修正コミット>
 ## クレートのリリース手順
 
 リリースには`git-cliff`と`cargo-release`を使う（Arch Linuxでは`sudo pacman -S git-cliff cargo-release`で導入できる）。
-設定は[cliff.toml](../../cliff.toml)と[release.toml](../../release.toml)にあり、`allow-branch`は`master`と`release/*`を許可している。
+設定は[cliff.toml](../../cliff.toml)と[release.toml](../../release.toml)にあり、`release.toml`の`allow-branch`は`master`と`release/*`を許可している。
 
 変更履歴はライブラリが`crates/minase-core/CHANGELOG.md`、エンジンがリポジトリルートの`CHANGELOG.md`であり、それぞれのクレートのディレクトリを変更したコミットだけを載せる（両方を変更したコミットは両方に載る）。
+`cliff.toml`の設定により、`git-cliff`が変更履歴に載せるのは、`feat`、`fix`、`perf`、`refactor`、および互換性を壊す変更だけである。
 以下では、ライブラリの版数を0.3.1、エンジンの版数を3.0.0として説明する。
 
 ### 1. ブランチの状態確認と版数の推定
