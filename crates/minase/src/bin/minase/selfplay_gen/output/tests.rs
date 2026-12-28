@@ -430,6 +430,9 @@ fn resume_regenerates_only_the_missing_chunk() {
 
     assert_eq!(report.chunks_reused, 2);
     assert_finalized_output(&output, 3);
+    let regenerated_chunk: ChunkSummary =
+        serde_json::from_reader(File::open(output.join(chunk_summary_name(1))).unwrap()).unwrap();
+    assert_eq!(report.generated_statistics, regenerated_chunk.statistics);
     for (bytes, path) in original {
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), old_time);
@@ -469,6 +472,8 @@ fn completed_chunks_skip_transposition_table_construction() {
     let report = run(&output, &conditions, &nnue, None, 8);
 
     assert_eq!(report.chunks_reused, 1);
+    assert_eq!(report.statistics.discarded_games, 1);
+    assert_eq!(report.generated_statistics, Statistics::default());
     assert_finalized_output(&output, 1);
     let mut reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
     assert_eq!(reader.header().game_count(), 0);
