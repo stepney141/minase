@@ -4895,6 +4895,14 @@ mod tests {
         assert_eq!(run(&mut protocol, "setoption name USI_Hash value 2"), "");
         inspect_go(&mut protocol, "go depth 1", |request| {
             assert_eq!(request.searcher.hash_size_mib(), 2);
+            assert_eq!(
+                request
+                    .searcher
+                    .transposition_table()
+                    .unwrap()
+                    .capacity_mib(),
+                2
+            );
         });
         assert_eq!(
             run(&mut protocol, "tt\n").lines().next(),

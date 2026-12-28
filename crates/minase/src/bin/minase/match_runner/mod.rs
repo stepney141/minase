@@ -234,6 +234,7 @@ pub(super) fn main(arguments: Arguments) {
             &mut decision,
             &manifest.mode,
             &stop,
+            &mut std::io::stdout(),
         ) {
             break;
         }
@@ -298,6 +299,7 @@ pub(super) fn main(arguments: Arguments) {
                         decision,
                         &manifest.mode,
                         &stop,
+                        &mut std::io::stdout(),
                     )
                 },
             )

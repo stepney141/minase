@@ -64,6 +64,14 @@ pub fn probe_engine_defaults(
                 player.text
             ))
         })?;
+    probe_usi_defaults(player, validate_options, &mut process)
+}
+
+fn probe_usi_defaults(
+    player: &PlayerConfig,
+    validate_options: bool,
+    process: &mut EngineProcess<impl Link>,
+) -> io::Result<EngineDefaults> {
     let (mut defaults, declarations) = process.read_usi_declarations().map_err(|failure| {
         io::Error::other(format!(
             "failed to read USI resource defaults from {}: {failure:?}",
@@ -74,7 +82,10 @@ pub fn probe_engine_defaults(
         validate_usi_options(&player.options, &declarations).map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("invalid USI options for {}: {error}", player.text),
+                InvalidUsiOptions {
+                    player: player.text.clone(),
+                    error,
+                },
             )
         })?;
     }
@@ -118,12 +129,79 @@ pub fn probe_usi_options(
     Ok(options)
 }
 
+#[derive(Debug)]
+struct InvalidUsiOptions {
+    player: String,
+    error: UsiOptionError,
+}
+
+impl std::fmt::Display for InvalidUsiOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid USI options for {}: {}", self.player, self.error)
+    }
+}
+
+impl std::error::Error for InvalidUsiOptions {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct UsiOptionError {
+    name: String,
+    reason: UsiOptionRejection,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum UsiOptionRejection {
+    Undeclared,
+    Duplicate,
+    MissingType,
+    UnsupportedType(String),
+    InvalidSpinBound(&'static str),
+    ReversedSpinBounds,
+    NotAnInteger(String),
+    OutsideSpinRange { value: String, min: i128, max: i128 },
+    UndeclaredComboChoice(String),
+    NotABoolean,
+}
+
+impl std::fmt::Display for UsiOptionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use UsiOptionRejection::*;
+        write!(f, "USI option '{}'", self.name)?;
+        match &self.reason {
+            Undeclared => f.write_str(" is not declared"),
+            Duplicate => f.write_str(" has multiple declarations"),
+            MissingType => f.write_str(": option declaration is missing its type"),
+            UnsupportedType(kind) => write!(f, ": unsupported option type '{kind}'"),
+            InvalidSpinBound(field) => write!(f, ": spin declaration requires an integer {field}"),
+            ReversedSpinBounds => f.write_str(": spin declaration has min greater than max"),
+            NotAnInteger(value) => write!(f, ": spin value '{value}' must be an integer"),
+            OutsideSpinRange { value, min, max } => {
+                write!(f, ": spin value '{value}' must be in {min}..={max}")
+            }
+            UndeclaredComboChoice(value) => {
+                write!(f, ": combo value '{value}' is not a declared choice")
+            }
+            NotABoolean => f.write_str(": check value must be true or false"),
+        }
+    }
+}
+
+impl std::error::Error for UsiOptionError {}
+
 /// 指定した名前の宣言を選び、型が定める値の範囲を検査する。
 fn validate_usi_options(
     options: &[(String, String)],
     declarations: &[String],
-) -> Result<(), String> {
+) -> Result<(), UsiOptionError> {
     for (name, value) in options {
+        let error = |reason| UsiOptionError {
+            name: name.clone(),
+            reason,
+        };
         let mut matching = declarations.iter().filter_map(|line| {
             let tokens: Vec<_> = line.split_whitespace().collect();
             if !tokens.starts_with(&["option", "name"]) {
@@ -134,18 +212,18 @@ fn validate_usi_options(
         });
         let declaration = matching
             .next()
-            .ok_or_else(|| format!("USI option '{name}' is not declared"))?;
+            .ok_or_else(|| error(UsiOptionRejection::Undeclared))?;
         if matching.next().is_some() {
-            return Err(format!("USI option '{name}' has multiple declarations"));
+            return Err(error(UsiOptionRejection::Duplicate));
         }
-        validate_usi_value(value, &declaration)
-            .map_err(|error| format!("USI option '{name}': {error}"))?;
+        validate_usi_value(value, &declaration).map_err(error)?;
     }
     Ok(())
 }
 
 /// 宣言の型に従って値を検査し、範囲の欠落や未対応の型も拒否する。
-fn validate_usi_value(value: &str, declaration: &[&str]) -> Result<(), String> {
+fn validate_usi_value(value: &str, declaration: &[&str]) -> Result<(), UsiOptionRejection> {
+    use UsiOptionRejection::*;
     match declaration.first().copied() {
         Some("spin") => {
             let bound = |field| {
@@ -153,18 +231,22 @@ fn validate_usi_value(value: &str, declaration: &[&str]) -> Result<(), String> {
                     .windows(2)
                     .find(|pair| pair[0] == field)
                     .and_then(|pair| pair[1].parse::<i128>().ok())
-                    .ok_or_else(|| format!("spin declaration requires an integer {field}"))
+                    .ok_or(InvalidSpinBound(field))
             };
             let min = bound("min")?;
             let max = bound("max")?;
             if min > max {
-                return Err("spin declaration has min greater than max".to_owned());
+                return Err(ReversedSpinBounds);
             }
             let number = value
                 .parse::<i128>()
-                .map_err(|_| format!("spin value '{value}' must be an integer"))?;
+                .map_err(|_| NotAnInteger(value.to_owned()))?;
             if !(min..=max).contains(&number) {
-                return Err(format!("spin value '{value}' must be in {min}..={max}"));
+                return Err(OutsideSpinRange {
+                    value: value.to_owned(),
+                    min,
+                    max,
+                });
             }
         }
         Some("combo") => {
@@ -181,14 +263,14 @@ fn validate_usi_value(value: &str, declaration: &[&str]) -> Result<(), String> {
                         == value
                 });
             if !valid {
-                return Err(format!("combo value '{value}' is not a declared choice"));
+                return Err(UndeclaredComboChoice(value.to_owned()));
             }
         }
         Some("check") if matches!(value, "true" | "false") => {}
-        Some("check") => return Err("check value must be true or false".to_owned()),
+        Some("check") => return Err(NotABoolean),
         Some("string") => {}
-        Some(kind) => return Err(format!("unsupported option type '{kind}'")),
-        None => return Err("option declaration is missing its type".to_owned()),
+        Some(kind) => return Err(UnsupportedType(kind.to_owned())),
+        None => return Err(MissingType),
     }
     Ok(())
 }
@@ -232,13 +314,8 @@ mod tests {
         );
     }
 
-    fn probe(
-        declarations: &str,
-        name: &str,
-        value: &str,
-        log: &std::path::Path,
-    ) -> io::Result<EngineDefaults> {
-        let mut player = resolve_player(
+    fn player(name: &str, value: &str) -> PlayerConfig {
+        resolve_player(
             parse_player_spec("python3").unwrap(),
             parse_search_limit("depth=1").unwrap(),
             None,
@@ -246,61 +323,58 @@ mod tests {
             vec![(name.to_owned(), value.to_owned())],
             None,
         )
-        .unwrap();
-        player.args = vec![
-            "-u".to_owned(),
-            "-c".to_owned(),
-            r#"
-import sys
-with open(sys.argv[2], 'w', encoding='utf-8') as log:
-    for line in sys.stdin:
-        log.write(line)
-        log.flush()
-        if line.strip() == 'usi':
-            print(sys.argv[1] + '\nusiok', flush=True)
-        elif line.strip() == 'isready':
-            print('info string network_sha256 ' + 'a' * 64, flush=True)
-            print('readyok', flush=True)
-"#
-            .to_owned(),
-            declarations.to_owned(),
-            log.to_str().unwrap().to_owned(),
-        ];
-        probe_engine_defaults(&player, true, Duration::from_secs(5))
+        .unwrap()
+    }
+
+    fn usi_handshake(lines: &str) -> ScriptStep {
+        lines
+            .lines()
+            .fold(ScriptStep::new("usi"), |step, line| {
+                step.reply(Duration::ZERO, line)
+            })
+            .reply(Duration::ZERO, "usiok")
     }
 
     #[test]
     fn usi_resource_probe_parses_exact_spin_option_defaults() {
-        let declarations = concat!(
-            "option name Threads type spin default 2 min 1 max 20\n",
-            "option name USI_Hash type spin default 256 min 1 max 65536\n",
-            "option name Other Threads type spin default 99 min 1 max 100\n",
-            "option name Threads type check default true\n",
-            "option name USI_Hash type spin default invalid min 1 max 65536\n",
-            "option name Label type string default <empty>\n",
+        let player = player("Label", "");
+        let link = ScriptedLink::new(
+            [
+                usi_handshake(concat!(
+                    "option name Threads type spin default 2 min 1 max 20\n",
+                    "option name USI_Hash type spin default 256 min 1 max 65536\n",
+                    "option name Other Threads type spin default 99 min 1 max 100\n",
+                    "option name Threads type check default true\n",
+                    "option name USI_Hash type spin default invalid min 1 max 65536\n",
+                    "option name Label type string default <empty>\n",
+                )),
+                ScriptStep::new("setoption name RuleSet value JCSA"),
+                ScriptStep::new("setoption name ResignValue value 99999"),
+                ScriptStep::new("setoption name Label value "),
+                ScriptStep::new("isready")
+                    .reply(
+                        Duration::ZERO,
+                        format!("info string network_sha256 {}", "a".repeat(64)),
+                    )
+                    .reply(Duration::ZERO, "readyok"),
+            ],
+            EngineResourceUsage::default(),
         );
-        let directory = crate::diagnostics::test_support::TempDir::new();
-        let log = directory.path().join("ready-probe.log");
+        let mut process = EngineProcess::connected(link, player.protocol, Duration::from_secs(1));
         assert_eq!(
-            probe(declarations, "Label", "", &log).unwrap(),
+            probe_usi_defaults(&player, true, &mut process).unwrap(),
             EngineDefaults {
                 threads: Some(2),
                 hash_mb: Some(256),
-                network_sha256: Some("a".repeat(64).try_into().unwrap())
+                network_sha256: Some("a".repeat(64).try_into().unwrap()),
             }
-        );
-        let lines = std::fs::read_to_string(log).unwrap();
-        assert!(
-            lines.contains("setoption name Label value \nisready\n"),
-            "{lines}"
         );
     }
 
     #[test]
     fn usi_declaration_values_are_validated_by_type() {
+        use UsiOptionRejection::*;
         let declarations = declarations(concat!(
-            "option name Threads type spin default 1 min 1 max 8\n",
-            "option name USI_Hash type spin default 16 min 1 max 1024\n",
             "option name NnBatchSize type spin default 256 min 1 max 1024\n",
             "option name Offset type spin default 0 min -8 max 16\n",
             "option name Backend type combo default cpu var cpu var cuda graph\n",
@@ -308,52 +382,57 @@ with open(sys.argv[2], 'w', encoding='utf-8') as log:
             "option name Output File type string default <empty>\n",
             "option name Clear type button\n",
         ));
+        let outside = |value: &str, min, max| {
+            Some(OutsideSpinRange {
+                value: value.into(),
+                min,
+                max,
+            })
+        };
+        let not_integer = |value: &str| Some(NotAnInteger(value.into()));
+        let not_choice = |value: &str| Some(UndeclaredComboChoice(value.into()));
+        let huge = "999999999999999999999999999999999999999999";
         for (name, value, rejection) in [
             ("NnBatchSize", "1", None),
             ("NnBatchSize", "1024", None),
-            ("NnBatchSize", "0", Some("must be in 1..=1024")),
-            ("NnBatchSize", "1025", Some("must be in 1..=1024")),
-            ("NnBatchSize", "1.5", Some("must be an integer")),
-            ("NnBatchSize", "", Some("must be an integer")),
-            (
-                "NnBatchSize",
-                "999999999999999999999999999999999999999999",
-                Some("must be an integer"),
-            ),
+            ("NnBatchSize", "0", outside("0", 1, 1024)),
+            ("NnBatchSize", "1025", outside("1025", 1, 1024)),
+            ("NnBatchSize", "1.5", not_integer("1.5")),
+            ("NnBatchSize", "", not_integer("")),
+            ("NnBatchSize", huge, not_integer(huge)),
             ("Offset", "-8", None),
             ("Offset", "16", None),
-            ("Offset", "-9", Some("must be in -8..=16")),
-            ("Offset", "17", Some("must be in -8..=16")),
+            ("Offset", "-9", outside("-9", -8, 16)),
+            ("Offset", "17", outside("17", -8, 16)),
             ("Backend", "cpu", None),
             ("Backend", "cuda graph", None),
-            ("Backend", "cuda", Some("not a declared choice")),
-            ("Backend", "", Some("not a declared choice")),
+            ("Backend", "cuda", not_choice("cuda")),
+            ("Backend", "", not_choice("")),
             ("Verify", "true", None),
             ("Verify", "false", None),
-            ("Verify", "True", Some("must be true or false")),
-            ("Verify", "1", Some("must be true or false")),
+            ("Verify", "True", Some(NotABoolean)),
+            ("Verify", "1", Some(NotABoolean)),
             ("Output File", " path=a b ", None),
             ("Output File", "", None),
-            ("Unknown", "1", Some("not declared")),
-            ("Clear", "", Some("unsupported option type")),
+            ("Unknown", "1", Some(Undeclared)),
+            ("Clear", "", Some(UnsupportedType("button".into()))),
         ] {
             let result =
                 validate_usi_options(&[(name.to_owned(), value.to_owned())], &declarations);
-            if let Some(rejection) = rejection {
-                let error = result.unwrap_err();
-                let message = error.to_string();
-                assert!(
-                    message.contains(name) && message.contains(rejection),
-                    "{name}={value}: {message}"
-                );
-            } else {
-                assert_eq!(result, Ok(()), "{name}={value}");
-            }
+            assert_eq!(
+                result,
+                rejection.map_or(Ok(()), |reason| Err(UsiOptionError {
+                    name: name.into(),
+                    reason
+                })),
+                "{name}={value}"
+            );
         }
     }
 
     #[test]
     fn usi_declaration_names_are_exact_and_unique() {
+        use UsiOptionRejection::*;
         let names = declarations(
             "option name Output File type string\noption name Output type spin min 1 max 1",
         );
@@ -361,18 +440,22 @@ with open(sys.argv[2], 'w', encoding='utf-8') as log:
             validate_usi_options(&[("Output File".into(), "path=a b".into())], &names),
             Ok(())
         );
-        assert!(
-            validate_usi_options(&[("output file".into(), String::new())], &names)
-                .unwrap_err()
-                .contains("not declared")
+        assert_eq!(
+            validate_usi_options(&[("output file".into(), String::new())], &names),
+            Err(UsiOptionError {
+                name: "output file".into(),
+                reason: Undeclared
+            }),
         );
         let duplicate = declarations(
             "option name Output File type string\noption name Output File type spin min 0 max 8",
         );
-        assert!(
-            validate_usi_options(&[("Output File".into(), String::new())], &duplicate)
-                .unwrap_err()
-                .contains("multiple declarations")
+        assert_eq!(
+            validate_usi_options(&[("Output File".into(), String::new())], &duplicate),
+            Err(UsiOptionError {
+                name: "Output File".into(),
+                reason: Duplicate
+            }),
         );
     }
 
@@ -382,21 +465,43 @@ with open(sys.argv[2], 'w', encoding='utf-8') as log:
 
     #[test]
     fn unusable_usi_declarations_reject_requested_values() {
-        for declaration in [
-            "option name Setting type spin default 1 max 8",
-            "option name Setting type spin default 1 min 0",
-            "option name Setting type spin default 1 min x max 8",
-            "option name Setting type spin default 1 min 8 max 0",
-            "option name Setting type combo default 1",
-            "option name Setting type filename default path",
-            "option name Setting type",
+        use UsiOptionRejection::*;
+        for (declaration, reason) in [
+            (
+                "option name Setting type spin default 1 max 8",
+                InvalidSpinBound("min"),
+            ),
+            (
+                "option name Setting type spin default 1 min 0",
+                InvalidSpinBound("max"),
+            ),
+            (
+                "option name Setting type spin default 1 min x max 8",
+                InvalidSpinBound("min"),
+            ),
+            (
+                "option name Setting type spin default 1 min 8 max 0",
+                ReversedSpinBounds,
+            ),
+            (
+                "option name Setting type combo default 1",
+                UndeclaredComboChoice("1".into()),
+            ),
+            (
+                "option name Setting type filename default path",
+                UnsupportedType("filename".into()),
+            ),
+            ("option name Setting type", MissingType),
         ] {
-            assert!(
+            assert_eq!(
                 validate_usi_options(
                     &[("Setting".into(), "1".into())],
                     &declarations(declaration)
-                )
-                .is_err(),
+                ),
+                Err(UsiOptionError {
+                    name: "Setting".into(),
+                    reason
+                }),
                 "{declaration}"
             );
         }
@@ -404,17 +509,56 @@ with open(sys.argv[2], 'w', encoding='utf-8') as log:
 
     #[test]
     fn probe_does_not_initialize_after_invalid_options() {
-        let directory = crate::diagnostics::test_support::TempDir::new();
-        let log = directory.path().join("invalid-probe.log");
-        let error = probe(
-            "option name Threads type spin default 1 min 1 max 8",
-            "Threads",
-            "9",
-            &log,
-        )
-        .unwrap_err();
+        let player = player("Threads", "9");
+        let link = ScriptedLink::new(
+            [usi_handshake(
+                "option name Threads type spin default 1 min 1 max 8",
+            )],
+            EngineResourceUsage::default(),
+        );
+        let mut process = EngineProcess::connected(link, player.protocol, Duration::from_secs(1));
+        let error = probe_usi_defaults(&player, true, &mut process).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-        assert!(error.to_string().contains("Threads"));
-        assert_eq!(std::fs::read(log).unwrap(), b"usi\n");
+        assert_eq!(
+            error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<InvalidUsiOptions>())
+                .map(|invalid| &invalid.error),
+            Some(&UsiOptionError {
+                name: "Threads".into(),
+                reason: UsiOptionRejection::OutsideSpinRange {
+                    value: "9".into(),
+                    min: 1,
+                    max: 8
+                },
+            })
+        );
+        assert_eq!(process.link.sent(), ["usi"]);
+    }
+
+    #[test]
+    fn resumed_usi_probe_sends_saved_options_without_revalidation() {
+        let player = player("Threads", "9");
+        let link = ScriptedLink::new(
+            [
+                usi_handshake("option name Threads type spin default 1 min 1 max 8"),
+                ScriptStep::new("setoption name RuleSet value JCSA"),
+                ScriptStep::new("setoption name ResignValue value 99999"),
+                ScriptStep::new("setoption name Threads value 9"),
+                ScriptStep::new("isready").reply(Duration::ZERO, "readyok"),
+            ],
+            EngineResourceUsage::default(),
+        );
+        let mut process = EngineProcess::connected(link, player.protocol, Duration::from_secs(1));
+        assert_eq!(
+            probe_usi_defaults(&player, false, &mut process)
+                .unwrap()
+                .threads,
+            Some(1)
+        );
+        assert_eq!(
+            process.link.sent().last().map(String::as_str),
+            Some("isready")
+        );
     }
 }

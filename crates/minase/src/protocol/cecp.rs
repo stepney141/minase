@@ -849,11 +849,7 @@ impl CecpProtocol {
     /// 不正な値は`Error (invalid command): memory`、確保失敗は`Error (cannot allocate memory): <MB>`とする。
     /// このコマンドを受けていなければ、ネットの準備時に既定の256 MiBで確保する。
     fn handle_memory(&mut self, tokens: &[&str], output: &mut dyn Write) -> io::Result<()> {
-        let Some(size_mb) = tokens
-            .first()
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|&size| (1..=MAX_MEMORY_MB).contains(&size))
-        else {
+        let Some(size_mb) = parse_memory(tokens) else {
             return writeln!(output, "Error (invalid command): memory");
         };
         let result = self
@@ -1038,6 +1034,14 @@ fn join_search(handle: SearchHandle) -> io::Result<Searcher> {
     handle
         .join()
         .map_err(|error| io::Error::other(error.to_string()))
+}
+
+/// 置換表の容量を1〜65,536 MiBに制限する。
+fn parse_memory(tokens: &[&str]) -> Option<usize> {
+    tokens
+        .first()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|&size| (1..=MAX_MEMORY_MB).contains(&size))
 }
 
 /// 正の整数を解析する。受理する上限は探索器の設定で検査する。
@@ -2205,23 +2209,35 @@ mod tests {
     }
 
     #[test]
+    fn memory_parses_only_sizes_from_one_through_65536() {
+        assert_eq!(parse_memory(&["1"]), Some(1));
+        assert_eq!(parse_memory(&["65536"]), Some(65_536));
+        assert_eq!(parse_memory(&[]), None);
+        for value in [
+            "0",
+            "65537",
+            &usize::MAX.to_string(),
+            "99999999999999999999",
+            "nope",
+        ] {
+            assert_eq!(parse_memory(&[value]), None, "{value}");
+        }
+    }
+
+    #[test]
     fn memory_rejects_invalid_values_without_changing_capacity() {
         let mut protocol = test_protocol();
         assert_eq!(run(&mut protocol, "memory 2\n"), "");
         assert_eq!(memory_capacity_mib(&protocol), 2);
 
-        let largest = usize::MAX.to_string();
-        for args in ["", "0", "65537", &largest, "99999999999999999999", "nope"] {
-            assert_eq!(
-                run(&mut protocol, &format!("memory {args}\nping 1\n")),
-                "Error (invalid command): memory\npong 1\n",
-                "memory {args}"
-            );
-            assert_eq!(memory_capacity_mib(&protocol), 2, "memory {args}");
-            let searcher = protocol.searcher.as_ref().unwrap();
-            assert!(searcher.network().is_none(), "memory {args}");
-            assert!(!searcher.has_histories_for_test(), "memory {args}");
-        }
+        assert_eq!(
+            run(&mut protocol, "memory 0\nping 1\n"),
+            "Error (invalid command): memory\npong 1\n",
+        );
+        assert_eq!(memory_capacity_mib(&protocol), 2);
+        let searcher = protocol.searcher.as_ref().unwrap();
+        assert!(searcher.network().is_none());
+        assert!(!searcher.has_histories_for_test());
 
         assert_eq!(run(&mut protocol, "memory 1\nping 2\n"), "pong 2\n");
         assert_eq!(memory_capacity_mib(&protocol), 1);

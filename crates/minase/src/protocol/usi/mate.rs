@@ -99,45 +99,62 @@ impl MateRequest {
         clock: &dyn SearchClock,
         stop: &AtomicBool,
         on_progress: &mut dyn FnMut(MateProgress),
-        mut on_poll: Option<&mut dyn FnMut(u32)>,
+        on_poll: Option<&mut dyn FnMut(u32)>,
     ) -> (Result<MateResult, MateSearchError>, bool) {
         let mut solver = match MateSolver::new(self.hash_size_mib) {
             Ok(solver) => solver,
             Err(error) => return (Err(MateSearchError::Table(error)), false),
         };
-        let mut timed_out = false;
-        let mut check_deadline = || {
-            if !timed_out && self.movetime.is_some_and(|limit| clock.elapsed() >= limit) {
-                timed_out = true;
-                stop.store(true, Ordering::Relaxed);
-            }
-            timed_out
-        };
-        check_deadline();
-        let needs_poll = self.movetime.is_some() || on_poll.is_some();
-        let mut poll_deadline = |ply| {
-            if !check_deadline()
-                && let Some(poll) = &mut on_poll
-            {
-                poll(ply);
-                // ホストへ制御を譲っている間も時間予算を消費する。
-                check_deadline();
-            }
-        };
-        let result = solver.solve_with_callbacks(
-            &self.position,
-            self.rules,
-            self.goal,
-            self.nodes.map_or(u64::MAX, NonZeroU64::get),
-            self.max_ply,
-            stop,
-            clock,
-            Some(on_progress),
-            needs_poll.then_some(&mut poll_deadline),
-        );
-        (result.map_err(MateSearchError::Solve), check_deadline())
+        with_mate_deadline(clock, stop, self.movetime, on_poll, |poll| {
+            solver
+                .solve_with_callbacks(
+                    &self.position,
+                    self.rules,
+                    self.goal,
+                    self.nodes.map_or(u64::MAX, NonZeroU64::get),
+                    self.max_ply,
+                    stop,
+                    clock,
+                    Some(on_progress),
+                    poll,
+                )
+                .map_err(MateSearchError::Solve)
+        })
     }
 }
+
+fn with_mate_deadline<T>(
+    clock: &dyn SearchClock,
+    stop: &AtomicBool,
+    limit: Option<Duration>,
+    mut on_poll: Option<&mut dyn FnMut(u32)>,
+    solve: impl FnOnce(Option<&mut dyn FnMut(u32)>) -> T,
+) -> (T, bool) {
+    let mut timed_out = false;
+    let mut check_deadline = || {
+        if !timed_out && limit.is_some_and(|limit| clock.elapsed() >= limit) {
+            timed_out = true;
+            stop.store(true, Ordering::Relaxed);
+        }
+        timed_out
+    };
+    check_deadline();
+    let needs_poll = limit.is_some() || on_poll.is_some();
+    let mut poll_deadline = |ply| {
+        if !check_deadline()
+            && let Some(poll) = &mut on_poll
+        {
+            poll(ply);
+            // ホストへ制御を譲っている間も時間予算を消費する。
+            check_deadline();
+        }
+    };
+    let result = solve(needs_poll.then_some(&mut poll_deadline));
+    (result, check_deadline())
+}
+
+#[cfg(test)]
+mod tests;
 
 impl UsiProtocol {
     pub(super) fn set_mate_goal(

@@ -6,8 +6,9 @@
 //!
 //! 現行の各ファイルの欄は書き手の[`crate::match_runner`]に定める。
 
+use super::report::ReportError;
 use serde::Deserialize;
-use std::{fs, io, path::Path};
+use std::{fs, path::Path};
 
 /// 集計対象の実行記録形式。
 pub(super) use crate::match_runner::FORMAT_VERSION;
@@ -71,38 +72,18 @@ pub(super) struct ThreadCounts {
     pub(super) baseline: Option<u32>,
 }
 
-#[derive(Debug)]
-enum MachineError {
-    EmptyInvocations,
-    MixedMachines,
-}
-
-impl std::fmt::Display for MachineError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::EmptyInvocations => "invocations must not be empty",
-            Self::MixedMachines => "measurement machines differ across invocations",
-        })
-    }
-}
-
-impl std::error::Error for MachineError {}
-
 /// すべての起動で同じ測定機を使ったことを確認する。
-pub(super) fn measurement_machine(run_dir: &Path) -> io::Result<minase::harness::CpuRecord> {
+pub(super) fn measurement_machine(
+    run_dir: &Path,
+) -> Result<minase::harness::CpuRecord, ReportError> {
     #[derive(Deserialize)]
     struct Invocation {
         cpu: minase::harness::CpuRecord,
     }
     let invocations: Vec<Invocation> = read_json(&run_dir.join("invocations.json"))?;
-    let first = invocations.first().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, MachineError::EmptyInvocations)
-    })?;
+    let first = invocations.first().ok_or(ReportError::EmptyInvocations)?;
     if invocations.iter().any(|entry| entry.cpu != first.cpu) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            MachineError::MixedMachines,
-        ));
+        return Err(ReportError::MixedMachines);
     }
     Ok(first.cpu.clone())
 }
@@ -116,12 +97,10 @@ pub(super) struct RunSummary {
 }
 
 /// JSONファイルを型付きで読む。
-pub(super) fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> io::Result<T> {
+pub(super) fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, ReportError> {
     let bytes = fs::read(path)?;
-    serde_json::from_slice(&bytes).map_err(|error| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("invalid JSON in {}: {error}", path.display()),
-        )
+    serde_json::from_slice(&bytes).map_err(|source| ReportError::InvalidJson {
+        path: path.to_owned(),
+        source,
     })
 }

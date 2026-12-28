@@ -9,7 +9,138 @@ use fs2::FileExt;
 use minase::harness::{FailureKind, GameRecord, PairRecord, StoredColor, TerminationRecord};
 use minase::stats::estimate_elo;
 use serde::Serialize;
-use std::{fs::OpenOptions, io, path::Path};
+use std::{
+    fmt,
+    fs::OpenOptions,
+    io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug)]
+pub(super) enum ReportError {
+    Io(io::Error),
+    ActiveDirectory(io::Error),
+    InvalidJson {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    FormatVersion(serde_json::Value),
+    EmptyInvocations,
+    MixedMachines,
+    InvalidManifest(serde_json::Error),
+    MissingManifestField(&'static str),
+    ModeMismatch,
+    TimeControlMismatch,
+    MissingCandidateLimit,
+    MissingBaselineLimit,
+    ManifestNotObject,
+    SerializeCpu(serde_json::Error),
+    IncompleteRun,
+    ZeroWallTime,
+    NonUtf8PairFilename,
+    UnexpectedPairEntry(String),
+    NoPairRecords,
+    MissingPairNumber(u64),
+    PairNumberMismatch {
+        filename: u64,
+        record: u64,
+    },
+    UnswappedCandidateColors(u64),
+    PairCategoryMismatch(u64),
+    PairCategoryOutOfRange,
+    CpuTimeOverflow,
+    GameRssOverflow,
+    NoValidPairs,
+    ZeroCpuTime,
+    ZeroPairVariance,
+    MissingPhysicalCores,
+    MissingPhysicalMemory,
+    ConcurrencyOutOfRange,
+    ConcurrentRssOverflow,
+    ThreadCountOutOfRange,
+    SearchCoreCountOverflow,
+}
+
+impl From<io::Error> for ReportError {
+    fn from(source: io::Error) -> Self {
+        Self::Io(source)
+    }
+}
+
+impl fmt::Display for ReportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(source) => source.fmt(f),
+            Self::ActiveDirectory(source) => write!(f, "run directory is still active: {source}"),
+            Self::InvalidJson { path, source } => {
+                write!(f, "invalid JSON in {}: {source}", path.display())
+            }
+            Self::FormatVersion(found) => write!(
+                f,
+                "match_report requires format version {FORMAT_VERSION}, found {found}"
+            ),
+            Self::EmptyInvocations => f.write_str("invocations must not be empty"),
+            Self::MixedMachines => f.write_str("measurement machines differ across invocations"),
+            Self::InvalidManifest(source) => write!(f, "invalid calibration manifest: {source}"),
+            Self::MissingManifestField(pointer) => {
+                write!(f, "calibration manifest is missing {pointer}")
+            }
+            Self::ModeMismatch => f.write_str("calibration report requires fixed-pair Elo mode"),
+            Self::TimeControlMismatch => {
+                f.write_str("calibration report requires equal time controls for both engines")
+            }
+            Self::MissingCandidateLimit => f.write_str("candidate limit is missing"),
+            Self::MissingBaselineLimit => f.write_str("baseline limit is missing"),
+            Self::ManifestNotObject => f.write_str("manifest must be an object"),
+            Self::SerializeCpu(source) => source.fmt(f),
+            Self::IncompleteRun => {
+                f.write_str("an interrupted or active run cannot calibrate throughput")
+            }
+            Self::ZeroWallTime => f.write_str("active wall time is zero"),
+            Self::NonUtf8PairFilename => f.write_str("pair filename is not UTF-8"),
+            Self::UnexpectedPairEntry(name) => {
+                write!(f, "unexpected entry in pair record directory: {name}")
+            }
+            Self::NoPairRecords => f.write_str("run contains no pair records"),
+            Self::MissingPairNumber(number) => {
+                write!(f, "pair records are not continuous at {number}")
+            }
+            Self::PairNumberMismatch { filename, record } => {
+                write!(f, "pair filename {filename} contains record {record}")
+            }
+            Self::UnswappedCandidateColors(number) => {
+                write!(f, "pair {number} does not swap candidate colors")
+            }
+            Self::PairCategoryMismatch(number) => {
+                write!(f, "pair {number} category contradicts its game results")
+            }
+            Self::PairCategoryOutOfRange => f.write_str("pair category is outside 0..=4"),
+            Self::CpuTimeOverflow => f.write_str("total CPU time overflow"),
+            Self::GameRssOverflow => f.write_str("game peak RSS overflow"),
+            Self::NoValidPairs => f.write_str("run has no valid pairs"),
+            Self::ZeroCpuTime => f.write_str("total CPU time is zero"),
+            Self::ZeroPairVariance => f.write_str("pair score variance is zero"),
+            Self::MissingPhysicalCores => f.write_str("physical core count is missing"),
+            Self::MissingPhysicalMemory => f.write_str("physical memory size is missing"),
+            Self::ConcurrencyOutOfRange => f.write_str("concurrency does not fit u64"),
+            Self::ConcurrentRssOverflow => f.write_str("concurrent RSS overflow"),
+            Self::ThreadCountOutOfRange => f.write_str("thread count does not fit usize"),
+            Self::SearchCoreCountOverflow => f.write_str("search core count overflow"),
+        }
+    }
+}
+
+impl std::error::Error for ReportError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(source) | Self::ActiveDirectory(source) => Some(source),
+            Self::InvalidJson { source, .. }
+            | Self::InvalidManifest(source)
+            | Self::SerializeCpu(source) => Some(source),
+            _ => None,
+        }
+    }
+}
 
 /// 時間制御の診断に使う主指標と監査用の補助指標。
 ///
@@ -178,38 +309,24 @@ fn candidate_half_points(game: &GameRecord) -> Option<u8> {
 ///
 /// 比較条件はmanifestから思考制限と記録形式の版を除き、検査済みの測定機を加えたものである。
 /// 資源の欠測の扱いと各指標の定義は[`Report`]に従う。
-pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
+pub(super) fn report(run_dir: &Path) -> Result<Report, ReportError> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
         .open(run_dir.join(".match_runner.lock"))?;
-    FileExt::try_lock_shared(&lock).map_err(|error| {
-        io::Error::new(
-            io::ErrorKind::WouldBlock,
-            format!("run directory is still active: {error}"),
-        )
-    })?;
+    FileExt::try_lock_shared(&lock).map_err(ReportError::ActiveDirectory)?;
     let mut comparison_manifest: serde_json::Value = read_json(&run_dir.join("manifest.json"))?;
     if comparison_manifest["format_version"]
         .as_u64()
         .is_none_or(|version| version != u64::from(FORMAT_VERSION))
     {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "match_report requires format version {FORMAT_VERSION}, found {}",
-                comparison_manifest["format_version"]
-            ),
+        return Err(ReportError::FormatVersion(
+            comparison_manifest["format_version"].clone(),
         ));
     }
     let cpu = super::run_dir::measurement_machine(run_dir)?;
-    let manifest: Manifest =
-        serde_json::from_value(comparison_manifest.clone()).map_err(|error| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("invalid calibration manifest: {error}"),
-            )
-        })?;
+    let manifest: Manifest = serde_json::from_value(comparison_manifest.clone())
+        .map_err(ReportError::InvalidManifest)?;
     for pointer in [
         "/candidate/identity",
         "/baseline/identity",
@@ -223,64 +340,50 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
         "/concurrency",
     ] {
         if comparison_manifest.pointer(pointer).is_none() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("calibration manifest is missing {pointer}"),
-            ));
+            return Err(ReportError::MissingManifestField(pointer));
         }
     }
     if !matches!(manifest.mode, Mode::Elo) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "calibration report requires fixed-pair Elo mode",
-        ));
+        return Err(ReportError::ModeMismatch);
     }
     if manifest.candidate.limit != manifest.baseline.limit
         || !matches!(manifest.candidate.limit, SearchLimit::Time { .. })
     {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "calibration report requires equal time controls for both engines",
-        ));
+        return Err(ReportError::TimeControlMismatch);
     }
     comparison_manifest
         .pointer_mut("/candidate")
         .and_then(serde_json::Value::as_object_mut)
         .and_then(|candidate| candidate.remove("limit"))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "candidate limit is missing"))?;
+        .ok_or(ReportError::MissingCandidateLimit)?;
     comparison_manifest
         .pointer_mut("/baseline")
         .and_then(serde_json::Value::as_object_mut)
         .and_then(|baseline| baseline.remove("limit"))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "baseline limit is missing"))?;
+        .ok_or(ReportError::MissingBaselineLimit)?;
     // 版を除き、検査済みの測定機を比較条件へ加える。
     let conditions = comparison_manifest
         .as_object_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "manifest must be an object"))?;
+        .ok_or(ReportError::ManifestNotObject)?;
     conditions.remove("format_version");
     conditions.insert(
         "cpu".to_owned(),
-        serde_json::to_value(&cpu).map_err(io::Error::other)?,
+        serde_json::to_value(&cpu).map_err(ReportError::SerializeCpu)?,
     );
     let summary: RunSummary = read_json(&run_dir.join("summary.json"))?;
     if summary.invocation_active || summary.interrupted {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "an interrupted or active run cannot calibrate throughput",
-        ));
+        return Err(ReportError::IncompleteRun);
     }
     if summary.active_wall_time_ns == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "active wall time is zero",
-        ));
+        return Err(ReportError::ZeroWallTime);
     }
     let mut paths = Vec::new();
     for entry in std::fs::read_dir(run_dir.join("pairs"))? {
         let entry = entry?;
-        let name = entry.file_name().into_string().map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidData, "pair filename is not UTF-8")
-        })?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| ReportError::NonUtf8PairFilename)?;
         let pair_number = name.strip_suffix(".json").and_then(|digits| {
             (digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit()))
                 .then(|| digits.parse::<u64>().ok())
@@ -298,18 +401,12 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
                 entry.path(),
             ));
         } else if !is_temporary {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unexpected entry in pair record directory: {name}"),
-            ));
+            return Err(ReportError::UnexpectedPairEntry(name));
         }
     }
     paths.sort_by_key(|(number, _)| *number);
     if paths.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "run contains no pair records",
-        ));
+        return Err(ReportError::NoPairRecords);
     }
 
     let mut pentanomial = [0_u64; 5];
@@ -323,41 +420,29 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
     for (index, (file_number, path)) in paths.iter().enumerate() {
         let expected_number = u64::try_from(index + 1).expect("pair count fits u64");
         if *file_number != expected_number {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("pair records are not continuous at {expected_number}"),
-            ));
+            return Err(ReportError::MissingPairNumber(expected_number));
         }
         let pair: PairRecord = read_json(path)?;
         if pair.pair_number != *file_number {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "pair filename {file_number} contains record {}",
-                    pair.pair_number
-                ),
-            ));
+            return Err(ReportError::PairNumberMismatch {
+                filename: *file_number,
+                record: pair.pair_number,
+            });
         }
         pair_numbers.push(*file_number);
         if pair.games[0].candidate_color == pair.games[1].candidate_color {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("pair {file_number} does not swap candidate colors"),
-            ));
+            return Err(ReportError::UnswappedCandidateColors(*file_number));
         }
         let expected_category = pair.games.iter().try_fold(0_u8, |score, game| {
             candidate_half_points(game).map(|points| score + points)
         });
         if pair.category != expected_category {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("pair {file_number} category contradicts its game results"),
-            ));
+            return Err(ReportError::PairCategoryMismatch(*file_number));
         }
         if let Some(category) = pair.category {
-            let count = pentanomial.get_mut(usize::from(category)).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "pair category is outside 0..=4")
-            })?;
+            let count = pentanomial
+                .get_mut(usize::from(category))
+                .ok_or(ReportError::PairCategoryOutOfRange)?;
             *count += 1;
         }
         for game in pair.games {
@@ -375,9 +460,7 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
             ) {
                 *total = total
                     .checked_add(u128::from(candidate) + u128::from(baseline))
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow")
-                    })?;
+                    .ok_or(ReportError::CpuTimeOverflow)?;
             } else {
                 total_cpu_time_ns = None;
             }
@@ -391,9 +474,9 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
             if let (Some(candidate), Some(baseline)) =
                 (game.candidate_peak_rss_bytes, game.baseline_peak_rss_bytes)
             {
-                let game_peak = candidate.checked_add(baseline).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "game peak RSS overflow")
-                })?;
+                let game_peak = candidate
+                    .checked_add(baseline)
+                    .ok_or(ReportError::GameRssOverflow)?;
                 if let Some(maximum) = maximum_game_peak_rss_bytes.as_mut() {
                     *maximum = (*maximum).max(game_peak);
                 }
@@ -412,20 +495,14 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
 
     let valid_pairs = pentanomial.iter().sum::<u64>();
     if valid_pairs == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "run has no valid pairs",
-        ));
+        return Err(ReportError::NoValidPairs);
     }
     let total_cpu_time_ns = total_cpu_time_ns
         .map(u64::try_from)
         .transpose()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow"))?;
+        .map_err(|_| ReportError::CpuTimeOverflow)?;
     if total_cpu_time_ns == Some(0) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "total CPU time is zero",
-        ));
+        return Err(ReportError::ZeroCpuTime);
     }
     let count = valid_pairs as f64;
     let normalized_mean_score = pentanomial
@@ -444,10 +521,7 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
         .sum::<f64>()
         / count;
     if normalized_pair_variance == 0.0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "pair score variance is zero",
-        ));
+        return Err(ReportError::ZeroPairVariance);
     }
     let standard_error = (normalized_pair_variance / count).sqrt();
     let average_cpu_time_per_valid_pair_ns = total_cpu_time_ns.map(|total| total as f64 / count);
@@ -468,35 +542,29 @@ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
         .candidate
         .zip(manifest.engine_threads.baseline)
         .map(|(candidate, baseline)| candidate.max(baseline));
-    let physical_cores = cpu.physical_cores.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "physical core count is missing")
-    })?;
-    let physical_memory_bytes = cpu.physical_memory_bytes.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            "physical memory size is missing",
-        )
-    })?;
-    let concurrency = u64::try_from(manifest.concurrency)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "concurrency does not fit u64"))?;
+    let physical_cores = cpu
+        .physical_cores
+        .ok_or(ReportError::MissingPhysicalCores)?;
+    let physical_memory_bytes = cpu
+        .physical_memory_bytes
+        .ok_or(ReportError::MissingPhysicalMemory)?;
+    let concurrency =
+        u64::try_from(manifest.concurrency).map_err(|_| ReportError::ConcurrencyOutOfRange)?;
     let conservative_concurrent_peak_rss_bytes = maximum_game_peak_rss_bytes
         .map(|maximum| {
-            maximum.checked_mul(concurrency).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "concurrent RSS overflow")
-            })
+            maximum
+                .checked_mul(concurrency)
+                .ok_or(ReportError::ConcurrentRssOverflow)
         })
         .transpose()?;
     let used_search_cores = maximum_engine_threads
         .map(|threads| {
-            let threads = usize::try_from(threads).map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "thread count does not fit usize",
-                )
-            })?;
-            manifest.concurrency.checked_mul(threads).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "search core count overflow")
-            })
+            let threads =
+                usize::try_from(threads).map_err(|_| ReportError::ThreadCountOutOfRange)?;
+            manifest
+                .concurrency
+                .checked_mul(threads)
+                .ok_or(ReportError::SearchCoreCountOverflow)
         })
         .transpose()?;
 
@@ -736,18 +804,16 @@ mod tests {
             .unwrap();
 
             let error = report(&dir).err().expect("mixed machines must be rejected");
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "mixed {field}");
             assert!(
-                error.to_string().contains("machines differ"),
-                "{field}: {error}"
+                matches!(error, ReportError::MixedMachines),
+                "{field}: {error:?}"
             );
         }
         std::fs::write(&history, b"[]").unwrap();
         let error = report(&dir)
             .err()
             .expect("an empty invocation history must be rejected");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("empty"), "{error}");
+        assert!(matches!(error, ReportError::EmptyInvocations), "{error:?}");
     }
 
     #[test]
@@ -908,8 +974,10 @@ mod tests {
         let error = report(&run_dir)
             .err()
             .expect("a missing pair must be rejected");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("continuous"), "{error}");
+        assert!(
+            matches!(error, ReportError::MissingPairNumber(2)),
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -923,8 +991,16 @@ mod tests {
         let error = report(&run_dir)
             .err()
             .expect("a mismatched record must be rejected");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("filename"), "{error}");
+        assert!(
+            matches!(
+                error,
+                ReportError::PairNumberMismatch {
+                    filename: 2,
+                    record: 3
+                }
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -944,8 +1020,7 @@ mod tests {
         let error = report(&run_dir)
             .err()
             .expect("GSPRT must not be accepted for calibration");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("Elo mode"), "{error}");
+        assert!(matches!(error, ReportError::ModeMismatch), "{error:?}");
     }
 
     // docs/plans/archived/movetime-deadline.md: 集計対象は時間制御のままであり、movetimeもdepthも拒否する。
@@ -968,8 +1043,10 @@ mod tests {
             manifest["baseline"]["limit"] = baseline;
             std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
             let error = report(&run_dir).err().unwrap();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert!(error.to_string().contains("equal time controls"), "{error}");
+            assert!(
+                matches!(error, ReportError::TimeControlMismatch),
+                "{error:?}"
+            );
         }
     }
 
@@ -985,10 +1062,10 @@ mod tests {
             )
             .unwrap();
             let error = report(&run_dir).err().unwrap();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert!(error.to_string().contains(&format!(
-                "requires format version {FORMAT_VERSION}, found {version}"
-            )));
+            assert!(
+                matches!(&error, ReportError::FormatVersion(found) if *found == serde_json::json!(version)),
+                "{error:?}"
+            );
         }
     }
 
@@ -1016,12 +1093,9 @@ mod tests {
                     .err()
                     .expect("missing required engine field");
 
-                assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-                let diagnostic = error.to_string();
                 assert!(
-                    diagnostic.contains("invalid calibration manifest")
-                        && diagnostic.contains(&format!("`{field}`")),
-                    "{side}.{field}: {diagnostic}"
+                    matches!(&error, ReportError::InvalidManifest(source) if source.is_data()),
+                    "{side}.{field}: {error:?}"
                 );
                 assert_eq!(files(), before, "{side}.{field}");
             }

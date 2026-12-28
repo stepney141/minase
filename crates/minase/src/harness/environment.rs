@@ -151,16 +151,56 @@ pub fn notify_invocation_change(
     previous_runner: &HarnessRecord,
     previous_cpu: &CpuRecord,
 ) {
-    if runner.sha256 != previous_runner.sha256 || cpu != previous_cpu {
+    if invocation_changed(runner, cpu, previous_runner, previous_cpu) {
         eprintln!(
             "notice: runner SHA-256 or measurement machine differs from the previous invocation"
         );
     }
 }
 
+fn invocation_changed(
+    runner: &HarnessRecord,
+    cpu: &CpuRecord,
+    previous_runner: &HarnessRecord,
+    previous_cpu: &CpuRecord,
+) -> bool {
+    runner.sha256 != previous_runner.sha256 || cpu != previous_cpu
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invocation_changes_when_runner_hash_or_cpu_changes() {
+        let previous_runner = HarnessRecord {
+            version: "old".into(),
+            sha256: "old hash".into(),
+        };
+        let previous_cpu = CpuRecord {
+            model: "CPU".into(),
+            physical_cores: Some(2),
+            logical_cores: 4,
+            physical_memory_bytes: Some(1024),
+        };
+        let mut runner = previous_runner.clone();
+        let mut cpu = previous_cpu.clone();
+        runner.version = "new".into();
+        for (hash, cores, changed) in [
+            ("old hash", 4, false),
+            ("new hash", 4, true),
+            ("old hash", 2, true),
+            ("new hash", 2, true),
+        ] {
+            runner.sha256 = hash.into();
+            cpu.logical_cores = cores;
+            assert_eq!(
+                invocation_changed(&runner, &cpu, &previous_runner, &previous_cpu),
+                changed,
+                "{hash}, {cores} logical cores"
+            );
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

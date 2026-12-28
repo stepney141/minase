@@ -4,7 +4,7 @@ use super::storage::ManifestMode;
 use crate::match_runner::scheduler::continue_after_decision;
 use minase::harness::{CompletedPair, FailureCounts};
 use minase::stats::{GsprtDecision, estimate_elo, gsprt_decision, gsprt_llr_with_hypotheses};
-use std::{sync::atomic::AtomicBool, time::Duration};
+use std::{io::Write, sync::atomic::AtomicBool, time::Duration};
 
 impl ManifestMode {
     fn llr(&self, results: &[u64; 5]) -> f64 {
@@ -117,6 +117,7 @@ pub(super) fn integrate_pair_statistics(
     decision: &mut GsprtDecision,
     mode: &ManifestMode,
     stop: &AtomicBool,
+    statistics: &mut dyn Write,
 ) -> bool {
     print!("{}", pair.output);
     failures.add(pair.result.failures);
@@ -127,10 +128,12 @@ pub(super) fn integrate_pair_statistics(
             if matches!(mode, ManifestMode::Gsprt { .. }) {
                 let llr = mode.llr(results);
                 *decision = mode.decision(llr);
-                println!(
+                writeln!(
+                    statistics,
                     "statistics: valid_pairs={valid_pairs} pentanomial={results:?} llr={llr:.10} decision={}",
                     decision_text(*decision)
-                );
+                )
+                .unwrap_or_else(|error| panic!("failed printing to stdout: {error}"));
             }
         }
         None => *discarded_pairs += 1,
@@ -220,6 +223,7 @@ mod tests {
                 &mut decision,
                 &mode,
                 &stop,
+                &mut std::io::sink(),
             );
             assert_eq!(results, [0, 0, number, 0, 0]);
             assert_eq!((valid, discarded, decision), (number, 0, expected));
@@ -233,6 +237,48 @@ mod tests {
                 expected == GsprtDecision::AcceptH1,
                 "pair {number}"
             );
+        }
+    }
+
+    #[test]
+    fn statistics_show_updated_counts_only_for_valid_gsprt_pairs() {
+        use crate::match_runner::scheduler::tests::completed_pair;
+        let gsprt = ManifestMode::Gsprt {
+            hypotheses: GsprtHypotheses::new(-5.0, 5.0).unwrap(),
+            alpha: 0.05,
+            beta: 0.05,
+        };
+        for (mode, category, expected_prefix) in [
+            (
+                &gsprt,
+                Some(2),
+                "statistics: valid_pairs=1 pentanomial=[0, 0, 1, 0, 0] llr=",
+            ),
+            (&gsprt, None, ""),
+            (&ManifestMode::Elo, Some(2), ""),
+        ] {
+            let mut pair = completed_pair(1, 2);
+            pair.result.category = category;
+            let mut output = Vec::new();
+            integrate_pair_statistics(
+                pair,
+                &mut [0; 5],
+                &mut 0,
+                &mut 0,
+                &mut FailureCounts::default(),
+                &mut GsprtDecision::Continue,
+                mode,
+                &AtomicBool::new(false),
+                &mut output,
+            );
+            let text = String::from_utf8(output).unwrap();
+            if expected_prefix.is_empty() {
+                assert_eq!(text, "");
+            } else {
+                assert_eq!(text.lines().count(), 1, "{text}");
+                assert!(text.starts_with(expected_prefix), "{text}");
+                assert!(text.ends_with(" decision=pending\n"), "{text}");
+            }
         }
     }
 
