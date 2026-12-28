@@ -9,7 +9,7 @@ use minase_core::{
 use super::*;
 
 const OPEN_RULES: Rules = Rules {
-    exhaustion: ExhaustionRule::E2,
+    exhaustion: ExhaustionRule::None,
     ..Rules::JCSA
 };
 
@@ -43,11 +43,11 @@ fn win(winner: Color, reason: WinReason) -> Status {
 }
 
 #[test]
-fn article_34_2_defender_can_return_to_the_diagram_under_r2() {
+fn article_34_2_defender_can_return_to_the_diagram_under_forbid_any() {
     let mut referee = MateReferee::new(
         &distant_kings(),
         Rules {
-            repetition: RepetitionRule::R2,
+            repetition: RepetitionRule::ForbidAny,
             ..OPEN_RULES
         }
         .into(),
@@ -166,7 +166,7 @@ fn article_34_2_position_identity_requires_all_four_article_24_1_fields() {
     lion_trigger.set_lion_capture(Some(sq(6, 6))).unwrap();
     let rules = Rules {
         moves: MoveRules {
-            promotion: PromotionRule::P1,
+            promotion: PromotionRule::OneMoveRecovery,
             ..OPEN_RULES.moves
         },
         ..OPEN_RULES
@@ -234,7 +234,7 @@ fn article_34_4_return_to_diagram_overrides_bare_king_win() {
     let rules = Rules::LISHOGI;
     let mut referee = MateReferee::new(&diagram, rules.into());
     assert_eq!(referee.status(), Status::Ongoing);
-    // At each intermediate position the gold is adjacent to the bare king (E3).
+    // At each intermediate position the gold is adjacent to the bare king (exhaustion:immediate-bare-king).
     play_open(
         &mut referee,
         &[
@@ -263,8 +263,11 @@ fn article_34_5_only_a_played_reply_can_recur_not_a_hypothetical_mate_reply() {
     let diagram = rook_box();
     let closes_box = step(sq(2, 2), sq(1, 2));
     let returns = step(sq(0, 1), sq(0, 0));
-    for e1 in [false, true] {
-        let rules = Rules { e1, ..OPEN_RULES };
+    for royal_capture_only in [false, true] {
+        let rules = Rules {
+            royal_capture_only,
+            ..OPEN_RULES
+        };
         let mut referee = MateReferee::new(&diagram, rules.into());
         // With the second rook out of the way, White could escape to file 1,
         // but is allowed to stay in check and move along file 0 instead.
@@ -272,12 +275,16 @@ fn article_34_5_only_a_played_reply_can_recur_not_a_hypothetical_mate_reply() {
             &mut referee,
             &[step(sq(1, 2), sq(2, 2)), step(sq(0, 0), sq(0, 1))],
         );
-        let expected = if e1 {
+        let expected = if royal_capture_only {
             Status::Ongoing
         } else {
             win(Color::Black, WinReason::Mate)
         };
-        assert_eq!(referee.play(closes_box).unwrap().0, expected, "E1={e1}");
+        assert_eq!(
+            referee.play(closes_box).unwrap().0,
+            expected,
+            "royal-capture-only={royal_capture_only}"
+        );
 
         // From the resulting position White could legally return to the diagram,
         // but Black would then capture the king. Use a fresh, unadjudicated Game
@@ -292,7 +299,7 @@ fn article_34_5_only_a_played_reply_can_recur_not_a_hypothetical_mate_reply() {
                 reason: WinReason::RoyalCapture,
             }))
         );
-        if e1 {
+        if royal_capture_only {
             assert_eq!(
                 referee.play(returns).unwrap().0,
                 Status::Recurrence { ply: 0 }
@@ -336,15 +343,15 @@ fn article_34_2_unplay_removes_visited_descendants_and_allows_replay() {
 
 #[test]
 fn article_34_2_seeded_play_and_undo_match_an_exact_line_scan() {
-    let open_p2 = Rules {
+    let open_zone_with_entry_delay = Rules {
         moves: MoveRules {
-            promotion: PromotionRule::P2,
+            promotion: PromotionRule::ZoneWithEntryDelay,
             ..OPEN_RULES.moves
         },
         ..OPEN_RULES
     };
     let lishogi_without_bare_king = Rules {
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::LISHOGI
     };
     let lion_capture = position(
@@ -369,7 +376,7 @@ fn article_34_2_seeded_play_and_undo_match_an_exact_line_scan() {
     for (seed, rules, diagram) in [
         (17, OPEN_RULES, distant_kings()),
         (123, lishogi_without_bare_king, lion_capture),
-        (441, open_p2, promotion_entry),
+        (441, open_zone_with_entry_delay, promotion_entry),
     ] {
         let mut referee = MateReferee::new(&diagram, rules.into());
         let mut reference = Game::from_position(rules, diagram.clone());
@@ -444,7 +451,7 @@ fn assert_path_keys(referee: &MateReferee, history: &[Position]) {
 }
 
 #[test]
-fn article_34_4_diagram_during_e0_grace_keeps_next_move_adjudication() {
+fn article_34_4_diagram_during_standard_exhaustion_grace_keeps_next_move_adjudication() {
     let before_grace = position(
         Color::Black,
         &[
@@ -571,7 +578,7 @@ fn article_34_3_illegal_movement_preserves_an_existing_tip_registration() {
 #[test]
 fn article_34_6_rules_conversion_keeps_everything_except_game_repetition() {
     let modified_moves = MoveRules {
-        promotion: PromotionRule::P2,
+        promotion: PromotionRule::ZoneWithEntryDelay,
         ..Rules::JCSA.moves
     };
     for rules in [
@@ -581,22 +588,22 @@ fn article_34_6_rules_conversion_keeps_everything_except_game_repetition() {
             ..Rules::JCSA
         },
         Rules {
-            exhaustion: ExhaustionRule::E2,
+            exhaustion: ExhaustionRule::None,
             ..Rules::JCSA
         },
         Rules {
-            e1: true,
+            royal_capture_only: true,
             ..Rules::JCSA
         },
     ] {
         let expected = MateRules {
             moves: rules.moves,
-            e1: rules.e1,
+            royal_capture_only: rules.royal_capture_only,
             exhaustion: rules.exhaustion,
             check: crate::search::mate::MateCheck::AllRoyals,
         };
         assert_eq!(MateRules::from(rules), expected);
-        for repetition in [RepetitionRule::R2, RepetitionRule::R3] {
+        for repetition in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
             assert_eq!(
                 MateRules::from(Rules {
                     repetition,

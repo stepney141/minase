@@ -289,7 +289,7 @@ fn article_15_sente_lion_blocks_pawn_capture_but_not_pseudo_control() {
     }
 }
 
-/// 第18・19条とP5・P6。保留した歩兵の最奥段での選択肢は規則と捕獲で変わる。
+/// 第18・19条とdeferred-pawn-last-rank-only・forced-last-rank-promotion。保留した歩兵の最奥段での選択肢は規則と捕獲で変わる。
 #[test]
 fn articles_18_19_and_30_pawn_last_rank_promotion_options() {
     for (text, capture, promotes) in [

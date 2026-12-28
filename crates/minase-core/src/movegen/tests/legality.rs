@@ -132,7 +132,7 @@ fn article_15_direct_legality_rejects_protected_sente_lion() {
     ));
 }
 
-/// 第17〜19条と第30条P1・P2・P5・P6の選択肢を、保留状態と捕獲の有無で固定する。
+/// 第17〜19条と第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only・forced-last-rank-promotionの選択肢を、保留状態と捕獲の有無で固定する。
 #[test]
 fn article_30_direct_legality_preserves_promotion_choices() {
     use crate::piece::{PieceCode, PieceKind};

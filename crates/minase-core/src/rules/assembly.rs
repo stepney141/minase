@@ -35,7 +35,7 @@ impl fmt::Display for RulesError {
             Self::Duplicate(code) => write!(formatter, "duplicate rule code: {code:?}"),
             Self::Missing(group) => {
                 let name = match group {
-                    RuleGroup::Lion => "lion",
+                    RuleGroup::LionCounter => "lion",
                     RuleGroup::Promotion => "promotion",
                     RuleGroup::Repetition => "repetition",
                     RuleGroup::Exhaustion => "exhaustion",
@@ -61,7 +61,7 @@ impl Rules {
     ///    as `first` and the later code as `second`. Because [`RuleCode::L4`] modifies only
     ///    [`RuleCode::L0`], combining [`RuleCode::L1`] and [`RuleCode::L4`] returns
     ///    `Conflicting { first: RuleCode::L1, second: RuleCode::L4 }`.
-    /// 3. Missing required groups are checked in order: [`RuleGroup::Lion`],
+    /// 3. Missing required groups are checked in order: [`RuleGroup::LionCounter`],
     ///    [`RuleGroup::Promotion`], [`RuleGroup::Repetition`], and [`RuleGroup::Exhaustion`].
     ///
     /// # Errors
@@ -79,42 +79,46 @@ impl Rules {
         let mut promotion = None;
         let mut repetition = None;
         let mut exhaustion = None;
-        let mut l4 = false;
+        let mut protected_non_lion = false;
 
         for code in RuleCode::ALL {
             if !codes.contains(&code) {
                 continue;
             }
             match code {
-                RuleCode::L0 => assign_group(&mut lion, LionRule::L0 { l4: false }, code)?,
-                RuleCode::L1 => assign_group(&mut lion, LionRule::L1, code)?,
+                RuleCode::L0 => assign_group(&mut lion, LionRule::Protected, code)?,
+                RuleCode::L1 => assign_group(&mut lion, LionRule::UnconditionalNonLion, code)?,
                 RuleCode::L2 | RuleCode::L3 => {}
                 RuleCode::L4 => {
-                    if lion.is_some_and(|(rule, _)| rule == LionRule::L1) {
+                    if lion.is_some_and(|(rule, _)| rule == LionRule::UnconditionalNonLion) {
                         return Err(RulesError::Conflicting {
                             first: RuleCode::L1,
                             second: RuleCode::L4,
                         });
                     }
-                    l4 = true;
+                    protected_non_lion = true;
                 }
-                RuleCode::P0 => assign_group(&mut promotion, PromotionRule::P0, code)?,
-                RuleCode::P1 => assign_group(&mut promotion, PromotionRule::P1, code)?,
-                RuleCode::P2 => assign_group(&mut promotion, PromotionRule::P2, code)?,
+                RuleCode::P0 => assign_group(&mut promotion, PromotionRule::Standard, code)?,
+                RuleCode::P1 => assign_group(&mut promotion, PromotionRule::OneMoveRecovery, code)?,
+                RuleCode::P2 => {
+                    assign_group(&mut promotion, PromotionRule::ZoneWithEntryDelay, code)?
+                }
                 RuleCode::P3 | RuleCode::P4 | RuleCode::P5 | RuleCode::P6 => {}
-                RuleCode::R1 => assign_group(&mut repetition, RepetitionRule::R1, code)?,
-                RuleCode::R2 => assign_group(&mut repetition, RepetitionRule::R2, code)?,
-                RuleCode::R3 => assign_group(&mut repetition, RepetitionRule::R3, code)?,
-                RuleCode::E0 => assign_group(&mut exhaustion, ExhaustionRule::E0, code)?,
+                RuleCode::R1 => assign_group(&mut repetition, RepetitionRule::FourfoldDraw, code)?,
+                RuleCode::R2 => assign_group(&mut repetition, RepetitionRule::ForbidAny, code)?,
+                RuleCode::R3 => assign_group(&mut repetition, RepetitionRule::ForbidFourth, code)?,
+                RuleCode::E0 => assign_group(&mut exhaustion, ExhaustionRule::Standard, code)?,
                 RuleCode::E1 => {}
-                RuleCode::E2 => assign_group(&mut exhaustion, ExhaustionRule::E2, code)?,
-                RuleCode::E3 => assign_group(&mut exhaustion, ExhaustionRule::E3, code)?,
+                RuleCode::E2 => assign_group(&mut exhaustion, ExhaustionRule::None, code)?,
+                RuleCode::E3 => {
+                    assign_group(&mut exhaustion, ExhaustionRule::ImmediateBareKing, code)?
+                }
             }
         }
 
         let lion = lion
             .map(|(rule, _)| rule)
-            .ok_or(RulesError::Missing(RuleGroup::Lion))?;
+            .ok_or(RulesError::Missing(RuleGroup::LionCounter))?;
         let promotion = promotion
             .map(|(rule, _)| rule)
             .ok_or(RulesError::Missing(RuleGroup::Promotion))?;
@@ -127,20 +131,21 @@ impl Rules {
 
         Ok(Self {
             moves: MoveRules {
-                lion: match lion {
-                    LionRule::L0 { .. } => LionRule::L0 { l4 },
-                    LionRule::L1 => LionRule::L1,
+                lion: if protected_non_lion {
+                    LionRule::ProtectedNonLion
+                } else {
+                    lion
                 },
-                l2: codes.contains(&RuleCode::L2),
-                l3: codes.contains(&RuleCode::L3),
+                kirin_promotion_recapture: codes.contains(&RuleCode::L2),
+                per_step_protection: codes.contains(&RuleCode::L3),
                 promotion,
-                p3: codes.contains(&RuleCode::P3),
-                p4: codes.contains(&RuleCode::P4),
-                p5: codes.contains(&RuleCode::P5),
-                p6: codes.contains(&RuleCode::P6),
+                lance_last_rank_rescue: codes.contains(&RuleCode::P3),
+                go_between_last_rank_rescue: codes.contains(&RuleCode::P4),
+                deferred_pawn_last_rank_only: codes.contains(&RuleCode::P5),
+                forced_last_rank_promotion: codes.contains(&RuleCode::P6),
             },
             repetition,
-            e1: codes.contains(&RuleCode::E1),
+            royal_capture_only: codes.contains(&RuleCode::E1),
             exhaustion,
         })
     }

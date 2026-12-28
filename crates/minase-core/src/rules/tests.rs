@@ -106,12 +106,12 @@ fn article_33_4_from_codes_reports_duplicate_conflict_and_missing_in_contract_or
         (
             "第33条4項: 修飾規則だけでは獅子規則を満たさない",
             &[L4, P0, R1, E0],
-            RulesError::Missing(RuleGroup::Lion),
+            RulesError::Missing(RuleGroup::LionCounter),
         ),
         (
             "第33条4項: 空入力では獅子規則を先に報告",
             &[],
-            RulesError::Missing(RuleGroup::Lion),
+            RulesError::Missing(RuleGroup::LionCounter),
         ),
         (
             "第33条4項: 成りの不足は反復や駒枯れより先",
@@ -165,7 +165,7 @@ fn article_33_4_from_codes_reports_duplicate_conflict_and_missing_in_contract_or
 }
 
 #[test]
-fn article_33_5_jcsa_expands_case_insensitively_to_standard_rules_with_r1() {
+fn article_33_5_jcsa_expands_case_insensitively_to_standard_rules_with_fourfold() {
     let expected = vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0];
     assert_eq!(Vec::<RuleCode>::from(Rules::JCSA), expected);
     for name in ["JCSA", "jcsa", "Jcsa"] {
@@ -261,7 +261,7 @@ fn article_33_rule_set_display_includes_all_four_base_groups() {
 #[test]
 fn implementation_contract_rules_error_display_identifies_the_missing_group() {
     assert_eq!(
-        RulesError::Missing(RuleGroup::Lion).to_string(),
+        RulesError::Missing(RuleGroup::LionCounter).to_string(),
         "missing lion rule"
     );
     for (group, expected) in [

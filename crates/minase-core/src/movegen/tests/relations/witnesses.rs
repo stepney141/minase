@@ -220,8 +220,8 @@ pub(super) fn sampled_positions() -> impl Iterator<Item = Position> {
 }
 
 // witnesses.md 01–27, 49–73. 複数の関係のうち一つが絶対の期待を担当する。
-// 28–48 は下の L-G/L-H の表、TB1〜3 の P5 側は P-E の表で検査する。
-// 省略した基準は L0/P0、修飾はなし。n=不成、b=2版、y=成、0=どちらもなし。
+// 28–48 は下の L-G/L-H の表、TB1〜3 の deferred-pawn-last-rank-only 側は P-E の表で検査する。
+// 省略した基準は lion-counter:protected/promotion:standard、修飾はなし。n=不成、b=2版、y=成、0=どちらもなし。
 type AbsoluteRow = (
     &'static str,
     &'static Fixture,
@@ -647,7 +647,7 @@ pub(super) static L_H: &[(&Fixture, &str, Versions)] = &[
     (&WL3_VALUE_STRAIGHT, "6h6f", Versions::NONE),
 ];
 
-// P-C/P-D の比較に使う着手。P-D-pawn は P5 では保留が残る。
+// P-C/P-D の比較に使う着手。P-D-pawn は deferred-pawn-last-rank-only では保留が残る。
 pub(super) static P_C: &[(&Fixture, &str)] = &[
     (&WP_LANCE_ENTRY, "6e6a"),
     (&WP_LANCE, "6b6a"),

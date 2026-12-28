@@ -322,7 +322,7 @@ fn qsearch_path_cases() -> [(&'static str, Position, Move, SearchRepetition); 3]
                 (igui.mid.unwrap(), Color::White, PieceKind::Pawn),
             ]),
             igui,
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
         ),
@@ -334,7 +334,7 @@ fn qsearch_path_cases() -> [(&'static str, Position, Move, SearchRepetition); 3]
                 (double_capture.to, Color::White, PieceKind::Rook),
             ]),
             double_capture,
-            SearchRepetition::R2,
+            SearchRepetition::ForbidAny,
         ),
         (
             "成る捕獲",
@@ -343,7 +343,7 @@ fn qsearch_path_cases() -> [(&'static str, Position, Move, SearchRepetition); 3]
                 (promoting_capture.to, Color::White, PieceKind::Pawn),
             ]),
             promoting_capture,
-            SearchRepetition::R3,
+            SearchRepetition::ForbidFourth,
         ),
     ]
 }

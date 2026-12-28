@@ -12,8 +12,8 @@ use minase_core::{
 use super::*;
 
 const CAPTURE_RULES: Rules = Rules {
-    e1: true,
-    exhaustion: ExhaustionRule::E2,
+    royal_capture_only: true,
+    exhaustion: ExhaustionRule::None,
     ..Rules::JCSA
 };
 

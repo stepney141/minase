@@ -129,7 +129,7 @@ fn article_4_4_captured_pieces_are_removed_and_never_reused() {
 }
 
 /// 増分更新とundoの検査に使う代表シナリオ(局面・規則・着手列)を返す。
-/// 2枚捕獲・居喰い・じっと・成り・王駒捕獲・成駒の捕獲・先獅子・P1保留を覆う。
+/// 2枚捕獲・居喰い・じっと・成り・王駒捕獲・成駒の捕獲・先獅子・promotion:one-move-recovery保留を覆う。
 fn make_unmake_scenarios() -> Vec<(Position, MoveRules, Vec<Move>)> {
     let mv = |from, mid, to, promote| Move {
         from,
@@ -139,7 +139,7 @@ fn make_unmake_scenarios() -> Vec<(Position, MoveRules, Vec<Move>)> {
     };
     let standard = MoveRules::standard();
     let p1 = MoveRules {
-        promotion: PromotionRule::P1,
+        promotion: PromotionRule::OneMoveRecovery,
         ..MoveRules::standard()
     };
     vec![
@@ -238,7 +238,7 @@ fn make_unmake_scenarios() -> Vec<(Position, MoveRules, Vec<Move>)> {
             standard,
             vec![mv(sq(4, 7), None, sq(5, 8), true)],
         ),
-        // 成り権保留の設定と消滅(第30条P1、第24条1項d)。
+        // 成り権保留の設定と消滅(第30条promotion:one-move-recovery、第24条1項d)。
         (
             position_with_pieces(
                 Color::Black,

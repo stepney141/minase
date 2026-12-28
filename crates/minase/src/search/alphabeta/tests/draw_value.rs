@@ -1,11 +1,11 @@
-//! chu-shogi.md第31条R1の引き分けの値と、R2・R3への非適用を検査する。
+//! chu-shogi.md第31条repetition:fourfold-drawの引き分けの値と、repetition:forbid-any・repetition:forbid-fourthへの非適用を検査する。
 
 use super::*;
 use crate::search::{REPETITION_WIN, in_repetition_band};
 use minase_core::{Game, GameStatus, RepetitionRule, Rules};
 
 #[test]
-fn article_31_r1_draw_value_defaults_and_validation() {
+fn article_31_fourfold_draw_value_defaults_and_validation() {
     let game = Game::new(Rules::JCSA);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
     assert_eq!(snapshot.draw_value(), DRAW_SCORE);
@@ -61,7 +61,7 @@ fn rotated_cycle(black_attacks: bool, white_attacks: bool, offset: usize) -> (Po
 }
 
 #[test]
-fn article_31_r1_draw_value_signs_path_cycles_from_both_root_colors() {
+fn article_31_fourfold_draw_value_signs_path_cycles_from_both_root_colors() {
     let nnue = fixed_network();
     for attacks in [false, true] {
         // 根の鍵が対局履歴になくても、探索経路内だけで引き分ける。
@@ -101,7 +101,7 @@ fn article_31_r1_draw_value_signs_path_cycles_from_both_root_colors() {
 }
 
 #[test]
-fn article_31_r1_draw_value_signs_history_cycles_from_both_root_colors() {
+fn article_31_fourfold_draw_value_signs_history_cycles_from_both_root_colors() {
     let nnue = fixed_network();
     for attacks in [false, true] {
         for offset in [0, 1] {
@@ -138,7 +138,7 @@ fn article_31_r1_draw_value_signs_history_cycles_from_both_root_colors() {
 }
 
 #[test]
-fn article_31_r1_draw_value_keeps_repetition_win_and_loss_in_their_band() {
+fn article_31_fourfold_draw_value_keeps_repetition_win_and_loss_in_their_band() {
     let nnue = fixed_network();
     for attacker in Color::ALL {
         for offset in [0, 1] {
@@ -174,7 +174,7 @@ fn article_31_r1_draw_value_keeps_repetition_win_and_loss_in_their_band() {
 }
 
 #[test]
-fn article_31_r1_negative_draw_value_selects_a_quiet_move_over_a_history_draw() {
+fn article_31_fourfold_negative_draw_value_selects_a_quiet_move_over_a_history_draw() {
     let nnue = fixed_network();
     let (root, cycle) = rook_cycle(false, false);
     let mut game = Game::from_position(Rules::JCSA, root);
@@ -186,7 +186,7 @@ fn article_31_r1_negative_draw_value_selects_a_quiet_move_over_a_history_draw() 
     let snapshot = SearchSnapshot::from_parts(
         game.position().clone(),
         game.rules().moves,
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         game.repetition_key_history().to_vec(),
@@ -229,10 +229,14 @@ fn article_31_r1_negative_draw_value_selects_a_quiet_move_over_a_history_draw() 
 }
 
 #[test]
-fn article_31_r1_draw_value_does_not_change_r2_or_r3_search() {
+fn article_31_fourfold_draw_value_does_not_change_forbid_any_or_forbid_fourth_search() {
     let nnue = fixed_network();
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
-        for occurrences in 1..=if rule == RepetitionRule::R3 { 2 } else { 1 } {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
+        for occurrences in 1..=if rule == RepetitionRule::ForbidFourth {
+            2
+        } else {
+            1
+        } {
             let (root, cycle) = rook_cycle(false, false);
             let mut game = Game::from_position(
                 Rules {
@@ -246,10 +250,10 @@ fn article_31_r1_draw_value_does_not_change_r2_or_r3_search() {
             }
             play(&mut game, &cycle[..3]);
             let snapshot = SearchSnapshot::from_game(&game).unwrap();
-            // R2の再現は禁止手であり、R3では2回目・3回目の出現が許される。
+            // repetition:forbid-anyの再現は禁止手であり、repetition:forbid-fourthでは2回目・3回目の出現が許される。
             assert_eq!(
                 snapshot.root_moves().contains(&cycle[3]),
-                rule == RepetitionRule::R3
+                rule == RepetitionRule::ForbidFourth
             );
             let mut outcomes = Vec::new();
             for draw_value in [0, -50] {
@@ -258,9 +262,9 @@ fn article_31_r1_draw_value_does_not_change_r2_or_r3_search() {
                     let mut current = game.position().clone();
                     assert_eq!(
                         searcher.move_is_forbidden(&mut current, cycle[3]),
-                        rule == RepetitionRule::R2
+                        rule == RepetitionRule::ForbidAny
                     );
-                    if rule == RepetitionRule::R3 {
+                    if rule == RepetitionRule::ForbidFourth {
                         assert_eq!(complete_cycle(searcher, &mut current, cycle[3]), DRAW_SCORE);
                     }
                 });

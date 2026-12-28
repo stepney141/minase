@@ -156,7 +156,7 @@ fn reference(game: &Game, max_ply: u32) -> Reference {
 fn replay_diagram(game: &Game) -> Game {
     Game::from_position(
         Rules {
-            repetition: RepetitionRule::R1,
+            repetition: RepetitionRule::FourfoldDraw,
             ..game.rules()
         },
         game.position().clone(),
@@ -279,7 +279,7 @@ fn solver_unknown(
 }
 
 #[test]
-fn article_8_4_and_21_1_unanswered_check_is_captured_under_e1() {
+fn article_8_4_and_21_1_unanswered_check_is_captured_under_royal_capture_only() {
     let game = game(BOUNDARY, CAPTURE_END);
     let mut ignored = game.clone();
     assert_eq!(play(&mut ignored, "2c1c"), GameStatus::Ongoing);
@@ -398,7 +398,7 @@ fn article_12_4_and_12_8_lion_can_check_and_capture_on_either_stage() {
 }
 
 #[test]
-fn article_15_and_29_l1_protects_an_unsupported_lion_from_a_checking_capture() {
+fn article_15_and_29_unconditional_non_lion_protects_an_unsupported_lion_from_a_checking_capture() {
     let sfen = "K11/12/12/12/12/12/12/7B4/12/9n2/12/2p8k b 10l 1";
     let mut l0 = game(sfen, "L0,P0,R1,E3");
     let l1 = game(sfen, "L1,P0,R1,E3");
@@ -560,7 +560,7 @@ fn article_8_1_and_21_3_excludes_nonchecking_mate() {
 }
 
 #[test]
-fn article_21_3_and_32_e1_mate_and_capture_at_the_ply_boundary() {
+fn article_21_3_and_32_royal_capture_only_mate_and_capture_at_the_ply_boundary() {
     let early = game(BOUNDARY, E2);
     let capture = game(BOUNDARY, CAPTURE_END);
     let mut mated = early.clone();
@@ -778,7 +778,7 @@ fn article_21_3_c_mate_can_depend_on_an_omitted_exhaustion_win() {
     );
     assert_eq!(proved(&early, 3, win(BLACK, WinReason::Mate)), ["2j1j"]);
 
-    // 1l2k avoids the rook's line, but loses to E0 rather than escaping the mate.
+    // 1l2k avoids the rook's line, but loses to exhaustion:standard rather than escaping the mate.
     let mut capture_end = game(sfen, "L0,P0,R1,E0,E1");
     assert_eq!(play(&mut capture_end, "2j1j"), GameStatus::Ongoing);
     assert_eq!(
@@ -1115,7 +1115,7 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
 #[test]
 fn a_universal_node_still_rejects_after_an_incomplete_child() {
     // The go-between checks first but leaves White's pawn on the board. The
-    // bishop's later check takes that pawn, so White loses immediately under E3.
+    // bishop's later check takes that pawn, so White loses immediately under exhaustion:immediate-bare-king.
     let game = game(
         "K11/12/12/12/12/12/12/7B4/12/9p1I/12/11k b - 1",
         "L0,P0,R1,E1,E3",

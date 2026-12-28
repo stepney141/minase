@@ -1,4 +1,4 @@
-//! 第31条R1の周回の攻撃側と、探索経路・対局履歴・null moveの区間を検査する。
+//! 第31条repetition:fourfold-drawの周回の攻撃側と、探索経路・対局履歴・null moveの区間を検査する。
 
 use super::negamax::with_budgeted_root_searcher;
 use super::*;
@@ -6,7 +6,7 @@ use crate::search::{REPETITION_WIN, in_repetition_band};
 use minase_core::{Game, GameStatus, RepetitionRule, Rules};
 
 #[test]
-fn article_31_r1_path_cycle_scores_the_sole_attackers_loss_from_either_side() {
+fn article_31_fourfold_path_cycle_scores_the_sole_attackers_loss_from_either_side() {
     for attacker in Color::ALL {
         let (mut root, cycle) = rook_cycle(attacker == Color::Black, attacker == Color::White);
         for offset in 0..4 {
@@ -33,7 +33,7 @@ fn article_31_r1_path_cycle_scores_the_sole_attackers_loss_from_either_side() {
 }
 
 #[test]
-fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
+fn article_31_fourfold_history_attack_counts_cover_exactly_the_history_part() {
     for attacker in Color::ALL {
         let (start, cycle) = rook_cycle(attacker == Color::Black, attacker == Color::White);
         for plies in [2, 3] {
@@ -45,7 +45,7 @@ fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
             let counts = game.consecutive_attacking_moves().unwrap();
             assert_eq!(
                 snapshot.repetition(),
-                SearchRepetition::R1 {
+                SearchRepetition::FourfoldDraw {
                     consecutive_attacking_moves: counts
                 }
             );
@@ -55,7 +55,7 @@ fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
                     counters[attacker.index()] -= 1;
                 }
                 with_root_searcher(game.position(), game.repetition_key_history(), |searcher| {
-                    searcher.repetition = SearchRepetition::R1 {
+                    searcher.repetition = SearchRepetition::FourfoldDraw {
                         consecutive_attacking_moves: counters,
                     };
                     let mut current = game.position().clone();
@@ -82,7 +82,7 @@ fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
 }
 
 #[test]
-fn article_31_r1_nearest_occurrence_excludes_an_earlier_quiet_move() {
+fn article_31_fourfold_nearest_occurrence_excludes_an_earlier_quiet_move() {
     let (root, cycle) = rook_cycle(true, false);
     let detour = [
         step(sq(3, 3), sq(4, 3)),
@@ -146,7 +146,7 @@ fn lion_cycle(side: Color, quiet_black_lion: bool) -> Position {
 }
 
 #[test]
-fn article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree() {
+fn article_31_fourfold_search_can_switch_to_a_quiet_move_inside_the_tree() {
     for has_quiet_move in [false, true] {
         let root = lion_cycle(Color::White, has_quiet_move);
         let root_move = step(sq(8, 8), sq(8, 8));
@@ -207,7 +207,7 @@ fn article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree() {
 }
 
 #[test]
-fn article_31_r1_attacking_cycle_does_not_match_before_null_move() {
+fn article_31_fourfold_attacking_cycle_does_not_match_before_null_move() {
     let root = lion_cycle(Color::White, false);
     with_root_searcher(&root, &[search_key(&root)], |searcher| {
         let mut current = root.clone();
@@ -224,7 +224,7 @@ fn article_31_r1_attacking_cycle_does_not_match_before_null_move() {
 }
 
 #[test]
-fn article_31_r1_cycle_to_post_null_position_starts_after_the_null_move() {
+fn article_31_fourfold_cycle_to_post_null_position_starts_after_the_null_move() {
     let (root, cycle) = rook_cycle(true, false);
     with_root_searcher(&root, &[search_key(&root)], |searcher| {
         let mut current = root.clone();
@@ -251,7 +251,7 @@ fn article_31_r1_cycle_to_post_null_position_starts_after_the_null_move() {
 }
 
 #[test]
-fn article_31_r1_replay_includes_null_moves_before_the_cycle() {
+fn article_31_fourfold_replay_includes_null_moves_before_the_cycle() {
     let (root, cycle) = rook_cycle(true, false);
     with_root_searcher(&root, &[], |searcher| {
         let mut current = root.clone();
@@ -286,7 +286,7 @@ fn article_31_r1_replay_includes_null_moves_before_the_cycle() {
 }
 
 #[test]
-fn article_31_r1_current_quiet_move_breaks_the_attack_sequence() {
+fn article_31_fourfold_current_quiet_move_breaks_the_attack_sequence() {
     let root = position(
         Color::White,
         &[
@@ -315,13 +315,13 @@ fn article_31_r1_current_quiet_move_breaks_the_attack_sequence() {
 }
 
 #[test]
-fn article_31_r1_two_workers_score_the_path_cycle_ten_times() {
+fn article_31_fourfold_two_workers_score_the_path_cycle_ten_times() {
     let root = lion_cycle(Color::Black, false);
     let attack = step(sq(3, 3), sq(3, 3));
     let snapshot = SearchSnapshot::from_parts(
         root.clone(),
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         vec![search_key(&root)],
@@ -369,7 +369,7 @@ fn article_31_r1_two_workers_score_the_path_cycle_ten_times() {
 }
 
 #[test]
-fn article_31_r1_path_stacks_restore_after_moves_and_interruptions() {
+fn article_31_fourfold_path_stacks_restore_after_moves_and_interruptions() {
     let (root, cycle) = rook_cycle(true, false);
     for interrupt in [None, Some(0), Some(1), Some(2)] {
         let node_limit = interrupt.filter(|&limit| limit > 0);
@@ -396,37 +396,44 @@ fn article_31_r1_path_stacks_restore_after_moves_and_interruptions() {
             assert_eq!(
                 score.is_none(),
                 interrupt.is_some(),
-                "article_31_r1 move, interrupt={interrupt:?}"
+                "article_31_fourfold move, interrupt={interrupt:?}"
             );
             if let Some(nodes) = interrupt {
                 assert_eq!(searcher.nodes, nodes);
             }
-            assert_eq!(current, root, "article_31_r1 move, interrupt={interrupt:?}");
+            assert_eq!(
+                current, root,
+                "article_31_fourfold move, interrupt={interrupt:?}"
+            );
             assert_eq!(
                 searcher.path_keys,
                 [search_key(&root)],
-                "article_31_r1 move, interrupt={interrupt:?}"
+                "article_31_fourfold move, interrupt={interrupt:?}"
             );
             assert!(
                 searcher.path_moves.is_empty(),
-                "article_31_r1 move, interrupt={interrupt:?}"
+                "article_31_fourfold move, interrupt={interrupt:?}"
             );
             assert_eq!(
                 searcher.null_move_boundary, None,
-                "article_31_r1 move, interrupt={interrupt:?}"
+                "article_31_fourfold move, interrupt={interrupt:?}"
             );
             assert_eq!(
                 searcher.null_move_ply, None,
-                "article_31_r1 move, interrupt={interrupt:?}"
+                "article_31_fourfold move, interrupt={interrupt:?}"
             );
         });
     }
 }
 
 #[test]
-fn article_31_r1_snapshot_selects_the_rule_and_r2_r3_keep_draws() {
+fn article_31_fourfold_snapshot_selects_the_rule_and_forbid_any_forbid_fourth_keep_draws() {
     let (root, cycle) = rook_cycle(true, false);
-    for rule in [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3] {
+    for rule in [
+        RepetitionRule::FourfoldDraw,
+        RepetitionRule::ForbidAny,
+        RepetitionRule::ForbidFourth,
+    ] {
         let rules = Rules {
             repetition: rule,
             ..Rules::JCSA
@@ -434,11 +441,11 @@ fn article_31_r1_snapshot_selects_the_rule_and_r2_r3_keep_draws() {
         let game = Game::from_position(rules, root.clone());
         let snapshot = SearchSnapshot::from_game(&game).unwrap();
         let expected = match rule {
-            RepetitionRule::R1 => SearchRepetition::R1 {
+            RepetitionRule::FourfoldDraw => SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
-            RepetitionRule::R2 => SearchRepetition::R2,
-            RepetitionRule::R3 => SearchRepetition::R3,
+            RepetitionRule::ForbidAny => SearchRepetition::ForbidAny,
+            RepetitionRule::ForbidFourth => SearchRepetition::ForbidFourth,
         };
         assert_eq!(snapshot.rules(), rules.moves);
         assert_eq!(snapshot.repetition(), expected);
@@ -451,7 +458,7 @@ fn article_31_r1_snapshot_selects_the_rule_and_r2_r3_keep_draws() {
             let score = complete_cycle(searcher, &mut current, cycle[3]);
             assert_eq!(
                 score,
-                if rule == RepetitionRule::R1 {
+                if rule == RepetitionRule::FourfoldDraw {
                     REPETITION_WIN - 4
                 } else {
                     DRAW_SCORE

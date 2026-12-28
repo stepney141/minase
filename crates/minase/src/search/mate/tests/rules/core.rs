@@ -223,7 +223,7 @@ fn article_21_1_ply_cutoff_neither_uses_nor_erases_a_shallow_proof() {
 
 #[test]
 fn article_21_1_a_bounded_cutoff_disproof_does_not_rule_out_a_later_capture() {
-    // After 2c1c, every reply leaves the royal capturable, but E1 requires
+    // After 2c1c, every reply leaves the royal capturable, but `royal-capture-only` requires
     // the capture itself. From the checked position that takes two plies.
     let game = game(BOUNDARY, CAPTURE_END);
     let check = mv(&game, "2c1c");

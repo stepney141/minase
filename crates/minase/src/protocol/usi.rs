@@ -1909,7 +1909,7 @@ impl ActiveSearch {
 ///
 /// 読み筋が1手以下なら付けない。対局の複製へ最善手Xと予想手Yを順に適用し、
 /// 両方が受理され、Yの後も対局が続く場合だけXの後の局面での表記を返す。
-/// 反復規則R2とR3で禁止されるYや、Yで終局する場合は除く。
+/// 反復規則repetition:forbid-anyとrepetition:forbid-fourthで禁止されるYや、Yで終局する場合は除く。
 /// これによりGUIが送る`position`や`go ponder`を自ら拒否し、Lishogi-Botの待ちが終わらなくなることを防ぐ。
 /// GUIの先読み設定によらず予想手を出力する。
 /// 理由は`docs/adr/take-ponder-move-from-the-pv.md`にある。
@@ -2440,7 +2440,7 @@ fn position_reject_reason_text(reason: &RejectReason, rejected_text: Option<&str
 /// 勝者は`black`か`white`である。
 /// 勝ちの理由は`royal-capture`、`repetition`、`piece-exhaustion`、`bare-king`、`stalemate`、`mate`、
 /// 引き分けの理由は`repetition`、`piece-exhaustion`、`bare-king`である。
-/// `piece-exhaustion`はchu-shogi.md第22条の駒枯れ、`bare-king`は第32条E3の裸玉裁定に対応する。
+/// `piece-exhaustion`はchu-shogi.md第22条の駒枯れ、`bare-king`は第32条exhaustion:immediate-bare-kingの裸玉裁定に対応する。
 /// 投了は`state cannot represent resignation`、合意引き分けは`state cannot represent agreement`として拒否する。
 fn state_status_text(status: GameStatus) -> Result<String, &'static str> {
     match status {
@@ -3077,9 +3077,9 @@ mod tests {
         assert!(!output.contains("USI_Ponder"));
     }
 
-    /// chu-shogi.md第31条R1の引き分け値は、符号と範囲を検査し、もう一方の設定を保つ。
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分け値は、符号と範囲を検査し、もう一方の設定を保つ。
     #[test]
-    fn draw_value_r1_parsing_accepts_signed_bounds_and_preserves_rejected_values() {
+    fn draw_value_fourfold_parsing_accepts_signed_bounds_and_preserves_rejected_values() {
         for (name, position, other_name, other_position) in [
             (
                 "DrawValueBlack",
@@ -3178,7 +3178,7 @@ mod tests {
         }
     }
 
-    /// chu-shogi.md第31条R1の引き分け値が変わった受理だけが、置換表と全ワーカーの履歴を消す。
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分け値が変わった受理だけが、置換表と全ワーカーの履歴を消す。
     #[test]
     fn draw_values_clear_tables_only_on_a_change() {
         use crate::search::history_test_support::{
@@ -3220,9 +3220,9 @@ mod tests {
         }
     }
 
-    /// chu-shogi.md第31条R1の引き分け値は、根の手番に対応するオプションを選ぶ。
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分け値は、根の手番に対応するオプションを選ぶ。
     #[test]
-    fn draw_value_r1_selects_the_root_side_option() {
+    fn draw_value_fourfold_selects_the_root_side_option() {
         let mut protocol = rules_only_protocol();
         let check = |protocol: &mut UsiProtocol, black, white| {
             for (position, expected) in [
@@ -3250,9 +3250,9 @@ mod tests {
         check(&mut protocol, -50, 70);
     }
 
-    /// chu-shogi.md第31条R1の既定値0では、新規対局を挟んだ同じ探索の最善手と最終評価値が一致する。
+    /// chu-shogi.md第31条repetition:fourfold-drawの既定値0では、新規対局を挟んだ同じ探索の最善手と最終評価値が一致する。
     #[test]
-    fn draw_value_r1_default_search_is_deterministic_across_new_games() {
+    fn draw_value_fourfold_default_search_is_deterministic_across_new_games() {
         let mut protocol = prepared_test_protocol();
         let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
         assert_eq!(
@@ -3619,7 +3619,7 @@ mod tests {
         }]
     }
 
-    // chu-shogi.md第31条R1の反復負けは、実際の裁定より早く投了しない。
+    // chu-shogi.md第31条repetition:fourfold-drawの反復負けは、実際の裁定より早く投了しない。
     #[test]
     fn resignation_repetition_band_is_excluded_at_every_threshold() {
         for threshold in [1, 20_000, 29_487, 29_743, 99_999] {
@@ -3715,7 +3715,7 @@ mod tests {
         }
     }
 
-    // chu-shogi.md第31条R1: 反復負けの見込みでは投了せず、詰み帯の境界では投了する。
+    // chu-shogi.md第31条repetition:fourfold-draw: 反復負けの見込みでは投了せず、詰み帯の境界では投了する。
     #[test]
     fn article_31_resignation_repetition_band_returns_a_legal_move_or_resigns() {
         let mut protocol = fixed_resignation_position();
@@ -4413,7 +4413,7 @@ mod tests {
     }
 
     #[test]
-    fn article_31_r1_incremental_and_full_replay_draw_at_the_fourth_occurrence() {
+    fn article_31_fourfold_incremental_and_full_replay_draw_at_the_fourth_occurrence() {
         use minase_core::test_util::{position, sq};
         let board = position(
             Color::Black,
@@ -6165,7 +6165,7 @@ mod tests {
         check(&mut protocol, x, &[x], "bestmove 9i9h");
         check(&mut protocol, y, &[y, x], "bestmove 4d4e"); // Xが不合法。
         check(&mut protocol, x, &[x, x], "bestmove 9i9h"); // Yが不合法。
-        // chu-shogi.md第31条R2・R3で禁止される予想手は付けない。
+        // chu-shogi.md第31条repetition:forbid-any・repetition:forbid-fourthで禁止される予想手は付けない。
         for (rule, rounds) in [("R2", 0), ("R3", 2)] {
             let mut protocol = UsiProtocol::new();
             let cycle = " 9i9h 4d4e 9h9i 4e4d".repeat(rounds);

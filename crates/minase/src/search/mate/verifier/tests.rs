@@ -18,9 +18,15 @@ fn article_20_2_and_21_5_dual_capture_mate_contradicts_disproof() {
         }))
     );
 
-    // Under E1 the defender can play on. The lion can take the new prince and
+    // Under royal-capture-only the defender can play on. The lion can take the new prince and
     // the existing king in a single move, so promotion did not escape the mate.
-    let mut replay = MateReferee::new(game.position(), MateRules { e1: true, ..rules });
+    let mut replay = MateReferee::new(
+        game.position(),
+        MateRules {
+            royal_capture_only: true,
+            ..rules
+        },
+    );
     let promotion = usi::parse(replay.position(), "1h1i+").unwrap();
     assert_eq!(replay.play_status(promotion), Ok(Status::Ongoing));
     assert_eq!(replay.position().royal_pieces(Color::White).popcount(), 2);
@@ -1486,7 +1492,7 @@ fn full_table_does_not_register_a_parent_of_an_unrecorded_child() {
 }
 
 #[test]
-fn articles_21_22_and_32_e1_unbounded_proof_restores_the_longest_reused_line() {
+fn articles_21_22_and_32_royal_capture_only_unbounded_proof_restores_the_longest_reused_line() {
     let codes = "L0,P0,E0,E1";
     let mut first = referee(BOUNDARY, codes);
     let mut later = referee("11k/9KI1/9R2/12/12/12/12/12/12/12/12/12 b - 1", codes);
@@ -1750,7 +1756,7 @@ impl Advice for ProofCycleAdvice<'_> {
 
 #[test]
 fn article_34_proof_can_research_a_mate_after_rejecting_its_only_known_move() {
-    // E1 makes the lion check nonterminal: direct confirmation alone cannot pass it.
+    // royal-capture-only makes the lion check nonterminal: direct confirmation alone cannot pass it.
     let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
     let mut checked = played(root.snapshot(), &PROOF_CYCLE[..4]);
     let mate = "5d3b";
@@ -1814,7 +1820,7 @@ fn bounded_request(
 }
 
 // Two distant rooks supply several checks without trapping White's king.
-// E1 lets the verifier see a reply to a check rather than adjudicating mate.
+// royal-capture-only lets the verifier see a reply to a check rather than adjudicating mate.
 const DISPROOF_LINE_ROOKS: &str = "11k/12/12/12/9R2/12/12/12/12/4R7/12/K11";
 
 struct LineAdvice<L, R> {
@@ -2443,7 +2449,7 @@ fn assert_upper_bound_from(mut line: Line, verified: &Verified, attacker: Color,
 }
 
 #[test]
-fn article_32_e1_upper_bound_chooses_a_longest_reply_and_works_without_records() {
+fn article_32_royal_capture_only_upper_bound_chooses_a_longest_reply_and_works_without_records() {
     let stop = AtomicBool::new(false);
     for capacity in [128, 0] {
         let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
@@ -2471,7 +2477,7 @@ fn article_32_e1_upper_bound_chooses_a_longest_reply_and_works_without_records()
 
 #[test]
 fn articles_21_and_22_upper_bound_skips_a_shorter_first_reply_and_keeps_the_first_tie() {
-    // 1a2b takes the go-between and leaves only the rook. E0 awards
+    // 1a2b takes the go-between and leaves only the rook. exhaustion:standard awards
     // Black the win on that reply; every other reply needs a royal capture.
     let diagram = referee(BOUNDARY, "L0,P0,E0,E1");
     let oracle = oracle_after_check(&diagram, "2c1c");
@@ -2512,7 +2518,7 @@ fn articles_21_and_22_upper_bound_skips_a_shorter_first_reply_and_keeps_the_firs
 }
 
 #[test]
-fn article_32_e1_reused_defender_record_keeps_the_first_equal_reply() {
+fn article_32_royal_capture_only_reused_defender_record_keeps_the_first_equal_reply() {
     let codes = "L0,P0,E1,E2";
     let mut root = referee(BOUNDARY, codes);
     let mut alternative = referee("11k/9KI1/9R2/12/12/12/12/12/12/12/12/12 b - 1", codes);
@@ -2551,7 +2557,7 @@ fn article_32_e1_reused_defender_record_keeps_the_first_equal_reply() {
 }
 
 #[test]
-fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
+fn article_32_royal_capture_only_replayed_child_and_reused_parent_follow_different_witnesses() {
     let codes = "L0,P0,E1,E2";
     let mut root = referee("3k8/12/12/N1R9/5B6/12/12/5RR5/12/12/12/11K b - 1", codes);
     let mut alternative = referee("3k8/12/N11/2R9/5B6/12/12/5RR5/12/12/12/11K b - 1", codes);
@@ -2651,7 +2657,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
     assert_eq!(work.stats.reuses(), 1);
 }
 
-// White's king on 1b can take the gold on 2c, allowing an E0 win,
+// White's king on 1b can take the gold on 2c, allowing an exhaustion:standard win,
 // stay in reach of Black's pieces, or escape to either square on rank a.
 const ESCAPE_REPLIES: &str = "12/11k/10G1/10QK/12/12/12/12/12/12/12/12 w - 1";
 const ESCAPE_MATES: &[(&str, u32)] = &[("2d5a", 0)];
@@ -3272,7 +3278,7 @@ fn articles_32_and_34_disproof_uses_the_cutoff_without_replaying_a_return() {
         assert_eq!(work.stats.reuses(), 0);
     }
 
-    // Identical tips and an E1 reply that leaves Black a check. A one-visit
+    // Identical tips and an royal-capture-only reply that leaves Black a check. A one-visit
     // budget suffices only when that reply reaches an already-seen position.
     let mut before_return = played(root, &CHECK_CYCLE_MOVES[..3]);
     let mut fresh = before_return.snapshot();

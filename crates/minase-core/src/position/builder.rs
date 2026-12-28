@@ -73,7 +73,7 @@ impl PositionBuilder {
         self.position.put_piece(square, piece, zobrist_keys())
     }
 
-    /// Marks the piece on `square` as having deferred promotion rights (under rules P1, P2, or P5).
+    /// Marks the piece on `square` as having deferred promotion rights (under rules promotion:one-move-recovery, promotion:zone-with-entry-delay, or deferred-pawn-last-rank-only).
     ///
     /// # Errors
     ///

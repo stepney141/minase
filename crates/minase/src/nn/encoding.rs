@@ -55,8 +55,8 @@ pub(crate) fn encode_batch<'a>(
 
 // 規則参照:
 // - 先獅子（chu-shogi.md 第15条）は面94で符号化する。
-// - 成り権の保留を追跡する規則（chu-shogi.md 第30条のP1、P2、P5）および既出局面の再現を禁じる
-//   反復の規則（第31条のR2、R3）は159面へ符号化しない。
+// - 成り権の保留を追跡する規則（chu-shogi.md 第30条のpromotion:one-move-recovery、promotion:zone-with-entry-delay、deferred-pawn-last-rank-only）および既出局面の再現を禁じる
+//   反復の規則（第31条のrepetition:forbid-any、repetition:forbid-fourth）は159面へ符号化しない。
 // 設計根拠: `docs/adr/search-all-rule-codes-in-mcts-without-encoding-deferred-promotion.md`
 
 /// Encodes `position` from the side-to-move perspective into 159 binary planes, overwriting `out`.
@@ -239,7 +239,7 @@ mod tests {
         assert!(checked_positions >= 100);
     }
 
-    // [`encode`]の契約: 第30条P1・P2・P5の保留だけが違う局面は同じ159面になる。
+    // [`encode`]の契約: 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-onlyの保留だけが違う局面は同じ159面になる。
     #[test]
     fn deferred_promotion_is_not_encoded() {
         let without_deferred = position(Color::White, &[(sq(4, 8), Color::Black, PieceKind::Pawn)]);

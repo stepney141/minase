@@ -384,8 +384,8 @@ impl Searcher<'_> {
                 self.minor_keys[(ply + 1) as usize] = correction_keys.minor;
                 self.non_pawn_keys[(ply + 1) as usize] = correction_keys.non_pawn;
                 let path_key = match self.repetition {
-                    SearchRepetition::R1 { .. } => search_key(position),
-                    SearchRepetition::R2 | SearchRepetition::R3 => {
+                    SearchRepetition::FourfoldDraw { .. } => search_key(position),
+                    SearchRepetition::ForbidAny | SearchRepetition::ForbidFourth => {
                         repetition_key(self.repetition.rule(), position)
                     }
                 };

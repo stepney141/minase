@@ -2,12 +2,12 @@
 
 use super::*;
 
-/// P2は非移動駒を含む着手側の待機を高々1個だけ復元する。
-/// chu-shogi.md第30条P2と[`candidates`](crate::predecessor::transient::candidates)のk+1通りの列挙により、新設と非移動駒の満了を検査する。
+/// promotion:zone-with-entry-delayは非移動駒を含む着手側の待機を高々1個だけ復元する。
+/// chu-shogi.md第30条promotion:zone-with-entry-delayと[`candidates`](crate::predecessor::transient::candidates)のk+1通りの列挙により、新設と非移動駒の満了を検査する。
 #[test]
-fn article_30_p2_restores_expired_waiting_and_new_entry() {
+fn article_30_zone_with_entry_delay_restores_expired_waiting_and_new_entry() {
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
+        promotion: PromotionRule::ZoneWithEntryDelay,
         ..MoveRules::standard()
     };
     let from = sq(5, 7);
@@ -32,12 +32,12 @@ fn article_30_p2_restores_expired_waiting_and_new_entry() {
     }
 }
 
-/// P2の移動駒自身にあった待機も復元する。
+/// promotion:zone-with-entry-delayの移動駒自身にあった待機も復元する。
 #[test]
-fn article_30_p2_restores_waiting_on_moving_piece() {
-    // 第30条P2: 敵陣内の不成移動は新たな待機を生まず、既存の待機を満了させる。
+fn article_30_zone_with_entry_delay_restores_waiting_on_moving_piece() {
+    // 第30条promotion:zone-with-entry-delay: 敵陣内の不成移動は新たな待機を生まず、既存の待機を満了させる。
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
+        promotion: PromotionRule::ZoneWithEntryDelay,
         ..MoveRules::standard()
     };
     let from = sq(5, 9);
@@ -50,13 +50,14 @@ fn article_30_p2_restores_waiting_on_moving_piece() {
     assert!(result.contains(&base));
 }
 
-/// P2とP5の併用では複数の歩兵保留と1個の待機を同時に復元する。
+/// promotion:zone-with-entry-delayとdeferred-pawn-last-rank-onlyの併用では複数の歩兵保留と1個の待機を同時に復元する。
 #[test]
-fn article_30_p2_p5_preserves_pawns_and_restores_one_waiting_piece() {
-    // 第30条P2・P5: 歩兵の恒久保留は全体の待機満了から除外する。
+fn article_30_zone_with_entry_delay_deferred_pawn_last_rank_only_preserves_pawns_and_restores_one_waiting_piece()
+ {
+    // 第30条promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: 歩兵の恒久保留は全体の待機満了から除外する。
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
-        p5: true,
+        promotion: PromotionRule::ZoneWithEntryDelay,
+        deferred_pawn_last_rank_only: true,
         ..MoveRules::standard()
     };
     let from = sq(5, 8);
@@ -75,20 +76,21 @@ fn article_30_p2_p5_preserves_pawns_and_restores_one_waiting_piece() {
     assert!(result.contains(&with_state(&base, &[from, pawn], None)));
 }
 
-/// P5の保留歩兵が最奥段で成った直前局面をP0とP2の双方で復元できる。
+/// deferred-pawn-last-rank-onlyの保留歩兵が最奥段で成った直前局面をpromotion:standardとpromotion:zone-with-entry-delayの双方で復元できる。
 #[test]
-fn article_30_p5_deferred_pawn_promotion_at_last_rank_has_its_predecessor() {
-    // 第30条P5: P0では捕獲を伴う成り、P2では非捕獲の成りから復元する。
-    for promotion in [PromotionRule::P0, PromotionRule::P2] {
+fn article_30_deferred_pawn_last_rank_only_deferred_pawn_promotion_at_last_rank_has_its_predecessor()
+ {
+    // 第30条deferred-pawn-last-rank-only: promotion:standardでは捕獲を伴う成り、promotion:zone-with-entry-delayでは非捕獲の成りから復元する。
+    for promotion in [PromotionRule::Standard, PromotionRule::ZoneWithEntryDelay] {
         let rules = MoveRules {
             promotion,
-            p5: true,
+            deferred_pawn_last_rank_only: true,
             ..MoveRules::standard()
         };
         let from = sq(5, 10);
         let to = sq(5, 11);
         let mut pieces = vec![(from, piece(Color::Black, PieceKind::Pawn))];
-        if promotion == PromotionRule::P0 {
+        if promotion == PromotionRule::Standard {
             pieces.push((to, piece(Color::White, PieceKind::SilverGeneral)));
         }
         let p = deferred_position(Color::Black, &pieces, &[from]);
@@ -96,12 +98,12 @@ fn article_30_p5_deferred_pawn_promotion_at_last_rank_has_its_predecessor() {
     }
 }
 
-/// P2で2枚を捕獲した直前局面として、どちらか1枚が待機していた局面を復元できる。
-/// [`predecessor`](crate::predecessor)の集合AのP2条件に従い、経由升と到達升のどちらか1駒に待機を復元する。
+/// promotion:zone-with-entry-delayで2枚を捕獲した直前局面として、どちらか1枚が待機していた局面を復元できる。
+/// [`predecessor`](crate::predecessor)の集合Aのpromotion:zone-with-entry-delay条件に従い、経由升と到達升のどちらか1駒に待機を復元する。
 #[test]
-fn article_30_p2_restores_waiting_on_either_of_two_captured_pieces() {
+fn article_30_zone_with_entry_delay_restores_waiting_on_either_of_two_captured_pieces() {
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
+        promotion: PromotionRule::ZoneWithEntryDelay,
         ..MoveRules::standard()
     };
     let from = sq(5, 3);

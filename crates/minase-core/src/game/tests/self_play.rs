@@ -28,7 +28,7 @@ fn adjudication_order_contract_exhaustion_is_evaluated_before_mate() {
         game.play(step(sq(5, 5), sq(0, 5))),
         win(Color::White, WinReason::PieceExhaustion)
     );
-    // E3の裸玉と詰みが同時に成立しても、裸玉を先に裁定する。
+    // exhaustion:immediate-bare-kingの裸玉と詰みが同時に成立しても、裸玉を先に裁定する。
     let (position, mv) = mate_predecessor();
     let mut bare_king = game_with_codes(position, &[RuleCode::R1, RuleCode::E3]);
     assert_eq!(bare_king.play(mv), win(Color::White, WinReason::BareKing));
@@ -39,16 +39,16 @@ fn assert_result_reason_allowed(rules: Rules, result: GameResult, name: &str) {
     let allowed = match result {
         GameResult::Win { reason, .. } => match reason {
             WinReason::RoyalCapture | WinReason::Stalemate => true,
-            WinReason::Repetition => rules.repetition == RepetitionRule::R1,
-            WinReason::Mate => !rules.e1,
-            WinReason::PieceExhaustion => rules.exhaustion == ExhaustionRule::E0,
-            WinReason::BareKing => rules.exhaustion == ExhaustionRule::E3,
+            WinReason::Repetition => rules.repetition == RepetitionRule::FourfoldDraw,
+            WinReason::Mate => !rules.royal_capture_only,
+            WinReason::PieceExhaustion => rules.exhaustion == ExhaustionRule::Standard,
+            WinReason::BareKing => rules.exhaustion == ExhaustionRule::ImmediateBareKing,
             WinReason::Resignation => false,
         },
         GameResult::Draw { reason } => match reason {
-            DrawReason::Repetition => rules.repetition == RepetitionRule::R1,
-            DrawReason::PieceExhaustion => rules.exhaustion == ExhaustionRule::E0,
-            DrawReason::BareKing => rules.exhaustion == ExhaustionRule::E3,
+            DrawReason::Repetition => rules.repetition == RepetitionRule::FourfoldDraw,
+            DrawReason::PieceExhaustion => rules.exhaustion == ExhaustionRule::Standard,
+            DrawReason::BareKing => rules.exhaustion == ExhaustionRule::ImmediateBareKing,
             DrawReason::Agreement => false,
         },
     };
@@ -195,9 +195,9 @@ fn representative_rule_sets_random_self_play_accepts_legal_moves_and_valid_resul
 }
 
 #[test]
-fn articles_27_31_deterministic_random_r2_self_play_never_forbids_captures_or_promotions() {
-    // R2のランダム自己対局で拒否される着手は決して捕獲・
-    // 成りを含まない(補題)。R2では反復を理由とする終局がない。
+fn articles_27_31_deterministic_random_forbid_any_self_play_never_forbids_captures_or_promotions() {
+    // repetition:forbid-anyのランダム自己対局で拒否される着手は決して捕獲・
+    // 成りを含まない(補題)。repetition:forbid-anyでは反復を理由とする終局がない。
     const PLY_CAP: u32 = 1_500;
     // 拒否を実際に観測できる代表局を規則ごとに1局使う。
     for (seed, codes) in [
@@ -222,7 +222,7 @@ fn articles_27_31_deterministic_random_r2_self_play_never_forbids_captures_or_pr
         let generator = MoveGenerator::new(game.rules().moves);
 
         for _ in 0..PLY_CAP {
-            // 局面合法手から選び、R2の受理前拒否(第27条4項)を観測する。
+            // 局面合法手から選び、repetition:forbid-anyの受理前拒否(第27条4項)を観測する。
             let mut moves = Vec::new();
             generator.generate_moves(game.position(), &mut moves);
             assert!(!moves.is_empty(), "codes={codes:?}");

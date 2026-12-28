@@ -104,9 +104,9 @@ fn article_35_1_single_royal_has_the_same_candidate_sets() {
 }
 
 #[test]
-fn article_32_e1_all_final_replies_are_edges_when_capture_is_required() {
+fn article_32_royal_capture_only_all_final_replies_are_edges_when_capture_is_required() {
     // After 2c1c, 1b is covered by the rook, 2a by the two black pieces
-    // on rank b, and 2b by the king. E1 requires taking the king anyway.
+    // on rank b, and 2b by the king. royal-capture-only requires taking the king anyway.
     let root = game(BOUNDARY, CAPTURE_END);
     let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
@@ -227,12 +227,12 @@ fn article_21_nonroot_long_cook_respects_the_remaining_extension() {
 }
 
 #[test]
-fn article_32_e1_final_replies_include_short_terminal_wins_and_non_escapes() {
-    // After 2i1j, 3k3l makes the pawn immobile: E3 ends the game
+fn article_32_royal_capture_only_final_replies_include_short_terminal_wins_and_non_escapes() {
+    // After 2i1j, 3k3l makes the pawn immobile: exhaustion:immediate-bare-king ends the game
     // immediately. 1l1k, 1l2k, and 3k3l+ (Article 19) leave
     // the queen a royal capture.
     // Only 1l2l escapes that capture; 3i3k then takes the pawn and
-    // also gives check diagonally with the dragon king, winning by E3.
+    // also gives check diagonally with the dragon king, winning by exhaustion:immediate-bare-king.
     let root = game(
         "K11/12/12/12/12/12/12/12/9+RQ1/12/9p2/11k b - 1",
         "L0,P0,R1,E1,E3",
@@ -355,7 +355,7 @@ fn finishing_rectangle_includes_both_ends_on_each_board_edge() {
 }
 
 #[test]
-fn article_32_e1_defender_variations_can_merge_on_the_final_move() {
+fn article_32_royal_capture_only_defender_variations_can_merge_on_the_final_move() {
     // 4b2b exposes all adjacent replies to capture. The eagle takes either
     // diagonal with igui and returns to 2b; taking it on 2b instead leaves
     // only the bishop to recapture, so that reply cannot merge.
@@ -489,7 +489,7 @@ fn article_24_1_promotion_branch_does_not_merge_if_the_piece_remains() {
 
 #[test]
 fn article_8_4_non_escapes_before_the_final_reply_are_short() {
-    // Under E1 the same escape to 2a lasts four further plies after
+    // Under royal-capture-only the same escape to 2a lasts four further plies after
     // 2d1c; 1b and 2b can be captured right away and are short variations.
     let root = game(FIVE, CAPTURE_END);
     let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
@@ -520,8 +520,8 @@ fn article_8_4_non_escapes_before_the_final_reply_are_short() {
 }
 
 #[test]
-fn article_32_e3_reply_losing_one_ply_early_is_not_an_edge() {
-    // Moving 4k4l makes White bare (the pawn is immobile), so E3 awards
+fn article_32_immediate_bare_king_reply_losing_one_ply_early_is_not_an_edge() {
+    // Moving 4k4l makes White bare (the pawn is immobile), so exhaustion:immediate-bare-king awards
     // Black the win on White's move. 1a2a instead survives one more ply.
     let root = game(
         "K10k/12/12/9RQ1/12/12/12/12/12/12/8p3/12 b - 1",
@@ -582,8 +582,8 @@ fn article_24_1_merge_uses_complete_positions_and_includes_the_first_child() {
 }
 
 #[test]
-fn article_32_e1_equal_length_does_not_make_a_detour_optimal() {
-    // E1: 2d1d permits a real escape to 2a, but if White cooperates
+fn article_32_royal_capture_only_equal_length_does_not_make_a_detour_optimal() {
+    // royal-capture-only: 2d1d permits a real escape to 2a, but if White cooperates
     // with 1a1b and 1b2b, Black can capture on ply 5, the diagram's
     // mate length. That sequence must not pass the optimal-edge test.
     let root = game(FIVE, CAPTURE_END);
@@ -599,7 +599,7 @@ fn article_32_e1_equal_length_does_not_make_a_detour_optimal() {
 }
 
 #[test]
-fn article_32_e1_cooperative_short_reply_does_not_turn_a_cook_into_a_merge() {
+fn article_32_royal_capture_only_cooperative_short_reply_does_not_turn_a_cook_into_a_merge() {
     // Neither first check can force a capture in three: R4a lets the
     // king go to 1b, and Q1d lets it go to 2a. The other checking piece
     // can then move, covering all replies. 2a is the only escape from

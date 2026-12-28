@@ -2,11 +2,11 @@ use super::*;
 
 #[test]
 fn article_18_and_30_entering_zone_without_promotion_has_its_predecessor() {
-    // 第18条第1・5項、第30条P1。敵陣入りで新設した保留は移動元へ引き継がない。
+    // 第18条第1・5項、第30条promotion:one-move-recovery。敵陣入りで新設した保留は移動元へ引き継がない。
     let from = sq(5, 7);
     let to = sq(5, 8);
     let predecessor = position(Color::Black, &[(from, Color::Black, PieceKind::Pawn)]);
-    for promotion in [PromotionRule::P0, PromotionRule::P1] {
+    for promotion in [PromotionRule::Standard, PromotionRule::OneMoveRecovery] {
         let rules = MoveRules {
             promotion,
             ..MoveRules::standard()
@@ -20,7 +20,7 @@ fn article_18_and_30_entering_zone_without_promotion_has_its_predecessor() {
         );
         assert_eq!(
             target.promotion_deferred().contains(to),
-            promotion == PromotionRule::P1,
+            promotion == PromotionRule::OneMoveRecovery,
             "18_1_5_and_30_{promotion:?}: {movement:?}"
         );
         let result = checked(rules, &target);
@@ -49,8 +49,8 @@ fn article_17_18_newly_promoted_and_already_promoted_are_distinct_predecessors()
 }
 
 #[test]
-fn articles_19_30_p6_rejects_unpromoted_pawn_on_last_rank() {
-    // 第19条・第30条P6: 標準では最奥段で不成にできるが、P6では強制成りとなる。
+fn articles_19_30_forced_last_rank_promotion_rejects_unpromoted_pawn_on_last_rank() {
+    // 第19条・第30条forced-last-rank-promotion: 標準では最奥段で不成にできるが、forced-last-rank-promotionでは強制成りとなる。
     for color in Color::ALL {
         let (from, to) = if color == Color::Black {
             (sq(5, 10), sq(5, 11))
@@ -66,7 +66,7 @@ fn articles_19_30_p6_rejects_unpromoted_pawn_on_last_rank() {
         assert!(
             !checked(
                 MoveRules {
-                    p6: true,
+                    forced_last_rank_promotion: true,
                     ..MoveRules::standard()
                 },
                 &target
@@ -76,12 +76,12 @@ fn articles_19_30_p6_rejects_unpromoted_pawn_on_last_rank() {
     }
 }
 
-/// chu-shogi.md第30条P1と[`candidates`](crate::predecessor::transient::candidates)の契約により、移動元と捕獲升の保留を独立に復元する。
+/// chu-shogi.md第30条promotion:one-move-recoveryと[`candidates`](crate::predecessor::transient::candidates)の契約により、移動元と捕獲升の保留を独立に復元する。
 /// 両側の敵陣は重ならないため、相手の保留駒は敵陣を出る走りで捕獲する。
 #[test]
-fn article_30_p1_restores_mover_and_captured_deferred_bits_independently() {
+fn article_30_one_move_recovery_restores_mover_and_captured_deferred_bits_independently() {
     let rules = MoveRules {
-        promotion: PromotionRule::P1,
+        promotion: PromotionRule::OneMoveRecovery,
         ..MoveRules::standard()
     };
     let from = sq(5, 9);
@@ -117,11 +117,11 @@ fn article_30_p1_restores_mover_and_captured_deferred_bits_independently() {
     }
 }
 
-/// chu-shogi.md第30条P5と[`candidates`](crate::predecessor::transient::candidates)の契約により、移動歩兵の保留を復元し、無関係な保留を維持する。
+/// chu-shogi.md第30条deferred-pawn-last-rank-onlyと[`candidates`](crate::predecessor::transient::candidates)の契約により、移動歩兵の保留を復元し、無関係な保留を維持する。
 #[test]
-fn article_30_p5_restores_only_pawn_deferral_and_keeps_unrelated_bits() {
+fn article_30_deferred_pawn_last_rank_only_restores_only_pawn_deferral_and_keeps_unrelated_bits() {
     let rules = MoveRules {
-        p5: true,
+        deferred_pawn_last_rank_only: true,
         ..MoveRules::standard()
     };
     let from = sq(5, 8);
@@ -134,11 +134,11 @@ fn article_30_p5_restores_only_pawn_deferral_and_keeps_unrelated_bits() {
     round_trip(rules, &entry, mv(sq(5, 7), sq(5, 8), false));
 }
 
-/// [`predecessor`](crate::predecessor)の集合AのP2条件を満たし、捕獲駒以外の相手駒に待機がある直前局面を復元する。
+/// [`predecessor`](crate::predecessor)の集合Aのpromotion:zone-with-entry-delay条件を満たし、捕獲駒以外の相手駒に待機がある直前局面を復元する。
 #[test]
-fn article_30_p2_capture_with_another_enemy_piece_waiting_has_its_predecessor() {
+fn article_30_zone_with_entry_delay_capture_with_another_enemy_piece_waiting_has_its_predecessor() {
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
+        promotion: PromotionRule::ZoneWithEntryDelay,
         ..MoveRules::standard()
     };
     let from = sq(5, 3);

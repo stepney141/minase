@@ -534,9 +534,9 @@ fn eval_moves(output: &str) -> HashSet<String> {
         .collect()
 }
 
-// 第30条P2: 敵陣内の非捕獲手での成りは標準規則にはない。
+// 第30条promotion:zone-with-entry-delay: 敵陣内の非捕獲手での成りは標準規則にはない。
 #[test]
-fn article_30_p2_eval_reports_moves_present_and_absent_under_two_rules() {
+fn article_30_zone_with_entry_delay_eval_reports_moves_present_and_absent_under_two_rules() {
     let sfen = "k11/12/4P7/12/9g2/12/12/12/12/12/12/11K b - 1";
     for (rules, promotes) in [("JCSA", false), ("L0,P2,R1,E0", true)] {
         let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
@@ -667,7 +667,7 @@ fn eval_reports_the_legal_moves_of_a_deferred_promotion_position() {
         .map(|mv| usi::text_generated(game.position(), mv))
         .collect();
     assert_eq!(actual, expected);
-    // 第30条P1: 保留中の歩兵8cは、もう1回動くまで非捕獲の8bへの着手で成れない。
+    // 第30条promotion:one-move-recovery: 保留中の歩兵8cは、もう1回動くまで非捕獲の8bへの着手で成れない。
     assert!(game.position().promotion_deferred().contains(sq(4, 9)));
     let mv = Move {
         from: sq(4, 9),
@@ -689,7 +689,8 @@ const DEFERRED_SFEN: &str = "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 4
 
 // USIの契約: 第33条第7項のHaChu既定規則で、保留のあるpositionからgoを実行する。
 #[test]
-fn articles_30_p5_and_33_7_hachu_default_rules_search_from_position_to_go() {
+fn articles_30_deferred_pawn_last_rank_only_and_33_7_hachu_default_rules_search_from_position_to_go()
+ {
     use minase_core::Move;
     use minase_core::test_util::sq;
 
@@ -709,7 +710,7 @@ fn articles_30_p5_and_33_7_hachu_default_rules_search_from_position_to_go() {
     let candidates = inspect_go(&mut protocol, "go nodes 8", |request| {
         request.snapshot.root_moves().to_vec()
     });
-    // 第30条P5により、保留中の歩兵は最奥段ではない8bへの捕獲着手で成れない。
+    // 第30条deferred-pawn-last-rank-onlyにより、保留中の歩兵は最奥段ではない8bへの捕獲着手で成れない。
     let mv = Move {
         from: sq(4, 9),
         mid: None,

@@ -139,7 +139,7 @@ fn search_apis_use_the_supplied_nnue() {
     let snapshot = SearchSnapshot::from_parts(
         position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         Vec::new(),

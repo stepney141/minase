@@ -381,7 +381,7 @@ fn ties_to_even_and_npz_preserve_endpoints_and_metadata() {
         317.25,
         minase_core::Rules {
             moves: minase_core::rules::MoveRules {
-                lion: minase_core::rules::LionRule::L1,
+                lion: minase_core::rules::LionRule::UnconditionalNonLion,
                 ..minase_core::Rules::JCSA.moves
             },
             ..minase_core::Rules::JCSA

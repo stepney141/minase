@@ -88,7 +88,7 @@ fn replay_game(replay: &Value) -> Result<(), String> {
                 reason: WinReason::RoyalCapture,
             }),
         ),
-        // 第32条E3を採用し、lishogiの裸玉裁定と照合する。
+        // 第32条exhaustion:immediate-bare-kingを採用し、lishogiの裸玉裁定と照合する。
         "bareKing" => expect_final_status(
             id,
             moves.len(),

@@ -516,7 +516,7 @@ pub(super) fn with_budgeted_root_searcher(
         test_network().into(),
         root,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -535,7 +535,7 @@ pub(super) fn with_budgeted_root_searcher(
 }
 
 #[test]
-fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption() {
+fn article_31_fourfold_null_moves_restore_repetition_scope_after_completion_or_interruption() {
     let root = null_repetition_fixture();
     for nested in [false, true] {
         with_budgeted_root_searcher(&root, &[], Some(1), |searcher| {
@@ -564,23 +564,26 @@ fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interru
             assert_eq!(
                 searcher.search_null_move(&mut current, 2, beta, if nested { 2 } else { 0 }),
                 None,
-                "article_31_r1 nested={nested}"
+                "article_31_fourfold nested={nested}"
             );
             assert_eq!(
                 searcher.stop_reason,
                 Some(StopReason::NodeLimit),
-                "article_31_r1 nested={nested}"
+                "article_31_fourfold nested={nested}"
             );
-            assert_eq!(searcher.nodes, 1, "article_31_r1 nested={nested}");
-            assert_eq!(current, root, "article_31_r1 nested={nested}");
-            assert_eq!(searcher.path_keys, path, "article_31_r1 nested={nested}");
+            assert_eq!(searcher.nodes, 1, "article_31_fourfold nested={nested}");
+            assert_eq!(current, root, "article_31_fourfold nested={nested}");
+            assert_eq!(
+                searcher.path_keys, path,
+                "article_31_fourfold nested={nested}"
+            );
             assert_eq!(
                 searcher.null_move_ply, null_ply,
-                "article_31_r1 nested={nested}"
+                "article_31_fourfold nested={nested}"
             );
             assert_eq!(
                 searcher.null_move_boundary, boundary,
-                "article_31_r1 nested={nested}"
+                "article_31_fourfold nested={nested}"
             );
         });
     }
@@ -614,7 +617,7 @@ fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interru
             assert_eq!(
                 score.is_none(),
                 interrupt.is_some(),
-                "article_31_r1 null, interrupt={interrupt:?}"
+                "article_31_fourfold null, interrupt={interrupt:?}"
             );
             if let Some(nodes) = interrupt {
                 let reason = if nodes == 0 {
@@ -625,23 +628,26 @@ fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interru
                 assert_eq!(searcher.stop_reason, Some(reason));
                 assert_eq!(searcher.nodes, nodes);
             }
-            assert_eq!(current, root, "article_31_r1 null, interrupt={interrupt:?}");
+            assert_eq!(
+                current, root,
+                "article_31_fourfold null, interrupt={interrupt:?}"
+            );
             assert_eq!(
                 searcher.path_keys,
                 [search_key(&root)],
-                "article_31_r1 null, interrupt={interrupt:?}"
+                "article_31_fourfold null, interrupt={interrupt:?}"
             );
             assert!(
                 searcher.path_moves.is_empty(),
-                "article_31_r1 null, interrupt={interrupt:?}"
+                "article_31_fourfold null, interrupt={interrupt:?}"
             );
             assert_eq!(
                 searcher.null_move_boundary, None,
-                "article_31_r1 null, interrupt={interrupt:?}"
+                "article_31_fourfold null, interrupt={interrupt:?}"
             );
             assert_eq!(
                 searcher.null_move_ply, None,
-                "article_31_r1 null, interrupt={interrupt:?}"
+                "article_31_fourfold null, interrupt={interrupt:?}"
             );
         });
     }

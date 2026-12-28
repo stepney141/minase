@@ -319,7 +319,7 @@ pub(super) struct Searcher<'a> {
     pub(super) rules: MoveRules,
     /// 採用中の反復規則と、規則が要する根の時点の状態。
     pub(super) repetition: SearchRepetition,
-    /// 根の手番側から見た、R1の引き分けの再現に返す値。
+    /// 根の手番側から見た、repetition:fourfold-drawの引き分けの再現に返す値。
     pub(super) draw_value: i32,
     /// 探索チーム内で割り当て済みのワーカー番号。
     pub(super) worker_index: usize,
@@ -327,9 +327,9 @@ pub(super) struct Searcher<'a> {
     pub(super) root_position: Position,
     /// 探索ノードでの合法手生成器。
     pub(super) generator: MoveGenerator,
-    /// 対局開始から根までの反復キーとそのフィルタ。R2・R3のキーは成り権保留状態を含めない。
+    /// 対局開始から根までの反復キーとそのフィルタ。repetition:forbid-any・repetition:forbid-fourthのキーは成り権保留状態を含めない。
     pub(super) repetition_history: &'a RepetitionHistory,
-    /// 探索経路上の反復規則のキー。R2・R3では成り権保留状態を含めない。
+    /// 探索経路上の反復規則のキー。repetition:forbid-any・repetition:forbid-fourthでは成り権保留状態を含めない。
     pub(super) path_keys: Vec<u64>,
     /// `path_keys[i + 1]`の局面へ至る着手を`i`番目に持つスタック。
     /// 通常探索と静止探索で同じ契約に従い、根は着手を持たないので長さは`path_keys.len() - 1`となる。
@@ -514,16 +514,16 @@ impl Searcher<'_> {
         }
     }
 
-    /// R2またはR3の下で、この局面からの着手が禁止手（chu-shogi.md第31条R2・R3、第26条第11項）かを返す。R1では常に`false`。
+    /// repetition:forbid-anyまたはrepetition:forbid-fourthの下で、この局面からの着手が禁止手（chu-shogi.md第31条repetition:forbid-any・repetition:forbid-fourth、第26条第11項）かを返す。repetition:fourfold-drawでは常に`false`。
     ///
-    /// 着手を適用して反復規則のキーを求め、R2では対局履歴または探索経路に1回でも現れていれば、
-    /// R3では対局履歴と探索経路を通じた出現回数が既に3回なら禁止手とする。根の局面は履歴の末尾と経路の先頭の両方にあるので二重に数えない。
+    /// 着手を適用して反復規則のキーを求め、repetition:forbid-anyでは対局履歴または探索経路に1回でも現れていれば、
+    /// repetition:forbid-fourthでは対局履歴と探索経路を通じた出現回数が既に3回なら禁止手とする。根の局面は履歴の末尾と経路の先頭の両方にあるので二重に数えない。
     /// null moveの部分木では、直近のnull move直後以降の探索経路だけを照合し、対局履歴とそれより前の経路は照合しない。
     pub(super) fn move_is_forbidden(&self, position: &mut Position, mv: Move) -> bool {
         let limit = match self.repetition {
-            SearchRepetition::R1 { .. } => return false,
-            SearchRepetition::R2 => 1,
-            SearchRepetition::R3 => 3,
+            SearchRepetition::FourfoldDraw { .. } => return false,
+            SearchRepetition::ForbidAny => 1,
+            SearchRepetition::ForbidFourth => 3,
         };
         let undo = position.make_move_unchecked(mv, self.rules);
         let key = repetition_key(self.repetition.rule(), position);
@@ -546,12 +546,12 @@ impl Searcher<'_> {
             == limit
     }
 
-    /// 第31条R1の攻撃側を最も近い出現から現在の着手までの1周で判定する。
+    /// 第31条repetition:fourfold-drawの攻撃側を最も近い出現から現在の着手までの1周で判定する。
     ///
     /// 一方の着手だけがすべて攻撃的なら、その側の負けを専用の帯で返す。
     /// 双方が該当する場合とどちらも該当しない場合は、引き分けの値を返す。
     /// 現在の着手側が根の手番と同じなら`draw_value`、異なれば`-draw_value`とする。
-    /// R2・R3の再現には、周回の損得を表す近似値として設定にかかわらず`DRAW_SCORE`を返す。
+    /// repetition:forbid-any・repetition:forbid-fourthの再現には、周回の損得を表す近似値として設定にかかわらず`DRAW_SCORE`を返す。
     /// 可逆手12手の条件と4回目の出現は調べない探索上の近似であり、値は現在の着手側から見る。
     /// 履歴の部分は根の攻撃連続数で判定し、経路の部分は根から再生して結果を着手ごとに記録する。
     /// null moveは区間より前の局面の再生にだけ使い、双方の非攻撃的着手が見つかれば打ち切る。
@@ -562,7 +562,7 @@ impl Searcher<'_> {
         mv: Move,
         ply: u32,
     ) -> i32 {
-        let SearchRepetition::R1 {
+        let SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves,
         } = self.repetition
         else {
@@ -589,7 +589,7 @@ impl Searcher<'_> {
                 .all(|entry| entry.record.is_some())
         );
         if attackers == [false; 2] {
-            return self.r1_draw_score(position.side_to_move().opposite());
+            return self.fourfold_draw_score(position.side_to_move().opposite());
         }
 
         let mut replay = self.root_position.clone();
@@ -604,7 +604,7 @@ impl Searcher<'_> {
                     });
                     attackers[mover.index()] &= attacking;
                     if attackers == [false; 2] {
-                        return self.r1_draw_score(position.side_to_move().opposite());
+                        return self.fourfold_draw_score(position.side_to_move().opposite());
                     }
                 }
             } else {
@@ -620,12 +620,12 @@ impl Searcher<'_> {
         ) {
             (true, false) => -(REPETITION_WIN - (ply + 1) as i32),
             (false, true) => REPETITION_WIN - (ply + 1) as i32,
-            (true, true) | (false, false) => self.r1_draw_score(mover),
+            (true, true) | (false, false) => self.fourfold_draw_score(mover),
         }
     }
 
-    /// chu-shogi.md第31条R1の引き分けの値を、現在の着手側から見た符号で返す。
-    fn r1_draw_score(&self, mover: Color) -> i32 {
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分けの値を、現在の着手側から見た符号で返す。
+    fn fourfold_draw_score(&self, mover: Color) -> i32 {
         if mover == self.root_position.side_to_move() {
             self.draw_value
         } else {

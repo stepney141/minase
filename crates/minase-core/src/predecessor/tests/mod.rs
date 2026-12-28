@@ -194,14 +194,14 @@ fn assert_admissible(rules: MoveRules, p: &Position) {
         } else {
             square.rank() <= 3
         });
-        if rules.promotion == PromotionRule::P0 {
-            assert!(rules.p5 && pc.kind() == Some(PieceKind::Pawn));
+        if rules.promotion == PromotionRule::Standard {
+            assert!(rules.deferred_pawn_last_rank_only && pc.kind() == Some(PieceKind::Pawn));
         }
-        if !(rules.p5 && pc.kind() == Some(PieceKind::Pawn)) {
+        if !(rules.deferred_pawn_last_rank_only && pc.kind() == Some(PieceKind::Pawn)) {
             waiting[color.index()] += 1;
         }
     }
-    if rules.promotion == PromotionRule::P2 {
+    if rules.promotion == PromotionRule::ZoneWithEntryDelay {
         assert!(waiting.into_iter().all(|n| n <= 1));
     }
     if let Some(square) = p.lion_capture_square() {

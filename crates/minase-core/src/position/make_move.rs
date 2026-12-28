@@ -32,7 +32,7 @@ pub struct Undo {
     pub(crate) previous_zobrist: u64,
     /// 着手前の成り権保留中の駒の集合。
     pub(crate) previous_promotion_deferred: Bitboard,
-    /// 着手前の成り権保留状態（P1・P2・P5）のZobristハッシュ。
+    /// 着手前の成り権保留状態（promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only）のZobristハッシュ。
     pub(crate) previous_rights_zobrist: u64,
 }
 
@@ -53,7 +53,7 @@ impl Position {
     // 先獅子状態は相手の直後の1手だけに適用されるため手番パスで消滅させる（第15条第4・5項）。
     /// Applies a search-only null move (turn pass) and returns a `NullUndo` token.
     ///
-    /// Board pieces and deferred promotion rights (P1, P2, P5) remain unchanged. The side to move
+    /// Board pieces and deferred promotion rights (promotion:one-move-recovery, promotion:zone-with-entry-delay, deferred-pawn-last-rank-only) remain unchanged. The side to move
     /// flips and any active lion capture restriction trigger (*sakijishi*) is cleared, because
     /// that restriction applies only to the opponent's immediate reply.
     pub fn make_null_move(&mut self) -> NullUndo {
@@ -130,14 +130,14 @@ impl Position {
     ///
     /// The position is updated in five steps:
     ///
-    /// 1. Under deferred promotion rules (anything other than P0 without P5), deferred flags on
-    ///    the origin and captured squares are cleared; under P2, waiting flags of the moving side
-    ///    expire while P5 deferred pawns are preserved.
+    /// 1. Under deferred promotion rules (anything other than promotion:standard without deferred-pawn-last-rank-only), deferred flags on
+    ///    the origin and captured squares are cleared; under promotion:zone-with-entry-delay, waiting flags of the moving side
+    ///    expire while deferred-pawn-last-rank-only deferred pawns are preserved.
     /// 2. The moving piece is lifted from `mv.from`, then opponent pieces are removed from the
     ///    intermediate capture square and destination capture square in order.
     /// 3. The moving piece is placed on `mv.to`, promoted if `mv.promote` is true.
-    /// 4. For non-promoting moves, deferred promotion rights are recorded according to P1, P2,
-    ///    or P5.
+    /// 4. For non-promoting moves, deferred promotion rights are recorded according to promotion:one-move-recovery, promotion:zone-with-entry-delay,
+    ///    or deferred-pawn-last-rank-only.
     /// 5. The side to move flips and the lion capture restriction trigger (*sakijishi*) is
     ///    updated.
     ///
@@ -168,7 +168,8 @@ impl Position {
             .kind()
             .expect("move origin must contain a valid piece");
         let moving_color = self.side_to_move;
-        let tracks_promotion_deferred = rules.promotion != PromotionRule::P0 || rules.p5;
+        let tracks_promotion_deferred =
+            rules.promotion != PromotionRule::Standard || rules.deferred_pawn_last_rank_only;
         let had_promotion_chance = tracks_promotion_deferred
             && rules.promotion_choice_for(
                 moving_color,
@@ -186,14 +187,14 @@ impl Position {
                 self.clear_promotion_deferred(square, keys);
             }
         }
-        if rules.promotion == PromotionRule::P2 {
-            // 待機はその側の直後の1手番で満了する(第30条P2)。
-            // P5の保留歩兵は恒久状態なので消さない。
+        if rules.promotion == PromotionRule::ZoneWithEntryDelay {
+            // 待機はその側の直後の1手番で満了する(第30条promotion:zone-with-entry-delay)。
+            // deferred-pawn-last-rank-onlyの保留歩兵は恒久状態なので消さない。
             let expiring = self.promotion_deferred & self.pieces_of(moving_color);
             for square in expiring {
-                let is_p5_pawn = rules.p5
+                let is_deferred_pawn_last_rank_only_pawn = rules.deferred_pawn_last_rank_only
                     && self.piece_at(square).and_then(PieceCode::kind) == Some(PieceKind::Pawn);
-                if !is_p5_pawn {
+                if !is_deferred_pawn_last_rank_only_pawn {
                     self.clear_promotion_deferred(square, keys);
                 }
             }
@@ -221,19 +222,22 @@ impl Position {
             .expect("generated move must end on an empty square");
         let to_in_zone = in_promotion_zone(moving_color, mv.to);
         let enters_zone = !in_promotion_zone(moving_color, mv.from) && to_in_zone;
-        let defer_for_p1 = rules.promotion == PromotionRule::P1
+        let defer_for_one_move_recovery = rules.promotion == PromotionRule::OneMoveRecovery
             && had_promotion_chance
             && !mv.promote
             && to_in_zone;
-        let defer_for_p2 = rules.promotion == PromotionRule::P2
+        let defer_for_zone_with_entry_delay = rules.promotion == PromotionRule::ZoneWithEntryDelay
             && had_promotion_chance
             && !mv.promote
             && enters_zone;
-        let defer_for_p5 = rules.p5
+        let defer_for_deferred_pawn_last_rank_only = rules.deferred_pawn_last_rank_only
             && moving_kind == PieceKind::Pawn
             && !mv.promote
             && (was_deferred || had_promotion_chance);
-        if defer_for_p1 || defer_for_p2 || defer_for_p5 {
+        if defer_for_one_move_recovery
+            || defer_for_zone_with_entry_delay
+            || defer_for_deferred_pawn_last_rank_only
+        {
             debug_assert!(self.promotion_deferred_is_valid(mv.to));
             self.set_promotion_deferred(mv.to, keys);
         }

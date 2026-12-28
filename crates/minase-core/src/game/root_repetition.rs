@@ -1,40 +1,40 @@
-//! 根の合法手を反復規則R1の終局裁定で分類する（chu-shogi.md第31条R1）。
+//! 根の合法手を反復規則repetition:fourfold-drawの終局裁定で分類する（chu-shogi.md第31条repetition:fourfold-draw）。
 
 use std::collections::{HashMap, HashSet};
 
 use super::{Game, GameResult, GameStatus, WinReason};
 use crate::{Move, MoveGenerator, MoveRules, Position, RepetitionRule};
 
-// 根拠: chu-shogi.md 第31条R1。
-/// Classification of root legal moves by immediate repetition-rule R1 adjudication outcomes.
+// 根拠: chu-shogi.md 第31条repetition:fourfold-draw。
+/// Classification of root legal moves by immediate repetition-rule repetition:fourfold-draw adjudication outcomes.
 pub struct RepetitionRootMoves {
     winning: Vec<Move>,
     losing: Vec<Move>,
 }
 
 impl RepetitionRootMoves {
-    /// Returns moves that immediately win for the side to move under repetition rule R1 upon
+    /// Returns moves that immediately win for the side to move under repetition rule repetition:fourfold-draw upon
     /// completion.
     pub fn winning(&self) -> &[Move] {
         &self.winning
     }
 
-    /// Returns moves that immediately lose under repetition rule R1, or allow the opponent a
-    /// reply that immediately wins under R1.
+    /// Returns moves that immediately lose under repetition rule repetition:fourfold-draw, or allow the opponent a
+    /// reply that immediately wins under repetition:fourfold-draw.
     pub fn losing(&self) -> &[Move] {
         &self.losing
     }
 }
 
 impl Game {
-    // 根拠: chu-shogi.md 第31条R1。
+    // 根拠: chu-shogi.md 第31条repetition:fourfold-draw。
     // 履歴中に3回以上現れた探索局面キーを使って候補を絞り、該当キーがなければ写しへの着手の適用も省く。
     // 応手が候補になる場合は、その直前の根の着手も写しへ適用する。
     /// Classifies root legal moves into immediate repetition-winning and repetition-losing moves
-    /// under repetition rule R1.
+    /// under repetition rule repetition:fourfold-draw.
     ///
-    /// Evaluates R1 adjudications within two plies only while the game is ongoing under
-    /// [`RepetitionRule::R1`]. Under other repetition rules or after the game has finished, both
+    /// Evaluates repetition:fourfold-draw adjudications within two plies only while the game is ongoing under
+    /// [`RepetitionRule::FourfoldDraw`]. Under other repetition rules or after the game has finished, both
     /// returned slices are empty. Outcomes are evaluated by replaying candidate moves on clones
     /// via [`Self::play`] without modifying `self`. Both slices preserve [`Self::legal_moves`]
     /// order and contain no duplicates.
@@ -43,7 +43,9 @@ impl Game {
             winning: Vec::new(),
             losing: Vec::new(),
         };
-        if self.rules().repetition != RepetitionRule::R1 || self.status() != GameStatus::Ongoing {
+        if self.rules().repetition != RepetitionRule::FourfoldDraw
+            || self.status() != GameStatus::Ongoing
+        {
             return result;
         }
 
@@ -66,7 +68,7 @@ impl Game {
             let mut position = self.position().clone();
             position.make_move_unchecked(mv, rules);
             if !repeated.contains(&search_key(&position)) {
-                // R1の局面合法手は、対局が継続中なら対局の合法手とも一致する。
+                // repetition:fourfold-drawの局面合法手は、対局が継続中なら対局の合法手とも一致する。
                 // 根の手が候補でなくても、応手だけが4回目の出現を作る場合を調べる。
                 let mut replies = Vec::new();
                 generator.generate_moves(&position, &mut replies);

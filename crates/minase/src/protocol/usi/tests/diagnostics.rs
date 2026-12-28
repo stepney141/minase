@@ -206,7 +206,7 @@ fn perft_requires_an_active_or_finished_game() {
     assert_ended(&run(&mut protocol, "perft 1\n"));
 }
 
-/// chu-shogi.md第30条P0/P2で、敵陣内の歩兵の成りの機会が変わる。
+/// chu-shogi.md第30条promotion:standard/promotion:zone-with-entry-delayで、敵陣内の歩兵の成りの機会が変わる。
 #[test]
 fn article_30_perft_uses_active_move_rules_until_the_next_game() {
     let sfen = "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41";
@@ -248,7 +248,7 @@ fn article_30_perft_uses_active_move_rules_until_the_next_game() {
 }
 
 #[test]
-fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
+fn article_31_fourfold_perft_counts_a_finished_game_without_adjudication() {
     let mut protocol = test_protocol();
     use minase_core::PieceKind::King;
     use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
@@ -289,7 +289,8 @@ fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
 
 /// positionの4欄以上の形式で拡張状態を受け取り、拒否した状態では計数を始めない。
 #[test]
-fn article_30_p1_parse_position_accepts_deferred_state_only_with_an_admitting_rule() {
+fn article_30_one_move_recovery_parse_position_accepts_deferred_state_only_with_an_admitting_rule()
+{
     let mut protocol = test_protocol();
     run(&mut protocol, "setoption name RuleSet value JCSA\n");
     let initial = format!("{INITIAL_BOARD} - 1");
@@ -305,7 +306,7 @@ fn article_30_p1_parse_position_accepts_deferred_state_only_with_an_admitting_ru
         ),
         (
             DEFERRED.to_owned(),
-            "extended SFEN promotion-deferred squares require rule P1, P2, or P5",
+            "extended SFEN promotion-deferred squares require promotion:one-move-recovery, promotion:zone-with-entry-delay, or deferred-pawn-last-rank-only",
         ),
     ] {
         let output = run(&mut protocol, &format!("position sfen {sfen}\nperft 1\n"));

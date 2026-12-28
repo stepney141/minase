@@ -78,7 +78,7 @@
 //! メモリ上の候補も同じ順序で渡す。候補が明示されない合法手の確率は0である。
 //!
 //! 着手番号は、開始局面からファイルの規則で再生した[`Game::legal_moves`]を並べた0始まりの位置である。
-//! R2・R3の禁止手は履歴から除かれる。開始局面より前の履歴は含まない。
+//! repetition:forbid-any・repetition:forbid-fourthの禁止手は履歴から除かれる。開始局面より前の履歴は含まない。
 //! 整列鍵は移動元dense_index、経由升dense_index（なければ255）、到達升dense_index、成り0か1を
 //! 上位から並べた4バイトの符号なし整数とする。鍵の重複と合法手数65,535以上を拒否する。
 //! 書き込みでは番号から戻した着手との一致も検査する。着手または候補がある項目だけ合法手を生成する。
@@ -254,7 +254,11 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRuleGroup(group, value) => {
-                write!(f, "invalid rule group {group:?}: {value}")
+                write!(
+                    f,
+                    "invalid rule group {}: {value}",
+                    binary_rules::group_label(*group)
+                )
             }
             Self::InvalidRuleModifiers(value) => write!(f, "invalid rule modifiers: {value:#04x}"),
             Self::NonzeroReservedRuleByte(index, value) => {

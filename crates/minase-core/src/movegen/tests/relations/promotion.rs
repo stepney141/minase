@@ -2,7 +2,7 @@ use super::*;
 use crate::Color;
 use crate::promotion::PromotionChoice::{self, NoPromotion, PromotionForced, PromotionOptional};
 use PieceKind::*;
-use PromotionRule::{P0, P1, P2};
+use PromotionRule::{OneMoveRecovery, Standard, ZoneWithEntryDelay};
 use witnesses::{
     COLORS, P_C, P_D, TB1, TB2, TB3, WP_A, WP_D_OUTSIDE, WP_E_GO, WP_E_MARK_EARLY, WP_E_MARK_QUIET,
     WP_E_MARK_TAKE, WP_F1, WP_F1_CONTROL, WP_LANCE_WAIT, WP_PROMOTED_GO, WP_PROMOTED_LANCE,
@@ -65,15 +65,15 @@ fn article_17_18_two_stage_moves_never_promote() {
     );
 }
 
-fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
+fn check_forced_last_rank_promotion(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
     let left = sample.moves(pair.0);
     let right = sample.moves(pair.1);
     let position = sample.position(pair.0);
     let mut changed = 0;
     let (a, b) = pair_codes(all_rules(), pair);
-    for (base, plus_p6) in left.iter().zip(right) {
-        if base.shape != plus_p6.shape {
-            let diff = if base.shape < plus_p6.shape {
+    for (base, plus_forced_last_rank_promotion) in left.iter().zip(right) {
+        if base.shape != plus_forced_last_rank_promotion.shape {
+            let diff = if base.shape < plus_forced_last_rank_promotion.shape {
                 ShapeDiff {
                     shape: base.shape,
                     left: base.versions,
@@ -81,12 +81,17 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
                 }
             } else {
                 ShapeDiff {
-                    shape: plus_p6.shape,
+                    shape: plus_forced_last_rank_promotion.shape,
                     left: Versions::NONE,
-                    right: plus_p6.versions,
+                    right: plus_forced_last_rank_promotion.versions,
                 }
             };
-            move_failure("P-B: P6 changed the set of shapes", position, &[a, b], diff);
+            move_failure(
+                "P-B: forced-last-rank-promotion changed the set of shapes",
+                position,
+                &[a, b],
+                diff,
+            );
         }
         let expected = if base.versions == Versions::BOTH
             && opponent_rank(position, base.shape.to) == 1
@@ -98,23 +103,25 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
         } else {
             base.versions
         };
-        if expected != plus_p6.versions {
+        if expected != plus_forced_last_rank_promotion.versions {
             move_failure(
-                "P-B: P6 did not remove exactly the required unpromoted versions (expected vs. actual under P6)",
+                "P-B: forced-last-rank-promotion did not remove exactly the required unpromoted versions (expected vs. actual under forced-last-rank-promotion)",
                 position,
                 &[a, b],
                 ShapeDiff {
                     shape: base.shape,
                     left: expected,
-                    right: plus_p6.versions,
+                    right: plus_forced_last_rank_promotion.versions,
                 },
             );
         }
-        changed += base.versions.changed_count(plus_p6.versions);
+        changed += base
+            .versions
+            .changed_count(plus_forced_last_rank_promotion.versions);
     }
     if let Some(entry) = left.get(right.len()) {
         move_failure(
-            "P-B: P6 removed a shape",
+            "P-B: forced-last-rank-promotion removed a shape",
             position,
             &[a, b],
             ShapeDiff {
@@ -126,7 +133,7 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
     }
     if let Some(entry) = right.get(left.len()) {
         move_failure(
-            "P-B: P6 added a shape",
+            "P-B: forced-last-rank-promotion added a shape",
             position,
             &[a, b],
             ShapeDiff {
@@ -140,18 +147,18 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
 }
 
 #[test]
-fn article_18_30_p6_removes_only_eligible_unpromoted_versions() {
+fn article_18_30_forced_last_rank_promotion_removes_only_eligible_unpromoted_versions() {
     // D0/D2 の標本、WP1 と最奥段の対照。D1 の保留歩兵は使わない。
     witnesses::assert_absolute_count("P-B", 2);
     let extra = [&WP_F1, &WP_F1_CONTROL, &WP_LANCE_WAIT, &WP_SILVER];
     compare_position_pairs(
         "P-B (legal moves)",
-        &[Change::P6],
+        &[Change::ForcedLastRankPromotion],
         288,
         samples()
             .iter()
             .chain(witnesses::positions(WP1.iter().chain(&extra))),
-        check_p6,
+        check_forced_last_rank_promotion,
     );
 }
 
@@ -256,15 +263,18 @@ impl Input {
         if !self.deferred {
             return true;
         }
-        let p2_entry_rank = match self.kind {
+        let zone_with_entry_delay_entry_rank = match self.kind {
             Rook | DragonKing | VerticalMover | ReverseChariot | DragonHorse | Lance | Bishop => 1,
             Kirin | Phoenix => 3,
             _ => 4,
         };
         match rules.promotion {
-            P0 => rules.p5 && self.kind == Pawn,
-            P1 => true,
-            P2 => self.from_rank >= p2_entry_rank || rules.p5 && self.kind == Pawn,
+            Standard => rules.deferred_pawn_last_rank_only && self.kind == Pawn,
+            OneMoveRecovery => true,
+            ZoneWithEntryDelay => {
+                self.from_rank >= zone_with_entry_delay_entry_rank
+                    || rules.deferred_pawn_last_rank_only && self.kind == Pawn
+            }
         }
     }
 
@@ -273,15 +283,15 @@ impl Input {
     }
 
     fn u3_excludes_relief(self, rules: MoveRules) -> bool {
-        // U3 (P-C): 第19条第1項、第30条P2/P3/P4。
-        // docs/proposals/rulebook-readings.md「P2の待機と最奥段の救済の併用」。
-        self.deferred && rules.promotion == P2 && self.is_quiet_last_rank()
+        // U3 (P-C): 第19条第1項、第30条promotion:zone-with-entry-delay/lance-last-rank-rescue/go-between-last-rank-rescue。
+        // docs/proposals/rulebook-readings.md「promotion:zone-with-entry-delayの待機と最奥段の救済の併用」。
+        self.deferred && rules.promotion == ZoneWithEntryDelay && self.is_quiet_last_rank()
     }
 
     fn u4_excludes_pawn_choice(self, rules: MoveRules) -> bool {
-        // U4 (P-E): 第18条第5項、第19条第1項、第30条P1/P5と表末尾の注記。
+        // U4 (P-E): 第18条第5項、第19条第1項、第30条promotion:one-move-recovery/deferred-pawn-last-rank-onlyと表末尾の注記。
         // 設計書「規則書が決めない場合」。保留歩兵の取らない最奥段の主張だけ除外。
-        rules.promotion == P1 && self.is_quiet_last_rank()
+        rules.promotion == OneMoveRecovery && self.is_quiet_last_rank()
     }
 }
 
@@ -296,7 +306,7 @@ struct DecisionRow {
 }
 
 fn promotion_rules() -> &'static [RuleCase] {
-    &all_rules()[..P_RULE_COUNT] // 獅子は L0 固定。
+    &all_rules()[..P_RULE_COUNT] // 獅子は Protected 固定。
 }
 
 impl DecisionCase {
@@ -471,18 +481,30 @@ fn article_18_30_forced_promotion_requires_a_last_rank_pawn_or_lance() {
             choice != PromotionForced
                 || i.to_rank == 1
                     && i.eligible()
-                    && (rules.p6 && matches!(i.kind, Pawn | Lance) || rules.p5 && i.kind == Pawn),
+                    && (rules.forced_last_rank_promotion && matches!(i.kind, Pawn | Lance)
+                        || rules.deferred_pawn_last_rank_only && i.kind == Pawn),
         )
     });
     assert_eq!(actual, (15_560, 717_408));
 }
 
 #[test]
-fn article_19_30_p3_p4_grant_last_rank_relief_without_forcing_go_between() {
+fn article_19_30_lance_last_rank_rescue_go_between_last_rank_rescue_grant_last_rank_relief_without_forcing_go_between()
+ {
     // 表 II/III。成香・成仲は成否の両版を比較する対照。
     for (relation, change, relief_kind, expected_pairs) in [
-        ("P-C P3", Change::P3, Lance, 158_976),
-        ("P-C P4", Change::P4, GoBetween, 159_024),
+        (
+            "P-C lance-last-rank-rescue",
+            Change::LanceLastRankRescue,
+            Lance,
+            158_976,
+        ),
+        (
+            "P-C go-between-last-rank-rescue",
+            Change::GoBetweenLastRankRescue,
+            GoBetween,
+            159_024,
+        ),
     ] {
         let actual = check_choice_pairs(
             relation,
@@ -506,17 +528,20 @@ fn article_19_30_p3_p4_grant_last_rank_relief_without_forcing_go_between() {
 }
 
 #[test]
-fn article_30_p1_p2_extend_quiet_promotion_to_their_zones() {
+fn article_30_one_move_recovery_zone_with_entry_delay_extend_quiet_promotion_to_their_zones() {
     // 表 I の印のない、成れる種類の未成駒。
-    for (relation, promotion) in [("P-D P1", P1), ("P-D P2", P2)] {
+    for (relation, promotion) in [
+        ("P-D promotion:one-move-recovery", OneMoveRecovery),
+        ("P-D promotion:zone-with-entry-delay", ZoneWithEntryDelay),
+    ] {
         let actual = check_choice_pairs(
             relation,
-            Change::PromotionBase(P0, promotion),
+            Change::PromotionBase(Standard, promotion),
             |i| i.eligible() && !i.deferred,
             |i, _, base, extended| {
                 let from = i.from_rank <= 4;
                 let to = i.to_rank <= 4;
-                let zone = if promotion == P1 {
+                let zone = if promotion == OneMoveRecovery {
                     from && to
                 } else {
                     from || to
@@ -529,22 +554,29 @@ fn article_30_p1_p2_extend_quiet_promotion_to_their_zones() {
 }
 
 #[test]
-fn article_30_p5_changes_only_pawns_and_limits_deferred_promotion_to_last_rank() {
+fn article_30_deferred_pawn_last_rank_only_changes_only_pawns_and_limits_deferred_promotion_to_last_rank()
+ {
     // 表 I/IV の非歩兵。金将として表す成歩も含む。
     let non_pawn = check_choice_pairs(
         "P-E non-pawn",
-        Change::P5,
+        Change::DeferredPawnLastRankOnly,
         |i| i.kind != Pawn,
-        |_, _, base, with_p5| Some(base == with_p5),
+        |_, _, base, with_deferred_pawn_last_rank_only| {
+            Some(base == with_deferred_pawn_last_rank_only)
+        },
     );
     assert_eq!(non_pawn, (15_504, 357_440));
 
-    // 表 V のうち P5 で保留の来歴が決まる歩兵だけ。印のない歩兵の来歴は U5。
+    // 表 V のうち deferred-pawn-last-rank-only で保留の来歴が決まる歩兵だけ。印のない歩兵の来歴は U5。
     let pawn = check_single_choices("P-E deferred pawn", |i, rules, choice| {
-        if i.kind != Pawn || !i.deferred || !rules.p5 || i.u4_excludes_pawn_choice(rules) {
+        if i.kind != Pawn
+            || !i.deferred
+            || !rules.deferred_pawn_last_rank_only
+            || i.u4_excludes_pawn_choice(rules)
+        {
             return None;
         }
-        let expected = if i.to_rank == 1 && (i.capture || rules.promotion == P2) {
+        let expected = if i.to_rank == 1 && (i.capture || rules.promotion == ZoneWithEntryDelay) {
             PromotionForced
         } else {
             NoPromotion
@@ -604,14 +636,21 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
     // witnesses.md 54〜57、60〜65.
     assert_eq!(P_C.len(), 10, "P-C (legal moves): witness rows");
     let rules = all_rules();
-    for (label, change, relief_kind) in [("P3", Change::P3, Lance), ("P4", Change::P4, GoBetween)] {
+    for (label, change, relief_kind) in [
+        ("lance-last-rank-rescue", Change::LanceLastRankRescue, Lance),
+        (
+            "go-between-last-rank-rescue",
+            Change::GoBetweenLastRankRescue,
+            GoBetween,
+        ),
+    ] {
         let expected_pairs = declared_pairs(&[change], false);
         let mut changed = 0;
         let mut comparisons = 0;
         for &(fixture, text) in P_C {
             let without_u3;
             let expected = if relief_kind == Lance && std::ptr::eq(fixture, &WP_LANCE_WAIT) {
-                // この D2 の P2 だけが待機と救済の重なる U3。
+                // この D2 の promotion:zone-with-entry-delay だけが待機と救済の重なる U3。
                 without_u3 = expected_pairs
                     .iter()
                     .copied()
@@ -634,17 +673,19 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
                         && is_quiet(position, shape)
                         && opponent_rank(position, shape.to) == 1;
                     if relief
-                        && index.promotion == P2
+                        && index.promotion == ZoneWithEntryDelay
                         && position.promotion_deferred().contains(shape.from)
                     {
-                        continue; // U3: 第19条第1項、第30条P2/P3/P4。成りの判定の層と同じ除外。
+                        continue; // U3: 第19条第1項、第30条ZoneWithEntryDelay/LanceLastRankRescue/GoBetweenLastRankRescue。成りの判定の層と同じ除外。
                     }
                     let before = versions_at(sample.moves(base), shape);
                     let after = versions_at(sample.moves(modifier), shape);
-                    // 第18条第5項と第30条P3/P4/P6。救済対象外の着手は両版とも変わらない。
+                    // 第18条第5項と第30条lance-last-rank-rescue/go-between-last-rank-rescue/forced-last-rank-promotion。救済対象外の着手は両版とも変わらない。
                     let expected_version = if !relief {
                         before
-                    } else if relief_kind == Lance && rules[modifier].rules.p6 {
+                    } else if relief_kind == Lance
+                        && rules[modifier].rules.forced_last_rank_promotion
+                    {
                         Versions::PROMOTED
                     } else {
                         Versions::BOTH
@@ -680,15 +721,15 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
 }
 
 #[test]
-fn article_30_recovered_p2_allows_quiet_zone_exit() {
-    // D2。各準備手順により待機は終わっている。歩兵の P5 保留が残る組は別の主張。
+fn article_30_recovered_zone_with_entry_delay_allows_quiet_zone_exit() {
+    // D2。各準備手順により待機は終わっている。歩兵の deferred-pawn-last-rank-only 保留が残る組は別の主張。
     // witnesses.md 66〜69.
     assert_eq!(P_D.len(), 4, "P-D (legal moves): witness rows");
     let rules = all_rules();
-    for base in [P1, P2] {
-        let change = Change::PromotionBase(P0, base);
+    for base in [OneMoveRecovery, ZoneWithEntryDelay] {
+        let change = Change::PromotionBase(Standard, base);
         let expected_pairs = declared_pairs(&[change], false);
-        let without_p5 = expected_pairs
+        let without_deferred_pawn_last_rank_only = expected_pairs
             .iter()
             .copied()
             .filter(|(left, _)| left.0 & bit(RuleCode::P5) == 0)
@@ -696,20 +737,28 @@ fn article_30_recovered_p2_allows_quiet_zone_exit() {
         let mut changed = 0;
         let mut comparisons = 0;
         for &(fixture, text, pawn) in P_D {
-            let expected = if pawn { &without_p5 } else { &expected_pairs };
+            let expected = if pawn {
+                &without_deferred_pawn_last_rank_only
+            } else {
+                &expected_pairs
+            };
             for side in COLORS {
                 let sample = fixture.at(side);
                 let shape = Shape::from(witnesses::named_move(text, side));
                 let mut checked = BTreeSet::new();
                 for (standard, variant) in rule_pairs(change, rules) {
-                    if pawn && rules[standard].rules.p5 {
+                    if pawn && rules[standard].rules.deferred_pawn_last_rank_only {
                         continue;
                     }
                     let position = sample.position(variant);
                     let from = opponent_rank(position, shape.from) <= 4;
                     let to = opponent_rank(position, shape.to) <= 4;
                     let extended = is_quiet(position, shape)
-                        && if base == P1 { from && to } else { from || to };
+                        && if base == OneMoveRecovery {
+                            from && to
+                        } else {
+                            from || to
+                        };
                     let before = versions_at(sample.moves(standard), shape);
                     let after = versions_at(sample.moves(variant), shape);
                     assert_promotion_versions(
@@ -748,21 +797,28 @@ fn article_30_recovered_p2_allows_quiet_zone_exit() {
 }
 
 #[test]
-fn article_30_p5_preserves_waiting_non_pawn_and_limits_marked_pawn_moves() {
+fn article_30_deferred_pawn_last_rank_only_preserves_waiting_non_pawn_and_limits_marked_pawn_moves()
+{
     // 非歩兵には D2 のみを使用。名指しの待機中の仲人の捕獲も両版を確認する。
     compare_position_pairs(
         "P-E non-pawn (legal moves)",
-        &[Change::P5],
+        &[Change::DeferredPawnLastRankOnly],
         288,
         witnesses::positions(&[&WP_E_GO]),
-        |sample, (base, p5)| {
+        |sample, (base, deferred_pawn_last_rank_only)| {
             let position = sample.position(base);
-            for diff in differences(sample.moves(base), sample.moves(p5)) {
+            for diff in differences(
+                sample.moves(base),
+                sample.moves(deferred_pawn_last_rank_only),
+            ) {
                 if position.piece_at(diff.shape.from).unwrap().kind() != Some(Pawn) {
                     move_failure(
-                        "P-E: P5 changed a non-pawn move",
+                        "P-E: deferred-pawn-last-rank-only changed a non-pawn move",
                         position,
-                        &[all_rules()[base].codes, all_rules()[p5].codes],
+                        &[
+                            all_rules()[base].codes,
+                            all_rules()[deferred_pawn_last_rank_only].codes,
+                        ],
                         diff,
                     );
                 }
@@ -801,19 +857,20 @@ fn article_30_p5_preserves_waiting_non_pawn_and_limits_marked_pawn_moves() {
             for (index, case) in all_rules()
                 .iter()
                 .enumerate()
-                .filter(|(_, case)| case.rules.p5)
+                .filter(|(_, case)| case.rules.deferred_pawn_last_rank_only)
             {
                 let position = sample.position(index);
                 let quiet = is_quiet(position, shape);
                 let last = opponent_rank(position, shape.to) == 1;
-                if last && quiet && case.rules.promotion == P1 {
-                    continue; // U4: 第18条第5項、第19条第1項、第30条P1/P5と表末尾の注記。
+                if last && quiet && case.rules.promotion == OneMoveRecovery {
+                    continue; // U4: 第18条第5項、第19条第1項、第30条OneMoveRecovery/DeferredPawnLastRankOnlyと表末尾の注記。
                 }
-                let expected_version = if last && (!quiet || case.rules.promotion == P2) {
-                    Versions::PROMOTED
-                } else {
-                    Versions::PLAIN
-                };
+                let expected_version =
+                    if last && (!quiet || case.rules.promotion == ZoneWithEntryDelay) {
+                        Versions::PROMOTED
+                    } else {
+                        Versions::PLAIN
+                    };
                 assert_promotion_versions(
                     "P-E: wrong versions for a deferred pawn (expected vs. actual)",
                     position,

@@ -1,4 +1,4 @@
-//! 反復規則R1の履歴と裁定、および不可逆手と攻撃的着手の判定。
+//! 反復規則repetition:fourfold-drawの履歴と裁定、および不可逆手と攻撃的着手の判定。
 
 use super::super::result::{DrawReason, GameResult, WinReason};
 use super::repetition_key;
@@ -9,57 +9,57 @@ use crate::position::{Position, Undo};
 use crate::rules::RepetitionRule;
 use std::collections::{HashMap, hash_map::Entry};
 
-/// 第31条R1の裁定に必要な連続可逆手数。
+/// 第31条repetition:fourfold-drawの裁定に必要な連続可逆手数。
 ///
 /// scalashogiの「局面ハッシュ履歴が12個を超える」に対応する。
 /// 対局開始または不可逆手の直後の局面に可逆手12手分を加えると13局面になる。
-const R1_MIN_REVERSIBLE_PLIES: u32 = 12;
+const FOURFOLD_MIN_REVERSIBLE_PLIES: u32 = 12;
 
-/// R1で同一局面を判定するキー。
+/// repetition:fourfold-drawで同一局面を判定するキー。
 ///
-/// 局面本体と成り権保留状態（P1・P2・P5）のZobrist値をXORで合成して保持する。
+/// 局面本体と成り権保留状態（promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only）のZobrist値をXORで合成して保持する。
 /// 成り権保留状態はchu-shogi.md第24条第1項dに対応する。
 /// 値の衝突は実用上無視できるものとし、完全な局面署名とは照合しない。
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct R1Key(u64);
+struct FourfoldKey(u64);
 
-impl R1Key {
-    /// 局面からR1の同一局面キーを作る。
+impl FourfoldKey {
+    /// 局面からrepetition:fourfold-drawの同一局面キーを作る。
     fn from_position(position: &Position) -> Self {
-        Self(repetition_key(RepetitionRule::R1, position))
+        Self(repetition_key(RepetitionRule::FourfoldDraw, position))
     }
 }
 
-/// R1で追跡する1局面の出現状態。
+/// repetition:fourfold-drawで追跡する1局面の出現状態。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct R1PositionState {
+struct FourfoldPositionState {
     /// この局面の出現回数。
     occurrences: u8,
     /// 最初に出現した時点の手数。
     first_ply: u32,
 }
 
-/// R1の局面出現履歴と双方の攻撃連続数。
+/// repetition:fourfold-drawの局面出現履歴と双方の攻撃連続数。
 ///
 /// 対局開始または直前の不可逆手から可逆手が12手以上続き、同一局面が
-/// 4回以上出現した場合に裁定する(第31条R1)。
+/// 4回以上出現した場合に裁定する(第31条repetition:fourfold-draw)。
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct R1History {
+pub(crate) struct FourfoldHistory {
     /// 出現済み局面ごとの出現状態。
-    positions: HashMap<R1Key, R1PositionState>,
+    positions: HashMap<FourfoldKey, FourfoldPositionState>,
     /// 対局者ごとの、直近まで連続した攻撃的着手の数。
     consecutive_attacking_moves: [u32; 2],
     /// 対局開始または直前の不可逆手からの連続可逆手数。
     reversible_plies: u32,
 }
 
-pub(crate) struct R1Undo {
+pub(crate) struct FourfoldUndo {
     consecutive_attacking_moves: [u32; 2],
     reversible_plies: u32,
 }
 
-impl R1History {
-    /// 対局者ごとの、直近まで連続した攻撃的着手の数を返す（第31条R1）。
+impl FourfoldHistory {
+    /// 対局者ごとの、直近まで連続した攻撃的着手の数を返す（第31条repetition:fourfold-draw）。
     pub(crate) const fn consecutive_attacking_moves(&self) -> [u32; 2] {
         self.consecutive_attacking_moves
     }
@@ -68,8 +68,8 @@ impl R1History {
     pub(super) fn new(position: &Position) -> Self {
         Self {
             positions: HashMap::from([(
-                R1Key::from_position(position),
-                R1PositionState {
+                FourfoldKey::from_position(position),
+                FourfoldPositionState {
                     occurrences: 1,
                     first_ply: 0,
                 },
@@ -79,7 +79,7 @@ impl R1History {
         }
     }
 
-    /// 着手後の局面を記録し、4回以上出現していれば裁定結果を返す(第31条R1)。
+    /// 着手後の局面を記録し、4回以上出現していれば裁定結果を返す(第31条repetition:fourfold-draw)。
     ///
     /// 対局開始または直前の不可逆手から可逆手が12手以上続いていることを要する。
     pub(crate) fn record_move(
@@ -101,32 +101,32 @@ impl R1History {
             updated_attacking_counters(self.consecutive_attacking_moves, mover, is_attacking);
         let state = self
             .positions
-            .entry(R1Key::from_position(position))
-            .or_insert(R1PositionState {
+            .entry(FourfoldKey::from_position(position))
+            .or_insert(FourfoldPositionState {
                 occurrences: 0,
                 first_ply: ply,
             });
         state.occurrences += 1;
-        if state.occurrences < 4 || self.reversible_plies < R1_MIN_REVERSIBLE_PLIES {
+        if state.occurrences < 4 || self.reversible_plies < FOURFOLD_MIN_REVERSIBLE_PLIES {
             return None;
         }
 
-        Some(r1_repetition_result(
+        Some(fourfold_repetition_result(
             ply,
             state.first_ply,
             self.consecutive_attacking_moves,
         ))
     }
 
-    pub(super) fn undo_state(&self) -> R1Undo {
-        R1Undo {
+    pub(super) fn undo_state(&self) -> FourfoldUndo {
+        FourfoldUndo {
             consecutive_attacking_moves: self.consecutive_attacking_moves,
             reversible_plies: self.reversible_plies,
         }
     }
 
-    pub(super) fn unrecord(&mut self, key: u64, undo: R1Undo) {
-        let Entry::Occupied(mut entry) = self.positions.entry(R1Key(key)) else {
+    pub(super) fn unrecord(&mut self, key: u64, undo: FourfoldUndo) {
+        let Entry::Occupied(mut entry) = self.positions.entry(FourfoldKey(key)) else {
             panic!("missing R1 occurrence to undo");
         };
         // Older occurrences retain their original first ply.
@@ -141,7 +141,7 @@ impl R1History {
 
     /// 仮想着手が4回目以降の出現を生じさせる場合の裁定結果を、履歴を変更せずに返す。
     ///
-    /// 仮想着手を含めて可逆手が12手以上続くことを要する(第31条R1)。
+    /// 仮想着手を含めて可逆手が12手以上続くことを要する(第31条repetition:fourfold-draw)。
     /// 詰み判定（第21条第3項c・d）が回避手の即時勝利・引き分けを調べるために使う。
     /// 不可逆手、可逆手の不足、および出現回数の不足による早期終了を通過した場合にだけ、
     /// `is_attacking`を1回呼ぶ。攻撃的着手の判定は履歴を変えないので、
@@ -154,10 +154,10 @@ impl R1History {
         is_attacking: impl FnOnce() -> bool,
         irreversible: bool,
     ) -> Option<GameResult> {
-        if irreversible || self.reversible_plies < R1_MIN_REVERSIBLE_PLIES - 1 {
+        if irreversible || self.reversible_plies < FOURFOLD_MIN_REVERSIBLE_PLIES - 1 {
             return None;
         }
-        let state = self.positions.get(&R1Key::from_position(position))?;
+        let state = self.positions.get(&FourfoldKey::from_position(position))?;
         if u16::from(state.occurrences) + 1 < 4 {
             return None;
         }
@@ -166,7 +166,7 @@ impl R1History {
             .expect("a game cannot exceed u32::MAX plies");
         let counters =
             updated_attacking_counters(self.consecutive_attacking_moves, mover, is_attacking());
-        Some(r1_repetition_result(
+        Some(fourfold_repetition_result(
             candidate_ply,
             state.first_ply,
             counters,
@@ -174,13 +174,13 @@ impl R1History {
     }
 }
 
-/// 4回目以降の同一局面出現に対するR1の裁定結果を返す(第31条R1)。
+/// 4回目以降の同一局面出現に対するrepetition:fourfold-drawの裁定結果を返す(第31条repetition:fourfold-draw)。
 ///
 /// 最初の同一局面の出現より後の着手から裁定時までを判定区間とし、
 /// 最初の出現を生じさせた着手は含めない。
 /// この区間の自分の全着手が攻撃的着手であった対局者が
 /// 一方だけならその側の負け、それ以外は引き分けとする。
-pub(crate) fn r1_repetition_result(
+pub(crate) fn fourfold_repetition_result(
     ply: u32,
     first_ply: u32,
     consecutive_attacking_moves: [u32; 2],
@@ -233,7 +233,7 @@ fn moves_by_color_through(ply: u32, color: Color) -> u32 {
     }
 }
 
-/// 成り、捕獲、不成の歩兵・香車の着手を不可逆手と判定する(第31条R1)。
+/// 成り、捕獲、不成の歩兵・香車の着手を不可逆手と判定する(第31条repetition:fourfold-draw)。
 pub(crate) fn move_is_irreversible(mv: Move, undo: &Undo) -> bool {
     mv.promote
         || undo.captured.iter().any(Option::is_some)
@@ -243,8 +243,8 @@ pub(crate) fn move_is_irreversible(mv: Move, undo: &Undo) -> bool {
         )
 }
 
-// 根拠: chu-shogi.md 第8条、第31条R1。判定区間は内部関数 `r1_repetition_result` に従う。
-/// Returns whether `played` counts as an attacking move for `mover` under repetition rule R1 in
+// 根拠: chu-shogi.md 第8条、第31条repetition:fourfold-draw。判定区間は内部関数 `fourfold_repetition_result` に従う。
+/// Returns whether `played` counts as an attacking move for `mover` under repetition rule repetition:fourfold-draw in
 /// the resulting `position`.
 ///
 /// A move is attacking if `mover` has a position-legal move capturing any opponent royal piece

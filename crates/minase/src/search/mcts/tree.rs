@@ -40,7 +40,7 @@ pub struct Proof {
     pub outcome: Outcome,
     /// Distance in plies from this node to the proven terminal position.
     pub distance: u32,
-    /// `true` if the proof belongs to the repetition score band (including exact `R1` outcomes).
+    /// `true` if the proof belongs to the repetition score band (including exact `repetition:fourfold-draw` outcomes).
     pub repetition: bool,
 }
 

@@ -145,8 +145,8 @@ pub const MATE_THRESHOLD: i32 = MATE - MAX_PLY as i32;
 ///
 /// A repetition win is scored as `REPETITION_WIN - ply` and a repetition loss as
 /// `-(REPETITION_WIN - ply)`. This band represents attacking-side losses under fourfold
-/// repetition (`R1`) and losses when all legal moves are forbidden by repetition rules (`R2` and
-/// `R3`). Because these outcomes depend on game history and search path, the transposition table
+/// repetition (`repetition:fourfold-draw`) and losses when all legal moves are forbidden by repetition rules (`repetition:forbid-any` and
+/// `repetition:forbid-fourth`). Because these outcomes depend on game history and search path, the transposition table
 /// neither adjusts their ply distance nor uses them for cutoffs. Normal NNUE evaluations are
 /// clamped to `±28,999` and never reach this band.
 pub const REPETITION_WIN: i32 = MATE_THRESHOLD - 1;
@@ -168,8 +168,8 @@ pub(crate) fn in_repetition_band(score: i32) -> bool {
 /// Default evaluation score representing a neutral draw.
 pub const DRAW_SCORE: i32 = 0;
 
-// chu-shogi.md 第31条 R1 の引き分けの値の上限。
-/// Maximum absolute value allowed for the draw score under fourfold repetition (`R1`).
+// chu-shogi.md 第31条 repetition:fourfold-draw の引き分けの値の上限。
+/// Maximum absolute value allowed for the draw score under fourfold repetition (`repetition:fourfold-draw`).
 ///
 /// This bound matches the static evaluation output range (`±28,999`), keeping configured draw
 /// scores strictly below both [`REPETITION_BAND_START`] and [`MATE_THRESHOLD`]. See

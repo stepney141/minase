@@ -35,7 +35,7 @@ pub(crate) fn assert_snapshot_rules(snapshot: &SearchSnapshot, expected: Rules) 
 pub(super) fn rules(repetition: RepetitionRule) -> Rules {
     Rules {
         repetition,
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     }
 }
@@ -57,7 +57,7 @@ pub(super) fn legal_moves(position: &Position) -> Vec<Move> {
 
 pub(super) fn snapshot(position: &Position) -> SearchSnapshot {
     SearchSnapshot::from_game(&Game::from_position(
-        rules(RepetitionRule::R1),
+        rules(RepetitionRule::FourfoldDraw),
         position.clone(),
     ))
     .unwrap()

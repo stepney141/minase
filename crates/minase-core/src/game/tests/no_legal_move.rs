@@ -59,9 +59,9 @@ fn article_23_2_unsafe_moves_still_count_as_legal_moves() {
 }
 
 #[test]
-fn article_23_3_r2_filtered_out_moves_cause_a_stalemate_loss() {
-    // 局面合法手がすべてR2で禁止されると対局合法手が空になり、
-    // 第23条1項により手番側の負けとなる。E1併用でも同じ。
+fn article_23_3_forbid_any_filtered_out_moves_cause_a_stalemate_loss() {
+    // 局面合法手がすべてrepetition:forbid-anyで禁止されると対局合法手が空になり、
+    // 第23条1項により手番側の負けとなる。royal-capture-only併用でも同じ。
     let mut pieces = vec![
         (sq(0, 0), piece(Color::Black, PieceKind::GoBetween)),
         (sq(11, 11), piece(Color::Black, PieceKind::King)),

@@ -3,7 +3,7 @@
 //! Chu shogi has several documented regional and software rule variations. This module models a
 //! complete rule set as [`Rules`], split into [`MoveRules`] (rules that affect move generation and
 //! position updates) and game-level adjudication rules ([`RepetitionRule`], [`ExhaustionRule`],
-//! and royal capture termination `E1`).
+//! and `royal-capture-only`).
 //!
 //! Every valid rule set selects exactly one code from each of four mutually exclusive groups
 //! ([`RuleGroup`]: lion capture restrictions, promotion, repetition, and bare-king / exhaustion)

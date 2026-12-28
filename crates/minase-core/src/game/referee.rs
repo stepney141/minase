@@ -22,7 +22,7 @@ use super::result::{DrawReason, GameResult, GameStatus, WinReason};
 ///
 /// Owns the current [`Position`], complete [`Rules`], [`MoveGenerator`], repetition and
 /// adjudication state, repetition key history, and optional final [`GameResult`]. Enforces
-/// history-dependent legality under repetition rules R2 and R3, performs post-move terminal
+/// history-dependent legality under repetition rules repetition:forbid-any and repetition:forbid-fourth, performs post-move terminal
 /// adjudication (royal capture, repetition, piece exhaustion or bare-king adjudication,
 /// stalemate, and mate), and rejects moves after the game has ended.
 ///
@@ -70,7 +70,7 @@ pub struct Game {
     generator: MoveGenerator,
     /// 反復履歴・駒枯れ猶予・手数の裁定用状態。
     adjudication: AdjudicationState,
-    /// 対局開始から現在までの反復規則のキー。R2・R3では成り権保留状態を含めない。
+    /// 対局開始から現在までの反復規則のキー。repetition:forbid-any・repetition:forbid-fourthでは成り権保留状態を含めない。
     repetition_key_history: Vec<u64>,
     /// 終局していれば対局結果。
     result: Option<GameResult>,
@@ -108,7 +108,7 @@ impl Game {
 
     /// Validates and applies `mv`, then adjudicates the resulting position.
     ///
-    /// Adjudication checks run in priority order: royal capture, repetition (R1), piece
+    /// Adjudication checks run in priority order: royal capture, repetition (repetition:fourfold-draw), piece
     /// exhaustion or bare-king adjudication, stalemate (no legal moves), and mate.
     ///
     /// # Errors
@@ -116,7 +116,7 @@ impl Game {
     /// Returns [`GameError::GameAlreadyOver`] if the game has already finished. Returns
     /// [`GameError::IllegalMove`] with [`IllegalMoveCause::Movement`] if `mv` is not
     /// position-legal, or [`IllegalMoveCause::Repetition`] if `mv` is forbidden by repetition
-    /// rule R2 or R3. On any error, `self` (position, repetition history, ply count, and
+    /// rule repetition:forbid-any or repetition:forbid-fourth. On any error, `self` (position, repetition history, ply count, and
     /// piece-exhaustion grace state) is left unchanged.
     pub fn play(&mut self, mv: Move) -> Result<GameStatus, GameError> {
         self.play_with_undo(mv).map(|(status, _)| status)
@@ -248,22 +248,22 @@ impl Game {
         &self.position
     }
 
-    // 根拠: chu-shogi.md 第24条第1項、第31条R2・R3の補充規定。
+    // 根拠: chu-shogi.md 第24条第1項、第31条repetition:forbid-any・repetition:forbid-fourthの補充規定。
     /// Returns the sequence of repetition keys from the initial position through the current
     /// position.
     ///
-    /// Each key is computed with [`repetition_key`]. Under repetition rule R1, keys include
-    /// deferred promotion state; under R2 and R3, deferred promotion state is excluded.
+    /// Each key is computed with [`repetition_key`]. Under repetition rule repetition:fourfold-draw, keys include
+    /// deferred promotion state; under repetition:forbid-any and repetition:forbid-fourth, deferred promotion state is excluded.
     #[inline]
     pub fn repetition_key_history(&self) -> &[u64] {
         &self.repetition_key_history
     }
 
-    // 根拠: chu-shogi.md 第31条R1。
-    /// Under repetition rule R1, returns each player's count of consecutive attacking moves
+    // 根拠: chu-shogi.md 第31条repetition:fourfold-draw。
+    /// Under repetition rule repetition:fourfold-draw, returns each player's count of consecutive attacking moves
     /// indexed by [`Color::index`].
     ///
-    /// Returns `None` when the game uses repetition rule R2 or R3.
+    /// Returns `None` when the game uses repetition rule repetition:forbid-any or repetition:forbid-fourth.
     pub fn consecutive_attacking_moves(&self) -> Option<[u32; 2]> {
         self.adjudication.consecutive_attacking_moves()
     }
@@ -283,7 +283,7 @@ impl Game {
     // 根拠: chu-shogi.md 第31条。
     /// Returns all legal moves in the current game state.
     ///
-    /// Moves forbidden by repetition rule R2 or R3 are excluded. Returns an empty vector if the
+    /// Moves forbidden by repetition rule repetition:forbid-any or repetition:forbid-fourth are excluded. Returns an empty vector if the
     /// game has already finished.
     pub fn legal_moves(&self) -> Vec<Move> {
         if self.result.is_some() {
@@ -294,7 +294,7 @@ impl Game {
         self.generator.generate_moves(&self.position, &mut moves);
         if matches!(
             self.adjudication.repetition(),
-            RepetitionHistory::R2(_) | RepetitionHistory::R3(_)
+            RepetitionHistory::ForbidAny(_) | RepetitionHistory::ForbidFourth(_)
         ) {
             let mut position = self.position.clone();
             retain_repetition_allowed_moves(
@@ -374,17 +374,21 @@ mod tests {
 
     #[test]
     fn same_state_compares_the_complete_referee_state() {
-        for repetition in [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3] {
+        for repetition in [
+            RepetitionRule::FourfoldDraw,
+            RepetitionRule::ForbidAny,
+            RepetitionRule::ForbidFourth,
+        ] {
             let game = Game::new(Rules {
                 repetition,
                 ..Rules::JCSA
             });
             assert!(game.same_state(&game.clone()));
             let mut changed = game.clone();
-            changed.rules.e1 = true;
+            changed.rules.royal_capture_only = true;
             assert!(!game.same_state(&changed));
             let mut changed = game.clone();
-            changed.rules.exhaustion = ExhaustionRule::E2;
+            changed.rules.exhaustion = ExhaustionRule::None;
             assert!(!game.same_state(&changed));
             let mut changed = game.clone();
             changed.adjudication.set_piece_exhaustion_grace(true);

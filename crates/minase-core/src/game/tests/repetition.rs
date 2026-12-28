@@ -4,8 +4,9 @@ use super::*;
 use crate::{RepetitionRule, repetition_key};
 
 #[test]
-fn articles_24_31_r2_p2_keys_ignore_waiting_rights_while_r1_distinguishes_them() {
-    // 第31条R2の補充規定では第24条第1項dを除く。禁止手しかなければ第23条で負ける。
+fn articles_24_31_forbid_any_zone_with_entry_delay_keys_ignore_waiting_rights_while_fourfold_distinguishes_them()
+ {
+    // 第31条repetition:forbid-anyの補充規定では第24条第1項dを除く。禁止手しかなければ第23条で負ける。
     let rules = Rules::from_codes(&[
         RuleCode::L1,
         RuleCode::L3,
@@ -48,19 +49,19 @@ fn articles_24_31_r2_p2_keys_ignore_waiting_rights_while_r1_distinguishes_them()
     expired.make_move_unchecked(returning, rules.moves);
     assert!(expired.promotion_deferred().is_empty());
     assert_eq!(waiting.zobrist(), expired.zobrist());
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
         assert_eq!(
             repetition_key(rule, &waiting),
             repetition_key(rule, &expired)
         );
     }
     assert_ne!(
-        repetition_key(RepetitionRule::R1, &waiting),
-        repetition_key(RepetitionRule::R1, &expired)
+        repetition_key(RepetitionRule::FourfoldDraw, &waiting),
+        repetition_key(RepetitionRule::FourfoldDraw, &expired)
     );
     assert_eq!(
         game.repetition_key_history()[1],
-        repetition_key(RepetitionRule::R2, &waiting)
+        repetition_key(RepetitionRule::ForbidAny, &waiting)
     );
     assert_eq!(
         game.play(returning),
@@ -72,7 +73,7 @@ fn articles_24_31_r2_p2_keys_ignore_waiting_rights_while_r1_distinguishes_them()
 }
 
 #[test]
-fn article_31_r1_public_attack_counters_follow_moves_and_adjudication() {
+fn article_31_fourfold_public_attack_counters_follow_moves_and_adjudication() {
     let mut game = game(position(
         Color::Black,
         &[
@@ -122,7 +123,7 @@ fn article_31_r1_public_attack_counters_follow_moves_and_adjudication() {
 }
 
 #[test]
-fn article_31_r1_attack_counters_are_absent_under_r2_and_r3() {
+fn article_31_fourfold_attack_counters_are_absent_under_forbid_any_and_forbid_fourth() {
     for code in [RuleCode::R2, RuleCode::R3] {
         let mut game = game_with_codes(Position::initial(), &[code]);
         assert_eq!(game.consecutive_attacking_moves(), None);
@@ -132,7 +133,7 @@ fn article_31_r1_attack_counters_are_absent_under_r2_and_r3() {
 }
 
 #[test]
-fn articles_24_1_and_31_r1_f1_cycle_draws_at_ply_12() {
+fn articles_24_1_and_31_fourfold_f1_cycle_draws_at_ply_12() {
     // F1(初期局面の仲人往復)は④⑧⑫の完了時に初期
     // 局面の2〜4回目を生じさせ、全12手が非攻撃的なため⑫で引き分けになる。
     // 対局開始局面は履歴上の第1回として数える。
@@ -159,7 +160,7 @@ fn articles_24_1_and_31_r1_f1_cycle_draws_at_ply_12() {
 fn article_24_1_b_side_to_move_distinguishes_identical_boards() {
     // 盤面が同じでも手番側が異なる2局面は同一局面ではない。
     // 黒金の往復2周(4手)と白王将の三角移動(3手)で、7手目に開始盤面が
-    // 白手番として再現される。R2はこれを既出局面の再現として禁止しない。
+    // 白手番として再現される。repetition:forbid-anyはこれを既出局面の再現として禁止しない。
     let mut game = game_with_codes(
         position(
             Color::Black,
@@ -269,9 +270,9 @@ fn article_24_1_occurrences_accumulate_across_different_paths() {
 }
 
 /// 不可逆手の前に可逆手を11手指していても、その後の可逆手が
-/// 12手になるまで裁定しない（chu-shogi.md第31条R1、[`R1_MIN_REVERSIBLE_PLIES`](crate::game::repetition::r1::R1_MIN_REVERSIBLE_PLIES)）。
+/// 12手になるまで裁定しない（chu-shogi.md第31条repetition:fourfold-draw、[`FOURFOLD_MIN_REVERSIBLE_PLIES`](crate::game::repetition::fourfold::FOURFOLD_MIN_REVERSIBLE_PLIES)）。
 #[test]
-fn article_31_r1_requires_twelve_reversible_plies_after_an_irreversible_move() {
+fn article_31_fourfold_requires_twelve_reversible_plies_after_an_irreversible_move() {
     let cycle = [step(sq(3, 3), sq(3, 3)), step(sq(8, 8), sq(8, 8))];
     for (name, mover, mv, captured) in [
         (
@@ -329,7 +330,7 @@ fn article_31_r1_requires_twelve_reversible_plies_after_an_irreversible_move() {
     }
 
     // 可逆手では11手分を失わない。成歩・成香・王将は往復して14手目に既出局面へ戻り、
-    // 獅子のじっとは12手目に同じ局面を再現する（第31条R1）。
+    // 獅子のじっとは12手目に同じ局面を再現する（第31条repetition:fourfold-draw）。
     for (name, mover, mv) in [
         (
             "promoted pawn",
@@ -382,7 +383,7 @@ fn article_31_r1_requires_twelve_reversible_plies_after_an_irreversible_move() {
 }
 
 #[test]
-fn article_31_r1_sole_continuous_checker_loses() {
+fn article_31_fourfold_sole_continuous_checker_loses() {
     // 反復区間を通じて一方(黒)のすべての着手だけが攻撃的着手
     // (連続王手)なら、4回目の同一局面の出現時に攻撃側の負けとなる。
     let mut game = game(position(
@@ -415,8 +416,8 @@ fn article_31_r1_sole_continuous_checker_loses() {
 }
 
 #[test]
-fn article_31_r1_standing_threat_to_either_royal_counts_as_attacking() {
-    // R1は王将と太子の一方だけを取れる場合も攻撃的着手とする。
+fn article_31_fourfold_standing_threat_to_either_royal_counts_as_attacking() {
+    // repetition:fourfold-drawは王将と太子の一方だけを取れる場合も攻撃的着手とする。
     // 動かさない飛車が王駒に利き、往復する金将には捕獲手がない局面で判定する。
     let king = piece(Color::White, PieceKind::King);
     let prince = prince(Color::White);
@@ -455,7 +456,7 @@ fn article_31_r1_standing_threat_to_either_royal_counts_as_attacking() {
 }
 
 #[test]
-fn article_31_r1_standing_capture_threats_do_not_count() {
+fn article_31_fourfold_standing_capture_threats_do_not_count() {
     // 据え置きの黒飛が白歩を照準したまま、黒は金だけを往復する。
     // 既存の脅威は数えず双方非攻撃的なので引き分けになる。
     let mut standing = game(position(
@@ -486,7 +487,7 @@ fn article_31_r1_standing_capture_threats_do_not_count() {
 }
 
 #[test]
-fn article_31_r1_mutual_perpetual_attacks_draw() {
+fn article_31_fourfold_mutual_perpetual_attacks_draw() {
     // 双方のすべての着手が攻撃的着手なら、4回目の同一局面の
     // 出現時点で引き分けとなる。黒奔王は連続王手、白飛は黒歩の照準継続。
     let mut game = game(position(
@@ -516,11 +517,11 @@ fn article_31_r1_mutual_perpetual_attacks_draw() {
     assert_eq!(game.play(cycle[3]), draw(DrawReason::Repetition));
 }
 
-/// 王手を受けている側にもR2の禁止は適用される(適用除外の
+/// 王手を受けている側にもrepetition:forbid-anyの禁止は適用される(適用除外の
 /// 不採用)。捕獲を含む着手は既出局面を再現し得ず、決して
 /// 禁止されない（[`stalemate_or_mate`](crate::game::adjudication::mate::stalemate_or_mate)の捕獲と成りに関する補題）。
 #[test]
-fn article_31_r2_applies_to_the_checked_side_but_never_to_captures() {
+fn article_31_forbid_any_applies_to_the_checked_side_but_never_to_captures() {
     let mut game = game_with_codes(
         position(
             Color::White,

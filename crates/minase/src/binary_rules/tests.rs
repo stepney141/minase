@@ -1,29 +1,39 @@
 use super::*;
 
 const LIONS: [LionRule; 3] = [
-    LionRule::L0 { l4: false },
-    LionRule::L0 { l4: true },
-    LionRule::L1,
+    LionRule::Protected,
+    LionRule::ProtectedNonLion,
+    LionRule::UnconditionalNonLion,
 ];
-const PROMOTIONS: [PromotionRule; 3] = [PromotionRule::P0, PromotionRule::P1, PromotionRule::P2];
-const REPETITIONS: [RepetitionRule; 3] =
-    [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3];
-const EXHAUSTIONS: [ExhaustionRule; 3] =
-    [ExhaustionRule::E0, ExhaustionRule::E2, ExhaustionRule::E3];
+const PROMOTIONS: [PromotionRule; 3] = [
+    PromotionRule::Standard,
+    PromotionRule::OneMoveRecovery,
+    PromotionRule::ZoneWithEntryDelay,
+];
+const REPETITIONS: [RepetitionRule; 3] = [
+    RepetitionRule::FourfoldDraw,
+    RepetitionRule::ForbidAny,
+    RepetitionRule::ForbidFourth,
+];
+const EXHAUSTIONS: [ExhaustionRule; 3] = [
+    ExhaustionRule::Standard,
+    ExhaustionRule::None,
+    ExhaustionRule::ImmediateBareKing,
+];
 
 fn with_modifiers(mask: u8) -> Rules {
     let flag = |bit: u32| mask & (1_u8 << bit) != 0;
     Rules {
         moves: MoveRules {
-            l2: flag(0),
-            l3: flag(1),
-            p3: flag(2),
-            p4: flag(3),
-            p5: flag(4),
-            p6: flag(5),
+            kirin_promotion_recapture: flag(0),
+            per_step_protection: flag(1),
+            lance_last_rank_rescue: flag(2),
+            go_between_last_rank_rescue: flag(3),
+            deferred_pawn_last_rank_only: flag(4),
+            forced_last_rank_promotion: flag(5),
             ..Rules::JCSA.moves
         },
-        e1: flag(6),
+        royal_capture_only: flag(6),
         ..Rules::JCSA
     }
 }
@@ -88,7 +98,7 @@ fn groups_and_modifiers_match_the_wire_values() {
             0x01,
             Rules {
                 moves: MoveRules {
-                    l2: true,
+                    kirin_promotion_recapture: true,
                     ..Rules::JCSA.moves
                 },
                 ..Rules::JCSA
@@ -98,7 +108,7 @@ fn groups_and_modifiers_match_the_wire_values() {
             0x02,
             Rules {
                 moves: MoveRules {
-                    l3: true,
+                    per_step_protection: true,
                     ..Rules::JCSA.moves
                 },
                 ..Rules::JCSA
@@ -108,7 +118,7 @@ fn groups_and_modifiers_match_the_wire_values() {
             0x04,
             Rules {
                 moves: MoveRules {
-                    p3: true,
+                    lance_last_rank_rescue: true,
                     ..Rules::JCSA.moves
                 },
                 ..Rules::JCSA
@@ -118,7 +128,7 @@ fn groups_and_modifiers_match_the_wire_values() {
             0x08,
             Rules {
                 moves: MoveRules {
-                    p4: true,
+                    go_between_last_rank_rescue: true,
                     ..Rules::JCSA.moves
                 },
                 ..Rules::JCSA
@@ -128,7 +138,7 @@ fn groups_and_modifiers_match_the_wire_values() {
             0x10,
             Rules {
                 moves: MoveRules {
-                    p5: true,
+                    deferred_pawn_last_rank_only: true,
                     ..Rules::JCSA.moves
                 },
                 ..Rules::JCSA
@@ -138,7 +148,7 @@ fn groups_and_modifiers_match_the_wire_values() {
             0x20,
             Rules {
                 moves: MoveRules {
-                    p6: true,
+                    forced_last_rank_promotion: true,
                     ..Rules::JCSA.moves
                 },
                 ..Rules::JCSA
@@ -147,7 +157,7 @@ fn groups_and_modifiers_match_the_wire_values() {
         (
             0x40,
             Rules {
-                e1: true,
+                royal_capture_only: true,
                 ..Rules::JCSA
             },
         ),
@@ -160,28 +170,14 @@ fn groups_and_modifiers_match_the_wire_values() {
 fn representative_rule_sets_match_the_wire_values() {
     assert_encoding(Rules::JCSA, [1, 1, 1, 1, 0]);
     assert_encoding(Rules::LISHOGI, [3, 1, 1, 3, 0x45]);
-    assert_encoding(
-        Rules {
-            moves: MoveRules {
-                lion: LionRule::L1,
-                l3: true,
-                p5: true,
-                p6: true,
-                ..Rules::JCSA.moves
-            },
-            repetition: RepetitionRule::R2,
-            exhaustion: ExhaustionRule::E2,
-            e1: true,
-        },
-        [3, 1, 2, 2, 0x72],
-    );
+    assert_encoding(Rules::HACHU, [3, 1, 2, 2, 0x72]);
 }
 
 #[test]
 fn rejects_undefined_group_values_and_nonzero_reserved_bits_and_bytes() {
     let valid = encode(Rules::JCSA);
     for (index, group) in [
-        RuleGroup::Lion,
+        RuleGroup::LionCounter,
         RuleGroup::Promotion,
         RuleGroup::Repetition,
         RuleGroup::Exhaustion,

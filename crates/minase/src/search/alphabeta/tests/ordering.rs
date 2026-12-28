@@ -613,12 +613,12 @@ fn articles_14_15_16_killers_preserve_lion_capture_exceptions() {
     assert_killer_hint(&sente, engine_rules(), step(from, to), false, false);
 }
 
-/// 第30条P6の強制成りとP1・P2の保留は、到達できる升への手でも合法性を変える。
+/// 第30条forced-last-rank-promotionの強制成りとpromotion:one-move-recovery・promotion:zone-with-entry-delayの保留は、到達できる升への手でも合法性を変える。
 #[test]
 fn article_30_killers_preserve_forced_and_deferred_promotions() {
     use minase_core::rules::{MoveRules, PromotionRule};
     let forced = MoveRules {
-        p6: true,
+        forced_last_rank_promotion: true,
         ..engine_rules()
     };
     let board = position(Color::Black, &[(sq(5, 7), Color::Black, PieceKind::Lance)]);
@@ -635,7 +635,10 @@ fn article_30_killers_preserve_forced_and_deferred_promotions() {
         true,
         true,
     );
-    for promotion in [PromotionRule::P1, PromotionRule::P2] {
+    for promotion in [
+        PromotionRule::OneMoveRecovery,
+        PromotionRule::ZoneWithEntryDelay,
+    ] {
         let rules = MoveRules {
             promotion,
             ..engine_rules()

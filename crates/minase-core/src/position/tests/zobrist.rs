@@ -333,8 +333,8 @@ fn article_24_1_c_key_distinguishes_the_prohibition_target_square() {
     assert_eq!(rejected, base);
 }
 
-// 構成要素d(成り権保留(P1・P2・P5))は盤面キー(a〜c)と分離して保持される(第24条1項d)。
-// R2・R3の同一局面判定はa〜cのみ、R1はd込みで行う(第31条)ため、
+// 構成要素d(成り権保留(promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only))は盤面キー(a〜c)と分離して保持される(第24条1項d)。
+// repetition:forbid-any・repetition:forbid-fourthの同一局面判定はa〜cのみ、repetition:fourfold-drawはd込みで行う(第31条)ため、
 // dだけが異なる2局面は盤面キーが一致し権利キーだけが異なる。
 #[test]
 fn article_24_1_d_promotion_rights_key_is_separate_from_the_board_key() {
@@ -354,7 +354,7 @@ fn article_24_1_d_promotion_rights_key_is_separate_from_the_board_key() {
     assert_eq!(plain.zobrist(), deferred.zobrist());
     assert_ne!(plain.rights_zobrist(), deferred.rights_zobrist());
 
-    // 保留状態を持てるのは敵陣内(第3条6項)の未成の成れる駒だけである(第30条P1)。
+    // 保留状態を持てるのは敵陣内(第3条6項)の未成の成れる駒だけである(第30条promotion:one-move-recovery)。
     // 敵陣外の銀将への保留指定は拒否される。
     let invalid = |square| {
         Err(PositionBuildError::InvalidPosition(

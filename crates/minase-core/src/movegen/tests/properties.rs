@@ -411,9 +411,9 @@ fn article_6_7_17_18_mc_canonical_move_invariants_hold_in_seeded_playouts() {
     let standard = playout_canonical(MoveRules::standard(), 0x5255_4c45_5345_5401, 96);
     let modified = playout_canonical(
         MoveRules {
-            promotion: PromotionRule::P1,
-            p3: true,
-            p4: true,
+            promotion: PromotionRule::OneMoveRecovery,
+            lance_last_rank_rescue: true,
+            go_between_last_rank_rescue: true,
             ..MoveRules::standard()
         },
         0x5255_4c45_5345_5402,
@@ -468,20 +468,20 @@ fn capture_generation_matches_full_generation_in_seeded_playouts() {
         MoveRules::standard(),
         Rules::LISHOGI.moves,
         MoveRules {
-            promotion: PromotionRule::P1,
-            p3: true,
-            p4: true,
+            promotion: PromotionRule::OneMoveRecovery,
+            lance_last_rank_rescue: true,
+            go_between_last_rank_rescue: true,
             ..MoveRules::standard()
         },
         MoveRules {
-            promotion: PromotionRule::P2,
-            p5: true,
-            p6: true,
+            promotion: PromotionRule::ZoneWithEntryDelay,
+            deferred_pawn_last_rank_only: true,
+            forced_last_rank_promotion: true,
             ..MoveRules::standard()
         },
         MoveRules {
-            lion: LionRule::L0 { l4: true },
-            l3: true,
+            lion: LionRule::ProtectedNonLion,
+            per_step_protection: true,
             ..MoveRules::standard()
         },
     ];
@@ -519,11 +519,11 @@ fn playout_round_trip(rules: MoveRules, seed: u64, plies: usize) {
 #[test]
 fn mc_make_unmake_round_trips_every_generated_move() {
     playout_round_trip(MoveRules::standard(), 0x5255_4c45_5345_5403, 64);
-    // P1の成り権状態（第24条1項dに関わる一時的権利）も含めて復元されることを、
-    // P1採用プレイアウトで確認する。
+    // promotion:one-move-recoveryの成り権状態（第24条1項dに関わる一時的権利）も含めて復元されることを、
+    // promotion:one-move-recovery採用プレイアウトで確認する。
     playout_round_trip(
         MoveRules {
-            promotion: PromotionRule::P1,
+            promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         },
         0x5255_4c45_5345_5404,

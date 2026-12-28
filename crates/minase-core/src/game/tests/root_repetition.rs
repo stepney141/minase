@@ -1,4 +1,4 @@
-//! 第31条R1による根の分類、ならびに第21条の終局との関係を検査する。
+//! 第31条repetition:fourfold-drawによる根の分類、ならびに第21条の終局との関係を検査する。
 
 use super::*;
 use crate::game::RepetitionRootMoves;
@@ -207,7 +207,9 @@ fn before_mate_rescuing_check() -> (Game, Move, Move) {
 fn exhaustive(game: &Game) -> (Vec<Move>, Vec<Move>) {
     let mut winning = Vec::new();
     let mut losing = Vec::new();
-    if game.rules().repetition != RepetitionRule::R1 || game.status() != GameStatus::Ongoing {
+    if game.rules().repetition != RepetitionRule::FourfoldDraw
+        || game.status() != GameStatus::Ongoing
+    {
         return (winning, losing);
     }
     let mover = game.position().side_to_move();
@@ -245,7 +247,7 @@ fn exhaustive(game: &Game) -> (Vec<Move>, Vec<Move>) {
 fn occurrences_after(game: &Game, mv: Move) -> usize {
     let mut after = game.position().clone();
     after.make_move_unchecked(mv, game.rules().moves);
-    let key = repetition_key(RepetitionRule::R1, &after);
+    let key = repetition_key(RepetitionRule::FourfoldDraw, &after);
     game.repetition_key_history()
         .iter()
         .filter(|&&old| old == key)
@@ -280,8 +282,8 @@ fn classify_preserving_game(game: &Game) -> RepetitionRootMoves {
 }
 
 #[test]
-fn article_31_r1_root_classification_follows_repetition_outcomes() {
-    // 第31条R1。直接の敗北、応手による敗北、双方攻撃と双方非攻撃の引き分けを区別する。
+fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
+    // 第31条repetition:fourfold-draw。直接の敗北、応手による敗北、双方攻撃と双方非攻撃の引き分けを区別する。
     let (direct, direct_move) = direct_loss();
     let (reply, reply_move, reply_response) = reply_loss();
     let (detour, detour_move, detour_response) = detour_reply_loss();
@@ -369,8 +371,8 @@ fn article_31_r1_root_classification_follows_repetition_outcomes() {
 }
 
 #[test]
-fn articles_31_r1_and_3_13_lion_passes_require_twelve_reversible_plies() {
-    // 第31条R1、第3条第13項。4回目でも可逆手6手なら続行し、12手目で初めて裁定する。
+fn articles_31_fourfold_and_3_13_lion_passes_require_twelve_reversible_plies() {
+    // 第31条repetition:fourfold-draw、第3条第13項。4回目でも可逆手6手なら続行し、12手目で初めて裁定する。
     let (early, cycle) = lion_passes(5);
     assert_eq!(occurrences_after(&early, cycle[1]), 4);
     assert_eq!(early.clone().play(cycle[1]), Ok(GameStatus::Ongoing));
@@ -400,8 +402,8 @@ fn articles_31_r1_and_3_13_lion_passes_require_twelve_reversible_plies() {
 }
 
 #[test]
-fn article_31_r1_royal_capture_ends_before_any_reply_is_considered() {
-    // 第31条R1、第21条第1項。周回を続ければ応手で反復負けするが、王駒捕獲は終局する。
+fn article_31_fourfold_royal_capture_ends_before_any_reply_is_considered() {
+    // 第31条repetition:fourfold-draw、第21条第1項。周回を続ければ応手で反復負けするが、王駒捕獲は終局する。
     // 捕獲後の応手が既出局面へ戻ることは、駒数が減るため不可能である。
     let (game, capture) = royal_capture_or_reply_loss();
     let cycle = rook_cycle();
@@ -425,8 +427,8 @@ fn article_31_r1_royal_capture_ends_before_any_reply_is_considered() {
 }
 
 #[test]
-fn article_31_r1_only_repetition_win_is_winning_when_royal_capture_also_exists() {
-    // 第31条R1、第21条第1項。勝てる手が2つあっても、反復以外の勝利は一覧へ混ぜない。
+fn article_31_fourfold_only_repetition_win_is_winning_when_royal_capture_also_exists() {
+    // 第31条repetition:fourfold-draw、第21条第1項。勝てる手が2つあっても、反復以外の勝利は一覧へ混ぜない。
     let (game, capture, repetition) = royal_capture_or_repetition_win();
     assert_eq!(
         game.clone().play(capture),
@@ -480,8 +482,8 @@ fn classified_states() -> Vec<Game> {
 }
 
 #[test]
-fn article_31_r1_key_filter_matches_exhaustive_classification_in_all_states() {
-    // 第31条R1。上記の全状態で総当たりと比較し、順序と重複の有無も検査する。
+fn article_31_fourfold_key_filter_matches_exhaustive_classification_in_all_states() {
+    // 第31条repetition:fourfold-draw。上記の全状態で総当たりと比較し、順序と重複の有無も検査する。
     let mut observed_win = false;
     let mut observed_loss = false;
     for (index, game) in classified_states().into_iter().enumerate() {
@@ -489,7 +491,9 @@ fn article_31_r1_key_filter_matches_exhaustive_classification_in_all_states() {
         observed_win |= !winning.is_empty();
         observed_loss |= !losing.is_empty();
         let classified = classify_preserving_game(&game);
-        if game.rules().repetition == RepetitionRule::R1 && matches!(game.ply_count(), 0 | 7) {
+        if game.rules().repetition == RepetitionRule::FourfoldDraw
+            && matches!(game.ply_count(), 0 | 7)
+        {
             let history = game.repetition_key_history();
             assert!(
                 history

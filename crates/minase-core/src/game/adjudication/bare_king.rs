@@ -6,7 +6,7 @@ use crate::board::{Bitboard, Square};
 use crate::piece::{Color, PieceKind};
 use crate::position::Position;
 
-/// 裸玉即時裁定(第32条E3)の結果を現在局面から返す。
+/// 裸玉即時裁定(第32条exhaustion:immediate-bare-king)の結果を現在局面から返す。
 pub(super) fn bare_king_result(position: &Position) -> Option<GameResult> {
     let bare_kings = Color::ALL.map(|color| bare_king_square(position, color));
 
@@ -65,7 +65,7 @@ fn effective_pieces(position: &Position, color: Color) -> Bitboard {
         & !dead_pieces(position, color)
 }
 
-/// 指定側の駒が相手のいずれかの王駒を次の着手で取れるかを返す（第22条第8項、第32条E3）。
+/// 指定側の駒が相手のいずれかの王駒を次の着手で取れるかを返す（第22条第8項、第32条exhaustion:immediate-bare-king）。
 ///
 /// 王駒は獅子でないため、各升へ疑似利きが届くことと合法に取れることが一致する
 /// （chu-shogi.md第8条）。王駒の枚数によらず、その升ごとの判定の論理和を返す。

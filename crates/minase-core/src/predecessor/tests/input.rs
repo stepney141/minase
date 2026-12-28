@@ -70,18 +70,18 @@ fn article_9_promoted_material_has_its_own_origin() {
     );
 }
 
-/// [`predecessor`](crate::predecessor)の集合Aの保留条件を検査する。P2で各側高々1個とする待機からはP5の歩兵を除く。
+/// [`predecessor`](crate::predecessor)の集合Aの保留条件を検査する。promotion:zone-with-entry-delayで各側高々1個とする待機からはdeferred-pawn-last-rank-onlyの歩兵を除く。
 #[test]
 fn article_30_deferred_state_must_match_promotion_rules() {
     for color in Color::ALL {
         let rank = if color == Color::Black { 9 } else { 2 };
         let squares = [sq(4, rank), sq(5, rank)];
         let p1 = MoveRules {
-            promotion: PromotionRule::P1,
+            promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
         let p2 = MoveRules {
-            promotion: PromotionRule::P2,
+            promotion: PromotionRule::ZoneWithEntryDelay,
             ..MoveRules::standard()
         };
         let golds = squares.map(|s| (s, PieceCode::new(color, PieceKind::GoldGeneral).unwrap()));
@@ -89,7 +89,7 @@ fn article_30_deferred_state_must_match_promotion_rules() {
         for rules in [
             MoveRules::standard(),
             MoveRules {
-                p5: true,
+                deferred_pawn_last_rank_only: true,
                 ..MoveRules::standard()
             },
             p2,
@@ -109,7 +109,10 @@ fn article_30_deferred_state_must_match_promotion_rules() {
         let pawns = squares.map(|s| (s, PieceCode::new(color, PieceKind::Pawn).unwrap()));
         let target = deferred_position(color, &pawns, &squares);
         for rules in [MoveRules::standard(), p1, p2] {
-            let rules = MoveRules { p5: true, ..rules };
+            let rules = MoveRules {
+                deferred_pawn_last_rank_only: true,
+                ..rules
+            };
             assert_eq!(
                 PredecessorGenerator::new(rules).generate_predecessors(&target),
                 Ok(Vec::new()),

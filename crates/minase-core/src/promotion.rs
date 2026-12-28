@@ -18,7 +18,7 @@ pub enum PromotionChoice {
     // 規則参照: chu-shogi.md 第18条第5項
     /// The player may choose either to promote or to remain unpromoted.
     PromotionOptional,
-    // 規則参照: chu-shogi.md 第30条 P5・P6
+    // 規則参照: chu-shogi.md 第30条 deferred-pawn-last-rank-only・forced-last-rank-promotion
     /// The piece must promote; leaving it unpromoted is illegal under the active promotion rules
     /// (such as [`MoveRules::p5`] or [`MoveRules::p6`]).
     PromotionForced,
@@ -79,7 +79,7 @@ impl MoveRules {
         )
     }
 
-    // 規則参照: chu-shogi.md 第18条・第19条・第30条 P1〜P6
+    // 規則参照: chu-shogi.md 第18条・第19条・第30条 promotion:one-move-recovery〜forced-last-rank-promotion
     /// Determines the [`PromotionChoice`] for a move from explicit piece and endpoint state.
     ///
     /// This method does not require a full [`Position`], so it can also be used for hypothetical
@@ -91,7 +91,7 @@ impl MoveRules {
     /// two-step intermediate square, because all pieces with two-step movement
     /// ([`PieceKind::Lion`], [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`]) cannot
     /// promote. Set `deferred` to `true` when the moving piece on `from` currently has deferred
-    /// promotion status (applicable under [`PromotionRule::P1`], [`PromotionRule::P2`], and
+    /// promotion status (applicable under [`PromotionRule::OneMoveRecovery`], [`PromotionRule::ZoneWithEntryDelay`], and
     /// [`Self::p5`]). For full rule definitions, see the
     /// [chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
     #[expect(
@@ -121,12 +121,12 @@ impl MoveRules {
             Color::White => to.rank() == 0,
         };
 
-        if self.p5 && moving_kind == PieceKind::Pawn && deferred {
+        if self.deferred_pawn_last_rank_only && moving_kind == PieceKind::Pawn && deferred {
             // 保留歩兵は、採用中の成り規則で成れる着手のうち到達升が最奥段である
-            // 着手でのみ、必ず成る(第30条P5)。標準規則では敵陣内の捕獲着手に
-            // 限られ、P2では非捕獲着手も該当する。
+            // 着手でのみ、必ず成る(第30条deferred-pawn-last-rank-only)。標準規則では敵陣内の捕獲着手に
+            // 限られ、promotion:zone-with-entry-delayでは非捕獲着手も該当する。
             let promotable = capture_in_or_from_zone
-                || (self.promotion == PromotionRule::P2
+                || (self.promotion == PromotionRule::ZoneWithEntryDelay
                     && !has_capture
                     && (from_in_zone || to_in_zone));
             return if promotable && reaches_last_rank {
@@ -139,16 +139,16 @@ impl MoveRules {
         let piece_reaches_last_rank_without_capture = !has_capture
             && reaches_last_rank
             && match moving_kind {
-                PieceKind::Pawn => !self.p5,
-                PieceKind::Lance => self.p3,
-                PieceKind::GoBetween => self.p4,
+                PieceKind::Pawn => !self.deferred_pawn_last_rank_only,
+                PieceKind::Lance => self.lance_last_rank_rescue,
+                PieceKind::GoBetween => self.go_between_last_rank_rescue,
                 _ => false,
             };
-        let p2_waiting_promotion = self.promotion == PromotionRule::P2
+        let p2_waiting_promotion = self.promotion == PromotionRule::ZoneWithEntryDelay
             && !has_capture
             && (from_in_zone || to_in_zone)
             && !deferred;
-        let p1_recovered_promotion = self.promotion == PromotionRule::P1
+        let p1_recovered_promotion = self.promotion == PromotionRule::OneMoveRecovery
             && from_in_zone
             && to_in_zone
             && !has_capture
@@ -160,7 +160,7 @@ impl MoveRules {
             || p2_waiting_promotion
             || p1_recovered_promotion
         {
-            if self.p6
+            if self.forced_last_rank_promotion
                 && matches!(moving_kind, PieceKind::Pawn | PieceKind::Lance)
                 && reaches_last_rank
             {

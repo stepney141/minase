@@ -63,7 +63,7 @@ fn article_29_30_perft_accepts_d_output_with_lion_and_deferred_promotion() {
             .collect::<std::collections::HashSet<_>>()
     };
     let expected = move_texts(&restored);
-    // 第29条L1は先獅子による非獅子の捕獲を禁じ、第30条P1は成りを待機させる。
+    // 第29条lion-counter:unconditional-non-lionは先獅子による非獅子の捕獲を禁じ、第30条promotion:one-move-recoveryは成りを待機させる。
     assert!(!expected.contains("3h3f"));
     assert!(expected.contains("8c8b"));
     assert!(!expected.contains("8c8b+"));

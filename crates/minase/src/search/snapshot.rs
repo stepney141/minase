@@ -11,26 +11,26 @@ use std::num::NonZeroUsize;
 /// Repetition rule active during search, along with any root-state counters required by that rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchRepetition {
-    /// Fourfold repetition adjudication (`R1`), carrying each player's consecutive attacking-move
+    /// Fourfold repetition adjudication (`repetition:fourfold-draw`), carrying each player's consecutive attacking-move
     /// count at the root.
-    R1 {
+    FourfoldDraw {
         /// Consecutive attacking moves by each side at the root, indexed by
         /// [`minase_core::Color::index`].
         consecutive_attacking_moves: [u32; 2],
     },
-    /// Prohibition on repeating any prior position (`R2`).
-    R2,
-    /// Prohibition on a fourth occurrence of any position (`R3`).
-    R3,
+    /// Prohibition on repeating any prior position (`repetition:forbid-any`).
+    ForbidAny,
+    /// Prohibition on a fourth occurrence of any position (`repetition:forbid-fourth`).
+    ForbidFourth,
 }
 
 impl SearchRepetition {
     /// 同一局面のキーを作るための反復規則を返す。
     pub(super) const fn rule(self) -> RepetitionRule {
         match self {
-            Self::R1 { .. } => RepetitionRule::R1,
-            Self::R2 => RepetitionRule::R2,
-            Self::R3 => RepetitionRule::R3,
+            Self::FourfoldDraw { .. } => RepetitionRule::FourfoldDraw,
+            Self::ForbidAny => RepetitionRule::ForbidAny,
+            Self::ForbidFourth => RepetitionRule::ForbidFourth,
         }
     }
 }
@@ -57,17 +57,17 @@ pub struct SearchSnapshot {
     pub(super) repetition: SearchRepetition,
     /// 根の手番側から見た引き分けの値。
     pub(super) draw_value: i32,
-    /// 対局開始から現局面までの反復規則のキー。R2・R3では成り権保留状態を含めない。
+    /// 対局開始から現局面までの反復規則のキー。repetition:forbid-any・repetition:forbid-fourthでは成り権保留状態を含めない。
     pub(super) history_keys: Vec<u64>,
     /// 探索の根で調べる候補手。
     pub(super) root_moves: Vec<Move>,
 }
 
 impl SearchSnapshot {
-    // chu-shogi.md 第31条 R1 の反復勝ち・反復負けによる根の候補手の選別。
+    // chu-shogi.md 第31条 repetition:fourfold-draw の反復勝ち・反復負けによる根の候補手の選別。
     /// Constructs an immutable search snapshot from an ongoing [`Game`].
     ///
-    /// Under fourfold repetition ([`RepetitionRule::R1`]), if any legal move forces an immediate
+    /// Under fourfold repetition ([`RepetitionRule::FourfoldDraw`]), if any legal move forces an immediate
     /// repetition win, only those winning moves are retained as root candidates. Otherwise, moves
     /// that immediately lose by repetition (either on the move itself or on the opponent's reply)
     /// are filtered out unless every legal move loses immediately. Candidate ordering from
@@ -91,13 +91,13 @@ impl SearchSnapshot {
             root_moves.retain(|mv| !classified.losing().contains(mv));
         }
         let repetition = match game.rules().repetition {
-            RepetitionRule::R1 => SearchRepetition::R1 {
+            RepetitionRule::FourfoldDraw => SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: game
                     .consecutive_attacking_moves()
-                    .expect("an R1 game must track consecutive attacking moves"),
+                    .expect("a fourfold-draw game must track consecutive attacking moves"),
             },
-            RepetitionRule::R2 => SearchRepetition::R2,
-            RepetitionRule::R3 => SearchRepetition::R3,
+            RepetitionRule::ForbidAny => SearchRepetition::ForbidAny,
+            RepetitionRule::ForbidFourth => SearchRepetition::ForbidFourth,
         };
         if root_moves.is_empty() {
             return Err(SearchError::NoLegalMoves);
@@ -123,7 +123,7 @@ impl SearchSnapshot {
 
     /// Sets the draw score in centipawns from the root side to move's perspective.
     ///
-    /// Alpha-beta search applies this value to `R1` repetition draws. PV-MCTS game search applies
+    /// Alpha-beta search applies this value to `repetition:fourfold-draw` repetition draws. PV-MCTS game search applies
     /// it to all draws regardless of rule or reason.
     ///
     /// # Errors
@@ -182,7 +182,7 @@ impl SearchSnapshot {
     /// Returns the sequence of repetition keys from the start of the game through the root
     /// position.
     ///
-    /// Under `R2` and `R3`, deferred promotion state is excluded from these keys.
+    /// Under `repetition:forbid-any` and `repetition:forbid-fourth`, deferred promotion state is excluded from these keys.
     pub fn history_keys(&self) -> &[u64] {
         &self.history_keys
     }
@@ -193,9 +193,9 @@ impl SearchSnapshot {
     }
 }
 
-/// 置換表に使う探索局面キーを計算する。R1の反復規則のキーと同じ値である。
+/// 置換表に使う探索局面キーを計算する。repetition:fourfold-drawの反復規則のキーと同じ値である。
 ///
-/// 第24条第1項dが区別する成り権の保留状態は、P1、P2、P5では駒配置だけで決まらず、次の合法手を変える。
+/// 第24条第1項dが区別する成り権の保留状態は、promotion:one-move-recovery、promotion:zone-with-entry-delay、deferred-pawn-last-rank-onlyでは駒配置だけで決まらず、次の合法手を変える。
 /// そのため駒配置と手番の[`Position::zobrist`]に[`Position::rights_zobrist`]を合成する。
 /// 先獅子の状態は`zobrist()`側に含まれる。
 pub(super) fn search_key(position: &Position) -> u64 {

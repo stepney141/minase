@@ -70,7 +70,7 @@ impl Searcher<'_> {
     ///
     /// 深さ0または最大手数では[`Self::quiesce`]へ移り、合法手のない局面は第23条により`-MATE + ply`を返す。
     /// 静止探索へ移らない場合は、延長後の残り深さを`MAX_PLY - 1`以下に抑える（Stockfish src/search.cpp:752）。
-    /// R2・R3で全合法手が禁止手なら`-(REPETITION_WIN - ply)`を返し、どちらも置換表へ保存しない。
+    /// repetition:forbid-any・repetition:forbid-fourthで全合法手が禁止手なら`-(REPETITION_WIN - ply)`を返し、どちらも置換表へ保存しない。
     /// 禁止は履歴と経路に依存するため、別の経路で負けの値が再利用される詰みの帯を使わない。
     /// `cut_node`は、このノードがcutNode（親がβ打ち切りを見込んで零窓で読ませる子）かを表す。
     /// 中断された場合は`None`を返す。
@@ -366,7 +366,7 @@ impl Searcher<'_> {
         // null moveを試さなかった場合も更新する（Stockfish src/search.cpp:1080）。
         improving |= static_eval >= beta;
         let late_move_limit = late_move_node.then(|| late_move_limit(depth, improving));
-        let quiet_sort_limit = if matches!(self.repetition, SearchRepetition::R1 { .. }) {
+        let quiet_sort_limit = if matches!(self.repetition, SearchRepetition::FourfoldDraw { .. }) {
             late_move_limit
                 .map(|limit| usize::try_from(limit).expect("late move limit is nonnegative"))
         } else {
@@ -884,11 +884,11 @@ impl Searcher<'_> {
     ///
     /// 王駒をすべて取る手は子局面での終局値`MATE - (ply + 1)`を返す。
     /// [`Self::find_repetition`]で再現を認めた子局面は、経路へ積む前に[`Self::repetition_score`]を返す。
-    /// 第31条R1では現在の着手を含む1周の攻撃側が負け、双方またはどちらも攻撃側でなければ引き分けとする。
+    /// 第31条repetition:fourfold-drawでは現在の着手を含む1周の攻撃側が負け、双方またはどちらも攻撃側でなければ引き分けとする。
     /// 引き分けは現在の着手側が根の手番と同じなら`draw_value`、異なれば`-draw_value`を返す。
     /// 勝敗の値は`REPETITION_WIN - (ply + 1)`の正負とする。
-    /// R3の禁止されない再現は、周回の損得を表す近似値として設定にかかわらず`DRAW_SCORE`を返す。
-    /// R2の禁止手は呼び出し前に除く。null moveの部分木では照合範囲より前の再現を検出しない。
+    /// repetition:forbid-fourthの禁止されない再現は、周回の損得を表す近似値として設定にかかわらず`DRAW_SCORE`を返す。
+    /// repetition:forbid-anyの禁止手は呼び出し前に除く。null moveの部分木では照合範囲より前の再現を検出しない。
     /// その子局面自体は置換表へ保存しないが、反復の値を含めて求めた親の値は保存する。
     /// null moveの部分木では、直近のnull move直後以降の経路だけを参照する。
     /// 初回の子の深さは`first_depth`とし、2手目以降は零窓で探索する。
@@ -930,8 +930,8 @@ impl Searcher<'_> {
         let undo = position.make_move_unchecked(mv, self.rules);
         let key = search_key(position);
         let repetition_key = match self.repetition {
-            SearchRepetition::R1 { .. } => key,
-            SearchRepetition::R2 | SearchRepetition::R3 => {
+            SearchRepetition::FourfoldDraw { .. } => key,
+            SearchRepetition::ForbidAny | SearchRepetition::ForbidFourth => {
                 repetition_key(self.repetition.rule(), position)
             }
         };

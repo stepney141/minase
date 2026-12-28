@@ -1131,7 +1131,7 @@ fn aspiration_interruption_preserves_the_last_completed_iteration() {
     let snapshot = SearchSnapshot::from_parts(
         position.clone(),
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         repeated_root_children(&position, &moves),

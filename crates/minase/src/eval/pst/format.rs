@@ -321,7 +321,11 @@ impl fmt::Display for Error {
                 "invalid MNPT FM sign at dimension {dimension}: {actual}"
             ),
             Self::InvalidRuleGroup(group, value) => {
-                write!(formatter, "invalid rule group {group:?}: {value}")
+                write!(
+                    formatter,
+                    "invalid rule group {}: {value}",
+                    binary_rules::group_label(*group)
+                )
             }
             Self::InvalidRuleModifiers(value) => {
                 write!(formatter, "invalid rule modifiers: {value:#04x}")

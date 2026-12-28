@@ -1,5 +1,5 @@
 use super::*;
-use PromotionRule::{P0, P1, P2};
+use PromotionRule::{OneMoveRecovery, Standard, ZoneWithEntryDelay};
 use witnesses::{WL1, WL1_DEST, WL1_FAR, WP_F1, WP_F1_CONTROL};
 
 fn check_f1(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
@@ -26,13 +26,13 @@ fn article_18_30_promotion_preserves_move_shapes() {
     compare_position_pairs(
         "F1",
         &[
-            Change::PromotionBase(P0, P1),
-            Change::PromotionBase(P0, P2),
-            Change::PromotionBase(P1, P2),
-            Change::P3,
-            Change::P4,
-            Change::P5,
-            Change::P6,
+            Change::PromotionBase(Standard, OneMoveRecovery),
+            Change::PromotionBase(Standard, ZoneWithEntryDelay),
+            Change::PromotionBase(OneMoveRecovery, ZoneWithEntryDelay),
+            Change::LanceLastRankRescue,
+            Change::GoBetweenLastRankRescue,
+            Change::DeferredPawnLastRankOnly,
+            Change::ForcedLastRankPromotion,
         ],
         1_728,
         witnesses::positions(&[&WP_F1, &WP_F1_CONTROL]).chain(samples()),
@@ -67,16 +67,16 @@ fn check_f2((sample, clear): (&PositionMoves, bool), pair: (usize, usize)) -> u3
 #[test]
 fn article_13_29_lion_rules_preserve_other_moves_and_versions() {
     // 標本 D0/D2、WL1 の D2、および WL1-dest の p⁻。
-    // L4 を外しながら L1 に替える対は、1コードの変更ではない。
     compare_position_pairs(
         "F2",
         &[
-            Change::LionBase(L0, L4),
-            Change::LionBase(L0, L1),
-            Change::L2,
-            Change::L3,
+            Change::LionBase(Protected, ProtectedNonLion),
+            Change::LionBase(Protected, UnconditionalNonLion),
+            Change::LionBase(ProtectedNonLion, UnconditionalNonLion),
+            Change::KirinPromotionRecapture,
+            Change::PerStepProtection,
         ],
-        960,
+        1_152,
         samples()
             .iter()
             .chain(witnesses::positions(WL1))
@@ -108,14 +108,14 @@ fn check_f3(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
 
 #[test]
 fn article_14_15_29_senjishi_rules_are_inert_without_record() {
-    // 記録なしの標本 D0/D2 と、WL1-far の p⁻。L3 の値は変えない。
+    // 記録なしの標本 D0/D2 と、WL1-far の p⁻。per-step-protection の値は変えない。
     compare_position_pairs(
         "F3",
         &[
-            Change::LionBase(L0, L4),
-            Change::LionBase(L0, L1),
-            Change::LionBase(L4, L1),
-            Change::L2,
+            Change::LionBase(Protected, ProtectedNonLion),
+            Change::LionBase(Protected, UnconditionalNonLion),
+            Change::LionBase(ProtectedNonLion, UnconditionalNonLion),
+            Change::KirinPromotionRecapture,
         ],
         864,
         witnesses::positions(&[&WL1_FAR]).chain(

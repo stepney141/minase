@@ -629,7 +629,7 @@ mod diagnostic_tests {
     /// 同じ照合関数で有無、全欄、手数0・1の詰み補正を読み、表を変更しない。
     #[test]
     fn diagnostic_probe_preserves_entries_and_corrects_mate_distance() {
-        // L1/L2の獅子捕獲状態とP1の成り保留を含む局面を、R1/E2のエンジン規則で照合する。
+        // lion-counter:unconditional-non-lion/kirin-promotion-recaptureの獅子捕獲状態とpromotion:one-move-recoveryの成り保留を含む局面を、repetition:fourfold-draw/exhaustion:noneのエンジン規則で照合する。
         let rules = Rules::from_codes(&[
             RuleCode::L1,
             RuleCode::L2,

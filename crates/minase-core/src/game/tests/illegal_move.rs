@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::*;
 
-// 王将2枚だけの非攻撃的4手周期(R2・R3の拒否フィクスチャ。E2併用で駒枯れを外す)。
+// 王将2枚だけの非攻撃的4手周期(repetition:forbid-any・repetition:forbid-fourthの拒否フィクスチャ。exhaustion:none併用で駒枯れを外す)。
 fn king_cycle_position() -> Position {
     position(
         Color::Black,
@@ -91,37 +91,37 @@ fn assert_rejection_is_pure(game: &mut Game, rejected: Move, cause: IllegalMoveC
 }
 
 #[test]
-fn article_27_4_r2_r3_reject_before_acceptance() {
-    // R2・R3は禁止対象の着手を受理前に不合法として
+fn article_27_4_forbid_any_forbid_fourth_reject_before_acceptance() {
+    // repetition:forbid-any・repetition:forbid-fourthは禁止対象の着手を受理前に不合法として
     // 拒否する。拒否後は別の着手で対局を継続できる。
-    // R2は2回目の再現から直ちに禁止する。
-    // R3は2回目・3回目の再現を合法とし4回目の出現だけを禁止する。
+    // repetition:forbid-anyは2回目の再現から直ちに禁止する。
+    // repetition:forbid-fourthは2回目・3回目の再現を合法とし4回目の出現だけを禁止する。
     let cycle = king_cycle();
     let alternative = step(sq(8, 7), sq(9, 7));
 
-    let mut r2 = game_with_codes(king_cycle_position(), &[RuleCode::R2, RuleCode::E2]);
+    let mut forbid_any = game_with_codes(king_cycle_position(), &[RuleCode::R2, RuleCode::E2]);
     for mv in cycle.into_iter().take(3) {
-        assert_eq!(r2.play(mv), Ok(GameStatus::Ongoing));
+        assert_eq!(forbid_any.play(mv), Ok(GameStatus::Ongoing));
     }
-    let legal = r2.legal_moves();
+    let legal = forbid_any.legal_moves();
     assert!(legal.contains(&alternative), "27_4_r2");
     assert!(!legal.contains(&cycle[3]), "27_4_r2: {:?}", cycle[3]);
-    assert_rejection_is_pure(&mut r2, cycle[3], IllegalMoveCause::Repetition);
-    assert_eq!(r2.play(alternative), Ok(GameStatus::Ongoing));
+    assert_rejection_is_pure(&mut forbid_any, cycle[3], IllegalMoveCause::Repetition);
+    assert_eq!(forbid_any.play(alternative), Ok(GameStatus::Ongoing));
 
-    let mut r3 = game_with_codes(king_cycle_position(), &[RuleCode::R3, RuleCode::E2]);
+    let mut forbid_fourth = game_with_codes(king_cycle_position(), &[RuleCode::R3, RuleCode::E2]);
     for ply in 1..=11 {
         assert_eq!(
-            r3.play(cycle[(ply - 1) % cycle.len()]),
+            forbid_fourth.play(cycle[(ply - 1) % cycle.len()]),
             Ok(GameStatus::Ongoing),
             "R3 ply {ply}"
         );
     }
-    let legal = r3.legal_moves();
+    let legal = forbid_fourth.legal_moves();
     assert!(legal.contains(&alternative), "27_4_r3");
     assert!(!legal.contains(&cycle[3]), "27_4_r3: {:?}", cycle[3]);
-    assert_rejection_is_pure(&mut r3, cycle[3], IllegalMoveCause::Repetition);
-    assert_eq!(r3.play(alternative), Ok(GameStatus::Ongoing));
+    assert_rejection_is_pure(&mut forbid_fourth, cycle[3], IllegalMoveCause::Repetition);
+    assert_eq!(forbid_fourth.play(alternative), Ok(GameStatus::Ongoing));
 }
 
 #[test]

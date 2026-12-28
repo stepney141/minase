@@ -1,11 +1,11 @@
 // 32バイト規則区画は、MNSDでは8..40、MNPTでは16..48に置く。
 // 以下の位置は区画の先頭を0とする。排他群の番号は1〜3だけを認める。
-// 位置0（獅子）: 1 = L0、2 = L0とL4、3 = L1。
-// 位置1（成り）: 1 = P0、2 = P1、3 = P2。
-// 位置2（反復）: 1 = R1、2 = R2、3 = R3。
-// 位置3（駒枯れ）: 1 = E0、2 = E2、3 = E3。
-// 位置4: bit 0 = L2、bit 1 = L3、bit 2 = P3、bit 3 = P4、
-// bit 4 = P5、bit 5 = P6、bit 6 = E1。bit 7および位置5〜31は必ず0とする。
+// 位置0（獅子）: 1 = lion-counter:protected、2 = lion-counter:protected-non-lion、3 = lion-counter:unconditional-non-lion。
+// 位置1（成り）: 1 = promotion:standard、2 = promotion:one-move-recovery、3 = promotion:zone-with-entry-delay。
+// 位置2（反復）: 1 = repetition:fourfold-draw、2 = repetition:forbid-any、3 = repetition:forbid-fourth。
+// 位置3（駒枯れ）: 1 = exhaustion:standard、2 = exhaustion:none、3 = exhaustion:immediate-bare-king。
+// 位置4: bit 0 = kirin-promotion-recapture、bit 1 = per-step-protection、bit 2 = lance-last-rank-rescue、bit 3 = go-between-last-rank-rescue、
+// bit 4 = deferred-pawn-last-rank-only、bit 5 = forced-last-rank-promotion、bit 6 = royal-capture-only。bit 7および位置5〜31は必ず0とする。
 
 use minase_core::Rules;
 use minase_core::rules::{
@@ -22,61 +22,71 @@ pub(crate) enum Error {
     Reserved(usize, u8),
 }
 
+// 二進形式の診断に出す群名は、Rustの列挙子名とは独立に保つ。
+pub(crate) const fn group_label(group: RuleGroup) -> &'static str {
+    match group {
+        RuleGroup::LionCounter => "Lion",
+        RuleGroup::Promotion => "Promotion",
+        RuleGroup::Repetition => "Repetition",
+        RuleGroup::Exhaustion => "Exhaustion",
+    }
+}
+
 pub(crate) fn encode(rules: Rules) -> [u8; 32] {
     let mut bytes = [0; 32];
     bytes[0] = match rules.moves.lion {
-        LionRule::L0 { l4: false } => 1,
-        LionRule::L0 { l4: true } => 2,
-        LionRule::L1 => 3,
+        LionRule::Protected => 1,
+        LionRule::ProtectedNonLion => 2,
+        LionRule::UnconditionalNonLion => 3,
     };
     bytes[1] = match rules.moves.promotion {
-        PromotionRule::P0 => 1,
-        PromotionRule::P1 => 2,
-        PromotionRule::P2 => 3,
+        PromotionRule::Standard => 1,
+        PromotionRule::OneMoveRecovery => 2,
+        PromotionRule::ZoneWithEntryDelay => 3,
     };
     bytes[2] = match rules.repetition {
-        RepetitionRule::R1 => 1,
-        RepetitionRule::R2 => 2,
-        RepetitionRule::R3 => 3,
+        RepetitionRule::FourfoldDraw => 1,
+        RepetitionRule::ForbidAny => 2,
+        RepetitionRule::ForbidFourth => 3,
     };
     bytes[3] = match rules.exhaustion {
-        ExhaustionRule::E0 => 1,
-        ExhaustionRule::E2 => 2,
-        ExhaustionRule::E3 => 3,
+        ExhaustionRule::Standard => 1,
+        ExhaustionRule::None => 2,
+        ExhaustionRule::ImmediateBareKing => 3,
     };
-    bytes[4] = u8::from(rules.moves.l2)
-        | (u8::from(rules.moves.l3) << 1)
-        | (u8::from(rules.moves.p3) << 2)
-        | (u8::from(rules.moves.p4) << 3)
-        | (u8::from(rules.moves.p5) << 4)
-        | (u8::from(rules.moves.p6) << 5)
-        | (u8::from(rules.e1) << 6);
+    bytes[4] = u8::from(rules.moves.kirin_promotion_recapture)
+        | (u8::from(rules.moves.per_step_protection) << 1)
+        | (u8::from(rules.moves.lance_last_rank_rescue) << 2)
+        | (u8::from(rules.moves.go_between_last_rank_rescue) << 3)
+        | (u8::from(rules.moves.deferred_pawn_last_rank_only) << 4)
+        | (u8::from(rules.moves.forced_last_rank_promotion) << 5)
+        | (u8::from(rules.royal_capture_only) << 6);
     bytes
 }
 
 pub(crate) fn decode(bytes: &[u8; 32]) -> Result<Rules, Error> {
     let lion = match bytes[0] {
-        1 => LionRule::L0 { l4: false },
-        2 => LionRule::L0 { l4: true },
-        3 => LionRule::L1,
-        value => return Err(Error::Group(RuleGroup::Lion, value)),
+        1 => LionRule::Protected,
+        2 => LionRule::ProtectedNonLion,
+        3 => LionRule::UnconditionalNonLion,
+        value => return Err(Error::Group(RuleGroup::LionCounter, value)),
     };
     let promotion = match bytes[1] {
-        1 => PromotionRule::P0,
-        2 => PromotionRule::P1,
-        3 => PromotionRule::P2,
+        1 => PromotionRule::Standard,
+        2 => PromotionRule::OneMoveRecovery,
+        3 => PromotionRule::ZoneWithEntryDelay,
         value => return Err(Error::Group(RuleGroup::Promotion, value)),
     };
     let repetition = match bytes[2] {
-        1 => RepetitionRule::R1,
-        2 => RepetitionRule::R2,
-        3 => RepetitionRule::R3,
+        1 => RepetitionRule::FourfoldDraw,
+        2 => RepetitionRule::ForbidAny,
+        3 => RepetitionRule::ForbidFourth,
         value => return Err(Error::Group(RuleGroup::Repetition, value)),
     };
     let exhaustion = match bytes[3] {
-        1 => ExhaustionRule::E0,
-        2 => ExhaustionRule::E2,
-        3 => ExhaustionRule::E3,
+        1 => ExhaustionRule::Standard,
+        2 => ExhaustionRule::None,
+        3 => ExhaustionRule::ImmediateBareKing,
         value => return Err(Error::Group(RuleGroup::Exhaustion, value)),
     };
     if bytes[4] & 0x80 != 0 {
@@ -91,16 +101,16 @@ pub(crate) fn decode(bytes: &[u8; 32]) -> Result<Rules, Error> {
         moves: MoveRules {
             lion,
             promotion,
-            l2: bytes[4] & 1 != 0,
-            l3: bytes[4] & 2 != 0,
-            p3: bytes[4] & 4 != 0,
-            p4: bytes[4] & 8 != 0,
-            p5: bytes[4] & 16 != 0,
-            p6: bytes[4] & 32 != 0,
+            kirin_promotion_recapture: bytes[4] & 1 != 0,
+            per_step_protection: bytes[4] & 2 != 0,
+            lance_last_rank_rescue: bytes[4] & 4 != 0,
+            go_between_last_rank_rescue: bytes[4] & 8 != 0,
+            deferred_pawn_last_rank_only: bytes[4] & 16 != 0,
+            forced_last_rank_promotion: bytes[4] & 32 != 0,
         },
         repetition,
         exhaustion,
-        e1: bytes[4] & 64 != 0,
+        royal_capture_only: bytes[4] & 64 != 0,
     })
 }
 

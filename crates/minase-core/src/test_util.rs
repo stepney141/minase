@@ -141,23 +141,23 @@ pub fn capture_test_rules() -> [crate::rules::MoveRules; 5] {
         Rules::JCSA.moves,
         Rules::LISHOGI.moves,
         MoveRules {
-            promotion: PromotionRule::P1,
-            p3: true,
-            p4: true,
+            promotion: PromotionRule::OneMoveRecovery,
+            lance_last_rank_rescue: true,
+            go_between_last_rank_rescue: true,
             ..MoveRules::standard()
         },
         MoveRules {
-            promotion: PromotionRule::P2,
-            p5: true,
-            p6: true,
+            promotion: PromotionRule::ZoneWithEntryDelay,
+            deferred_pawn_last_rank_only: true,
+            forced_last_rank_promotion: true,
             ..MoveRules::standard()
         },
         MoveRules {
-            lion: LionRule::L0 { l4: true },
-            l3: true,
-            promotion: PromotionRule::P2,
-            p5: true,
-            p6: true,
+            lion: LionRule::ProtectedNonLion,
+            per_step_protection: true,
+            promotion: PromotionRule::ZoneWithEntryDelay,
+            deferred_pawn_last_rank_only: true,
+            forced_last_rank_promotion: true,
             ..MoveRules::standard()
         },
     ]

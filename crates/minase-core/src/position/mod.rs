@@ -22,7 +22,7 @@ pub use validate::PositionError;
 /// A chu shogi position holding the 12×12 board state, side to move, and transient state.
 ///
 /// The transient state tracks the lion capture restriction trigger (*sakijishi*) and the set of
-/// pieces with deferred promotion rights (under rules P1, P2, and P5). Move history is intentionally
+/// pieces with deferred promotion rights (under rules promotion:one-move-recovery, promotion:zone-with-entry-delay, and deferred-pawn-last-rank-only). Move history is intentionally
 /// omitted; repetition detection and game adjudication live in [`Game`](crate::Game) and
 /// [`repetition_key`](crate::repetition_key).
 ///
@@ -70,9 +70,9 @@ pub struct Position {
     lion_taken_by_non_lion: Option<Square>,
     /// 現局面のzobristハッシュ。着手のたびに増分更新する。
     zobrist: u64,
-    /// 成り権を保留中(P1・P2・P5)の駒がある升の集合。
+    /// 成り権を保留中(promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only)の駒がある升の集合。
     promotion_deferred: Bitboard,
-    /// 成り権保留状態(P1・P2・P5)のzobristハッシュ。
+    /// 成り権保留状態(promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only)のzobristハッシュ。
     rights_zobrist: u64,
 }
 

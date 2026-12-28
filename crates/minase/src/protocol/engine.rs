@@ -672,8 +672,8 @@ mod tests {
             engine.handle(EngineCommand::ApplyMove(illegal)),
             EngineReply::Rejected(RejectReason::GameNotStarted)
         ));
-        // pendingは失敗をまたいで保持され、次のcommitの検証にはpending規則(R2)が使われる。
-        // R2は既出局面の再現を禁止する（chu-shogi.md第31条R2、第27条第4項）。
+        // pendingは失敗をまたいで保持され、次のcommitの検証にはpending規則(repetition:forbid-any)が使われる。
+        // repetition:forbid-anyは既出局面の再現を禁止する（chu-shogi.md第31条repetition:forbid-any、第27条第4項）。
         let moves = kings_cycle();
         let repeated = moves[3];
         assert_eq!(
@@ -910,8 +910,8 @@ mod tests {
             ));
         }
 
-        // 拒否はpendingを変えない: commitすると直前の正当なpending(R2,E2)が反映され、
-        // R2の反復禁止として観測できる。
+        // 拒否はpendingを変えない: commitすると直前の正当なpending(repetition:forbid-any,exhaustion:none)が反映され、
+        // repetition:forbid-anyの反復禁止として観測できる。
         assert!(matches!(
             engine.handle(EngineCommand::NewGame),
             EngineReply::Accepted { .. }

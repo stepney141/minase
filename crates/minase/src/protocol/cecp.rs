@@ -730,7 +730,7 @@ impl CecpProtocol {
     ///
     /// 通常の着手は[`cecp::parse`]、`@@@@`は[`representative_jitto`]で解析する。
     /// 解析失敗または動きの規則違反は`Illegal move: <表記>`、
-    /// 反復規則R2とR3の禁止は`Illegal move (repetition): <表記>`とする。
+    /// 反復規則repetition:forbid-anyとrepetition:forbid-fourthの禁止は`Illegal move (repetition): <表記>`とする。
     /// 解析できても開始前や終局後なら`Error (command not legal now): usermove <表記>`を返す。
     /// 着手で終局したら探索を始めず、継続時の自動応手は[`PlayMode`]に従う。
     fn handle_usermove(&mut self, move_text: &str, output: &mut dyn Write) -> io::Result<bool> {
@@ -1088,8 +1088,8 @@ fn parse_seconds_milliseconds(input: &str) -> Option<u64> {
 ///
 /// 候補は`mid`なし、移動元と移動先が同じ、不成の手である。
 /// 居喰いは駒を取って局面を変えるため含めない。
-/// どの候補も同じ後続局面と反復キーを生むが、R1の攻撃的着手の判定は動かした駒の到達升を見るため、
-/// 代表の選び方が裁定に影響し得る。これは移動元と経由升を運ばないCECP表記に由来する、R1対局の既知の制限である。
+/// どの候補も同じ後続局面と反復キーを生むが、repetition:fourfold-drawの攻撃的着手の判定は動かした駒の到達升を見るため、
+/// 代表の選び方が裁定に影響し得る。これは移動元と経由升を運ばないCECP表記に由来する、repetition:fourfold-draw対局の既知の制限である。
 fn representative_jitto(engine: &Engine) -> Option<minase_core::Move> {
     engine
         .game()
@@ -1179,7 +1179,7 @@ mod tests {
     /// 先手獅子f6が隣接する後手歩兵g7を居喰いできる局面。
     const LION_IGUI: &str = "11k/12/12/12/12/6p5/5N6/12/12/12/12/K11";
 
-    /// じっと可能なf5とe6の獅子のうち、f5だけがh3の歩兵を狙う（第31条R1）。
+    /// じっと可能なf5とe6の獅子のうち、f5だけがh3の歩兵を狙う（第31条repetition:fourfold-draw）。
     const LIONS_JITTO: &str = "11k/12/12/12/12/12/4N7/5N6/12/7p4/12/K11";
 
     /// じっと可能な駒が存在しない2王局面。
@@ -1303,7 +1303,7 @@ mod tests {
         assert_eq!(run(&mut test_protocol(), "result 1-0\nquit\n"), "");
     }
 
-    // 第19条と第33条: lishogiのP3は香車にも最奥段での追加の成りを認める。
+    // 第19条と第33条: lishogiのlance-last-rank-rescueは香車にも最奥段での追加の成りを認める。
     #[test]
     fn article_33_first_ruleset_applies_lishogi_to_the_first_new() {
         let mut protocol = test_protocol();
@@ -1750,7 +1750,7 @@ mod tests {
             "0-1 {royal capture}\n"
         );
 
-        // R1の4回目の同一局面は引き分け裁定でありIllegal moveではない（chu-shogi.md第31条R1）。
+        // repetition:fourfold-drawの4回目の同一局面は引き分け裁定でありIllegal moveではない（chu-shogi.md第31条repetition:fourfold-draw）。
         // force相当（起動直後）の棋譜再生中でも裁定は生きている。
         let cycles = KINGS_CYCLE.repeat(3);
         assert_eq!(
@@ -1915,7 +1915,7 @@ mod tests {
     #[test]
     fn article_27_31_illegal_moves_use_the_two_canonical_forms() {
         // [`CecpProtocol::handle_usermove`]の拒否形式: Movementは省略形、Repetitionは注記付き
-        // である。chu-shogi.md第27条第4項により、R2の禁止手は不合法な着手として扱う。
+        // である。chu-shogi.md第27条第4項により、repetition:forbid-anyの禁止手は不合法な着手として扱う。
         let output = session(
             &[RuleCode::R1],
             &format!("setboard {INITIAL_BOARD} w\nforce\nusermove a1b1\nusermove g4g5\n"),

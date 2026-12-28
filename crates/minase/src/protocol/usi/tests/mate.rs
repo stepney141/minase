@@ -64,8 +64,8 @@ impl MateLineReplay {
         let rules = Rules {
             moves: request.rules.moves,
             exhaustion: request.rules.exhaustion,
-            e1: request.rules.e1,
-            repetition: minase_core::RepetitionRule::R1,
+            royal_capture_only: request.rules.royal_capture_only,
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
         };
         Self {
             game: Game::from_position(rules, request.position.clone()),
@@ -870,7 +870,7 @@ fn article_34_2_and_6_mate_input_is_independent_of_prior_moves_and_repetition_ru
 
 #[cfg(feature = "native")]
 #[test]
-fn article_31_r2_ordinary_go_after_mate_request_retains_the_game_history() {
+fn article_31_forbid_any_ordinary_go_after_mate_request_retains_the_game_history() {
     let mut protocol = request_only_protocol("L0,P0,R2,E2");
     assert_eq!(
         run(
@@ -886,9 +886,12 @@ fn article_31_r2_ordinary_go_after_mate_request_retains_the_game_history() {
 
     inspect_go(&mut protocol, "go depth 1", |request| {
         assert_eq!(request.snapshot.position(), &diagram.position);
-        assert_eq!(request.snapshot.repetition(), search::SearchRepetition::R2);
+        assert_eq!(
+            request.snapshot.repetition(),
+            search::SearchRepetition::ForbidAny
+        );
         assert_eq!(request.snapshot.history_keys(), history);
-        // White would restore the game's initial position, so R2 prohibits the move.
+        // White would restore the game's initial position, so repetition:forbid-any prohibits the move.
         let return_move = usi::parse(request.snapshot.position(), "2a1a").unwrap();
         assert!(!request.snapshot.root_moves().contains(&return_move));
     });
@@ -1107,7 +1110,7 @@ fn article_8_1_verified_nomate_discloses_the_check_only_scope() {
 }
 
 #[test]
-fn articles_21_3_and_32_e1_rule_switch_changes_the_verified_sequence() {
+fn articles_21_3_and_32_royal_capture_only_rule_switch_changes_the_verified_sequence() {
     let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
     let mut protocol = configured();
     for (rules, expected) in [

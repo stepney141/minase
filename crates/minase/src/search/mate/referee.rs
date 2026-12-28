@@ -21,7 +21,7 @@ pub struct MateRules {
     /// Rule for piece exhaustion and bare-king adjudication.
     pub exhaustion: ExhaustionRule,
     /// Disables checkmate adjudication when true, requiring actual capture for a royal-piece win.
-    pub e1: bool,
+    pub royal_capture_only: bool,
     /// Determines which capture threats qualify an attacking move as a candidate.
     /// It does not change defensive move legality, immediate capture of all defending
     /// royals as an attacking candidate, or any adjudication (including recurrence).
@@ -37,7 +37,7 @@ impl From<Rules> for MateRules {
         Self {
             moves: rules.moves,
             exhaustion: rules.exhaustion,
-            e1: rules.e1,
+            royal_capture_only: rules.royal_capture_only,
             check: super::MateCheck::AllRoyals,
         }
     }
@@ -128,13 +128,13 @@ pub(super) struct MateReferee {
 
 impl MateReferee {
     pub(super) fn new(position: &Position, rules: MateRules) -> Self {
-        // chu-shogi.md 第34条第1項、第6項: start at the diagram and use R1 so the
+        // chu-shogi.md 第34条第1項、第6項: start at the diagram and use repetition:fourfold-draw so the
         // inner game does not prohibit returning moves.
         let inner_rules = Rules {
             moves: rules.moves,
             exhaustion: rules.exhaustion,
-            e1: rules.e1,
-            repetition: RepetitionRule::R1,
+            royal_capture_only: rules.royal_capture_only,
+            repetition: RepetitionRule::FourfoldDraw,
         };
         Self {
             inner: Game::from_position(inner_rules, position.clone()),
@@ -169,7 +169,7 @@ impl MateReferee {
     }
 
     pub(super) fn path_keys(&self) -> &[u64] {
-        // The inner game starts at the diagram and uses R1, whose key is search_key
+        // The inner game starts at the diagram and uses repetition:fourfold-draw, whose key is search_key
         // (zobrist ^ rights_zobrist).
         self.inner.repetition_key_history()
     }
@@ -207,7 +207,7 @@ impl MateReferee {
             }
         };
         // Play stops at the second occurrence of a key, by recurrence or collision.
-        // Even a hypothetical mate reply can only bring the count to three, short of R1's four
+        // Even a hypothetical mate reply can only bring the count to three, short of repetition:fourfold-draw's four
         // (chu-shogi.md 第34条第2項、第5項).
         let status = match inner_status {
             GameStatus::Ongoing => Status::Ongoing,

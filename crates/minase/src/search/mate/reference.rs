@@ -52,8 +52,8 @@ impl Line {
             game: Game::from_position(
                 Rules {
                     moves: rules.moves,
-                    repetition: RepetitionRule::R1,
-                    e1: rules.e1,
+                    repetition: RepetitionRule::FourfoldDraw,
+                    royal_capture_only: rules.royal_capture_only,
                     exhaustion: rules.exhaustion,
                 },
                 position.clone(),
@@ -482,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn article_32_e1_counts_until_actual_royal_capture() {
+    fn article_32_royal_capture_only_counts_until_actual_royal_capture() {
         let mate_end = game(BOUNDARY, E2);
         assert!(mates_within(&mate_end, Black, 1));
         assert_eq!(shortest_mate_plies(&mate_end, Black, 3), Some(1));

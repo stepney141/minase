@@ -1,4 +1,4 @@
-//! 学習技法の導入の設計書「フェーズ2」とchu-shogi.md第21条・第22条・第31条R1の固定例。
+//! 学習技法の導入の設計書「フェーズ2」とchu-shogi.md第21条・第22条・第31条repetition:fourfold-drawの固定例。
 
 use super::{Error, Verdict, all_replies_lose, mate_in_three};
 use Color::{Black, White};
@@ -98,7 +98,7 @@ fn checking_move_can_win_by_the_referees_mate_adjudication() {
 
 #[test]
 fn m1_repetition_loss_is_not_a_win() {
-    // 第31条R1。黒王の横移動へ白飛が追従して連続王手をかけ、12手目で白が負ける。
+    // 第31条repetition:fourfold-draw。黒王の横移動へ白飛が追従して連続王手をかけ、12手目で白が負ける。
     // 白王は遠く、他の飛車の王手には黒王の逃げがあり、3手では詰まない。
     let mut game = game(
         Black,
@@ -130,7 +130,7 @@ fn m1_repetition_loss_is_not_a_win() {
 
 #[test]
 fn losing_m2_is_not_a_defense() {
-    // 第31条R1。白飛は黒歩を狙い続けるが、黒飛は王手と非攻撃的な退避を交互に指す。
+    // 第31条repetition:fourfold-draw。白飛は黒歩を狙い続けるが、黒飛は王手と非攻撃的な退避を交互に指す。
     // 11手目の黒の王手に対し、12手目の白飛の帰還は白自身の反復負けになる。
     // 白王が黒飛を取る受けには、もう1枚の黒飛が(0,5)へ回って詰める。
     let mut game = game(

@@ -2,7 +2,7 @@
 
 // chu-shogi.md第20条から第23条により、最後の王駒の捕獲と合法手なしを負けとし、王駒が残る間は探索を続ける。
 // 探索は捕獲までを含む手数で詰み値を表し、深さ0では静止探索へ移る。
-// 第31条R1の反復は1周で攻撃側の負けを近似し、双方またはどちらも攻撃側でなければ引き分けとする。
+// 第31条repetition:fourfold-drawの反復は1周で攻撃側の負けを近似し、双方またはどちらも攻撃側でなければ引き分けとする。
 // 近似の理由は docs/adr/archive/approximate-adjudication-inside-search-tree.md にある。
 // 個々の期待値はこの契約と各テストの仕様から求め、期待定数を実装から写さない。
 // 座標は筋段表記（筋1=先手から見て右端、段1=後手側最奥）を
@@ -415,7 +415,7 @@ fn with_network_root_searcher(
         nnue,
         position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         history,
@@ -435,7 +435,7 @@ fn with_repetition_root_searcher(
     with_draw_value_root_searcher(nnue, position, rules, repetition, DRAW_SCORE, history, test);
 }
 
-/// chu-shogi.md第31条R1の引き分けの値も指定し、時間制限のない単一ワーカーで検査する。
+/// chu-shogi.md第31条repetition:fourfold-drawの引き分けの値も指定し、時間制限のない単一ワーカーで検査する。
 fn with_draw_value_root_searcher(
     nnue: &Network,
     position: &Position,
@@ -641,7 +641,7 @@ fn run_quiesce(
         nnue.into(),
         position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -712,7 +712,7 @@ fn run_configured_negamax(
         nnue.into(),
         position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -850,7 +850,7 @@ fn run_search_with_histories(
     let snapshot = SearchSnapshot::from_parts(
         position.clone(),
         rules,
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         history_keys.to_vec(),
@@ -866,7 +866,7 @@ fn snapshot_for(position: &Position) -> SearchSnapshot {
     SearchSnapshot::from_parts(
         position.clone(),
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         vec![search_key(position)],

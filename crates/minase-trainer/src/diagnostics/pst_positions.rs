@@ -175,7 +175,7 @@ struct Promotion {
     after: AfterPosition,
 }
 
-/// 代表局面の合法な成り手を規則セット`JCSA`（`L0,P0,R1,E0`）で実際に適用し、[`Promotion`]を作る。
+/// 代表局面の合法な成り手を規則セット`JCSA`（`lion-counter:protected,promotion:standard,repetition:fourfold-draw,exhaustion:standard`）で実際に適用し、[`Promotion`]を作る。
 /// 着手後の独立整数PST参照が`after_opposite`と異なる場合、または参照から求めた差が`delta`と異なる場合は失敗する。
 /// モデルごとの照合した手の総数を、呼び手が`rust_promotion_agreement`に数える。
 fn promotions(model: &Weights, record: &Sample) -> Result<Vec<Promotion>> {

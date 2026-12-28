@@ -838,7 +838,7 @@ fn ambiguous_lion_reuse_matches_a_fresh_repetition_win() {
 #[test]
 fn played_subtree_is_reused_and_clear_or_draw_changes_discard_it() {
     for change in [0, 1, 2] {
-        let mut game = Game::new(rules(RepetitionRule::R1));
+        let mut game = Game::new(rules(RepetitionRule::FourfoldDraw));
         let input = SearchSnapshot::from_game(&game).unwrap();
         let mv = input.root_moves()[0];
         let (mut engine, _) = finish(
@@ -878,7 +878,7 @@ fn played_subtree_is_reused_and_clear_or_draw_changes_discard_it() {
 #[test]
 fn new_root_at_a_repetition_terminal_is_rebuilt_from_snapshot_candidates() {
     let (root, line) = rook_cycle(false, false);
-    let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
+    let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root.clone());
     let engine = single_lane(ScriptedEvaluator::line(&root, &line));
     let (engine, _) = finish(
         engine
@@ -924,7 +924,7 @@ fn node_limit_completes_full_budget_when_all_branches_hit_approximate_repetition
     use crate::search::mcts::tree::Outcome;
     // 新規探索: 全候補手が履歴一致で直接ApproximateRepetitionになってもNodeLimitまで進み切る。
     let (root, cycle) = rook_cycle(true, false);
-    let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
+    let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root.clone());
     for &mv in &cycle[..3] {
         assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
     }
@@ -961,7 +961,7 @@ fn node_limit_completes_full_budget_when_all_branches_hit_approximate_repetition
     assert_reused(&fresh_engine, &fresh_input, 0);
 
     // 再利用時: 展開済みの子を持ち越した後にその配下が反復近似に達しても、持ち越し分 + (N - 1) になる。
-    let mut parent_game = Game::from_position(rules(RepetitionRule::R1), root);
+    let mut parent_game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root);
     for &mv in &cycle[..2] {
         assert_eq!(parent_game.play(mv), Ok(GameStatus::Ongoing));
     }
@@ -1038,7 +1038,7 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
         let mut next = input;
         match change {
             0 => {
-                let mut game = Game::new(rules(RepetitionRule::R1));
+                let mut game = Game::new(rules(RepetitionRule::FourfoldDraw));
                 game.play(visited).unwrap();
                 next = SearchSnapshot::from_game(&Game::from_position(
                     game.rules(),
@@ -1047,13 +1047,17 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
                 .unwrap();
             }
             1 => {
-                let mut configured = rules(RepetitionRule::R1);
-                configured.moves.l2 = !configured.moves.l2;
+                let mut configured = rules(RepetitionRule::FourfoldDraw);
+                configured.moves.kirin_promotion_recapture =
+                    !configured.moves.kirin_promotion_recapture;
                 next = SearchSnapshot::from_game(&Game::new(configured)).unwrap();
             }
-            2 => next = SearchSnapshot::from_game(&Game::new(rules(RepetitionRule::R3))).unwrap(),
+            2 => {
+                next = SearchSnapshot::from_game(&Game::new(rules(RepetitionRule::ForbidFourth)))
+                    .unwrap()
+            }
             3 => {
-                let mut game = Game::new(rules(RepetitionRule::R1));
+                let mut game = Game::new(rules(RepetitionRule::FourfoldDraw));
                 game.play(*game.legal_moves().last().unwrap()).unwrap();
                 next = SearchSnapshot::from_game(&game).unwrap();
             }
@@ -1061,7 +1065,7 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
                 next.root_moves.pop();
             }
             5 => {
-                let mut game = Game::new(rules(RepetitionRule::R1));
+                let mut game = Game::new(rules(RepetitionRule::FourfoldDraw));
                 game.play(visited).unwrap();
                 next = SearchSnapshot::from_game(&game)
                     .unwrap()
@@ -1264,12 +1268,12 @@ fn search_cached_repetition(
     time_per_leaf: &mut Duration,
 ) -> SearchProfile {
     let (root, line) = rook_cycle(false, false);
-    let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+    let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root);
     for mv in line.into_iter().cycle().take(11) {
         game.play(mv).unwrap();
     }
     let mut input = SearchSnapshot::from_game(&game).unwrap();
-    // R1の4回目の同一局面で引き分ける着手だけを残す。
+    // repetition:fourfold-drawの4回目の同一局面で引き分ける着手だけを残す。
     input.root_moves = vec![line[3]];
     let config = SearchConfig {
         batch_size: NonZeroUsize::new(width).unwrap(),
@@ -1816,7 +1820,7 @@ fn mcts_start_rejects_missing_evaluator_and_depth() {
     assert!(matches!(failure.searcher, Searcher::Mcts(_)));
 }
 
-// 探索開始の契約: 第30条P1・P2・P5を採用した規則でも根の候補手から着手を返す。
+// 探索開始の契約: 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-onlyを採用した規則でも根の候補手から着手を返す。
 #[test]
 fn mcts_start_accepts_rules_that_track_deferred_promotion() {
     for codes in ["L0,P1,R1,E2", "L0,P2,R1,E2", "L0,P0,P5,R1,E2"] {

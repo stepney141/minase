@@ -517,7 +517,7 @@ fn promotion_deferred_survives_serialization_and_affects_legal_moves() {
         promote: true,
         ..step((4, 8), (4, 9))
     };
-    // chu-shogi.md第30条P2では、保留中の直後の手番は非捕獲で成れない。
+    // chu-shogi.md第30条promotion:zone-with-entry-delayでは、保留中の直後の手番は非捕獲で成れない。
     assert!(!expected.contains(&promoting));
     let record = record(
         3,

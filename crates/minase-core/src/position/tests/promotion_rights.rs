@@ -6,11 +6,12 @@ use crate::rules::{MoveRules, PromotionRule};
 use crate::test_util::{position as position_with_pieces, sq};
 
 #[test]
-fn article_30_p2_waiting_right_survives_the_reply_and_expires_on_the_next_own_move() {
-    // 第30条P2: 敵陣入りの不成で生じた待機状態は相手の応手では残り、
+fn article_30_zone_with_entry_delay_waiting_right_survives_the_reply_and_expires_on_the_next_own_move()
+ {
+    // 第30条promotion:zone-with-entry-delay: 敵陣入りの不成で生じた待機状態は相手の応手では残り、
     // その側の直後の1手番で満了する。権利キーとundoも同じ遷移を保存する。
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
+        promotion: PromotionRule::ZoneWithEntryDelay,
         ..MoveRules::standard()
     };
     let mut position = position_with_pieces(

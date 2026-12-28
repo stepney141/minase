@@ -235,7 +235,7 @@ fn articles_21_and_32_internal_query_returns_only_the_existential_root_move() {
 }
 
 #[test]
-fn article_32_e1_public_upper_bound_counts_until_referee_adjudication() {
+fn article_32_royal_capture_only_public_upper_bound_counts_until_referee_adjudication() {
     let mut solver = MateSolver::with_entry_count(1024).unwrap();
     let stop = AtomicBool::new(false);
     let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
@@ -717,8 +717,8 @@ fn oracle_proposal(request: Research<'_>) -> (Claim, Option<Move>, bool) {
     let game = Game::from_position(
         Rules {
             moves: rules.moves,
-            repetition: minase_core::RepetitionRule::R1,
-            e1: rules.e1,
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
+            royal_capture_only: rules.royal_capture_only,
             exhaustion: rules.exhaustion,
         },
         position.clone(),
@@ -1095,7 +1095,8 @@ fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_uppe
 }
 
 #[test]
-fn article_32_e1_solve_restores_the_shortest_line_with_or_without_e1() {
+fn article_32_royal_capture_only_solve_restores_the_shortest_line_with_or_without_royal_capture_only()
+ {
     let mut solver = MateSolver::with_entry_count(4096).unwrap();
     for rules in [E2, E1_E2] {
         let game = mate_fixture(DETOUR, rules);
@@ -1442,8 +1443,8 @@ fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_b
 fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
     use lower_bound::Guarantee;
 
-    // 2c1c mates without E1. Under E1 it merely checks: White gets a reply
-    // before Black can capture the king. So a bound from E1 cannot be reused.
+    // 2c1c mates without royal-capture-only. Under royal-capture-only it merely checks: White gets a reply
+    // before Black can capture the king. So a bound from royal-capture-only cannot be reused.
     let game = mate_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1", E2);
     let position = game.position();
     let rules = MateRules::from(game.rules());
@@ -1461,7 +1462,13 @@ fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
     assert!(solver.lower_bound.is_empty_for_test());
     assert!(solver.lower_bound.is_untouched_for_test());
 
-    let mut referee = MateReferee::new(position, MateRules { e1: true, ..rules });
+    let mut referee = MateReferee::new(
+        position,
+        MateRules {
+            royal_capture_only: true,
+            ..rules
+        },
+    );
     let check = fixture_move(&game, "2c1c");
     let (status, undo) = referee.play(check).unwrap();
     assert_eq!(status, Status::Ongoing);
@@ -1495,7 +1502,7 @@ fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
     assert_eq!(solver.lower_bound.lookup(key, &checked), bound);
 
     // A verified one-ply win needs no bounded query for tightening or
-    // restoration. No inserts can evict the E1 record on this solve.
+    // restoration. No inserts can evict the royal-capture-only record on this solve.
     let shortest = solve(&mut solver, MateGoal::Shortest);
     assert_eq!(shortest.shortest(), MateShortest::Exact(1));
     assert_oracle_main_line(&game, &shortest, 1);

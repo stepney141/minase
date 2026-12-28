@@ -18,10 +18,10 @@ pub(super) fn production_is_mate(
     position: &mut Position,
     context: &AdjudicationContext<'_>,
 ) -> bool {
-    // 参照版の詰み判定はE1による省略を含まないため、E1を外した文脈で照合する。
+    // 参照版の詰み判定はroyal-capture-onlyによる省略を含まないため、royal-capture-onlyを外した文脈で照合する。
     let context = AdjudicationContext {
         rules: Rules {
-            e1: false,
+            royal_capture_only: false,
             ..context.rules
         },
         ..*context
@@ -48,7 +48,7 @@ fn compare_mate_and_legal_moves(position: &mut Position, context: &AdjudicationC
     assert_eq!(*position, before);
 }
 
-/// chu-shogi.md第8条・第20条・第22条・第31条R1について、両手番と着手後を照合する。
+/// chu-shogi.md第8条・第20条・第22条・第31条repetition:fourfold-drawについて、両手番と着手後を照合する。
 #[test]
 fn articles_8_22_31_function_results_match_full_generation() {
     let mut positions = 0;
@@ -109,8 +109,8 @@ fn articles_8_22_31_function_results_match_full_generation() {
     assert!(positions > 0 && moves_compared > 0);
 }
 
-// 第33条に従って全群を明示し、R1〜R3、E0・E2・E3、E1の有無、
-// L0〜L4、P0〜P6を含める。R2・R3にもE1なしの組合せを置く。
+// 第33条に従って全群を明示し、repetition:fourfold-draw〜repetition:forbid-fourth、exhaustion:standard・exhaustion:none・exhaustion:immediate-bare-king、royal-capture-onlyの有無、
+// lion-counter:protected〜lion-counter:protected-non-lion、promotion:standard〜forced-last-rank-promotionを含める。repetition:forbid-any・repetition:forbid-fourthにもroyal-capture-onlyなしの組合せを置く。
 const RULE_SETS: [&[RuleCode]; 10] = {
     use RuleCode::*;
     [
@@ -270,7 +270,7 @@ fn compare_random_game(
     let mut state = AdjudicationState::new(rules.repetition, &position);
     let mut reference_state = state.clone();
     for ply in 0..ply_cap {
-        if !rules.e1 {
+        if !rules.royal_capture_only {
             compare_mate_and_legal_moves(
                 &mut position,
                 &AdjudicationContext::new(rules, &state, &generator),
@@ -361,7 +361,7 @@ fn compare_random_game(
         outcomes.ongoing_grace += usize::from(actual.piece_exhaustion_grace());
         assert_eq!(
             actual.piece_exhaustion_grace(),
-            rules.exhaustion == crate::rules::ExhaustionRule::E0
+            rules.exhaustion == crate::rules::ExhaustionRule::Standard
                 && oracle_piece_exhaustion_outcome(&position, &generator, false)
                     == PieceExhaustionOutcome::GraceStart,
             "seed={seed}, ply={ply}, rules={rules:?}, mv={mv:?}"
@@ -373,7 +373,7 @@ fn compare_random_game(
 #[test]
 fn article_22_sparse_random_games_have_position_determined_grace() {
     let rules = Rules {
-        e1: true,
+        royal_capture_only: true,
         ..Rules::JCSA
     };
     let start = position(

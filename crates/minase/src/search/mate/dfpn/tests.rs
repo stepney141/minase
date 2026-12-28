@@ -369,8 +369,8 @@ fn play_check(referee: &mut MateReferee, text: &str) -> Status {
 }
 
 const REPLAY_CAPTURE_RULES: Rules = Rules {
-    e1: true,
-    exhaustion: ExhaustionRule::E2,
+    royal_capture_only: true,
+    exhaustion: ExhaustionRule::None,
     ..Rules::JCSA
 };
 
@@ -456,7 +456,7 @@ fn article_35_dfpn_expands_the_any_royal_candidate_set() {
         max_ply: 4,
         move_rules: rules.moves,
         check: rules.check,
-        e1: rules.e1,
+        royal_capture_only: rules.royal_capture_only,
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,
         captures: &mut Vec::new(),
@@ -491,7 +491,7 @@ fn capture_probe_tree<'a>(
         max_ply: 3,
         move_rules: game.rules().moves,
         check: MateCheck::AllRoyals,
-        e1: game.rules().e1,
+        royal_capture_only: game.rules().royal_capture_only,
         generator: MoveGenerator::new(game.rules().moves),
         path,
         captures,
@@ -995,7 +995,7 @@ fn bounded_core(referee: &MateReferee, ply: u32, max_ply: u32) -> (Report, MateS
 }
 
 #[test]
-fn article_32_e1_bounded_search_counts_replies_and_capture_only_when_required() {
+fn article_32_royal_capture_only_bounded_search_counts_replies_and_capture_only_when_required() {
     let (report, _) = bounded_core(&referee_with_rules(BOUNDARY, MATE_ON_CHECK), 0, 1);
     assert_eq!(report.claim(), Some(Claim::Proof));
     assert_eq!(report.value.height, Some(1));
@@ -1136,7 +1136,7 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
         max_ply: 3,
         move_rules: rules.moves,
         check: rules.check,
-        e1: rules.e1,
+        royal_capture_only: rules.royal_capture_only,
         generator,
         path: &mut path,
         captures: &mut Vec::new(),
@@ -1284,7 +1284,7 @@ fn store_loop_disproof(cutoff: bool) -> Table {
         max_ply: 5,
         move_rules: rules.moves,
         check: rules.check,
-        e1: rules.e1,
+        royal_capture_only: rules.royal_capture_only,
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,
         captures: &mut Vec::new(),
@@ -1691,7 +1691,7 @@ fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
         let status = play_check(&mut referee, "3c2c");
         assert_eq!(
             status,
-            if referee.rules().e1 {
+            if referee.rules().royal_capture_only {
                 Status::Ongoing
             } else {
                 Status::Finished(GameResult::Win {
@@ -1706,7 +1706,7 @@ fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
         let capture = usi::parse(&after_return, "1d1a").unwrap();
         assert!(captures_last_royal(&after_return, capture));
 
-        // Article 34 ends the played return before the capture. Without E1
+        // Article 34 ends the played return before the capture. Without royal-capture-only
         // the referee already calls mate, but the core keeps its approximation.
         for bounded in [false, true] {
             let mut table = Table::new(1).unwrap();

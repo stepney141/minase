@@ -7,7 +7,9 @@ mod mate;
 #[cfg(test)]
 mod tests;
 
-use super::repetition::{R1Undo, RepetitionHistory, move_is_irreversible, move_was_attacking};
+use super::repetition::{
+    FourfoldUndo, RepetitionHistory, move_is_irreversible, move_was_attacking,
+};
 use super::result::GameResult;
 use crate::movegen::MoveGenerator;
 use crate::mv::Move;
@@ -31,7 +33,7 @@ pub(crate) struct AdjudicationState {
 }
 
 pub(super) struct AdjudicationUndo {
-    r1: Option<R1Undo>,
+    fourfold: Option<FourfoldUndo>,
     piece_exhaustion_grace: bool,
 }
 
@@ -50,7 +52,7 @@ impl AdjudicationState {
         &self.repetition
     }
 
-    /// R1の攻撃連続数を返し、R2とR3では`None`を返す。
+    /// repetition:fourfold-drawの攻撃連続数を返し、repetition:forbid-anyとrepetition:forbid-fourthでは`None`を返す。
     pub(crate) const fn consecutive_attacking_moves(&self) -> Option<[u32; 2]> {
         self.repetition.consecutive_attacking_moves()
     }
@@ -72,21 +74,21 @@ impl AdjudicationState {
 
     pub(super) fn undo_state(&self) -> AdjudicationUndo {
         AdjudicationUndo {
-            r1: self.repetition.r1_undo_state(),
+            fourfold: self.repetition.fourfold_undo_state(),
             piece_exhaustion_grace: self.piece_exhaustion_grace,
         }
     }
 
     pub(super) fn unrecord_move(&mut self, key: u64, undo: AdjudicationUndo) {
-        self.repetition.unrecord(key, undo.r1);
+        self.repetition.unrecord(key, undo.fourfold);
         self.piece_exhaustion_grace = undo.piece_exhaustion_grace;
         self.ply -= 1;
     }
 
-    /// 手数と反復履歴を着手後の局面で更新し、R1の裁定結果を返す。
+    /// 手数と反復履歴を着手後の局面で更新し、repetition:fourfold-drawの裁定結果を返す。
     ///
-    /// R1の裁定は対局開始または直前の不可逆手から可逆手が12手以上続くことを
-    /// 前提とする(第31条R1)。不可逆手の判定には着手前の駒と捕獲情報を使う。
+    /// repetition:fourfold-drawの裁定は対局開始または直前の不可逆手から可逆手が12手以上続くことを
+    /// 前提とする(第31条repetition:fourfold-draw)。不可逆手の判定には着手前の駒と捕獲情報を使う。
     pub(crate) fn record_move(
         &mut self,
         position: &Position,
@@ -101,18 +103,18 @@ impl AdjudicationState {
             .expect("a game cannot exceed u32::MAX plies");
 
         match &mut self.repetition {
-            RepetitionHistory::R1(history) => history.record_move(
+            RepetitionHistory::FourfoldDraw(history) => history.record_move(
                 position,
                 self.ply,
                 mover,
                 move_was_attacking(position, generator, mover, played),
                 move_is_irreversible(played, undo),
             ),
-            RepetitionHistory::R2(history) => {
+            RepetitionHistory::ForbidAny(history) => {
                 history.record(position);
                 None
             }
-            RepetitionHistory::R3(history) => {
+            RepetitionHistory::ForbidFourth(history) => {
                 history.record(position);
                 None
             }
@@ -156,11 +158,11 @@ impl<'a> AdjudicationContext<'a> {
         self
     }
 
-    /// 仮想着手の直後に成立する反復・駒枯れ（E3を含む）の裁定結果を返す。
+    /// 仮想着手の直後に成立する反復・駒枯れ（exhaustion:immediate-bare-kingを含む）の裁定結果を返す。
     ///
     /// 第21条第3項c・dの詰み回避では、着手側の勝利と引き分けを認め、敗北は認めない。
     /// 王駒の先取り（同項b）は呼び出し側で判定し、ここでは履歴を変更しない。
-    /// R1の仮想着手は実着手と同じ`updated_attacking_counters`で攻撃連続数を更新する。
+    /// repetition:fourfold-drawの仮想着手は実着手と同じ`updated_attacking_counters`で攻撃連続数を更新する。
     fn candidate_immediate_result(
         &self,
         position: &Position,
@@ -168,7 +170,7 @@ impl<'a> AdjudicationContext<'a> {
         undo: &Undo,
     ) -> Option<GameResult> {
         let mover = position.side_to_move().opposite();
-        if let RepetitionHistory::R1(history) = self.state.repetition()
+        if let RepetitionHistory::FourfoldDraw(history) = self.state.repetition()
             && let Some(result) = history.candidate_result(
                 position,
                 self.state.ply(),
@@ -185,7 +187,7 @@ impl<'a> AdjudicationContext<'a> {
 
     /// 確定着手と仮想着手に共通する駒枯れ・裸玉の裁定を返す。
     fn exhaustion_transition(&self, position: &Position) -> PieceExhaustionTransition {
-        if self.rules.exhaustion == ExhaustionRule::E3 {
+        if self.rules.exhaustion == ExhaustionRule::ImmediateBareKing {
             PieceExhaustionTransition {
                 result: bare_king_result(position),
                 next_grace: false,
@@ -195,7 +197,7 @@ impl<'a> AdjudicationContext<'a> {
                 position,
                 self.generator,
                 self.piece_exhaustion_grace,
-                self.rules.exhaustion == ExhaustionRule::E2,
+                self.rules.exhaustion == ExhaustionRule::None,
             )
         }
     }
@@ -222,19 +224,19 @@ impl PostMoveAdjudication {
     }
 }
 
-/// 確定した着手後の局面を、王駒捕獲、R1、駒枯れ（E3を含む）、合法手なし、詰みの順で裁定する。
+/// 確定した着手後の局面を、王駒捕獲、repetition:fourfold-draw、駒枯れ（exhaustion:immediate-bare-kingを含む）、合法手なし、詰みの順で裁定する。
 ///
 /// 仮想着手による局面変更は呼出し前の状態へ復元し、履歴依存状態は変更しない。
 /// 初期局面から進める対局では、駒枯れの猶予は捕獲、成り、または歩兵・香車が最奥段で
 /// 移動不能となる着手の直後に始まる（第22条第2項から第5項）。
 /// これらの着手はいずれも不可逆であり、猶予が解消するまでの高々1手では
-/// 同一局面の4回目の出現に達せず、R1との順序で結果は変わらない。
+/// 同一局面の4回目の出現に達せず、repetition:fourfold-drawとの順序で結果は変わらない。
 /// 第22条第5項の猶予が始まった場合は、相手駒の捕獲を認めるため詰みを裁定しない。
 /// 駒枯れによる勝利と合法手なしまたは詰みが同時に成立する場合も、勝者は余分な駒を持つ側で一致し、
 /// 優先順位が変えるのは[`WinReason`](super::result::WinReason)だけである。
-/// E3は駒枯れの位置で裸玉を裁定し、R2とR3は裁定の位置を持たず着手の受理で働く。
+/// exhaustion:immediate-bare-kingは駒枯れの位置で裸玉を裁定し、repetition:forbid-anyとrepetition:forbid-fourthは裁定の位置を持たず着手の受理で働く。
 /// 合法手なしと詰みは駒ごとの生成を共有して判定し、逃れる手が見つかれば打ち切る。
-/// E1は詰みの裁定だけを止め、反復で禁じられない合法手が1つあれば打ち切る。
+/// royal-capture-onlyは詰みの裁定だけを止め、反復で禁じられない合法手が1つあれば打ち切る。
 /// `opponent_had_royal`は、着手前に着手側の相手が王駒を持っていたかどうかである。
 pub(crate) fn adjudicate_after_move(
     position: &mut Position,

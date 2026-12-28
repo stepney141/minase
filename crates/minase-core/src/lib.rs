@@ -45,7 +45,7 @@
 //! # Rule Sets
 //!
 //! The default rule preset, [`Rules::JCSA`], follows the Japan Chu Shogi Association rules
-//! (except for fourfold repetition, which uses lishogi-style adjudication `R1`). Local rules used
+//! (except for fourfold repetition, which uses lishogi-style adjudication `repetition:fourfold-draw`). Local rules used
 //! by lishogi, HaChu, and historical sources can be selected via [`Rules::LISHOGI`] or by
 //! combining rule codes from four rule groups:
 //!

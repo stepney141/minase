@@ -29,7 +29,7 @@ fn in_piece_kind_order(
                 let allowed = !repetition_is_forbidden(context.state.repetition(), position);
                 has_legal_move |= allowed;
                 let escapes = allowed
-                    && (context.rules.e1
+                    && (context.rules.royal_capture_only
                         || captures_royals
                         || match oracle_candidate_immediate_result(context, position, mv, &undo) {
                             Some(GameResult::Win { winner, .. }) => winner == mover,
@@ -59,7 +59,7 @@ fn assert_orders(
     let full = if oracle_has_no_legal_move(position, context.generator, context.state.repetition())
     {
         Some(WinReason::Stalemate)
-    } else if !context.rules.e1 && oracle_is_mate(position, context) {
+    } else if !context.rules.royal_capture_only && oracle_is_mate(position, context) {
         Some(WinReason::Mate)
     } else {
         None
@@ -124,8 +124,8 @@ fn checked_corner(extra: &[(Square, PieceCode)]) -> Position {
     position(Color::Black, &pieces)
 }
 
-/// 第21条・第23条・第32条E1。継続、詰み、合法手なしの結果は生成順で変わらず、
-/// E1を有効にすると詰みだけが継続になる。
+/// 第21条・第23条・第32条royal-capture-only。継続、詰み、合法手なしの結果は生成順で変わらず、
+/// royal-capture-onlyを有効にすると詰みだけが継続になる。
 #[test]
 fn articles_21_23_32_piece_group_order_matches_piece_kind_order() {
     let immobile = position(
@@ -143,23 +143,23 @@ fn articles_21_23_32_piece_group_order_matches_piece_kind_order() {
         (checked_corner(&[]), Some(WinReason::Mate)),
         (immobile, Some(WinReason::Stalemate)),
     ] {
-        for e1 in [false, true] {
+        for royal_capture_only in [false, true] {
             let rules = Rules {
-                exhaustion: ExhaustionRule::E2,
-                e1,
+                exhaustion: ExhaustionRule::None,
+                royal_capture_only,
                 ..Rules::JCSA
             };
             let generator = MoveGenerator::new(rules.moves);
-            let state = r1_state(&board);
+            let state = fourfold_state(&board);
             let context = AdjudicationContext::new(rules, &state, &generator);
-            let expected = if e1 && expected == Some(WinReason::Mate) {
+            let expected = if royal_capture_only && expected == Some(WinReason::Mate) {
                 None
             } else {
                 expected
             };
             let mut actual = board.clone();
             assert_orders(&mut actual, &context, expected);
-            if !e1 && expected == Some(WinReason::Stalemate) {
+            if !royal_capture_only && expected == Some(WinReason::Stalemate) {
                 assert!(!oracle_is_mate(&mut actual, &context));
                 assert_eq!(actual, board);
             }
@@ -179,11 +179,11 @@ fn article_21_3_first_group_escapes_by_moving_a_royal() {
         ],
     );
     let rules = Rules {
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let generator = MoveGenerator::new(rules.moves);
-    let state = r1_state(&board);
+    let state = fourfold_state(&board);
     assert_only_escaping_piece(
         &mut board,
         &AdjudicationContext::new(rules, &state, &generator),
@@ -204,11 +204,11 @@ fn article_21_3_second_group_escapes_by_capturing_the_attacker() {
         Bitboard::from_square(sq(1, 5))
     );
     let rules = Rules {
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let generator = MoveGenerator::new(rules.moves);
-    let state = r1_state(&board);
+    let state = fourfold_state(&board);
     assert_only_escaping_piece(
         &mut board,
         &AdjudicationContext::new(rules, &state, &generator),
@@ -230,11 +230,11 @@ fn article_21_3_third_group_escapes_by_interposing() {
             .is_empty()
     );
     let rules = Rules {
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let generator = MoveGenerator::new(rules.moves);
-    let state = r1_state(&board);
+    let state = fourfold_state(&board);
     assert_only_escaping_piece(
         &mut board,
         &AdjudicationContext::new(rules, &state, &generator),
@@ -242,7 +242,7 @@ fn article_21_3_third_group_escapes_by_interposing() {
     );
 }
 
-/// 第23条・第31条R2。唯一の手が反復で禁止されると、生成順によらず合法手なしとなる。
+/// 第23条・第31条repetition:forbid-any。唯一の手が反復で禁止されると、生成順によらず合法手なしとなる。
 #[test]
 fn articles_23_31_32_repetition_prohibition_preserves_results_in_both_orders() {
     let mut pieces = vec![
@@ -255,8 +255,8 @@ fn articles_23_31_32_repetition_prohibition_preserves_results_in_both_orders() {
     ];
     pieces.extend((2..=11).map(|rank| (sq(0, rank), piece(Color::Black, PieceKind::Pawn))));
     let rules = Rules {
-        repetition: RepetitionRule::R2,
-        exhaustion: ExhaustionRule::E2,
+        repetition: RepetitionRule::ForbidAny,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let generator = MoveGenerator::new(rules.moves);

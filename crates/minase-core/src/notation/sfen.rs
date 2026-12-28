@@ -3,7 +3,7 @@
 //! Two-field SFEN ([`parse_sfen`] and [`to_sfen`]) encodes the 12×12 board and side to move.
 //! Extended SFEN ([`parse_extended_sfen`] and [`to_extended_sfen`]) adds the lion-capture
 //! square for lion capture restrictions, the next move number, and optional deferred promotion
-//! squares used by promotion rules `P1`, `P2`, and `P5`.
+//! squares used by promotion rules `promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, and `deferred-pawn-last-rank-only`.
 //!
 //! # Examples
 //!
@@ -36,7 +36,7 @@ use crate::rules::{MoveRules, PromotionRule};
 /// move and the 1-based move number of the next ply.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SetupPosition {
-    // 盤面、手番および成り権保留状態(P1・P2・P5)。
+    // 盤面、手番および成り権保留状態(promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only)。
     position: Position,
     // 直前の非獅子による獅子捕獲升。先獅子(第15条)の復元に使う。
     lion_capture: Option<Square>,
@@ -139,9 +139,9 @@ pub enum SfenError {
     },
     /// The move number is not an unsigned decimal integer in `1..=9999`.
     InvalidMoveNumber,
-    /// A deferred-promotion square (`P1`, `P2`, or `P5`) does not name a valid board square.
+    /// A deferred-promotion square (`promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, or `deferred-pawn-last-rank-only`) does not name a valid board square.
     InvalidPromotionDeferredSquare,
-    /// Deferred-promotion squares (`P1`, `P2`, or `P5`) are not ordered by strictly ascending
+    /// Deferred-promotion squares (`promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, or `deferred-pawn-last-rank-only`) are not ordered by strictly ascending
     /// [`Square::dense_index`].
     PromotionDeferredNotStrictlyAscending {
         /// Previously parsed square.
@@ -149,7 +149,7 @@ pub enum SfenError {
         /// Square that violated strictly ascending order.
         current: Square,
     },
-    /// A non-empty deferred-promotion field requires promotion rule `P1`, `P2`, or `P5`.
+    /// A non-empty deferred-promotion field requires promotion rule `promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, or `deferred-pawn-last-rank-only`.
     PromotionDeferredRequiresRule,
     /// The board field does not contain 12 ranks.
     WrongRowCount {
@@ -231,7 +231,7 @@ impl fmt::Display for SfenError {
                 "extended SFEN promotion-deferred squares are not strictly ascending: {previous:?}, {current:?}"
             ),
             Self::PromotionDeferredRequiresRule => formatter
-                .write_str("extended SFEN promotion-deferred squares require rule P1, P2, or P5"),
+                .write_str("extended SFEN promotion-deferred squares require promotion:one-move-recovery, promotion:zone-with-entry-delay, or deferred-pawn-last-rank-only"),
             Self::WrongRowCount { found } => write!(
                 formatter,
                 "SFEN board has {found} rows; expected {BOARD_RANKS}"
@@ -397,7 +397,7 @@ pub(crate) fn piece_text(piece: PieceCode) -> String {
 }
 
 /// Formats a [`SetupPosition`] as a five-field extended SFEN string carrying lion-capture state
-/// and deferred promotion squares (`P1`, `P2`, `P5`).
+/// and deferred promotion squares (`promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, `deferred-pawn-last-rank-only`).
 ///
 /// Always emits all five fields. See [`parse_extended_sfen`] for the field grammar.
 pub fn to_extended_sfen(setup: &SetupPosition) -> String {
@@ -435,7 +435,7 @@ pub fn to_extended_sfen(setup: &SetupPosition) -> String {
 ///   decimal point.
 /// - `<promotion_deferred>` is `"-"` or a comma-separated list of square names in strictly
 ///   ascending [`Square::dense_index`] order. A four-field input treats this field as `"-"`. A
-///   non-empty list requires promotion rule `P1`, `P2`, or `P5`, and each listed square must hold
+///   non-empty list requires promotion rule `promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, or `deferred-pawn-last-rank-only`, and each listed square must hold
 ///   an unpromoted promotable piece inside its owner's promotion zone. Per-rule limits on count
 ///   or piece kind are not checked here.
 ///
@@ -523,7 +523,7 @@ fn parse_promotion_deferred(field: &str, rules: MoveRules) -> Result<Vec<Square>
     if field == "-" {
         return Ok(Vec::new());
     }
-    if rules.promotion == PromotionRule::P0 && !rules.p5 {
+    if rules.promotion == PromotionRule::Standard && !rules.deferred_pawn_last_rank_only {
         return Err(SfenError::PromotionDeferredRequiresRule);
     }
 
@@ -548,7 +548,7 @@ fn parse_promotion_deferred(field: &str, rules: MoveRules) -> Result<Vec<Square>
 /// Ranks proceed from internal rank `11` down to `0`, and files from internal file `0` to `11`.
 /// All 21 base piece letters are accepted (uppercase for Black, lowercase for White), with a
 /// leading `+` denoting promoted pieces. Use [`parse_extended_sfen`] to parse lion-capture state,
-/// move numbers, and deferred promotion squares (`P1`, `P2`, `P5`).
+/// move numbers, and deferred promotion squares (`promotion:one-move-recovery`, `promotion:zone-with-entry-delay`, `deferred-pawn-last-rank-only`).
 ///
 /// Only syntax and [`PositionBuilder`] invariants are validated; game-level legality checks such
 /// as royal presence or per-kind piece count limits are left to the caller.
@@ -1187,7 +1187,7 @@ mod tests {
     #[test]
     fn deferred_field_is_a_strictly_ordered_comma_list_that_round_trips() {
         let p1 = MoveRules {
-            promotion: PromotionRule::P1,
+            promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
         // 黒銀8c＝内部(4, 9)、白銀7j＝内部(5, 2)。どちらも自軍から見た敵陣内の未成駒。
@@ -1246,33 +1246,34 @@ mod tests {
         );
     }
 
-    // 第30条P1・P2・P5: 第5欄は3規則のいずれかを採用するときだけ受理する。
+    // 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: 第5欄は3規則のいずれかを採用するときだけ受理する。
     #[test]
-    fn article_30_deferred_field_requires_p1_p2_or_p5_and_round_trips_for_each() {
+    fn article_30_deferred_field_requires_one_move_recovery_zone_with_entry_delay_or_deferred_pawn_last_rank_only_and_round_trips_for_each()
+     {
         let mut rows = ["12"; 12];
         rows[2] = "4S7";
         let board = rows.join("/");
 
-        // 第30条P1・P2・P5: いずれもなければ、構文が正しい升名列も拒否する。
+        // 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: いずれもなければ、構文が正しい升名列も拒否する。
         assert!(parse_extended_sfen(&format!("{board} b - 1 -"), MoveRules::standard()).is_ok());
         assert_eq!(
             parse_extended_sfen(&format!("{board} b - 1 8c"), MoveRules::standard()),
             Err(SfenError::PromotionDeferredRequiresRule)
         );
 
-        // 第30条P1・P2・P5: 各規則の単独採用で第5欄を受理し、そのまま往復する。
+        // 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: 各規則の単独採用で第5欄を受理し、そのまま往復する。
         let text = format!("{board} b - 1 8c");
         for rules in [
             MoveRules {
-                promotion: PromotionRule::P1,
+                promotion: PromotionRule::OneMoveRecovery,
                 ..MoveRules::standard()
             },
             MoveRules {
-                promotion: PromotionRule::P2,
+                promotion: PromotionRule::ZoneWithEntryDelay,
                 ..MoveRules::standard()
             },
             MoveRules {
-                p5: true,
+                deferred_pawn_last_rank_only: true,
                 ..MoveRules::standard()
             },
         ] {
@@ -1287,7 +1288,7 @@ mod tests {
     #[test]
     fn deferred_squares_must_hold_an_unpromoted_promotable_piece() {
         let p1 = MoveRules {
-            promotion: PromotionRule::P1,
+            promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
         // 段c（内部rank 9）: 空升・王将・成銀・歩兵・獅子・奔王を並べる。
@@ -1345,7 +1346,7 @@ mod tests {
     fn extended_output_always_writes_five_fields_and_round_trips_all_state() {
         // 盤面・手番・獅子捕獲升・手数・保留集合のすべてが往復で一致する。
         let p1 = MoveRules {
-            promotion: PromotionRule::P1,
+            promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
         let mut builder = PositionBuilder::new(Color::White);
