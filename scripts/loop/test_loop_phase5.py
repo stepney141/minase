@@ -307,6 +307,12 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
                     (True, reason),
                 )
 
+    def test_fixed_eval_marks_saved_matches_with_excess_discards_as_held(self):
+        path = write_pair_records(self.root / "excess-discards", [None, 0, 2, 4])
+        result = zero_eval.inspect_fixed_eval(path)
+        self.assertTrue(result.held)
+        self.assertEqual(result.hold_reason, "discarded pair ratio exceeds limit")
+
     def test_fixed_eval_reads_pair_numbers_openings_scores_and_discards(self):
         path = write_pair_records(self.root / "pair-scores", [2, None, 4, 3, 0], seed=900)
         result = zero_eval.inspect_fixed_eval(path)

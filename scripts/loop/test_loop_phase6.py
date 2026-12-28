@@ -1095,6 +1095,58 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         self.assertIn("audit-overall-ltc は採用件数が2件未満", retro)
         self.assertIn("audit-hachu-start と audit-hachu-head は採用件数が0件", retro)
 
+    def test_past_deadline_interrupts_run_with_pending_proposal(self):
+        lr, _, start, _ = self._build_loop_runner("expired", deadline="2000-01-01T00:00:00+00:00")
+        lr.run_ledger.append({
+            "event_type": "proposal_registered", "proposal_id": "p0001", "parent_proposal_id": None,
+            "kind": "strength", "perspective": "1", "claim": "pending", "baseline_commit": start,
+            "proposal_commit": start, "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
+        })
+
+        fake_bin = self._fake_bin()
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
+            lr.run(max_proposals=1)
+
+        state = lr.run_ledger.derive_state()
+        self.assertEqual(state.run_status, "interrupted")
+        self.assertEqual(state.proposals["p0001"].status, "pending")
+
+    def test_past_deadline_skips_unstarted_audits_on_completion(self):
+        for saved_start in (False, True):
+            with self.subTest(saved_start=saved_start):
+                name = f"audit-expired-{int(saved_start)}"
+                lr, repo, start, _ = self._build_loop_runner(name, deadline="2000-01-01T00:00:00+00:00")
+                head = _commit_file(
+                    repo, start, "crates/minase/src/search/alphabeta/search.rs", "pub fn adopted() {}\n", "feat: adoption",
+                )
+                _git(repo, "update-ref", f"refs/heads/{lr.branch}", head)
+                lr.run_ledger.append({
+                    "event_type": "proposal_registered", "proposal_id": "p0001", "parent_proposal_id": None,
+                    "kind": "strength", "perspective": "1", "claim": "adopted", "baseline_commit": start,
+                    "proposal_commit": head, "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
+                })
+                lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
+                for kind in lr.kind_defs:
+                    lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "done"})
+
+                if saved_start:
+                    seed = lr.shared_ledger.allocate_seed(lr.name, "audit-hachu-start")
+                    write_elo_match_dir(
+                        lr.directory / "matches/audit-hachu-start", seed=seed, cand_commit=start,
+                        hachu_bin=lr.config["hachu_bin"], eval_sha=lr.config["eval_sha256"], eval_file=lr.config["eval_file"],
+                    )
+
+                lr.run()
+
+                self.assertEqual(lr.run_ledger.derive_state().run_status, "completed")
+                self.assertFalse((lr.directory / "matches/audit-hachu-head").exists())
+                retro = (lr.directory / "retrospective.md").read_text(encoding="utf-8")
+                if saved_start:
+                    self.assertIn("### audit-hachu-start", retro)
+                    self.assertIn("audit-hachu-head は期限までの残り時間不足", retro)
+                else:
+                    self.assertIn("audit-hachu-start と audit-hachu-head は期限までの残り時間不足", retro)
+
     def test_audit_stop_resumes_after_partial_initialization(self):
         lr_stop, repo, start_commit, st_file = self._build_loop_runner("stop_audit")
         c1 = _commit_file(repo, start_commit, "crates/minase/src/search/alphabeta/search.rs", "pub fn c1() {}\n", "feat: c1")
