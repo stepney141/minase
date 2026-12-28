@@ -11,7 +11,8 @@ with_only_nvrtc=(
     nnue::simple::gpu::tests::cuda_sources_compile_with_nvrtc
 )
 
-listed=$(cargo nextest list -p minase-trainer --lib --run-ignored only --message-format oneline)
+# CI sets CARGO_TERM_COLOR=always, which would wrap the names in escape sequences.
+listed=$(cargo nextest list -p minase-trainer --lib --run-ignored only --message-format oneline --color never)
 for test_name in "${without_cuda_libraries[@]}" "${with_only_nvrtc[@]}"; do
     if ! grep -Fxq -- "minase-trainer $test_name" <<< "$listed"; then
         printf 'error: trainer library test is missing or not ignored: %s\n' "$test_name" >&2
