@@ -161,18 +161,23 @@ jobs:
       - name: Find Windows dumpbin
         if: runner.os == 'Windows'
         run: |
-          program_files=$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("ProgramFilesX86")')
-          vswhere="$(cygpath -u "${program_files%$'\r'}")/Microsoft Visual Studio/Installer/vswhere.exe"
+          # Strip CR before cygpath can encode it as a path character.
+          program_files=$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("ProgramFilesX86")' |
+            tr -d '\r' | sed -n '1p')
+          vswhere="$(cygpath -u "$program_files")/Microsoft Visual Studio/Installer/vswhere.exe"
           # Build the Windows glob expected by vswhere; shell paths use forward slashes.
           sep=$(printf '%b' '\134')
           pattern="VC${sep}Tools${sep}MSVC${sep}**${sep}bin${sep}Host*${sep}*${sep}dumpbin.exe"
-          tools=$("$vswhere" -latest -products '*' -find "$pattern")
-          read -r dumpbin <<< "$tools"
+          dumpbin=$("$vswhere" -latest -products '*' -find "$pattern" | tr -d '\r' | sed -n '1p')
           if [[ -z "$dumpbin" ]]; then
             echo 'vswhere did not find dumpbin.exe' >&2
             exit 1
           fi
-          dumpbin=$(cygpath -am "${dumpbin%$'\r'}")
+          dumpbin=$(cygpath -am "$dumpbin")
+          if [[ ! -f "$dumpbin" ]]; then
+            printf 'dumpbin.exe is not a file: %s\n' "$dumpbin" >&2
+            exit 1
+          fi
           printf 'DUMPBIN=%s\n' "$dumpbin" >> "$GITHUB_ENV"
       - name: Check dynamic dependencies
         run: |
