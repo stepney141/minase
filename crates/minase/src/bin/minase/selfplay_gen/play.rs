@@ -220,15 +220,12 @@ fn prepare_search(game: &Game, nodes: u32) -> Result<(SearchSnapshot, SearchLimi
 /// 実際に行った探索だけを、候補の採否と記録の有無によらず集計する。
 fn search_position(
     search: &mut impl FnMut(
+        SearchKind,
         &SearchSnapshot,
         &SearchLimits,
-        &mut TranspositionTable,
-        &mut HistoryTables,
     ) -> Result<SearchResult, SearchError>,
     game: &Game,
     (kind, nodes): (SearchKind, u32),
-    table: &mut TranspositionTable,
-    histories: &mut Option<HistoryTables>,
     stats: &mut Statistics,
 ) -> Result<SearchResult, PlayErrorKind> {
     let search_error = |source| PlayErrorKind::Search {
@@ -239,8 +236,7 @@ fn search_position(
         source,
     };
     let (snapshot, limits) = prepare_search(game, nodes).map_err(search_error)?;
-    let histories = histories.get_or_insert_with(|| HistoryTables::new(DEFAULT_THREADS));
-    let result = search(&snapshot, &limits, table, histories).map_err(search_error)?;
+    let result = search(kind, &snapshot, &limits).map_err(search_error)?;
     stats
         .record_search(kind, result.nodes)
         .ok_or(PlayErrorKind::SearchStatisticsOverflow)?;
@@ -340,13 +336,21 @@ pub(super) fn play_game_from_opening(
     table: &mut TranspositionTable,
     opening: Option<&Opening>,
 ) -> Result<CompletedGame, PlayError> {
+    table.clear();
+    let mut histories: Option<HistoryTables> = None;
     play_game_with_search(
         rules,
         game_number,
         settings,
-        table,
         opening,
-        |snapshot, limits, table, histories| {
+        |kind, snapshot, limits| {
+            if matches!(kind, SearchKind::Opening) {
+                table.clear();
+                if let Some(histories) = &mut histories {
+                    histories.clear();
+                }
+            }
+            let histories = histories.get_or_insert_with(|| HistoryTables::new(DEFAULT_THREADS));
             search(nnue, snapshot, limits, DEFAULT_THREADS, table, histories)
         },
     )
@@ -357,21 +361,17 @@ fn play_game_with_search(
     rules: Rules,
     game_number: u32,
     settings: PlaySettings,
-    table: &mut TranspositionTable,
     opening: Option<&Opening>,
     mut search: impl FnMut(
+        SearchKind,
         &SearchSnapshot,
         &SearchLimits,
-        &mut TranspositionTable,
-        &mut HistoryTables,
     ) -> Result<SearchResult, SearchError>,
 ) -> Result<CompletedGame, PlayErrorKind> {
     let game_seed = derive_seed(settings.base_seed, u64::from(game_number));
     let lottery = settings
         .sparse_search
         .map(|sparse| sparse.lottery(game_seed));
-    table.clear();
-    let mut histories: Option<HistoryTables> = None;
     let mut stats = Statistics::default();
     let mut first_search = None;
     let (mut game, opening_moves) = if let Some(opening) = opening {
@@ -385,16 +385,10 @@ fn play_game_with_search(
                 if candidate.ply_count() >= u32::from(settings.max_ply) {
                     break (candidate, moves);
                 }
-                table.clear();
-                if let Some(histories) = &mut histories {
-                    histories.clear();
-                }
                 let result = search_position(
                     &mut search,
                     &candidate,
                     (SearchKind::Opening, settings.nodes),
-                    table,
-                    &mut histories,
                     &mut stats,
                 )?;
                 if settings.policy.accepts_opening(result.score) {
@@ -476,14 +470,7 @@ fn play_game_with_search(
                 } else {
                     (SearchKind::Full, settings.nodes)
                 };
-                search_position(
-                    &mut search,
-                    &game,
-                    budget,
-                    table,
-                    &mut histories,
-                    &mut stats,
-                )?
+                search_position(&mut search, &game, budget, &mut stats)?
             }
         };
         if let Some(winner) = adjudication.update(
@@ -754,9 +741,8 @@ mod tests {
             Rules::LISHOGI,
             number,
             settings,
-            &mut test_table(),
             opening,
-            |snapshot, limits, _, _| {
+            |_, snapshot, limits| {
                 let ply = u32::try_from(snapshot.history_keys().len() - 1).unwrap();
                 let cap = limits.nodes().unwrap();
                 let (best_move, score) = result_at(snapshot, calls.len());

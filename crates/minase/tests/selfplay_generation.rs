@@ -225,37 +225,12 @@ fn omitting_sparse_search_reports_only_full_and_opening_searches() {
 }
 
 #[test]
-fn invalid_sparse_search_options_never_start_generation() {
+fn unpaired_sparse_search_option_fails_without_creating_output() {
     let directory = Directory::new();
     let book = directory.0.join("book");
-    for (options, flag) in [
-        (&["--record-one-in", "4"][..], "--record-one-in"),
-        (&["--cheap-nodes", "8"][..], "--cheap-nodes"),
-        (
-            &["--record-one-in", "1", "--cheap-nodes", "8"][..],
-            "--record-one-in",
-        ),
-        (
-            &["--record-one-in", "0", "--cheap-nodes", "8"][..],
-            "--record-one-in",
-        ),
-        (
-            &["--record-one-in", "4", "--cheap-nodes", "32"][..],
-            "--cheap-nodes",
-        ),
-        (
-            &["--record-one-in", "4", "--cheap-nodes", "33"][..],
-            "--cheap-nodes",
-        ),
-    ] {
-        let result = generate(&book, "7", "1", "0", options);
-        assert_eq!(result.status.code(), Some(1), "{options:?}");
-        assert!(
-            String::from_utf8_lossy(&result.stderr).contains(flag),
-            "{result:?}"
-        );
-        assert!(!book.exists(), "{options:?}");
-    }
+    let result = generate(&book, "7", "1", "0", &["--record-one-in", "4"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(!book.exists());
 }
 
 #[test]

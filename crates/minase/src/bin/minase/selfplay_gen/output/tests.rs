@@ -175,14 +175,6 @@ fn write_chunk(
     );
 }
 
-fn reassemble_fixture(
-    directory: &Path,
-    conditions: &GenerationConditions,
-) -> Result<(Statistics, RecordedStatistics), OutputError> {
-    let (_lock, chunks) = open_output(directory, conditions)?;
-    reassemble(directory, conditions, &chunks, nz_usize(2))
-}
-
 fn output_error(result: io::Result<RunReport>) -> io::Error {
     match result {
         Ok(_) => panic!("the output must be rejected"),
@@ -273,7 +265,9 @@ fn fixed_chunks_match_single_writer_bytes_including_empty_and_short_chunks() {
         },
     );
 
-    let (statistics, _) = reassemble_fixture(&output, &conditions).unwrap();
+    let (_lock, chunks) = open_output(&output, &conditions).unwrap();
+    let (statistics, _) =
+        assemble_committed_chunks(&output, &conditions, &chunks, nz_usize(2)).unwrap();
 
     assert_eq!(
         (
@@ -352,7 +346,9 @@ fn reassembly_statistics_match_hand_counted_records() {
         },
     );
 
-    let (statistics, recorded) = reassemble_fixture(&output, &conditions).unwrap();
+    let (_lock, chunks) = open_output(&output, &conditions).unwrap();
+    let (statistics, recorded) =
+        assemble_committed_chunks(&output, &conditions, &chunks, nz_usize(2)).unwrap();
 
     assert_eq!(statistics.black_wins, 3);
     assert_eq!(statistics.white_wins, 1);
@@ -719,12 +715,11 @@ fn resume_rejects_dirty_committed_chunks_and_rewrites_empty_output() {
     }
 }
 
-/// 集計JSONに対応するMNSDがなければ探索前に拒否する。
+/// 集計JSONに対応するMNSDがなければ出力先を開く段で拒否する。
 #[test]
-fn missing_committed_mnsd_fails_before_table_construction() {
+fn committed_summary_without_mnsd_is_rejected() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let conditions = conditions(2, 2, 1, usize::MAX);
+    let conditions = conditions(2, 2, 1, 1);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     atomic_json(
@@ -741,22 +736,12 @@ fn missing_committed_mnsd_fails_before_table_construction() {
     )
     .unwrap();
 
-    let error = output_error(generate_to_directory(
-        &output,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
-
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::MissingChunkFile { chunk: 0, .. }
-    ));
+    let error = open_output(&output, &conditions).err();
+    assert!(
+        matches!(&error, Some(OutputError::MissingChunkFile { chunk: 0, path })
+            if path == &output.join(chunk_mnsd_name(0))),
+        "{error:?}"
+    );
     assert!(!output.join("teacher.mnsd").exists());
 }
 
@@ -825,6 +810,24 @@ fn chunk_summary_first_game_must_match_its_range() {
     );
 }
 
+/// 完成教師は全塊が揃ってから公開する。
+#[test]
+fn assembly_does_not_publish_a_teacher_when_a_chunk_is_missing() {
+    let temporary = TemporaryDirectory::new();
+    let conditions = conditions(1, 1, 1, 1);
+    let output = temporary.0.join("output");
+    write_config(&output, &conditions);
+    let (_lock, chunks) = open_output(&output, &conditions).unwrap();
+
+    let error = assemble_committed_chunks(&output, &conditions, &chunks, nz_usize(1)).err();
+
+    assert!(
+        matches!(error, Some(OutputError::IncompleteChunks)),
+        "{error:?}"
+    );
+    assert!(!output.join("teacher.mnsd").exists());
+}
+
 /// ヘッダ、担当範囲、および塊の局数を組み直し前に検査する。
 #[test]
 fn reassembly_rejects_header_range_and_count_errors() {
@@ -853,10 +856,12 @@ fn reassembly_rejects_header_range_and_count_errors() {
             ..Statistics::default()
         },
     );
-    assert!(matches!(
-        reassemble_fixture(&header_path, &conditions),
-        Err(OutputError::HeaderMismatch { chunk: 0 })
-    ));
+    let (_lock, chunks) = open_output(&header_path, &conditions).unwrap();
+    let error = assemble_committed_chunks(&header_path, &conditions, &chunks, nz_usize(1)).err();
+    assert!(
+        matches!(error, Some(OutputError::HeaderMismatch { chunk: 0 })),
+        "{error:?}"
+    );
 
     let range_path = temporary.0.join("range");
     write_config(&range_path, &conditions);
@@ -871,14 +876,20 @@ fn reassembly_rejects_header_range_and_count_errors() {
             ..Statistics::default()
         },
     );
-    assert!(matches!(
-        reassemble_fixture(&range_path, &conditions),
-        Err(OutputError::GameOutOfRange {
-            chunk: 0,
-            game: 3,
-            ..
-        })
-    ));
+    let (_lock, chunks) = open_output(&range_path, &conditions).unwrap();
+    let error = assemble_committed_chunks(&range_path, &conditions, &chunks, nz_usize(1)).err();
+    assert!(
+        matches!(
+            error,
+            Some(OutputError::GameOutOfRange {
+                chunk: 0,
+                game: 3,
+                first: 1,
+                end: 3
+            })
+        ),
+        "{error:?}"
+    );
 
     let count_path = temporary.0.join("count");
     write_config(&count_path, &conditions);
@@ -892,15 +903,20 @@ fn reassembly_rejects_header_range_and_count_errors() {
             ..Statistics::default()
         },
     );
-    assert!(matches!(
-        reassemble_fixture(&count_path, &conditions),
-        Err(OutputError::ChunkGameCountMismatch {
-            chunk: 0,
-            saved: 1,
-            discarded: 0,
-            expected: 2,
-        })
-    ));
+    let (_lock, chunks) = open_output(&count_path, &conditions).unwrap();
+    let error = assemble_committed_chunks(&count_path, &conditions, &chunks, nz_usize(1)).err();
+    assert!(
+        matches!(
+            error,
+            Some(OutputError::ChunkGameCountMismatch {
+                chunk: 0,
+                saved: 1,
+                discarded: 0,
+                expected: 2,
+            })
+        ),
+        "{error:?}"
+    );
 }
 
 /// 条件のない非空出力先と、別記述子が保持するロックを拒否する。
@@ -938,9 +954,9 @@ fn nonempty_and_locked_directories_are_rejected() {
     FileExt::unlock(&lock).unwrap();
 }
 
-/// 壊れたJSONとMNSDは、パニックせず下位の型を保ったエラーとして拒否する。
+/// 壊れた生成条件と塊の集計はJSONのエラーとして拒否する。
 #[test]
-fn corrupt_external_files_return_typed_errors() {
+fn corrupt_config_and_chunk_summary_return_json_errors() {
     let temporary = TemporaryDirectory::new();
     let conditions = conditions(1, 1, 1, 1);
 
@@ -956,35 +972,140 @@ fn corrupt_external_files_return_typed_errors() {
     fs::write(summary_path.join(chunk_mnsd_name(0)), b"").unwrap();
     let error = open_output(&summary_path, &conditions).err();
     assert!(matches!(error, Some(OutputError::Json(_))), "{error:?}");
+}
 
-    let mnsd_path = temporary.0.join("bad-mnsd");
-    write_config(&mnsd_path, &conditions);
-    atomic_json(
-        &mnsd_path,
-        &chunk_summary_name(0),
-        &ChunkSummary {
-            chunk: 0,
-            first_game: 1,
-            statistics: Statistics {
-                discarded_games: 1,
-                ..Statistics::default()
-            },
-        },
-    )
-    .unwrap();
-    fs::write(mnsd_path.join(chunk_mnsd_name(0)), b"broken").unwrap();
-    let Err(error) = reassemble_fixture(&mnsd_path, &conditions).map_err(data_error) else {
-        panic!("壊れたMNSDのヘッダを拒否する");
-    };
-    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-    assert!(matches!(
-        error
-            .get_ref()
+#[test]
+fn assembly_preserves_which_section_of_a_committed_chunk_was_truncated() {
+    let temporary = TemporaryDirectory::new();
+    let conditions = conditions(1, 1, 1, 1);
+    let record = synthetic_record(1, Value::None, Exclusion::None);
+    for (len, expected) in [
+        (HEADER_LEN - 1, records::Section::Header),
+        (
+            HEADER_LEN + records::GAME_HEADER_LEN - 1,
+            records::Section::GameHeader,
+        ),
+        (
+            HEADER_LEN + records::GAME_HEADER_LEN + 1,
+            records::Section::Entry,
+        ),
+    ] {
+        let output = temporary.0.join(len.to_string());
+        write_config(&output, &conditions);
+        write_chunk(
+            &output,
+            &conditions,
+            0,
+            std::slice::from_ref(&record),
+            Statistics::default(),
+        );
+        File::options()
+            .write(true)
+            .open(output.join(chunk_mnsd_name(0)))
             .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::Records(records::Error::Truncated(records::Section::Header))
+            .set_len(u64::try_from(len).unwrap())
+            .unwrap();
+
+        let (_lock, chunks) = open_output(&output, &conditions).unwrap();
+        let error = assemble_committed_chunks(&output, &conditions, &chunks, nz_usize(1)).err();
+        assert!(
+            matches!(error, Some(OutputError::Records(records::Error::Truncated(section))) if section == expected),
+            "expected truncated {expected:?}, got {error:?}"
+        );
+        assert!(!output.join("teacher.mnsd").exists());
+    }
+}
+
+#[test]
+fn generation_boundary_retains_committed_chunk_decode_error() {
+    let temporary = TemporaryDirectory::new();
+    let output = temporary.0.join("output");
+    let conditions = conditions(1, 1, 1, 1);
+    write_config(&output, &conditions);
+    write_chunk(
+        &output,
+        &conditions,
+        0,
+        &[],
+        Statistics {
+            discarded_games: 1,
+            ..Statistics::default()
+        },
+    );
+    fs::write(output.join(chunk_mnsd_name(0)), b"MNSD").unwrap();
+
+    let error = output_error(generate_to_directory(
+        &output,
+        &conditions,
+        &fixed_network(),
+        None,
+        nz_usize(1),
     ));
+
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    let cause = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<OutputError>());
+    assert!(
+        matches!(
+            cause,
+            Some(OutputError::Records(records::Error::Truncated(
+                records::Section::Header
+            )))
+        ),
+        "{error:?}"
+    );
+    assert!(!output.join("teacher.mnsd").exists());
+}
+
+#[test]
+fn summary_displays_cumulative_positions_and_rates_for_only_this_run() {
+    let conditions = conditions(2, 1, 1, 1);
+    let mut report = RunReport {
+        statistics: Statistics {
+            searched_positions: 60,
+            recorded_positions: 30,
+            ..Statistics::default()
+        },
+        recorded: RecordedStatistics::default(),
+        chunks_reused: 1,
+        generated_statistics: Statistics {
+            searched_positions: 15,
+            recorded_positions: 5,
+            ..Statistics::default()
+        },
+        elapsed: Duration::from_millis(2500),
+    };
+    for (elapsed, elapsed_field, searched_rate, recorded_rate) in [
+        (
+            Duration::from_millis(2500),
+            "2.500000",
+            "6.000000",
+            "2.000000",
+        ),
+        (Duration::ZERO, "0.000000", "0.000000", "0.000000"),
+    ] {
+        report.elapsed = elapsed;
+        let mut output = Vec::new();
+        report
+            .write_summary(&mut output, &conditions, nz_usize(1))
+            .unwrap();
+        let summary = String::from_utf8(output).unwrap();
+        for (key, value) in [
+            ("searched_positions", "60"),
+            ("recorded_positions", "30"),
+            ("elapsed_seconds", elapsed_field),
+            ("searched_positions_per_second", searched_rate),
+            ("recorded_positions_per_second", recorded_rate),
+        ] {
+            let values: Vec<_> = summary
+                .lines()
+                .filter_map(|line| line.split_once(": "))
+                .filter_map(|(field, value)| (field == key).then_some(value))
+                .collect();
+            assert_eq!(values, [value], "{key} with elapsed={elapsed:?}");
+        }
+    }
 }
 
 /// 候補を捨てても、塊からの再開と同時対局数は本と集計を変えない。

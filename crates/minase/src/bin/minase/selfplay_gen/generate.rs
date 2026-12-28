@@ -11,32 +11,61 @@ use minase::datagen::{data_error, hex, invalid_data};
 use minase_core::Rules;
 use sha2::{Digest, Sha256};
 use std::{
-    fs, io,
+    fmt, fs, io,
     num::{NonZeroU16, NonZeroU32, NonZeroU64},
 };
 
-/// git、外部ファイルのネット、および引数から生成条件を確定して教師を生成する。
-pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
-    let sparse_search = match (arguments.record_one_in, arguments.cheap_nodes) {
-        (None, None) => None,
+#[derive(Debug, PartialEq, Eq)]
+enum SparseSearchError {
+    UnpairedOptions,
+    RecordIntervalTooSmall,
+    CheapBudgetNotSmaller,
+}
+
+impl fmt::Display for SparseSearchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::UnpairedOptions => "--record-one-in and --cheap-nodes must be specified together",
+            Self::RecordIntervalTooSmall => "--record-one-in must be at least 2",
+            Self::CheapBudgetNotSmaller => "--cheap-nodes must be smaller than --nodes",
+        })
+    }
+}
+
+impl std::error::Error for SparseSearchError {}
+
+/// 両方の指定があれば間引きの条件を検査し、どちらもなければ間引かない。
+fn sparse_search(
+    record_one_in: Option<u64>,
+    cheap_nodes: Option<NonZeroU32>,
+    nodes: u32,
+) -> Result<Option<SparseSearch>, SparseSearchError> {
+    match (record_one_in, cheap_nodes) {
+        (None, None) => Ok(None),
         (Some(record_one_in), Some(cheap_nodes)) => {
             let record_one_in = NonZeroU64::new(record_one_in)
                 .filter(|value| value.get() >= 2)
-                .ok_or_else(|| invalid_data("--record-one-in must be at least 2"))?;
-            if cheap_nodes.get() >= arguments.nodes {
-                return Err(invalid_data("--cheap-nodes must be smaller than --nodes"));
+                .ok_or(SparseSearchError::RecordIntervalTooSmall)?;
+            if cheap_nodes.get() >= nodes {
+                return Err(SparseSearchError::CheapBudgetNotSmaller);
             }
-            Some(SparseSearch {
+            Ok(Some(SparseSearch {
                 record_one_in,
                 cheap_nodes,
-            })
+            }))
         }
-        _ => {
-            return Err(invalid_data(
-                "--record-one-in and --cheap-nodes must be specified together",
-            ));
-        }
-    };
+        _ => Err(SparseSearchError::UnpairedOptions),
+    }
+}
+
+/// git、外部ファイルのネット、および引数から生成条件を確定して教師を生成する。
+pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
+    let sparse_search = sparse_search(
+        arguments.record_one_in,
+        arguments.cheap_nodes,
+        arguments.nodes,
+    )
+    .map_err(data_error)?;
     let opening_bytes = arguments.openings.as_ref().map(fs::read).transpose()?;
     let openings = opening_bytes.as_deref().map(read_openings).transpose()?;
     if openings.is_some() && arguments.random_moves != 0 {
@@ -90,7 +119,9 @@ pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
         openings.as_deref(),
         arguments.concurrency,
     )?;
-    report.print(&conditions, arguments.concurrency);
+    report
+        .write_summary(&mut io::stdout().lock(), &conditions, arguments.concurrency)
+        .unwrap_or_else(|error| panic!("failed printing to stdout: {error}"));
     Ok(())
 }
 
@@ -141,6 +172,47 @@ mod tests {
         };
         args.output_dir = directory.join("output");
         args
+    }
+
+    #[test]
+    fn sparse_search_accepts_omitted_options_and_valid_paired_values() {
+        for (interval, cheap, expected) in [
+            (None, None, None),
+            (Some(2), Some(1), Some((2, 1))),
+            (Some(4), Some(8), Some((4, 8))),
+            (Some(4), Some(31), Some((4, 31))),
+        ] {
+            let result =
+                sparse_search(interval, cheap.and_then(NonZeroU32::new), 32).map(|sparse| {
+                    sparse.map(|sparse| (sparse.record_one_in.get(), sparse.cheap_nodes.get()))
+                });
+            assert_eq!(
+                result,
+                Ok(expected),
+                "interval={interval:?}, cheap={cheap:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sparse_search_rejects_missing_partner_and_out_of_range_values() {
+        use SparseSearchError::*;
+        for (interval, cheap, expected) in [
+            (Some(4), None, UnpairedOptions),
+            (None, Some(8), UnpairedOptions),
+            (Some(1), Some(8), RecordIntervalTooSmall),
+            (Some(0), Some(8), RecordIntervalTooSmall),
+            (Some(4), Some(32), CheapBudgetNotSmaller),
+            (Some(4), Some(33), CheapBudgetNotSmaller),
+            (Some(1), Some(32), RecordIntervalTooSmall),
+        ] {
+            let result = sparse_search(interval, cheap.and_then(NonZeroU32::new), 32).map(drop);
+            assert_eq!(
+                result,
+                Err(expected),
+                "interval={interval:?}, cheap={cheap:?}"
+            );
+        }
     }
 
     /// 指定ファイル全体の識別子を生成条件と教師ヘッダの両方に記録する。

@@ -509,7 +509,13 @@ pub(super) struct RunReport {
 }
 
 impl RunReport {
-    pub(super) fn print(&self, conditions: &GenerationConditions, concurrency: NonZeroUsize) {
+    /// 累計を表示し、速度だけは今回の起動で生成した分から求める。
+    pub(super) fn write_summary(
+        &self,
+        output: &mut impl Write,
+        conditions: &GenerationConditions,
+        concurrency: NonZeroUsize,
+    ) -> io::Result<()> {
         let config = &conditions.config;
         let stats = &self.statistics;
         let recorded = &self.recorded;
@@ -523,146 +529,202 @@ impl RunReport {
             }
         };
 
-        println!("summary:");
-        println!("seed: {}", config.seed);
-        println!("games: {}", config.games);
-        println!("nodes: {}", config.nodes);
+        writeln!(output, "summary:")?;
+        writeln!(output, "seed: {}", config.seed)?;
+        writeln!(output, "games: {}", config.games)?;
+        writeln!(output, "nodes: {}", config.nodes)?;
         if let (Some(record_one_in), Some(cheap_nodes)) = (config.record_one_in, config.cheap_nodes)
         {
-            println!("record_one_in: {record_one_in}");
-            println!("cheap_nodes: {cheap_nodes}");
+            writeln!(output, "record_one_in: {record_one_in}")?;
+            writeln!(output, "cheap_nodes: {cheap_nodes}")?;
         }
-        println!("concurrency: {concurrency}");
-        println!("max_ply: {}", config.max_ply);
-        println!("hash_mb: {}", config.hash_mb);
-        println!("random_moves_max: {}", config.random_moves);
-        println!("rules: {}", config.rules);
-        println!("commit: {}", config.generation_commit);
-        println!("games_completed: {}", config.games);
-        println!("games_discarded_max_ply: {}", stats.discarded_games);
-        println!("win_reason_royal_capture: {}", stats.royal_capture_wins);
-        println!("win_reason_mate: {}", stats.mate_wins);
-        println!("win_reason_stalemate: {}", stats.stalemate_wins);
-        println!("win_reason_repetition: {}", stats.repetition_wins);
-        println!(
+        writeln!(output, "concurrency: {concurrency}")?;
+        writeln!(output, "max_ply: {}", config.max_ply)?;
+        writeln!(output, "hash_mb: {}", config.hash_mb)?;
+        writeln!(output, "random_moves_max: {}", config.random_moves)?;
+        writeln!(output, "rules: {}", config.rules)?;
+        writeln!(output, "commit: {}", config.generation_commit)?;
+        writeln!(output, "games_completed: {}", config.games)?;
+        writeln!(output, "games_discarded_max_ply: {}", stats.discarded_games)?;
+        writeln!(
+            output,
+            "win_reason_royal_capture: {}",
+            stats.royal_capture_wins
+        )?;
+        writeln!(output, "win_reason_mate: {}", stats.mate_wins)?;
+        writeln!(output, "win_reason_stalemate: {}", stats.stalemate_wins)?;
+        writeln!(output, "win_reason_repetition: {}", stats.repetition_wins)?;
+        writeln!(
+            output,
             "win_reason_piece_exhaustion: {}",
             stats.piece_exhaustion_wins
-        );
-        println!("win_reason_bare_king: {}", stats.bare_king_wins);
-        println!("win_reason_resignation: {}", stats.resignation_wins);
-        println!("draw_reason_repetition: {}", stats.repetition_draws);
-        println!(
+        )?;
+        writeln!(output, "win_reason_bare_king: {}", stats.bare_king_wins)?;
+        writeln!(output, "win_reason_resignation: {}", stats.resignation_wins)?;
+        writeln!(output, "draw_reason_repetition: {}", stats.repetition_draws)?;
+        writeln!(
+            output,
             "draw_reason_piece_exhaustion: {}",
             stats.piece_exhaustion_draws
-        );
-        println!("draw_reason_bare_king: {}", stats.bare_king_draws);
-        println!("draw_reason_agreement: {}", stats.agreement_draws);
-        println!("rejected_openings: {}", stats.rejected_openings);
-        println!(
+        )?;
+        writeln!(output, "draw_reason_bare_king: {}", stats.bare_king_draws)?;
+        writeln!(output, "draw_reason_agreement: {}", stats.agreement_draws)?;
+        writeln!(output, "rejected_openings: {}", stats.rejected_openings)?;
+        writeln!(
+            output,
             "win_reason_evaluation_adjudication: {}",
             stats.evaluation_adjudication_wins
-        );
-        println!("excluded_check: {}", stats.excluded_check);
-        println!(
+        )?;
+        writeln!(output, "excluded_check: {}", stats.excluded_check)?;
+        writeln!(
+            output,
             "excluded_check_rate_percent: {}",
             format_rate_percent(stats.excluded_check, stats.recordable_positions)
-        );
-        println!("excluded_check_in_saved_games: {}", recorded.exclusions[4]);
-        println!("black_wins: {}", stats.black_wins);
-        println!("white_wins: {}", stats.white_wins);
-        println!("draws: {}", stats.draws);
-        println!("injections_planned: {}", stats.planned_injections);
-        println!("injections_performed: {}", stats.performed_injections);
+        )?;
+        writeln!(
+            output,
+            "excluded_check_in_saved_games: {}",
+            recorded.exclusions[4]
+        )?;
+        writeln!(output, "black_wins: {}", stats.black_wins)?;
+        writeln!(output, "white_wins: {}", stats.white_wins)?;
+        writeln!(output, "draws: {}", stats.draws)?;
+        writeln!(output, "injections_planned: {}", stats.planned_injections)?;
+        writeln!(
+            output,
+            "injections_performed: {}",
+            stats.performed_injections
+        )?;
         for (index, count) in stats.injection_offset_histogram.iter().enumerate() {
             let first = index * 10;
-            println!("injection_offset_histogram_{first}_{}: {count}", first + 9);
+            writeln!(
+                output,
+                "injection_offset_histogram_{first}_{}: {count}",
+                first + 9
+            )?;
         }
-        println!("searched_positions: {}", stats.searched_positions);
-        println!("searched_positions_full: {}", stats.searched_positions_full);
-        println!(
+        writeln!(output, "searched_positions: {}", stats.searched_positions)?;
+        writeln!(
+            output,
+            "searched_positions_full: {}",
+            stats.searched_positions_full
+        )?;
+        writeln!(
+            output,
             "searched_positions_cheap: {}",
             stats.searched_positions_cheap
-        );
-        println!(
+        )?;
+        writeln!(
+            output,
             "searched_positions_opening: {}",
             stats.searched_positions_opening
-        );
-        println!("recordable_positions: {}", stats.recordable_positions);
-        println!("recorded_positions: {}", stats.recorded_positions);
-        println!("excluded_mate_band: {}", stats.excluded_mate_band);
-        println!(
+        )?;
+        writeln!(
+            output,
+            "recordable_positions: {}",
+            stats.recordable_positions
+        )?;
+        writeln!(output, "recorded_positions: {}", stats.recorded_positions)?;
+        writeln!(output, "excluded_mate_band: {}", stats.excluded_mate_band)?;
+        writeln!(
+            output,
             "excluded_mate_band_rate_percent: {}",
             format_rate_percent(stats.excluded_mate_band, stats.recordable_positions)
-        );
-        println!("excluded_tactical: {}", stats.excluded_tactical);
-        println!(
+        )?;
+        writeln!(output, "excluded_tactical: {}", stats.excluded_tactical)?;
+        writeln!(
+            output,
             "excluded_tactical_rate_percent: {}",
             format_rate_percent(stats.excluded_tactical, stats.recordable_positions)
-        );
-        println!("excluded_repetition: {}", stats.excluded_repetition);
-        println!(
+        )?;
+        writeln!(output, "excluded_repetition: {}", stats.excluded_repetition)?;
+        writeln!(
+            output,
             "excluded_repetition_rate_percent: {}",
             format_rate_percent(stats.excluded_repetition, stats.recordable_positions)
-        );
-        println!(
+        )?;
+        writeln!(
+            output,
             "excluded_mate_band_in_saved_games: {}",
             recorded.exclusions[1]
-        );
-        println!(
+        )?;
+        writeln!(
+            output,
             "excluded_tactical_in_saved_games: {}",
             recorded.exclusions[2]
-        );
-        println!(
+        )?;
+        writeln!(
+            output,
             "excluded_repetition_in_saved_games: {}",
             recorded.exclusions[3]
-        );
+        )?;
         match score_mean_and_std(&recorded.score_frequencies) {
             Some((mean, standard_deviation)) => {
-                println!("score_mean: {mean:.6}");
-                println!("score_std: {standard_deviation:.6}");
+                writeln!(output, "score_mean: {mean:.6}")?;
+                writeln!(output, "score_std: {standard_deviation:.6}")?;
                 for percentile in [1, 5, 25, 50, 75, 95, 99] {
                     match score_percentile(&recorded.score_frequencies, percentile) {
-                        Some(score) => println!("score_p{percentile:02}: {score}"),
-                        None => println!("score_p{percentile:02}: n/a"),
+                        Some(score) => writeln!(output, "score_p{percentile:02}: {score}")?,
+                        None => writeln!(output, "score_p{percentile:02}: n/a")?,
                     }
                 }
             }
             None => {
-                println!("score_mean: n/a");
-                println!("score_std: n/a");
+                writeln!(output, "score_mean: n/a")?;
+                writeln!(output, "score_std: n/a")?;
                 for percentile in [1, 5, 25, 50, 75, 95, 99] {
-                    println!("score_p{percentile:02}: n/a");
+                    writeln!(output, "score_p{percentile:02}: n/a")?;
                 }
             }
         }
-        println!("duplicate_positions: {}", recorded.duplicate_positions);
+        writeln!(
+            output,
+            "duplicate_positions: {}",
+            recorded.duplicate_positions
+        )?;
         if stats.recorded_positions == 0 {
-            println!("duplicate_rate_percent: n/a");
+            writeln!(output, "duplicate_rate_percent: n/a")?;
         } else {
-            println!(
+            writeln!(
+                output,
                 "duplicate_rate_percent: {:.6}",
                 recorded.duplicate_positions as f64 * 100.0 / stats.recorded_positions as f64
-            );
+            )?;
         }
-        println!("average_total_ply: {:.6}", stats.total_plies as f64 / games);
-        println!(
+        writeln!(
+            output,
+            "average_total_ply: {:.6}",
+            stats.total_plies as f64 / games
+        )?;
+        writeln!(
+            output,
             "average_searched_ply: {:.6}",
             stats.searched_plies as f64 / games
-        );
-        println!("elapsed_seconds: {elapsed_seconds:.6}");
-        println!(
+        )?;
+        writeln!(output, "elapsed_seconds: {elapsed_seconds:.6}")?;
+        writeln!(
+            output,
             "searched_positions_per_second: {:.6}",
             per_second(self.generated_statistics.searched_positions)
-        );
-        println!(
+        )?;
+        writeln!(
+            output,
             "recorded_positions_per_second: {:.6}",
             per_second(self.generated_statistics.recorded_positions)
-        );
-        println!("searched_nodes_total: {}", stats.searched_nodes);
-        println!("searched_nodes_full: {}", stats.searched_nodes_full);
-        println!("searched_nodes_cheap: {}", stats.searched_nodes_cheap);
-        println!("searched_nodes_opening: {}", stats.searched_nodes_opening);
-        println!("chunks_reused: {}", self.chunks_reused);
+        )?;
+        writeln!(output, "searched_nodes_total: {}", stats.searched_nodes)?;
+        writeln!(output, "searched_nodes_full: {}", stats.searched_nodes_full)?;
+        writeln!(
+            output,
+            "searched_nodes_cheap: {}",
+            stats.searched_nodes_cheap
+        )?;
+        writeln!(
+            output,
+            "searched_nodes_opening: {}",
+            stats.searched_nodes_opening
+        )?;
+        writeln!(output, "chunks_reused: {}", self.chunks_reused)
     }
 }
 
@@ -718,10 +780,8 @@ fn generate_impl(
             started,
         )?
     };
-    if completed.len() != conditions.config.chunk_count() as usize {
-        return Err(OutputError::IncompleteChunks);
-    }
-    let (statistics, recorded) = reassemble(directory, conditions, &completed, concurrency)?;
+    let (statistics, recorded) =
+        assemble_committed_chunks(directory, conditions, &completed, concurrency)?;
     Ok(RunReport {
         statistics,
         recorded,
@@ -1116,12 +1176,16 @@ impl DecodedWorker {
     }
 }
 
-fn reassemble(
+/// ロックを保持した出力先で、確定済みの全塊を検査して教師本と集計を作る。
+fn assemble_committed_chunks(
     directory: &Path,
     conditions: &GenerationConditions,
     completed: &BTreeMap<u32, ChunkSummary>,
     concurrency: NonZeroUsize,
 ) -> Result<(Statistics, RecordedStatistics), OutputError> {
+    if completed.len() != conditions.config.chunk_count() as usize {
+        return Err(OutputError::IncompleteChunks);
+    }
     let chunk_count = usize::try_from(conditions.config.chunk_count())
         .map_err(|_| OutputError::StatisticsOverflow)?;
     let worker_count = concurrency.get().min(chunk_count);
