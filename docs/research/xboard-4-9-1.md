@@ -15,6 +15,8 @@
 参照日はすべて2026年12月10日である。手元に複製があるリポジトリは`git status --short`で追跡対象ファイルに未コミットの改変がないことを確認したうえで引用した。
 
 - ［X1］GNU XBoard タグ`v4.9.1`（コミット`2baeb7af1e0bc2b3bf6139ca83b318490eba4bcd`、2016年7月31日）。`https://git.savannah.gnu.org/cgit/xboard.git/tree/?h=v4.9.1`。各Cソースファイル（`backend.c`、`dialogs.c`、`args.h`、`common.h`、`parser.c`、`engineoutput.c`、`moves.c`、`winboard/winboard.c`、`winboard/woptions.c`、`winboard/wsettings.c`）のライセンスはDigital Equipment Corporationの許諾文つきGPL-3.0-or-laterである。以下の`backend.c`の行番号はすべてこのタグ（全19,136行）を基準とする。
+- ［X3］XBoard Debian収録版（`https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`）。`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、および`common.h`を2026年12月29日に参照した。ライセンスは［X1］と同じである。第3章で文字列型オプションの値の保存を扱う記述の行番号は、この版による。
+- ［W1］UCI2WB（`https://sources.debian.org/src/uci2wb/4.1%2Bgit200714-1/`、版`4.1+git200714`）。単一ファイル`UCI2WB.c`（全779行）を2026年12月29日に参照した。ライセンスはGPL-3.0-or-laterである。
 - ［X2］CECP仕様書`engine-intf.html`（［X1］のタグ`v4.9.1`同梱版）。`https://git.savannah.gnu.org/cgit/xboard.git/plain/engine-intf.html?h=v4.9.1`。ファイル内にライセンス表記はない（GNU公式サイト掲載版にはCC BY-ND 4.0の表記がある。詳細は[cecp.md](cecp.md)第2章）。
 - ［H1］HaChu Debianパッケージ版（`https://salsa.debian.org/debian/hachu`、タグ`debian/0.21-29-gdf26f4a-4`、コミット`822d512180b7d94bb85a55f871445b30393f7f8a`、上流コミット`df26f4a7493554971440503ae788686fdcd4cf75`、版数0.21）。単一ファイル`hachu.c`（全3,125行）。パブリックドメイン（`hachu.c`5行目および`debian/copyright`）。
 - ［F1］Fairy-Stockfish（`https://github.com/fairy-stockfish/Fairy-Stockfish`、コミット`ac4564824deed7fd0ea3eb1dcc7b50b91907d1c5`）。GPL-3.0-or-later（`Copying.txt`および`src/xboard.cpp`1〜17行）。
@@ -64,7 +66,7 @@
 
 `testLegality`が偽でエンジンの`highlight`が適用されているとき、`HasPromotionChoice`（6,702行）は`legal == 6`（`Y`、`R`、`C`など）の升で無条件に偽を返す。したがって成り選択が生じるのは`M`（`legal == 2`）で塗られた升に限られる。`M`の升へ動かしたとき、XBoardのダイアログ（`dialogs.c`1,942行、1,990〜1,991行）とスイープ選択（`-sweepPromotions true`、`xboard.conf`40行の既定）は成りに`+`、不成に`=`を付けて送り、WinBoardのダイアログ（`winboard/winboard.c`4,604〜4,641行）は「YES」で`+`、「NO」で接尾辞なしを送る。またWinBoardでは`testLegality`が偽のとき成りダイアログに「King」ボタンも現れ（4,582〜4,586行）、押すと`k`が接尾辞として付く。
 
-XBoardには中将棋の強制成り（[中将棋統合競技規則案](../rules/chu-shogi.md)における規則コード`P5`または`P6`での最奥段への歩兵や香車の成りなど、成りのみが合法で不成が不合法な手。なお標準規則`P0`では同規則第19条により最奥段の歩兵も不成を選べる）で自動的に`+`を付ける規則がない。HaChu 0.21［H1］は成りの版が存在する到達升を任意成りと強制成りの区別なくすべて`M`で塗り（2,763行）、受信側では接尾辞なしでも強制成りなら黙って成りに読み替える（2,716〜2,729行）が、後者はGUI側の盤面が不成のまま残ってエンジン内部と食い違う。青（`B`）と`choice +`を組み合わせる方法も、仕様書［X2］（1,874〜1,883行）が`choice`の引数を駒文字と定めているうえ、1回の駒選択につき1種類の文字しか保持できず升ごとに切り替えられない。一方、エンジンが`Illegal move`を返したときは、XBoardの`HandleMachineMove`（9,406〜9,459行）が人間対エンジンでもEdit Game（`force`）中でも直前の着手を1手戻して盤面を再描画する（`currentMove = forwardMostMove - 1`、9,448〜9,455行。`-forceIllegalMoves`が偽の既定動作）。したがって、成れる到達升はすべて`M`で塗り、強制成りの升で人間が不成を選んだ場合やWinBoardの「King」を選んだ場合はエンジンが`Illegal move`を返してGUIに取り消させるのが、盤面の一致を保つ方式となる。なお中将棋で2段階移動を行う獅子（成麒麟を含む）、角鷹（XBoardの駒文字表では`+H`）、および飛鷲（同`+D`）はいずれも成れないため、同じ升で`C`と`M`が重なることはない。
+XBoardには中将棋の強制成り（[中将棋統合競技規則案](../rules/chu-shogi.md)における規則オプション`deferred-pawn-last-rank-only`または`forced-last-rank-promotion`での最奥段への歩兵や香車の成りなど、成りのみが合法で不成が不合法な手。なお標準の成り規則`promotion:standard`では同規則第19条により最奥段の歩兵も不成を選べる）で自動的に`+`を付ける規則がない。HaChu 0.21［H1］は成りの版が存在する到達升を任意成りと強制成りの区別なくすべて`M`で塗り（2,763行）、受信側では接尾辞なしでも強制成りなら黙って成りに読み替える（2,716〜2,729行）が、後者はGUI側の盤面が不成のまま残ってエンジン内部と食い違う。青（`B`）と`choice +`を組み合わせる方法も、仕様書［X2］（1,874〜1,883行）が`choice`の引数を駒文字と定めているうえ、1回の駒選択につき1種類の文字しか保持できず升ごとに切り替えられない。一方、エンジンが`Illegal move`を返したときは、XBoardの`HandleMachineMove`（9,406〜9,459行）が人間対エンジンでもEdit Game（`force`）中でも直前の着手を1手戻して盤面を再描画する（`currentMove = forwardMostMove - 1`、9,448〜9,455行。`-forceIllegalMoves`が偽の既定動作）。したがって、成れる到達升はすべて`M`で塗り、強制成りの升で人間が不成を選んだ場合やWinBoardの「King」を選んだ場合はエンジンが`Illegal move`を返してGUIに取り消させるのが、盤面の一致を保つ方式となる。なお中将棋で2段階移動を行う獅子（成麒麟を含む）、角鷹（XBoardの駒文字表では`+H`）、および飛鷲（同`+D`）はいずれも成れないため、同じ升で`C`と`M`が重なることはない。
 
 ## 第2章　エンジンが送出する2段階移動の送信形式と中断・一時停止
 
@@ -91,9 +93,37 @@ XBoardは各局の初期化（`InitChessProgram`、10,902〜10,906行）で既�
 - 第2欄の評価値はエンジン視点（手番側有利が正）のセンチポーン（チェスのポーン1枚＝100を基準とする評価値単位）の整数である（`-firstScoreAbs`が偽の既定動作、9,748〜9,756行）。詰みの評価値は仕様書［X2］（1,949行）がN手詰みを`100000 + N`、N手詰まされを`-(100000 + N)`と定め、XBoard（`common.h`230行の`MATE_SCORE = 100000`、`engineoutput.c`620〜621行）は100,000との差をそのまま`#N`や`#-N`として表示し、cutechess［U1］（`xboardengine.cpp`581〜602行）は`100000 < |score| < 100100`の範囲を詰み手数として扱う。Fairy-Stockfish［F1］（`src/uci.cpp`447行）も同じ100,000基準へ変換して出力する。
 - 第3欄は経過時間のセンチ秒、第4欄は探索ノード数、第5欄は自由文字列の読み筋（PV）である。XBoardは表示時にはPV文字列をそのままEngine Outputウィンドウへ出すが、右クリックによるPV盤面再生（`ParsePV`、`backend.c`5,644〜5,698行および`parser.c`530行）は1手ずつ順に適用しつつ多段移動の区切りとして`-`と`x`だけを認識し`,`を認識しないため、コンマ区切りの2段階移動が現れると第1レグだけを1手として適用した直後の第2レグが相手番の不正手となって再生が打ち切られる。
 
-### `-firstOptions`のコンマ区切り制限と時計の送信
+### `-firstOptions`のコンマ区切り制限、文字列型オプションの書き込み越え、および時計の送信
 
-XBoardの`-firstOptions`および`-secondOptions`は、`ParseOption`（17,252〜17,274行）がエンジンから`feature option=`を受け取った時点でオプション名を検索し、次のコンマ（`,`）の手前までを切り出して`option 名前=値`を送る。引用符やエスケープで値の中にコンマを含める機構はない。一方、Engine Settingsダイアログ（`dialogs.c`171〜173行、`winboard/wsettings.c`451行）は文字列型の入力欄の内容をそのまま`option 名前=値`として送るため、コンマを含む規則コード列も送信できる。また起動引数`-firstInitString`（既定は`"new\nrandom\n"`、`common.h`214行）は各局の初期化時に`InitChessProgram`（10,852行）が`new`の位置でそのまま送信するため、たとえば`option RuleSet=...\nnew\nrandom\n`のような文字列を与えれば起動時からコンマを含む規則コード列を`new`より前に送れる。
+XBoardの`-firstOptions`および`-secondOptions`は、`ParseOption`（17,252〜17,274行）がエンジンから`feature option=`を受け取った時点でオプション名を検索し、次のコンマ（`,`）の手前までを切り出して`option 名前=値`を送る。引用符やエスケープで値の中にコンマを含める機構はない。一方、Engine Settingsダイアログ（`dialogs.c`171〜173行、`winboard/wsettings.c`451行）は文字列型の入力欄の内容をそのまま`option 名前=値`として送るため、コンマを含む値も送信できる。また起動引数`-firstInitString`（既定は`"new\nrandom\n"`、`common.h`214行）は各局の初期化時に`InitChessProgram`（10,852行）が`new`の位置でそのまま送信するため、たとえば`option RuleSet=...\nnew\nrandom\n`のような文字列を与えれば、起動時から任意の値を`new`より前に送れる。
+
+文字列型（`-string`）のエンジンオプションには、値を保存するときに、確保したヒープ領域を越えて書き込む不具合がある。
+以下、UCI2WBを除く各ファイルの行番号は、［X1］と同じ全19,136行の`backend.c`を収めるDebian収録版［X3］で、2026年12月29日に確認した。
+`ParseFeatures`は`feature option="..."`を受け取ると`StringFeature`（17,166〜17,181行）を呼び、`StringFeature`は`option="`の直後から行末までの文字列に終端のNULを加えた長さの領域を確保する。
+エンジンが`feature option="RuleSet -string "`を単独の行で送った場合、行末の`"`を含む`RuleSet -string "`の17バイトと終端のNULを合わせた18バイトが確保される。
+この領域の先頭を指すポインタが`opt->name`である。
+続く`ParseOption`は、既定値の位置を指す`opt->textValue`を、この領域の中の` -string `の直後に置く（17,212〜17,213行）。
+`RuleSet -string `は16バイトなので、`opt->textValue`より後ろに残る領域は2バイトである。
+
+値を保存する経路は3つあり、どれも領域を確保し直さない。
+起動引数`-firstOptions "RuleSet=<値>"`の経路では、`ParseOption`が`safeStrCpy(opt->textValue, q+1, MSG_SIZ - (opt->textValue - opt->name))`を呼ぶ（17,265行）。
+XBoardのEngine Settingsダイアログ（`dialogs.c`170〜179行）とWinBoardの同じダイアログ（`winboard/wsettings.c`の`GetOptionValues`、381〜418行）も、同じ上限で`opt->textValue`へ値を書き込む。
+`MSG_SIZ`は512（`common.h`196行）であり、そこから`opt->textValue - opt->name`の16バイトを引いた上限は496バイトとなるので、上限は残りの2バイトとは無関係に決まる。
+したがって、長さ`L`バイトの値を設定すると、終端のNULを含む`L + 1`バイトが残り2バイトの位置へ書き込まれ、書き込みは確保を要求した18バイトの領域を`L - 1`バイト越える。
+4バイトの値なら3バイト、300バイトの値なら299バイトを越える。
+領域を越えた書き込みが隣の領域を壊すかどうかは、メモリアロケータが実際に割り当てた大きさによる。
+
+GTK版のEngine Settingsダイアログには、これとは別に入力欄の文字数の上限がある。
+`gtk/xoptions.c`では、文字列型の入力欄の幅`w`を、オプションを表す構造体の`max`が0のときに205と決め（1,458行）、その値を`gtk_entry_set_max_length`へ渡している（1,516行）。
+このため、205文字を超える値は入力欄に入らない。
+
+一方、ファイル名型（`-file`）のオプションを`-firstOptions`の経路で指定した場合は、`opt->textValue`へ値が書き込まれない。
+`ParseOption`の`switch (opt->type)`（17,259〜17,272行）には`ComboBox`、`TextBox`、`Spin`、および`CheckBox`の分岐しかなく、`FileName`は`default`の分岐へ進むため、`option 名前=値`の送信だけが行われる。
+`-firstInitString`の文字列も、`InitChessProgram`がそのままエンジンへ送る（10,852行）だけで、`ParseOption`も`opt->textValue`も通らないため、領域を越える書き込みは生じない。
+
+GUIが送った行を受け取る側にも、行の長さの制限を持つものがある。
+UCI（Universal Chess Interface）またはUSIのエンジンをCECPへ仲介するアダプターUCI2WB 4.1［W1］は、GUIから受け取る行を254バイトで切り詰める。
+GUI側の受信ループは`UCI2WB.c`の`ReadLine(stdin, line, 254)`を呼び（464行）、`ReadLine`（240〜247行）は添字が上限の254に達した後の文字を同じ位置へ上書きして捨てる。
 
 時計の残り時間については、XBoardの`SendTimeRemaining`（17,075〜17,101行）が人間対エンジン（`MachinePlaysWhite`、`MachinePlaysBlack`）でもエンジン対エンジン（`TwoMachinesPlay`）でも必ず自分の残り時間`time`と相手の残り時間`otim`を連続して送る。cutechess［U1］（`xboardengine.cpp`248〜268行）も時間無制限（1手あたり秒数上限を指定する`st 86400`を先に送る経路）を除き必ず`time`と`otim`の2行を続けて送る。
 
