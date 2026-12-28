@@ -202,6 +202,7 @@
 | 詰み探索の検証器の候補の照会と重複した再生を削り、余詰検査と本手順復元を高速化する | [plans/archived/mate-search-verifier-lightening.md](plans/archived/mate-search-verifier-lightening.md) | 完了（一部不採用） | 2026年12月24日 |
 | 詰み探索の反復の裁定を、同一局面の再出現を攻め方の失敗とする規則に固定する | [plans/archived/mate-search-tsume-repetition.md](plans/archived/mate-search-tsume-repetition.md) | 完了（一部不採用） | 2026年12月25日 |
 | 詰み探索に、同手数の変化と余詰の全件の列挙、非限定の分類、詰上がりの4つの基準による本手順の選択、および王駒1枚への当たりを王手とする条件を加える | [plans/archived/mate-search-examination.md](plans/archived/mate-search-examination.md) | 完了（採用） | 2026年12月27日 |
+| 詰み探索の最短手数の確定に、呼び出し側が渡す見込み手数を使えるようにする | [plans/mate-search-start-limit.md](plans/mate-search-start-limit.md) | 起案 | |
 
 ## 現在地
 
@@ -289,6 +290,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
+- [詰み探索に見込み手数を渡せるようにする設計書](plans/mate-search-start-limit.md)は起案の段階であり、利用者の着手の指示を待っている。詰め中将棋の創作のように最短手数の見当がついている図で、見込みの手数以内に詰むかを1回調べ、その結果を使って最短手数の確定を速くする。この1回の探索を置く位置には2つの案があり、フェーズ0で両方を試作して測り、1つを選ぶ。着手の前に、選択規則の閾値（1.5倍）と、創作中の途中図を測定の入力に使うかどうかを利用者が決める必要がある。公開APIの`MateGoal`に欄を足すので、互換性を壊す変更になる。
 
 ### 合法手生成と対局ハーネス
 
