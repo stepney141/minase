@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -27,7 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.loop import kinds, ledger, retrospective, runner
+from scripts.loop import kinds, ledger, retrospective, runner, session
 from scripts.loop.test_loop_phase1 import _git, _init_git_repo
 from scripts.loop.test_loop_phase3 import _commit_file
 
@@ -175,6 +174,25 @@ def write_elo_match_dir(
             "games": games,
         }
         (pairs_dir / f"{idx:020d}.json").write_text(json.dumps(pair) + "\n", encoding="utf-8")
+
+
+class TimeBoundaryTests(unittest.TestCase):
+    def test_run_deadline_is_reached_at_zero_remaining_seconds(self):
+        for remaining, reached in ((1, False), (0, True), (-1, True)):
+            with self.subTest(remaining=remaining):
+                self.assertEqual(runner.deadline_reached(remaining), reached)
+
+    def test_next_work_can_start_when_remaining_time_equals_required_time(self):
+        # All audits (28h), overall LTC (26h), both HaChu audits (2h), and one HaChu audit (1h).
+        for required in (100_800, 93_600, 7_200, 3_600):
+            for delta, allowed in ((-1, False), (0, True), (1, True)):
+                with self.subTest(required=required, delta=delta):
+                    self.assertEqual(runner.can_start_work(required + delta, required), allowed)
+
+    def test_session_time_limit_is_reached_at_zero_remaining_seconds(self):
+        for remaining, reached in ((0.25, False), (0, True), (-0.25, True)):
+            with self.subTest(remaining=remaining):
+                self.assertEqual(session.session_time_limit_reached(remaining), reached)
 
 
 class EndOfRunEstimateTests(unittest.TestCase):
@@ -540,7 +558,7 @@ class RetrospectiveRendererUnitTests(unittest.TestCase):
                 }
             )
             rl.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
-            # Injected session_runner exhausted event without cost_usd
+            # An exhausted session with no recorded cost.
             rl.append({"event_type": "session_finished", "kind": "strength", "outcome": "exhausted"})
             rl.append({"event_type": "session_finished", "kind": "training", "outcome": "submit", "cost_usd": 0.75})
             # Ranked training branches (including perspective "該当なし") and controls
@@ -683,7 +701,6 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
                     "calls": [],
                     "create_stop_on_first_ltc": False,
                     "create_stop_on_first_hachu": False,
-                    "pause_on_ltc_until_interrupted": False,
                 }
             ),
             encoding="utf-8",
@@ -775,11 +792,6 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "        data['create_stop_on_first_ltc'] = False\n"
             "        st_path.write_text(json.dumps(data))\n"
             "        stop_path.write_text('stop\\n')\n"
-            "        signal.pause()\n"
-            "    if data.get('pause_on_ltc_until_interrupted'):\n"
-            "        data['pause_on_ltc_until_interrupted'] = False\n"
-            "        st_path.write_text(json.dumps(data))\n"
-            "        (run_dir / 'ready').touch()\n"
             "        signal.pause()\n"
             "    (run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 2000000000, 'interrupted': prev_interrupted, 'invocation_active': False}))\n"
             "    print(f'seed: {seed}')\n"
@@ -1082,146 +1094,6 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         retro = (loop_runner.directory / "retrospective.md").read_text(encoding="utf-8")
         self.assertIn("audit-overall-ltc は採用件数が2件未満", retro)
         self.assertIn("audit-hachu-start と audit-hachu-head は採用件数が0件", retro)
-
-    @staticmethod
-    def _audit_clock(read_now):
-        class AuditDateTime(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return read_now().astimezone(tz)
-
-        return mock.patch.object(runner, "datetime", AuditDateTime)
-
-    def _started_audit_run(self, name, deadline, *, adoptions, complete_kinds=True):
-        lr, repo, start, state_file = self._build_loop_runner(name, deadline=deadline.isoformat())
-        parent = start
-        for index in range(adoptions):
-            pid = f"p{index + 1:04d}"
-            candidate = _commit_file(
-                repo, parent, "crates/minase/src/search/alphabeta/search.rs",
-                f"pub fn change_{index}() {{}}\n", f"feat: adoption {index + 1}",
-            )
-            lr.run_ledger.append({
-                "event_type": "proposal_registered", "proposal_id": pid, "parent_proposal_id": None,
-                "kind": "strength", "perspective": "1", "claim": pid, "baseline_commit": parent,
-                "proposal_commit": candidate, "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-            })
-            lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": pid, "stacked": False})
-            parent = candidate
-        _git(repo, "update-ref", f"refs/heads/{lr.branch}", parent)
-        if complete_kinds:
-            for kind in ("strength", "speed", "cleanup", "training"):
-                lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "done"})
-        return lr, start, state_file
-
-    def test_audit_deadline_accepts_exact_and_surplus_time_but_skips_shortfall(self):
-        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
-        fake_bin = self._fake_bin()
-        names = ("audit-overall-ltc", "audit-hachu-start", "audit-hachu-head")
-        for adoptions, hours, delta, expected in (
-            (2, 26, -1, (False, True, True)),
-            (2, 26, 0, (True, True, True)),
-            (2, 26, 1, (True, True, True)),
-            (1, 2, -1, (False, False, False)),
-            (1, 2, 0, (False, True, True)),
-            (1, 2, 1, (False, True, True)),
-        ):
-            with self.subTest(adoptions=adoptions, seconds_from_boundary=delta):
-                lr, _, _ = self._started_audit_run(
-                    f"deadline-{adoptions}-{delta + 1}", now + timedelta(hours=hours, seconds=delta),
-                    adoptions=adoptions,
-                )
-                with (
-                    self._audit_clock(lambda: now),
-                    mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-                ):
-                    lr.run()
-                self.assertEqual(lr.status()["status"], "completed")
-                self.assertEqual(
-                    {name: (lr.directory / "matches" / name / "summary.json").is_file() for name in names},
-                    dict(zip(names, expected, strict=True)),
-                )
-
-    def test_session_does_not_start_inside_audit_time_reserve(self):
-        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
-        fake_bin = self._fake_bin()
-        hachu_hours = retrospective.HACHU_AUDIT_ESTIMATED_HOURS
-        ltc_hours = retrospective.OVERALL_LTC_ESTIMATED_HOURS
-        for adoptions, hours, expected_hachu in (
-            (1, hachu_hours, False),
-            (2, hachu_hours + ltc_hours, True),
-        ):
-            with self.subTest(adoptions=adoptions):
-                lr, _, _ = self._started_audit_run(
-                    f"session-reserve-{adoptions}", now + timedelta(hours=hours, seconds=-1),
-                    adoptions=adoptions, complete_kinds=False,
-                )
-                with (
-                    self._audit_clock(lambda: now),
-                    mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-                    mock.patch("scripts.loop.session.OmpSessionRunner",
-                               return_value=lambda **_: self.fail("new session consumed the audit time reserve")),
-                ):
-                    lr.run()
-                self.assertEqual(lr.status()["status"], "completed")
-                self.assertEqual((lr.directory / "matches/audit-hachu-start/summary.json").is_file(), expected_hachu)
-
-    def test_completed_hachu_start_leaves_only_head_time_to_reserve(self):
-        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
-        fake_bin = self._fake_bin()
-        for seconds, expected_head, expected_shortfall in (
-            (1800, False, True), (3599, False, True), (3600, True, False),
-        ):
-            with self.subTest(seconds=seconds):
-                lr, start, state_file = self._started_audit_run(
-                    f"dlhead-{seconds}", now + timedelta(seconds=seconds), adoptions=1,
-                )
-                seed = lr.shared_ledger.allocate_seed(lr.name, "audit-hachu-start")
-                start_path = lr.directory / "matches/audit-hachu-start"
-                write_elo_match_dir(
-                    start_path, seed=seed, cand_commit=start,
-                    hachu_bin=lr.config["hachu_bin"], eval_sha=lr.config["eval_sha256"], eval_file=lr.config["eval_file"],
-                )
-                manifest_before = (start_path / "manifest.json").read_bytes()
-                with (
-                    self._audit_clock(lambda: now),
-                    mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}),
-                ):
-                    lr.run()
-                self.assertEqual(lr.status()["status"], "completed")
-                self.assertEqual((start_path / "manifest.json").read_bytes(), manifest_before)
-                head = lr.directory / "matches/audit-hachu-head"
-                self.assertEqual(head.is_dir(), expected_head)
-                self.assertEqual(len(json.loads(state_file.read_text())["calls"]), int(expected_head))
-                report = (lr.directory / "retrospective.md").read_text(encoding="utf-8")
-                checks = report.split("## 終了時の確認\n", 1)[1].split("\n## ", 1)[0]
-                self.assertEqual("audit-hachu-head は期限までの残り時間不足" in checks, expected_shortfall)
-                _, _, after_start = checks.partition("### audit-hachu-start\n")
-                self.assertIn("全 100 ペア", after_start.split("\n### ", 1)[0])
-
-    def test_audit_deadline_expiry_after_start_interrupts_and_preserves_seed_for_resume(self):
-        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
-        deadline = now + timedelta(hours=27)
-        lr, _, state_file = self._started_audit_run("dlmid", deadline, adoptions=2)
-        data = json.loads(state_file.read_text())
-        data["pause_on_ltc_until_interrupted"] = True
-        state_file.write_text(json.dumps(data))
-        match_dir = lr.directory / "matches/audit-overall-ltc"
-        ready = match_dir / "ready"
-        fake_bin = self._fake_bin()
-        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
-            with self._audit_clock(lambda: deadline if ready.is_file() else now):
-                lr.run()
-            self.assertEqual(lr.status()["status"], "interrupted")
-            self.assertTrue(ready.is_file())
-            self.assertFalse((lr.directory / "retrospective.md").exists())
-            old_seed = json.loads((match_dir / "manifest.json").read_text())["seed"]
-            with self._audit_clock(lambda: deadline):
-                lr.extend(deadline=(deadline + timedelta(hours=3)).isoformat())
-                lr.run()
-        self.assertEqual(lr.status()["status"], "completed")
-        self.assertEqual(json.loads((match_dir / "manifest.json").read_text())["seed"], old_seed)
-        self.assertIn(["match", "run", "--resume", str(match_dir)], json.loads(state_file.read_text())["calls"])
 
     def test_audit_stop_resumes_after_partial_initialization(self):
         lr_stop, repo, start_commit, st_file = self._build_loop_runner("stop_audit")

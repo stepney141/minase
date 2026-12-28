@@ -188,6 +188,11 @@ class SessionInterrupted(RuntimeError):
     pass
 
 
+def session_time_limit_reached(remaining_seconds):
+    """Return whether the session has used all its allowed time."""
+    return remaining_seconds <= 0
+
+
 def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=None, hard_timeout=None, training_kind=None):
     scope = scope or f"minase-loop-{uuid4().hex}.scope"
     schema = Path(__file__).resolve().with_name(
@@ -226,7 +231,7 @@ def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=
             try:
                 while not stopping:
                     remaining = deadline - time.monotonic()
-                    if remaining <= 0:
+                    if session_time_limit_reached(remaining):
                         failure = TimeoutError(f"omp did not exit within {timeout} seconds")
                         break
                     try:

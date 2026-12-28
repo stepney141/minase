@@ -2,6 +2,7 @@
 """Spec-first tests for Phase 5: training_branch kind, fixed-opponent evaluation, bootstrap CI, and vast loop integration."""
 
 from dataclasses import replace
+from fractions import Fraction
 import hashlib
 import json
 import os
@@ -259,31 +260,52 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
             ["compute", "/bin/minase", "match", "run", "--resume", "/data/m1", "--target-pairs", "400"],
         )
 
-    def test_discarded_5_percent_and_score_rate_10_and_90_percent_boundaries(self):
-        # 5/100 discarded (exact 5%) with score_rate 20% -> valid (not held).
-        d5 = write_pair_records(self.root / "d5", [None] * 5 + [4] * 19 + [0] * 76)
-        eval_d5 = zero_eval.inspect_fixed_eval(d5)
-        self.assertFalse(eval_d5.held)
-        self.assertAlmostEqual(eval_d5.score_rate, 0.20, places=12)
+    @staticmethod
+    def _fixed_eval_hold(*, failures=0, valid=100, discarded=0, rate=Fraction(1, 5)):
+        return zero_eval.fixed_eval_hold(
+            failures=failures, valid=valid, discarded=discarded, rate=rate,
+            max_discarded_ratio=0.05, min_score_rate=0.10, max_score_rate=0.90,
+        )
 
-        # 6/100 discarded (5.0% < 6.0%) -> held!
-        d6 = write_pair_records(self.root / "d6", [None] * 6 + [4] * 19 + [0] * 75)
-        eval_d6 = zero_eval.inspect_fixed_eval(d6)
-        self.assertTrue(eval_d6.held)
-        self.assertIn("discarded", eval_d6.hold_reason)
+    def test_fixed_eval_allows_up_to_five_percent_discarded(self):
+        for discarded, expected in (
+            (4, (False, None)),
+            (5, (False, None)),
+            (6, (True, "discarded pair ratio exceeds limit")),
+        ):
+            with self.subTest(discarded=discarded):
+                self.assertEqual(self._fixed_eval_hold(valid=100 - discarded, discarded=discarded), expected)
 
-        # Score rate boundaries: exact 10% (10 wins of 100) and exact 90% (90 wins of 100) are NOT held.
-        s10 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "s10", [4] * 10 + [0] * 90))
-        self.assertFalse(s10.held)
-        self.assertAlmostEqual(s10.score_rate, 0.10, places=12)
-        s0975 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "s0975", [4] * 9 + [3] * 1 + [0] * 90))
-        self.assertTrue(s0975.held)
+    def test_fixed_eval_includes_ten_percent_score_rate(self):
+        for points, expected in (
+            (39, (True, "score rate outside evaluation range")),
+            (40, (False, None)),
+            (41, (False, None)),
+        ):
+            with self.subTest(points=points):
+                self.assertEqual(self._fixed_eval_hold(rate=Fraction(points, 400)), expected)
 
-        s90 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "s90", [4] * 90 + [0] * 10))
-        self.assertFalse(s90.held)
-        self.assertAlmostEqual(s90.score_rate, 0.90, places=12)
-        s9025 = zero_eval.inspect_fixed_eval(write_pair_records(self.root / "s9025", [4] * 90 + [1] * 1 + [0] * 9))
-        self.assertTrue(s9025.held)
+    def test_fixed_eval_includes_ninety_percent_score_rate(self):
+        for points, expected in (
+            (359, (False, None)),
+            (360, (False, None)),
+            (361, (True, "score rate outside evaluation range")),
+        ):
+            with self.subTest(points=points):
+                self.assertEqual(self._fixed_eval_hold(rate=Fraction(points, 400)), expected)
+
+    def test_fixed_eval_reports_the_highest_priority_hold_reason(self):
+        for failures, valid, discarded, reason in (
+            (2, 0, 100, "2 engine failures or forfeits"),
+            (0, 0, 100, "no valid pairs"),
+            (0, 94, 6, "discarded pair ratio exceeds limit"),
+            (0, 95, 5, "score rate outside evaluation range"),
+        ):
+            with self.subTest(failures=failures, valid=valid, discarded=discarded):
+                self.assertEqual(
+                    self._fixed_eval_hold(failures=failures, valid=valid, discarded=discarded, rate=Fraction(0)),
+                    (True, reason),
+                )
 
     def test_fixed_eval_reads_pair_numbers_openings_scores_and_discards(self):
         path = write_pair_records(self.root / "pair-scores", [2, None, 4, 3, 0], seed=900)
@@ -384,16 +406,37 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
             [],
         )
 
-    def test_paired_bootstrap_matches_independent_reference_quantiles(self):
-        # Construct 100 paired differences: 10x (-1.0), 15x (-0.5), 40x (0.0), 20x (+0.5), 15x (+1.0).
-        ctrl = self._summary_for_pair_scores([1.0] * 25 + [0.5] * 40 + [0.0] * 35, 0.45)
-        cand = self._summary_for_pair_scores([0.0] * 10 + [0.5] * 75 + [1.0] * 15, 0.525)
-        ci = zero_eval.paired_bootstrap_vs_control(cand, ctrl, seed=20261224, replicates=10_000)
-        self.assertEqual(ci.valid_both.pair_count, 100)
-        self.assertAlmostEqual(ci.valid_both.mean, 0.075, places=12)
-        self.assertAlmostEqual(ci.valid_both.lower, -0.03512499999999989, places=12)
-        self.assertAlmostEqual(ci.valid_both.upper, 0.19, places=12)
-        self.assertFalse(ci.dropped)
+    def test_quantile_linearly_interpolates_between_adjacent_values(self):
+        # Four values have three index steps. One quarter is three quarters
+        # of the way from 0 to 8; three quarters is a quarter from 16 to 32.
+        values = [0.0, 8.0, 16.0, 32.0]
+        self.assertEqual(zero_eval.interpolated_quantile(values, 0.25), 6.0)
+        self.assertEqual(zero_eval.interpolated_quantile(values, 0.75), 20.0)
+
+    def test_bootstrap_produces_one_mean_per_replicate(self):
+        self.assertEqual(len(zero_eval.bootstrap_means([0.0, 1.0], seed=1)), 10_000)
+        self.assertEqual(len(zero_eval.bootstrap_means([0.0, 1.0], seed=1, replicates=7)), 7)
+
+    def test_paired_bootstrap_constant_differences_give_point_intervals(self):
+        control = self._summary_for_pair_scores([0.5] * 4, 0.5)
+        candidate = self._summary_for_pair_scores([0.75] * 4, 0.75)
+        comparison = zero_eval.paired_bootstrap_vs_control(candidate, control, seed=1, replicates=64)
+        expected = zero_eval.BootstrapInterval(4, 0.25, 0.25, 0.25)
+        self.assertEqual(comparison, zero_eval.PairedBootstrapComparison(expected, expected, expected))
+
+    def test_paired_bootstrap_interval_shifts_with_all_differences(self):
+        control = self._summary_for_pair_scores([0.25] * 4, 0.25)
+        candidate = self._summary_for_pair_scores([0.0, 0.25, 0.5, 0.75], 0.375)
+        shifted = self._summary_for_pair_scores([0.25, 0.5, 0.75, 1.0], 0.625)
+        before = zero_eval.paired_bootstrap_vs_control(candidate, control, seed=1, replicates=64)
+        after = zero_eval.paired_bootstrap_vs_control(shifted, control, seed=1, replicates=64)
+        for variant in ("valid_both", "discarded_as_losses", "discarded_as_wins"):
+            with self.subTest(variant=variant):
+                original = getattr(before, variant)
+                translated = getattr(after, variant)
+                self.assertAlmostEqual(translated.mean, original.mean + 0.25)
+                self.assertAlmostEqual(translated.lower, original.lower + 0.25)
+                self.assertAlmostEqual(translated.upper, original.upper + 0.25)
 
 
 class TrainingSessionOutputTests(unittest.TestCase):

@@ -94,6 +94,22 @@ def validate_eval_manifest(path: Path, *, expected_seed=None, expected_mcts_comm
         raise ValueError("invalid fixed evaluation provenance") from error
 
 
+def fixed_eval_hold(*, failures: int, valid: int, discarded: int, rate: Fraction,
+                    max_discarded_ratio: float, min_score_rate: float,
+                    max_score_rate: float) -> tuple[bool, str | None]:
+    """Decide whether to hold an evaluation, returning the first applicable reason."""
+    reason = None
+    if failures:
+        reason = f"{failures} engine failures or forfeits"
+    elif not valid:
+        reason = "no valid pairs"
+    elif Fraction(discarded, valid + discarded) > Fraction(str(max_discarded_ratio)):
+        reason = "discarded pair ratio exceeds limit"
+    elif not Fraction(str(min_score_rate)) <= rate <= Fraction(str(max_score_rate)):
+        reason = "score rate outside evaluation range"
+    return reason is not None, reason
+
+
 def inspect_fixed_eval(run_dir: Path, *, max_discarded_ratio=0.05, min_score_rate=0.10,
                        max_score_rate=0.90, expected_seed=None, expected_mcts_commit=None,
                        expected_alphabeta_commit=None, expected_net_path=None,
@@ -130,17 +146,11 @@ def inspect_fixed_eval(run_dir: Path, *, max_discarded_ratio=0.05, min_score_rat
     attempted = len(pairs)
     discarded = attempted - valid
     rate = Fraction(points, 4 * valid) if valid else Fraction(0)
-    reason = None
-    if failures:
-        reason = f"{failures} engine failures or forfeits"
-    elif not valid:
-        reason = "no valid pairs"
-    elif Fraction(discarded, attempted) > Fraction(str(max_discarded_ratio)):
-        reason = "discarded pair ratio exceeds limit"
-    elif not Fraction(str(min_score_rate)) <= rate <= Fraction(str(max_score_rate)):
-        reason = "score rate outside evaluation range"
-    return FixedEvalSummary(tuple(pairs), attempted, valid, discarded, failures, float(rate),
-                            reason is not None, reason)
+    held, reason = fixed_eval_hold(
+        failures=failures, valid=valid, discarded=discarded, rate=rate,
+        max_discarded_ratio=max_discarded_ratio, min_score_rate=min_score_rate, max_score_rate=max_score_rate,
+    )
+    return FixedEvalSummary(tuple(pairs), attempted, valid, discarded, failures, float(rate), held, reason)
 
 
 @dataclass(frozen=True)
@@ -162,7 +172,25 @@ class PairedBootstrapComparison:
         return self.valid_both.upper < 0
 
 
-def paired_bootstrap_vs_control(candidate, control1, *, seed, replicates=10_000):
+_BOOTSTRAP_REPLICATES = 10_000
+
+
+def bootstrap_means(values, *, seed, replicates=_BOOTSTRAP_REPLICATES):
+    """Draw one sample mean per replicate, reusing the input sample size."""
+    rng = random.Random(seed)
+    count = len(values)
+    return [sum(rng.choices(values, k=count)) / count for _ in range(replicates)]
+
+
+def interpolated_quantile(sorted_values, probability):
+    """Evaluate a quantile of sorted values by linear interpolation."""
+    last = len(sorted_values) - 1
+    index = probability * last
+    lower = int(index)
+    return sorted_values[lower] + (sorted_values[min(lower + 1, last)] - sorted_values[lower]) * (index - lower)
+
+
+def paired_bootstrap_vs_control(candidate, control1, *, seed, replicates=_BOOTSTRAP_REPLICATES):
     if len(candidate.pairs) != len(control1.pairs):
         raise ValueError("pair opening or number mismatch")
     valid, losses, wins = [], [], []
@@ -180,16 +208,11 @@ def paired_bootstrap_vs_control(candidate, control1, *, seed, replicates=10_000)
         raise ValueError("bootstrap requires valid paired scores and positive replicates")
 
     def interval(values):
-        rng = random.Random(seed)
         count = len(values)
-        means = sorted(sum(rng.choices(values, k=count)) / count for _ in range(replicates))
-
-        def quantile(probability):
-            index = probability * (replicates - 1)
-            lower = int(index)
-            return means[lower] + (means[min(lower + 1, replicates - 1)] - means[lower]) * (index - lower)
-
-        return BootstrapInterval(count, sum(values) / count, quantile(0.025), quantile(0.975))
+        means = bootstrap_means(values, seed=seed, replicates=replicates)
+        means.sort()
+        return BootstrapInterval(count, sum(values) / count,
+                                 interpolated_quantile(means, 0.025), interpolated_quantile(means, 0.975))
 
     return PairedBootstrapComparison(interval(valid), interval(losses), interval(wins))
 

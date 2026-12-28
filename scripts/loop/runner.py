@@ -159,6 +159,16 @@ def _deadline(value):
     return date
 
 
+def deadline_reached(remaining_seconds):
+    """Return whether the run deadline has been reached."""
+    return remaining_seconds <= 0
+
+
+def can_start_work(remaining_seconds, required_seconds):
+    """Return whether the remaining time covers the entire next task."""
+    return remaining_seconds >= required_seconds
+
+
 def _name(value):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", value):
         raise ValueError(f"invalid loop name: {value}")
@@ -692,7 +702,8 @@ class LoopRunner:
             self._investigate(proposal, reason)
 
     def _expired(self):
-        return datetime.now(timezone.utc) >= _deadline(self.config["deadline"])
+        now = datetime.now(timezone.utc)
+        return deadline_reached((_deadline(self.config["deadline"]) - now).total_seconds())
 
     def _measure(self, proposal, definition, diff):
         state = self.run_ledger.derive_state()
@@ -1327,8 +1338,8 @@ class LoopRunner:
             return (running() and state.run_status != "needs_investigation"
                     and state.kind_seconds.get(definition.name, 0)
                     < self.config["kind_limits"].get(definition.name, float("inf")) * 3600
-                    and self._deadline_remaining() >= (config["estimated_branch_hours"] + 10
-                        + retrospective.estimate_end_of_run_hours(retrospective.count_loop_adoptions(state))) * 3600)
+                    and can_start_work(self._deadline_remaining(), (config["estimated_branch_hours"] + 10
+                        + retrospective.estimate_end_of_run_hours(retrospective.count_loop_adoptions(state))) * 3600))
 
         def submit():
             while True:
@@ -1465,7 +1476,7 @@ class LoopRunner:
                 if self._must_stop(self._remaining_seconds(self.run_ledger.derive_state())):
                     raise MatchInterrupted
                 if (pairs > config["screening_pairs"]
-                        and self._deadline_remaining() < (pairs - completed_so_far) / 100 * 3600):
+                        and not can_start_work(self._deadline_remaining(), (pairs - completed_so_far) / 100 * 3600)):
                     raise MatchInterrupted
                 self._verify_training_inputs()
                 self._status("running")
@@ -1524,7 +1535,7 @@ class LoopRunner:
             else:
                 self._event("kind_completed", kind=definition.name, decision="training finished")
 
-    def run(self, *, max_proposals=None, session_runner=None):
+    def run(self, *, max_proposals=None):
         with acquire_loop_lock(self.data_loop_dir):
             try:
                 self.reconcile_startup()
@@ -1547,10 +1558,7 @@ class LoopRunner:
                         if undecided:
                             self._status("interrupted")
                             return
-                        if session_runner is None:
-                            self._finalize_completion(via_finish=False)
-                        else:
-                            self._status("completed")
+                        self._finalize_completion(via_finish=False)
                         return
                     if self._external_measurement():
                         if state.run_status != "waiting_for_machine":
@@ -1567,10 +1575,7 @@ class LoopRunner:
                         if kind not in state.completed_kinds:
                             break
                     else:
-                        if session_runner is None:
-                            self._finalize_completion(via_finish=False)
-                        else:
-                            self._status("ready")
+                        self._finalize_completion(via_finish=False)
                         return
                     if definition.strategy == kinds.Strategy.TRAINING_BRANCH:
                         controls = [state.training_branches.get(key) for key in ("control-1", "control-2")]
@@ -1600,32 +1605,19 @@ class LoopRunner:
                             kind not in state.disabled_kinds and kind not in state.exhausted_kinds
                             and not any(item.kind == kind and item.constituent_commits
                                         for item in state.proposals.values())
-                            and limit - state.kind_seconds.get(kind, 0) >= 1
+                            and can_start_work(limit - state.kind_seconds.get(kind, 0), 1)
                             and len(state.kept_proposals.get(kind, [])) < cap
-                            and (session_runner is not None or budget > 0)
-                            and self._deadline_remaining() >= max(1.0, 3600 * retrospective.estimate_end_of_run_hours(
-                                retrospective.count_loop_adoptions(state)))
+                            and budget > 0
+                            and can_start_work(self._deadline_remaining(), max(
+                                1.0, 3600 * retrospective.estimate_end_of_run_hours(retrospective.count_loop_adoptions(state))
+                            ))
                         )
                         if may_submit:
                             if definition.strategy != kinds.Strategy.SINGLE_GATE:
                                 self._ensure_stack(kind, state)
                                 state = self.run_ledger.derive_state()
-                            if session_runner is None:
-                                self._run_session(state, kind, budget, session.OmpSessionRunner())
-                                continue
-                            refs = {f"refs/heads/{self.branch}", *(
-                                f"refs/heads/{self._kind_branch(name)}" for name in state.kind_baselines
-                            )}
-                            heads = {ref: _git(self.repo_root, "rev-parse", ref) for ref in refs}
-                            with self._guard_session_ledger():
-                                submission = session_runner(self, kind)
-                            if any(self._session_branch_changed(ref, head) for ref, head in heads.items()):
-                                self._status("needs_investigation", reason="loop branch changed during session")
-                                return
-                            if submission is not None:
-                                self.enqueue_prepared_proposal(kind=kind, **submission)
-                                continue
-                            self._event("session_finished", kind=kind, outcome="exhausted", cost_usd=0.0)
+                            self._run_session(state, kind, budget, session.OmpSessionRunner())
+                            continue
                         self._finish_kind(definition, state)
                         continue
                     try:
@@ -2012,11 +2004,11 @@ class LoopRunner:
                 audits = [(name, start if name == "audit-hachu-start" else head) for name in names]
                 resumable = [self._prepare_completion_audit(name, commit, via_finish=via_finish)
                              for name, commit in audits]
-                if not via_finish and not any(resumable) and self._deadline_remaining() < hours * 3600:
+                if not via_finish and not any(resumable) and not can_start_work(self._deadline_remaining(), hours * 3600):
                     checks.append(f"{' と '.join(names)} は期限までの残り時間不足のため省略した。")
                     continue
                 for (name, commit), resume in zip(audits, resumable, strict=True):
-                    if not via_finish and not resume and self._deadline_remaining() < (hours / len(names)) * 3600:
+                    if not via_finish and not resume and not can_start_work(self._deadline_remaining(), (hours / len(names)) * 3600):
                         checks.append(f"{name} は期限までの残り時間不足のため省略した。")
                         continue
                     result = self._run_completion_audit(
