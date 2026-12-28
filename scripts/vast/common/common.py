@@ -128,16 +128,23 @@ def call(seconds: float, *args: str, **kwargs: Any) -> str:
         return response if merge_errors else output
 
 
+def _instances(seconds: float) -> list[dict[str, Any]]:
+    """インスタンス一覧を取得し、全要素の形式を検査する。"""
+    response = json.loads(call(seconds, 'show', 'instances', '--raw'))
+    if not isinstance(response, list) or any(
+            not isinstance(i, dict) or i.get('id') is None for i in response):
+        raise InvalidResponse('インスタンス一覧の形式が不正です')
+    return response
+
+
 def ids(label: str) -> list[int]:
     """指定ラベルを持つインスタンスのIDを返す。"""
-    return [int(i['id']) for i in json.loads(call(600, 'show', 'instances', '--raw'))
-            if i['label'] == label]
+    return [int(i['id']) for i in _instances(600) if i['label'] == label]
 
 
 def instance(instance_id: int, seconds: float) -> dict[str, Any] | None:
     """指定IDを照会し、削除済みならNoneを返す。"""
-    matches = [i for i in json.loads(call(seconds, 'show', 'instances', '--raw'))
-               if str(i['id']) == str(instance_id)]
+    matches = [i for i in _instances(seconds) if str(i['id']) == str(instance_id)]
     if len(matches) > 1:
         raise VastError('同じIDのインスタンスが複数あります')
     return matches[0] if matches else None
@@ -255,7 +262,10 @@ def inspect_teacher(binary: Path, path: Path, log_path: Path, expected: dict[str
 
 
 def change_state(instance_id: int, action: str) -> None:
-    """停止または削除を要求し、10分以内に状態を確認する。"""
+    """停止または削除を要求し、10分以内に状態を確認する。
+
+    停止では停止状態または一覧からの消失を、削除では一覧からの消失を確認する。
+    """
     word = {'stop': '停止', 'destroy': '削除'}[action]
     end = time.monotonic() + OPERATION_SECONDS
     args = [action, 'instance', str(instance_id)]
@@ -268,9 +278,9 @@ def change_state(instance_id: int, action: str) -> None:
     while (remaining := end - time.monotonic()) > 0:
         try:
             state = instance(instance_id, remaining)
-            confirmed = (state is None if action == 'destroy' else
-                         state is not None and state['intended_status'] == 'stopped'
-                         and state['actual_status'] in ('stopped', 'exited'))
+            confirmed = (state is None or
+                         (action == 'stop' and state['intended_status'] == 'stopped'
+                          and state['actual_status'] in ('stopped', 'exited')))
         except (OSError, ValueError, KeyError, TypeError, VastError, subprocess.SubprocessError) as error:
             raise VastError(f'インスタンス {instance_id}: {word}の状態照会に失敗しました') from error
         if confirmed:
@@ -280,7 +290,7 @@ def change_state(instance_id: int, action: str) -> None:
 
 
 def stop(instance_id: int) -> None:
-    """停止要求と停止状態の確認を行う。"""
+    """停止を要求し、停止状態または一覧からの消失を確認する。"""
     change_state(instance_id, 'stop')
 
 
