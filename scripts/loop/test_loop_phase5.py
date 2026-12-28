@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+from statistics import quantiles
 import subprocess
 import sys
 import tempfile
@@ -429,6 +430,17 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
         comparison = zero_eval.paired_bootstrap_vs_control(candidate, control, seed=1, replicates=64)
         expected = zero_eval.BootstrapInterval(4, 0.25, 0.25, 0.25)
         self.assertEqual(comparison, zero_eval.PairedBootstrapComparison(expected, expected, expected))
+
+    def test_paired_bootstrap_interval_uses_tail_ranks_of_resampled_means(self):
+        control = self._summary_for_pair_scores([0.25] * 4, 0.25)
+        candidate = self._summary_for_pair_scores([0.0, 0.25, 0.5, 0.75], 0.375)
+        interval = zero_eval.paired_bootstrap_vs_control(candidate, control, seed=1, replicates=64).valid_both
+
+        # Forty equal-probability bins put the two tail cutoffs at 2.5% and 97.5%.
+        means = zero_eval.bootstrap_means([-0.25, 0.0, 0.25, 0.5], seed=1, replicates=64)
+        cutoffs = quantiles(means, n=40, method="inclusive")
+        self.assertAlmostEqual(interval.lower, cutoffs[0])
+        self.assertAlmostEqual(interval.upper, cutoffs[-1])
 
     def test_paired_bootstrap_interval_shifts_with_all_differences(self):
         control = self._summary_for_pair_scores([0.25] * 4, 0.25)
