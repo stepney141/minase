@@ -357,6 +357,7 @@ fn ponder_aspiration_research_preserves_iteration_start_and_stability() {
 
 // 開始局面で探索中の入力照会に的中を届ける。予測完了はhardを越えるが、
 // 的中後の実経過は10 msなので、中断理由は当て直しによるsoft limitになる。
+// 反復が的中後も続いて完了した場合は、境界の時間判定より先に外部停止を要求する。
 #[test]
 fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
     use crate::search::{CurrentThreadSearchControl, HistoryTables, search_on_current_thread};
@@ -370,6 +371,11 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
             clock.set(hit + Duration::from_millis(10));
         }
     };
+    let mut completed = |progress: SearchProgress| {
+        if progress.elapsed >= hit {
+            control.request_stop();
+        }
+    };
     let result = search_on_current_thread(
         test_network(),
         &snapshot_for(&Position::initial()),
@@ -378,7 +384,7 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
         &mut HistoryTables::new(DEFAULT_THREADS),
         &clock,
         &control,
-        None,
+        Some(&mut completed),
         Some(&mut poll),
     )
     .unwrap();

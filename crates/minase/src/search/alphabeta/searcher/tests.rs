@@ -37,10 +37,12 @@ fn stable_ponder_iteration_also_checks_the_soft_prediction_deadline() {
 }
 
 #[test]
-fn hit_rechecks_a_ponder_iteration_at_most_once() {
+fn hit_does_not_recheck_a_ponder_iteration_that_already_fit() {
     let hit = Duration::from_secs(1);
-    let mut iteration = ponder_iteration(950);
-    assert!(iteration.stops_on_hit(hit));
+    let mut iteration = ponder_iteration(100);
+    assert!(!iteration.stops_on_hit(hit));
+    // 未検査なら予測が上限を越える値に差し替え、検査済みの反復を再判定しないことを確かめる。
+    iteration.started = Duration::from_millis(950);
     assert!(!iteration.stops_on_hit(hit));
 }
 
