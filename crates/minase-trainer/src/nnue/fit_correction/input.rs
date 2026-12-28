@@ -215,7 +215,7 @@ impl Dataset {
             .push(group.into_boxed_slice());
         }
         Ok(json!({
-            "rule_set":h.rule_set(), "generation_commit":h.generation_commit(),
+            "rule_set":h.rules().to_string(), "generation_commit":h.generation_commit(),
             "network_checksum":crate::nn::hex(h.network_checksum()), "teacher_search_budget":h.teacher_search_budget(),
             "seed":h.seed(), "games":h.game_count(), "entries":h.entry_count(),
             "selected_games": selected_games, "selected_positions":selected_positions

@@ -57,6 +57,9 @@ sha256sum data/<実験名>/pst-base.bin
 `crates/minase/nets/pst.bin`はFMを持つ重みであり、そのPSTの部分だけの重みは、倍率を焼き込む前の同時学習J75の出力`data/pst-fm-joint-training/j75/pst.bin`と`pst-float.npz`から作れる。
 一般に、倍率を焼き込む前の`joint train`の出力`pst.bin`と、同じ学習の量子化前の重み`pst-float.npz`の組があれば、`minase-trainer fm scale --fm-scale 0`でFMを持たない重みを作れる。
 倍率を焼き込んだ後の重みは量子化前の重みと一致しないため、この変換は拒否される。
+なお、現行の学習器とエンジンが扱うMNPTは版4であり、リポジトリに同梱する`crates/minase/nets/`の`pst.bin`、`pst-init.bin`、および`nnue-epoch0-pst.bin`は、版4への移行時にヘッダの版番号と規則欄だけを書き換えてある（[ファイル形式の一覧](file-formats.md)）。
+`data/pst-fm-joint-training/`など、リポジトリに同梱していない過去の実験のMNPTは版3のままであり、現行の学習器とエンジンでは読めない。
+そのため、上のJ75の出力から重みを作る手順は、版3を読める移行前のコミットの`minase-trainer`で実行する。
 
 学習の記録（`config.json`）は、基準の重みをパスとヘッダの検査和で、学習データをパス、バイト長、およびヘッダの各欄で識別するだけである。
 そのため、準備の時点で基準の重みのSHA-256を測定記録に書いておく。

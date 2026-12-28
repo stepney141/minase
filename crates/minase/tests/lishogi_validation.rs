@@ -129,7 +129,6 @@ fn real_games_round_trip_with_lishogi_headers_moves_and_terminal_entries() {
         .sum();
     let mut reader = Reader::new(File::open(dir.path("games.mnsd")).unwrap()).unwrap();
     let header = reader.header();
-    assert_eq!(header.rule_set(), Rules::LISHOGI.to_string());
     assert_eq!(header.rules(), Rules::LISHOGI);
     assert_eq!(header.teacher_kind(), TeacherKind::NoSearch);
     assert_eq!(header.network_checksum(), &[0; 32]);

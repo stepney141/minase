@@ -7,7 +7,7 @@ use minase_core::{Color, Position};
 /// 埋め込むFMの潜在次元。FMを持つMNPTの次元はこの値と一致する。
 pub const FM_RANK: usize = 32;
 
-/// MNPT版3に保存するFM配列の借用。潜在次元は32に固定する。
+/// MNPT版4に保存するFM配列の借用。潜在次元は32に固定する。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FmWeights<'a> {
     /// 特徴番号順の13,680行の量子化埋め込み。
@@ -19,15 +19,13 @@ pub struct FmWeights<'a> {
 }
 
 impl Pst {
-    /// 学習済みのPST、駒価値、勝率尺度（1ロジットあたりのcp）、規則名とFM配列を検査し、MNPT版3を作る。
-    ///
-    /// PST側は`from_weights`と同じ検査を行い、FMの行数、符号、指数は読み手の
-    /// 契約で検査する。埋め込みはi16の全範囲を受け入れ、自己項と検査和を再計算する。
+    /// Constructs a PST with FM, validating the PST as in [`Self::from_weights`]
+    /// and checking the FM dimensions, signs, and exponent.
     pub fn from_weights_with_fm(
         weights: &[[i16; 2]],
         piece_values: [i32; PIECE_STATE_COUNT],
         cp_per_logit: f32,
-        rule_set: &str,
+        rules: minase_core::Rules,
         fm: FmWeights<'_>,
     ) -> Result<Self, Error> {
         if fm.embeddings.len() != FEATURE_COUNT {
@@ -35,7 +33,7 @@ impl Pst {
                 actual: fm.embeddings.len() as u32,
             });
         }
-        let mut candidate = Self::from_weights(weights, piece_values, cp_per_logit, rule_set)?;
+        let mut candidate = Self::from_weights(weights, piece_values, cp_per_logit, rules)?;
         candidate.fm = Some(Fm {
             embeddings: fm.embeddings.into(),
             // 自己項は保存しない。復号時に検査済みの整数表から求める。
@@ -430,7 +428,7 @@ mod tests {
         println!("\n{COMPLETE}");
     }
 
-    /// v3の特徴番号優先配置を復号し、整数表からの再符号化で全バイトを保存する。
+    /// 特徴番号優先のFM配置を復号し、整数表からの再符号化で全バイトを保存する。
     #[test]
     fn section_round_trip_preserves_every_embedding_and_signed_self_term() {
         use sha2::{Digest, Sha256};

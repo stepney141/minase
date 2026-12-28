@@ -273,7 +273,7 @@ fn generated_calibration_continues_then_records_a_terminal_entry() {
     assert_eq!(report.summary.training_files, ["chunk-00000.mnsd"]);
 
     // 規則書第33条第6項のLishogiのコードが実際の塊のヘッダにも届く。
-    assert_eq!(header.rule_set(), "L1,L2,P0,P3,R1,E1,E3");
+    assert_eq!(header.rules(), minase_core::Rules::LISHOGI);
     assert_eq!(header.teacher_kind(), TeacherKind::Mcts);
     assert_eq!(header.teacher_search_budget(), 1);
     assert_eq!(header.seed(), config.seed);

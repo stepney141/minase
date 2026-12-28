@@ -78,7 +78,7 @@ pub struct Args {
     /// 補正前の重み（DSA1またはA型LayerStack）。
     #[arg(long)]
     base: PathBuf,
-    /// 同じ条件で生成した乱数開始の自己対局教師（MNSD版3、指定順）。
+    /// 同じ条件で生成した乱数開始の自己対局教師（MNSD版4、指定順）。
     #[arg(long,required=true,num_args=1..)]
     data: Vec<PathBuf>,
     /// 正規事前分布の標準偏差の候補（点、正の有限値、重複不可）。

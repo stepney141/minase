@@ -142,7 +142,7 @@ fn reordered_inputs_match_by_attributes_and_allow_zero_lambda_without_entries() 
     write_teacher(&second, "LISHOGI", 19, &[(0, &Position::initial())]);
     let mut input = document();
     let mut entry = input["classes"][0].clone();
-    entry["rule_set"] = json!("LISHOGI");
+    entry["rule_set"] = json!("L1,L2,P0,P3,R1,E1,E3");
     entry["teacher_cp_per_logit"] = json!(300.0);
     entry["at_search_bound"] = json!(true);
     input["classes"].as_array_mut().unwrap().push(entry);

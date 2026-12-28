@@ -78,7 +78,8 @@ pub(crate) const JCSA_CODES: &str = "L0,P0,R1,E0";
 
 pub(crate) fn write_teacher(path: &Path, rules: &str, seed: u64, positions: &[(u32, &Position)]) {
     let header = Header::new(
-        rules.into(),
+        minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
+            .unwrap(),
         "1".repeat(40),
         [2; 32],
         TeacherKind::AlphaBeta,

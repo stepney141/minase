@@ -110,7 +110,7 @@ def read_file(path: str | Path) -> tuple[Dataset, FileInfo]:
     """MCTS・乱数開始の自己対局・lishogiの1ファイルを読み込む。
 
     成り権の保留、候補や合法手の欠落、確率和の不一致もValueErrorとする。
-    規則名の別表記は、解釈した規則がlishogiと一致すれば受け付ける。
+    ヘッダの二進規則区画を復号し、lishogiと一致するデータを受け付ける。
     0局のファイルは由来を問わず、空の局面配列と区切り[0]を返す。
     """
     path = Path(path).resolve(strict=True)

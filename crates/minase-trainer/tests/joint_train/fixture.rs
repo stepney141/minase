@@ -71,7 +71,7 @@ impl Fixture {
             &weights,
             v0_piece_values().map(|v| v * 2),
             317.25,
-            "L0,P0,R1,E0",
+            minase_core::Rules::JCSA,
             quantized.as_weights(),
         )
         .unwrap();
@@ -82,7 +82,7 @@ impl Fixture {
             &weights,
             v0_piece_values().map(|v| v * 2),
             317.25,
-            "L0,P0,R1,E0",
+            minase_core::Rules::JCSA,
             scaled.as_weights(),
         )
         .unwrap();

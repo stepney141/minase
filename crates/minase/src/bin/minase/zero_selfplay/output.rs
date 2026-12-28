@@ -14,7 +14,7 @@
 //! 書き込み中は`.tmp`を付け、MNSDの件数確定、フラッシュ、同期、改名の後に塊のJSONを確定する。
 //! JSONの存在を確定の印とし、再開時はMNSDや保存済みの塊の条件を再検証しない。
 //! 未確定の塊は全局を生成し直す。範囲が決まればワーカーを回収し、書きかけの塊を削除する。
-//! MNSDの版は3、教師の種類はMCTS、探索規模は指定した探索回数とする。
+//! MNSDの版は4、教師の種類はMCTS、探索規模は指定した探索回数とする。
 //! MNSDの項目数には、探索しなかった終局の最終項目も含まれる。
 //!
 //! 塊とサイクルの両方の集計に、次の欄を保存する。
@@ -421,7 +421,7 @@ pub(super) fn generate(
         return Err(Error::InvalidSettings("target_positions"));
     }
     let header = Header::new(
-        config.rules.clone(),
+        crate::zero_selfplay::RULES,
         config.generation_commit.clone(),
         *checksum,
         TeacherKind::Mcts,

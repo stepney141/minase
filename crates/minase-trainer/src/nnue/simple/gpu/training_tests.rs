@@ -35,7 +35,7 @@ impl Fixture {
     fn new(games: impl IntoIterator<Item = u32>) -> Self {
         let root = TempDir::new();
         let header = Header::new(
-            "JCSA".into(),
+            minase_core::Rules::JCSA,
             "1".repeat(40),
             [2; 32],
             TeacherKind::AlphaBeta,

@@ -257,7 +257,8 @@ mod tests {
         table[29 * 144 + 132] = [-8, -16];
         table[94 * 144 + 133] = [1, 1];
         let weights = Weights {
-            engine: Pst::from_weights(&table, piece_values(), 1000.0, "L0,P0,R1,E0").unwrap(),
+            engine: Pst::from_weights(&table, piece_values(), 1000.0, minase_core::Rules::JCSA)
+                .unwrap(),
         };
         let f = Features::new(&record(&[(0, 65), (1, 12), (2, 76)], 1, 1));
         assert_eq!(f.q, 1);
@@ -267,7 +268,7 @@ mod tests {
                 &vec![[i16::MAX; 2]; FEATURE_COUNT],
                 piece_values(),
                 1000.0,
-                "L0,P0,R1,E0",
+                minase_core::Rules::JCSA,
             )
             .unwrap(),
         };
@@ -286,7 +287,8 @@ mod tests {
         table[30 * 144] = [3456, -3456];
         table[31 * 144] = [1151, -1151];
         let model = Weights {
-            engine: Pst::from_weights(&table, piece_values(), 1000.0, "L0,P0,R1,E0").unwrap(),
+            engine: Pst::from_weights(&table, piece_values(), 1000.0, minase_core::Rules::JCSA)
+                .unwrap(),
         };
         assert_eq!(&derived(&model, 0)[..3], &[1, 2, 0]);
         assert_eq!(&derived(&model, 1)[..3], &[-1, -2, 0]);

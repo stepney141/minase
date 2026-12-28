@@ -790,7 +790,7 @@ fn run_tuning_scenario(scenario: &str) {
                 &vec![[0; 2]; FEATURE_COUNT],
                 std::array::from_fn(crate::eval::piece_values::piece_value_of_state),
                 600.0, // PSTだけの試験なのでNNUEの尺度を参照しない。
-                "JCSA",
+                minase_core::Rules::JCSA,
                 FmWeights {
                     embeddings: &vec![embedding; FEATURE_COUNT],
                     signs: &[1; FM_RANK],

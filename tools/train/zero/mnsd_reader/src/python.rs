@@ -149,7 +149,7 @@ fn info_dict<'py>(py: Python<'py>, info: &FileInfo) -> PyResult<Bound<'py, PyDic
     let output = PyDict::new(py);
     output.set_item("origin", info.origin.map(|origin| origin as u8))?;
     output.set_item("teacher_kind", header.teacher_kind() as u8)?;
-    output.set_item("rule_set", header.rule_set())?;
+    output.set_item("rule_set", header.rules().to_string())?;
     output.set_item("lishogi", header.rules() == Rules::LISHOGI)?;
     output.set_item("generation_commit", header.generation_commit())?;
     output.set_item(

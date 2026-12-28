@@ -60,7 +60,7 @@ impl Fixture {
         let directory = TempDir::new();
         let path = directory.path().join("records.bin");
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             "1".repeat(40),
             [2; 32],
             minase::training::records::TeacherKind::AlphaBeta,

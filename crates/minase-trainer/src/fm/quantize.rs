@@ -20,7 +20,7 @@ pub struct Quantized {
 }
 
 impl Quantized {
-    /// MNPT版3の構築へ渡す配列を借用する。
+    /// MNPT版4の構築へ渡す配列を借用する。
     pub fn as_weights(&self) -> FmWeights<'_> {
         FmWeights {
             embeddings: &self.embeddings,

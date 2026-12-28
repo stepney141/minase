@@ -63,7 +63,7 @@ impl IntegerNetwork {
     }
 }
 
-/// MNPTを復号し、PSTとFMの両方を持つ版3だけを受理する。
+/// MNPT版4を復号し、PSTとFMの両方を持つものだけを受理する。
 /// FMの次元が32であることを要求し、次元0を拒否する。
 pub(super) fn read_baseline(path: &Path) -> Result<Pst> {
     let bytes = std::fs::read(path)?;
@@ -257,7 +257,7 @@ mod tests {
         );
     }
 
-    /// 版3でもFMの次元0なら、FMを要する診断の基準には使えない。
+    /// MNPT版4でもFMの次元0なら、FMを要する診断の基準には使えない。
     #[test]
     fn baseline_requires_fm_weights() {
         use minase::eval::{
@@ -280,13 +280,14 @@ mod tests {
         let directory = Directory(path);
         let weights = vec![[0; 2]; FEATURE_COUNT];
         let values = crate::pst::v0_piece_values();
-        let without = Pst::from_weights(&weights, values, 1000.0, "JCSA").unwrap();
+        let without =
+            Pst::from_weights(&weights, values, 1000.0, minase_core::Rules::JCSA).unwrap();
         let embeddings = vec![[1; FM_RANK]; FEATURE_COUNT];
         let with = Pst::from_weights_with_fm(
             &weights,
             values,
             1000.0,
-            "JCSA",
+            minase_core::Rules::JCSA,
             FmWeights {
                 embeddings: &embeddings,
                 signs: &[1; FM_RANK],

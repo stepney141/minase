@@ -39,7 +39,7 @@ pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
 /// 各成果物の記録順と検査和の選択は[`pst_positions`](self)のモジュールdocコメントに従う。
 pub(super) fn write_mnsd(path: &Path, records: &[Sample], checksum: [u8; 32]) -> Result<()> {
     let header = Header::new(
-        "L0,P0,R1,E0".into(),
+        minase_core::Rules::JCSA,
         "0".repeat(40),
         checksum,
         TeacherKind::AlphaBeta,

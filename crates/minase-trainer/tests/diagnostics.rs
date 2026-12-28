@@ -86,7 +86,8 @@ impl Fixture {
     fn records(&self, name: &str, records: &[Sample], seed: u64, rules: &str) -> PathBuf {
         let path = self.path(name);
         let header = Header::new(
-            rules.into(),
+            minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
+                .unwrap(),
             "1".repeat(40),
             [2; 32],
             minase::training::records::TeacherKind::AlphaBeta,
@@ -114,7 +115,7 @@ impl Fixture {
             &weights,
             v0_piece_values(),
             1016.0,
-            "JCSA",
+            minase_core::Rules::JCSA,
             minase::eval::pst::FmWeights {
                 embeddings: &vec![embedding; FEATURE_COUNT],
                 signs: &[1; FM_RANK],

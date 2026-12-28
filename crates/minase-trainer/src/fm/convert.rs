@@ -33,10 +33,10 @@ pub enum Command {
 /// FM補正を1/4にする入出力。
 #[derive(Args)]
 pub struct QuarterArgs {
-    /// 入力のMNPT版3。
+    /// 入力のMNPT版4。
     #[arg(long)]
     pub input: PathBuf,
-    /// 新規に書くMNPT版3。隣に.quarter.jsonの報告も書く。
+    /// 新規に書くMNPT版4。隣に.quarter.jsonの報告も書く。
     #[arg(long)]
     pub output: PathBuf,
 }
@@ -44,14 +44,14 @@ pub struct QuarterArgs {
 /// FMの倍率の焼き込みと、任意の検証標本による比較。
 #[derive(Args)]
 pub struct ScaleArgs {
-    /// 入力のMNPT版3。
+    /// 入力のMNPT版4。
     #[arg(long)]
     pub input: PathBuf,
     /// `middlegame`と`endgame`が`[13680]`、`V`が`[13680, 32]`、`a`が`[32]`の、dtype `<f4`または`<f8`の有限値を持つNPZを指定する。
     /// `joint train`の`pst-float.npz`を使え、端点のない`fm train`の`fm-float.npz`は使えない。
     #[arg(long)]
     pub float: PathBuf,
-    /// 1024を等倍とする整数倍率。0ではFMの次元0のMNPT版3を書く。
+    /// 1024を等倍とする整数倍率。0ではFMの次元0のMNPT版4を書く。
     #[arg(long, value_parser = clap::value_parser!(i32).range(0..=1024))]
     pub fm_scale: i32,
     /// 新規に書くMNPT。隣に.scale.jsonの報告も書く。
@@ -135,14 +135,14 @@ fn with_fm(source: &Pst, fm: Option<FmWeights<'_>>) -> Result<Pst> {
             source.weights(),
             values,
             source.cp_per_logit(),
-            source.rule_set(),
+            source.rules(),
             fm,
         )?,
         None => Pst::from_weights(
             source.weights(),
             values,
             source.cp_per_logit(),
-            source.rule_set(),
+            source.rules(),
         )?,
     })
 }
@@ -210,7 +210,7 @@ pub fn quarter(args: &QuarterArgs) -> Result<QuarterReport> {
 
 /// 整数倍率`0 ≤ s ≤ 1,024`を`a′ = a * s / 1024`として焼き込み、Vを保って指数を探し直す。
 /// 開始前に実数NPZのPSTとFMを量子化し、それぞれ入力MNPTと完全一致することを要求する。
-/// `s = 0`ではFMの次元0のMNPT版3、`s = 1024`では入力と同じ重みを出力し、PST、勝率尺度、駒価値、規則名を保つ。
+/// `s = 0`ではFMの次元0のMNPT版4、`s = 1024`では入力と同じ重みを出力し、PST、勝率尺度、駒価値、規則名を保つ。
 /// 倍率を推論時に掛けずに重みへ含めることで、エンジンの評価式を変えず重みファイルだけで評価が定まる。
 /// 検証標本の計算は保存前に完了し、書いたMNPTは読み直して検査する。
 /// 報告は`--output`の拡張子を`.scale.json`に替えたパスへ書く。
@@ -259,7 +259,7 @@ pub fn scale(args: &ScaleArgs) -> Result<ScaleReport> {
         float: file_identity(&args.float)?,
         output: crate::identity::mnpt_output_identity(&args.output, &bytes)?,
         fm_scale: args.fm_scale,
-        format_version: 3,
+        format_version: 4,
         exponent_before: before.exponent,
         exponent_after: output_fm.as_ref().map(|fm| fm.exponent),
         max_absolute_embedding: output_fm.as_ref().map(|fm| {

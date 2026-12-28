@@ -1,4 +1,4 @@
-//! 最良FMのMNPT版3と実数の保存、および補正縮小前後の量子化検査。
+//! 最良FMのMNPT版4と実数の保存、および補正縮小前後の量子化検査。
 
 use super::{
     Model, Quantized, Result, ZeroCorrectionReport,
@@ -71,7 +71,7 @@ pub(super) struct Exported {
     pub initial_position_score: i32,
 }
 
-/// 最良モデルをMNPT版3の`fm.bin`と実数の`fm-float.npz`へ書く。
+/// 最良モデルをMNPT版4の`fm.bin`と実数の`fm-float.npz`へ書く。
 /// PST、勝率尺度（1ロジットあたりのcp）、47個の探索用駒価値、規則名を初期MNPTから保ち、書いた後に読み直して一致を検査する。
 /// 全特徴の`v * a`が0なら指数0、埋め込み全0のFMを書く。
 /// 1/4にした補正が恒等的に0と上界から判定できれば`excluded_zero_correction`とし、指数30でその判定ができなければ拒否する。
@@ -111,14 +111,14 @@ pub(super) fn write_best(
         base.weights(),
         std::array::from_fn(|s| base.piece_value_of_state(s)),
         base.cp_per_logit(),
-        base.rule_set(),
+        base.rules(),
         fm.as_weights(),
     )?;
     atomic_write(&directory.join("fm.bin"), &output.encode())?;
     let written = Pst::decode(&std::fs::read(directory.join("fm.bin"))?)?;
     if written.weights() != base.weights()
         || written.cp_per_logit().to_bits() != base.cp_per_logit().to_bits()
-        || written.rule_set() != base.rule_set()
+        || written.rules() != base.rules()
         || (0..pst::PIECE_STATE_COUNT)
             .any(|s| written.piece_value_of_state(s) != base.piece_value_of_state(s))
         || written.fm_weights() != Some(fm.as_weights())

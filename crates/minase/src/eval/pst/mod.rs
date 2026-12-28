@@ -49,10 +49,10 @@ pub struct Pst {
     /// 特徴ごとの序中盤用と終盤用の重みを隣接させ、1回の読み込みで両端点を得る。
     /// 整数和なので、この配置によって評価値は変わらない。
     weights: [[i16; 2]; FEATURE_COUNT],
-    /// MNPT版3のFM量子化表。次元0では補正を持たない。
+    /// MNPT版4のFM量子化表。次元0では補正を持たない。
     fm: Option<fm::Fm>,
     /// MNPTヘッダの規則セット欄。
-    rule_set: [u8; 32],
+    rules: minase_core::Rules,
     /// 駒状態ごとのセンチポーン単位の駒価値。
     piece_values: [i32; PIECE_STATE_COUNT],
     /// [`Self::max_promotion_gain`]が返す、使用中の駒価値表の成り益の非負上限。
@@ -69,11 +69,9 @@ impl Pst {
         &self.weights
     }
 
-    /// MNPTに格納された規則セット名を、末尾のNUL埋めを除いて返す。
-    pub fn rule_set(&self) -> &str {
-        std::str::from_utf8(&self.rule_set)
-            .expect("validated rule set")
-            .trim_end_matches('\0')
+    /// Returns the rules stored in this PST.
+    pub fn rules(&self) -> minase_core::Rules {
+        self.rules
     }
 
     /// 静かな手の履歴値が同じ場合の同点破りに使う、手番側視点のPST差分。

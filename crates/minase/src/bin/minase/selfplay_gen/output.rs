@@ -263,7 +263,7 @@ impl GenerationConditions {
     ) -> Result<Self, OutputError> {
         let rule_set = rules.to_string();
         let header = Header::new(
-            rule_set.clone(),
+            rules,
             generation_commit.clone(),
             network_checksum,
             TeacherKind::AlphaBeta,

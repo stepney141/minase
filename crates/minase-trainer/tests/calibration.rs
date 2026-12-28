@@ -42,7 +42,7 @@ impl Fixture {
             &vec![[0; 2]; FEATURE_COUNT],
             pst::v0_piece_values(),
             317.25,
-            "L0,P0,R1,E0",
+            minase_core::Rules::JCSA,
         )
         .unwrap();
         fs::write(fixture.0.join("init.bin"), pst.encode()).unwrap();
@@ -86,7 +86,7 @@ impl Fixture {
                 .push(Sample::from_position(&position, score, outcome, game, 0, origin).unwrap());
         }
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             format!("{class:040x}"),
             [class; 32],
             TeacherKind::AlphaBeta,
@@ -104,7 +104,7 @@ impl Fixture {
 
         // For seed 11 these are six training games and one validation game (4).
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             format!("{:040x}", 1),
             [1; 32],
             TeacherKind::AlphaBeta,

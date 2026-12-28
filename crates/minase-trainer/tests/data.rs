@@ -45,7 +45,7 @@ impl Fixture {
     ) -> PathBuf {
         let path = self.0.join(name);
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             "1".repeat(40),
             [checksum; 32],
             minase::training::records::TeacherKind::AlphaBeta,
@@ -773,7 +773,7 @@ use minase_core::{Game, GameResult, Rules, WinReason};
 
 fn ab_header(seed: u64, scale: u64) -> Header {
     Header::new(
-        "L0,P0,R1,E0".into(),
+        minase_core::Rules::JCSA,
         "1".repeat(40),
         [1; 32],
         TeacherKind::AlphaBeta,
@@ -863,7 +863,7 @@ fn unsupported_teachers_are_rejected_with_their_kind_even_when_empty() {
     let fixture = Fixture::new();
     for (kind, budget) in [(TeacherKind::Mcts, 100), (TeacherKind::NoSearch, 0)] {
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             "1".repeat(40),
             [0; 32],
             kind,

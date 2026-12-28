@@ -76,7 +76,7 @@ fn instant_anchor() -> Instant {
 /// 検証分割はヘッダのシードと対局番号で決まるので、`independent`が区分を保つ。
 fn records(seed: u64, network: [u8; 32], games: u32) -> Vec<u8> {
     let header = Header::new(
-        "L0,P0,R1,E0".into(),
+        minase_core::Rules::JCSA,
         "1".repeat(40),
         network,
         TeacherKind::AlphaBeta,
@@ -343,7 +343,7 @@ fn paired_records(seed: u64, network: u8, validation_game: u32, scores: [i16; 2]
     use minase_core::{Game, GameResult, Position, Rules, WinReason};
 
     let header = Header::new(
-        "L0,P0,R1,E0".into(),
+        minase_core::Rules::JCSA,
         "1".repeat(40),
         [network; 32],
         TeacherKind::AlphaBeta,

@@ -1,4 +1,4 @@
-//! MNSD版3の配置と公開関数の契約を検証する。
+//! MNSD版4の配置と公開関数の契約を検証する。
 
 use minase::training::records::*;
 use minase_core::test_util::{position, position_from_codes, sq};
@@ -17,7 +17,7 @@ fn header(kind: TeacherKind) -> Header {
 }
 fn named_header(kind: TeacherKind, rules: &str) -> Header {
     Header::new(
-        rules.into(),
+        Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap()).unwrap(),
         COMMIT.into(),
         [0x35; 32],
         kind,
@@ -189,9 +189,9 @@ fn all_header_game_and_entry_fields_round_trip_for_both_teachers() {
         };
         let data = bytes(h.clone(), &records);
         assert_eq!(&data[0..4], b"MNSD");
-        assert_eq!(&data[4..8], &3_u32.to_le_bytes());
-        assert_eq!(&data[8..19], b"L0,P0,R1,E0");
-        assert!(data[19..40].iter().all(|b| *b == 0));
+        assert_eq!(&data[4..8], &4_u32.to_le_bytes());
+        assert_eq!(&data[8..13], &[1, 1, 1, 1, 0]);
+        assert_eq!(&data[13..40], &[0; 27]);
         assert_eq!(&data[40..80], COMMIT.as_bytes());
         assert_eq!(&data[80..112], &[0x35; 32]);
         assert_eq!(data[112], kind_code);
@@ -208,7 +208,6 @@ fn all_header_game_and_entry_fields_round_trip_for_both_teachers() {
         assert_eq!(&data[E..E + 7], &[2, 0, 0, 0, 8, 0, 0]);
         let mut reader = Reader::new(data.as_slice()).unwrap();
         let got = reader.header();
-        assert_eq!(got.rule_set(), h.rule_set());
         assert_eq!(got.rules(), h.rules());
         assert_eq!(got.generation_commit(), h.generation_commit());
         assert_eq!(got.network_checksum(), h.network_checksum());
@@ -345,60 +344,47 @@ fn corrupt_fields_are_classified_by_their_specific_error() {
 }
 
 #[test]
-fn header_names_and_commits_are_checked_on_creation_and_reading() {
-    let make = |rules: &str, commit: &str| {
-        Header::new(
-            rules.into(),
-            commit.into(),
-            [0; 32],
-            TeacherKind::AlphaBeta,
-            0,
-            0,
-        )
-    };
-    assert!(matches!(
-        make(&"x".repeat(33), COMMIT),
-        Err(Error::InvalidRuleSetName)
-    ));
-    assert!(matches!(
-        make("JCSA\0", COMMIT),
-        Err(Error::InvalidRuleSetName)
-    ));
-    assert!(matches!(make("", COMMIT), Err(Error::RuleSetParse(_))));
-    assert!(matches!(
-        make("unknown", COMMIT),
-        Err(Error::RuleSetParse(_))
-    ));
-    assert!(matches!(make("L0", COMMIT), Err(Error::Rules(_))));
-    assert!(matches!(
-        make("L0,P0,R1,E0,L0", COMMIT),
-        Err(Error::Rules(_))
-    ));
-    assert!(matches!(
-        make("JCSA", "123"),
-        Err(Error::InvalidGenerationCommit)
-    ));
-    assert!(matches!(
-        make("JCSA", &"g".repeat(40)),
-        Err(Error::InvalidGenerationCommit)
-    ));
-    assert!(make("JCSA", COMMIT).is_ok());
-    for name in [
-        vec![255],
-        b"L0\0x".to_vec(),
-        b"unknown".to_vec(),
-        b"L0".to_vec(),
-    ] {
-        let mut data = simple_file();
-        data[8..40].fill(0);
-        data[8..8 + name.len()].copy_from_slice(&name);
-        let e = decode(&data).unwrap_err();
-        match name.as_slice() {
-            [255] | [b'L', b'0', 0, b'x'] => assert!(matches!(e, Error::InvalidEncodedRuleSetName)),
-            [b'L', b'0'] => assert!(matches!(e, Error::Rules(_))),
-            _ => assert!(matches!(e, Error::RuleSetParse(_))),
-        }
+fn header_rejects_invalid_commit_on_creation() {
+    for commit in ["123".to_owned(), "g".repeat(40)] {
+        assert!(matches!(
+            Header::new(Rules::JCSA, commit, [0; 32], TeacherKind::AlphaBeta, 0, 0),
+            Err(Error::InvalidGenerationCommit)
+        ));
     }
+}
+
+#[test]
+fn legacy_header_is_rejected_before_rule_decoding() {
+    let mut bytes = [0; H];
+    bytes[..5].copy_from_slice(b"MNSD\x03");
+    assert!(matches!(
+        Reader::new(bytes.as_slice()),
+        Err(Error::UnsupportedVersion(3))
+    ));
+}
+
+#[test]
+fn invalid_rule_section_preserves_detailed_errors() {
+    use minase_core::rules::RuleGroup;
+
+    let mut bytes = header(TeacherKind::AlphaBeta).encode_with_counts(0, 0);
+    bytes[9] = 4;
+    assert!(matches!(
+        Reader::new(bytes.as_slice()),
+        Err(Error::InvalidRuleGroup(RuleGroup::Promotion, 4))
+    ));
+    bytes[9] = 1;
+    bytes[12] = 0x81;
+    assert!(matches!(
+        Reader::new(bytes.as_slice()),
+        Err(Error::InvalidRuleModifiers(0x81))
+    ));
+    bytes[12] = 0;
+    bytes[39] = 7;
+    assert!(matches!(
+        Reader::new(bytes.as_slice()),
+        Err(Error::NonzeroReservedRuleByte(31, 7))
+    ));
 }
 
 #[test]

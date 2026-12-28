@@ -16,10 +16,10 @@
 ## 状態
 
 状態は進行中であり、2026年12月12日に起案し、2026年12月29日に利用者の指示で着手した。
-完了したフェーズはまだない。
+フェーズ0（競技規則書とXBoard調査メモの改訂）とフェーズ1（MNSDとMNPTの版4化、および一時変換スクリプトの作成）を終えた。
 規則オプションの文法（コロン区切りの`キー:値`とプラス区切りの連結）、旧`L4`の排他3択への統合、全19要素の英語名、`hachu`プリセットの追加、ならびにRust公開API、競技規則書、MNSD二進形式の版4化と既存教師データの変換手段、および関連3リポジトリと本リポジトリ内のBot配備一式の追従計画を対象に含める方針は、2026年12月12日に利用者が決定した。
 いま詰まっている点はない。
-次の一手は、作業用ブランチ`english-rule-options`でフェーズ0（競技規則書とXBoard調査メモの改訂）とフェーズ1（二進形式の版4化）を進めることである。
+次の一手は、フェーズ2（`minase-core`の公開APIと英語オプション文法への一括切替）を進めることである。
 起案中の他計画（過去の版`v2.6.0`との非プリセット規則での対局診断を含む評価関数HalfKP_vmの評価計画、第2回強化学習の教師データを参照する第3回強化学習計画、およびXBoard人間対局計画）との実施順序は`master`へのマージの時期だけに関わるため、マージの許可を求める時点で利用者と確定する。
 作業機とNAS（ネットワーク接続ストレージ）上の既存教師データを本マイルストーンの中で変換するか別の時期へ延期するかは、フェーズ4に入る前に利用者と確定する。
 
@@ -304,7 +304,7 @@ MNSD（`crates/minase/src/training/records.rs`、ヘッダ全長152バイト中�
 
 ### 関連リポジトリの追従計画
 
-現在公開済みの版は`minase-core 0.4.0`と`minase 3.3.0`であるため、[リリースの手引き](../guides/release.md)の版数規則（0.x系のライブラリは互換性を壊す変更でマイナー版上げ、1.x以降のエンジンはメジャー版上げ）に従い、次期公開版は`minase-core 0.5.0`および`minase 4.0.0`となる。
+現在公開済みの版は`minase-core 0.6.1`と`minase 3.9.0`であるため、[リリースの手引き](../guides/release.md)の版数規則（0.x系のライブラリは互換性を壊す変更でマイナー版上げ、1.x以降のエンジンはメジャー版上げ）に従い、次期公開版は`minase-core 0.7.0`および`minase 4.0.0`となる。
 crates.ioへの公開は取り消せないため、公開前の疎通確認と公開後の依存版確定を次の2段階に分けて進める。
 
 1. **正式公開前の追従実装とリリース候補確認**
@@ -312,7 +312,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
    - **`minase-gui`と`tools/lishogi-bot/`での公開前手動確認**：`minase`の`master`マージ後にリリース候補またはローカルの`[patch.crates-io]`と対象バイナリを用意し、`minase-gui`（`src/main.rs`の`parse::<Rules>()`化、`minase-chushogi-ui`の新SHA取り込み、Webテストと`web/e2e/launcher.test.ts`の更新）から候補バイナリをUSIで起動して、`state rules`の照合と1局以上の対局進行を確認する。あわせて、`tools/lishogi-bot/`の統合テストおよびコンテナ内の`--self-check`でも、`RuleSet`に`lishogi`を指定した握手（接続直後の初期通信）と`EvalFile`の読み込みが通ることを確認する。
 
 2. **crates.io正式公開後の依存版固定と配備反映**
-   - `minase-core 0.5.0`と`minase 4.0.0`をcrates.ioへ公開した後、`minase-chushogi-wasm`（`Cargo.toml`の`minase = "=4.0.0"`と`minase-core = "=0.5.0"`、`package.json`の`minase-chushogi-ui`新SHA、`crates/rules/src/queries.rs`の`rules.parse::<Rules>()`化、`site/`と`site/public/deep/*.usi`更新、およびRustの`Display for Rules`とTypeScriptの`serializeRuleSet`の全組み合わせ一致テスト追加）、`minase-gui`（`Cargo.toml`の`minase-core = "0.5"`と`Dockerfile`の`ARG MINASE_VERSION=v4.0.0`更新）、および本リポジトリの`tools/lishogi-bot/`（`Dockerfile`で取得するエンジン版数の更新）への変更を順次コミットする。
+   - `minase-core 0.7.0`と`minase 4.0.0`をcrates.ioへ公開した後、`minase-chushogi-wasm`（`Cargo.toml`の`minase = "=4.0.0"`と`minase-core = "=0.7.0"`、`package.json`の`minase-chushogi-ui`新SHA、`crates/rules/src/queries.rs`の`rules.parse::<Rules>()`化、`site/`と`site/public/deep/*.usi`更新、およびRustの`Display for Rules`とTypeScriptの`serializeRuleSet`の全組み合わせ一致テスト追加）、`minase-gui`（`Cargo.toml`の`minase-core = "0.7"`と`Dockerfile`の`ARG MINASE_VERSION=v4.0.0`更新）、および本リポジトリの`tools/lishogi-bot/`（`Dockerfile`で取得するエンジン版数の更新）への変更を順次コミットする。
 
 ## 実装フェーズ
 

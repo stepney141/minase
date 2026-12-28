@@ -130,7 +130,7 @@ pub enum StopReason {
 /// その検査自体が失敗した場合は`{status: "error", reason, total_steps}`を保存する。
 /// エポック途中の失敗では`{status: "error", reason, last_epoch, gradients, total_steps, elapsed_seconds}`を保存する。
 /// 最終の量子化検査が不合格でも重みと`initial_position_score`は残す。
-/// `initial_position_score`は、書き出したMNPT版3のPST評価に整数FM補正を加え、±28,999へ切り詰めた手番側視点のセンチポーンである。
+/// `initial_position_score`は、書き出したMNPT版4のPST評価に整数FM補正を加え、±28,999へ切り詰めた手番側視点のセンチポーンである。
 #[derive(Debug, Serialize)]
 pub struct Summary {
     /// candidate、quantization_error、またはerror。

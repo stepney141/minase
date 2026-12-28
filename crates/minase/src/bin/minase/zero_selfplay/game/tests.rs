@@ -29,7 +29,7 @@ fn round_trip(playing: PlayingGame) -> CompletedGame {
     use minase::training::records::{Header, Reader, TeacherKind, Writer};
     use std::io::Cursor;
     let header = Header::new(
-        playing.settings.rules.to_string(),
+        playing.settings.rules,
         "0".repeat(40),
         [0; 32],
         TeacherKind::Mcts,

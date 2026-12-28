@@ -110,6 +110,8 @@ pub mod datagen;
 #[doc(hidden)]
 pub mod diagnostics;
 pub mod eval;
+
+mod binary_rules;
 #[cfg(feature = "native")]
 #[doc(hidden)]
 pub mod harness;

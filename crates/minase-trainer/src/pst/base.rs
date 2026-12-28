@@ -13,8 +13,8 @@ pub struct Base {
     pub piece_values: [i32; PIECE_STATE_COUNT],
     /// 勝率尺度（1ロジットあたりのcp）。
     pub cp_per_logit: f32,
-    /// 元のMNPTが指定する規則セット名。
-    pub rule_set: String,
+    /// 元のMNPTが指定する規則セット。
+    pub rules: minase_core::Rules,
 }
 
 /// MNPT全体をminaseの読み手で検証し、学習したPSTへ引き継ぐ値を返す。
@@ -28,6 +28,6 @@ fn decode(bytes: &[u8]) -> Result<Base> {
         linear: pst.weights().to_vec(),
         piece_values: std::array::from_fn(|state| pst.piece_value_of_state(state)),
         cp_per_logit: pst.cp_per_logit(),
-        rule_set: pst.rule_set().to_owned(),
+        rules: pst.rules(),
     })
 }

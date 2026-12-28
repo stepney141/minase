@@ -1,4 +1,4 @@
-//! 入力は教師の版3の対局番号とヘッダの種で分割する。局面は着手する直前の状態。
+//! 入力はMNSD版4の対局番号とヘッダの種で分割する。局面は着手する直前の状態。
 
 use super::*;
 use minase::training::records::{Entry, GameRecord, Policy, Writer};
@@ -52,7 +52,8 @@ fn selection_filters_before_taking_five_then_sorts_by_ply() {
 
 fn header(rules: &str, seed: u64, checksum: u8) -> Header {
     Header::new(
-        rules.into(),
+        minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
+            .unwrap(),
         "1".repeat(40),
         [checksum; 32],
         TeacherKind::AlphaBeta,
@@ -96,7 +97,8 @@ fn ingest_rejects_duplicate_seeds_and_mismatched_teacher_identity() {
     let rules = "L0,P0,R1,E0";
     let make = |rules: &str, hex: &str, checksum, kind, budget, seed| {
         Header::new(
-            rules.into(),
+            minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
+                .unwrap(),
             hex.repeat(40),
             [checksum; 32],
             kind,

@@ -375,12 +375,24 @@ fn ties_to_even_and_npz_preserve_endpoints_and_metadata() {
         );
     }
     let values = v0_piece_values().map(|value| value * 2);
-    let pst = Pst::from_weights(&quantized, values, 317.25, "L1,P0,R1,E0").unwrap();
+    let pst = Pst::from_weights(
+        &quantized,
+        values,
+        317.25,
+        minase_core::Rules {
+            moves: minase_core::rules::MoveRules {
+                lion: minase_core::rules::LionRule::L1,
+                ..minase_core::Rules::JCSA.moves
+            },
+            ..minase_core::Rules::JCSA
+        },
+    )
+    .unwrap();
     let bytes = pst.encode();
     let written = Pst::decode(&bytes).unwrap();
     assert_eq!(written.weights().as_slice(), quantized);
     assert_eq!(written.cp_per_logit(), 317.25);
-    assert_eq!(written.rule_set(), "L1,P0,R1,E0");
+    assert_eq!(written.rules(), pst.rules());
     for (state, value) in values.into_iter().enumerate() {
         assert_eq!(written.piece_value_of_state(state), value);
     }
@@ -396,9 +408,8 @@ fn ties_to_even_and_npz_preserve_endpoints_and_metadata() {
     assert!(quantize(&model).is_err());
     model.weights_mut()[0] = f32::NAN;
     assert!(quantize(&model).is_err());
-    assert!(Pst::from_weights(&quantized, values, 0.0, "L0").is_err());
-    assert!(Pst::from_weights(&quantized, values, 1.0, "bad\0rule").is_err());
-    assert!(Pst::from_weights(&quantized[..10], values, 1.0, "L0").is_err());
+    assert!(Pst::from_weights(&quantized, values, 0.0, minase_core::Rules::JCSA).is_err());
+    assert!(Pst::from_weights(&quantized[..10], values, 1.0, minase_core::Rules::JCSA).is_err());
 }
 
 #[test]

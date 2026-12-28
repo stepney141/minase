@@ -198,7 +198,7 @@ impl Fixture {
             &weights,
             v0_piece_values().map(|value| value * 2),
             317.25,
-            "L0,P0,R1,E0",
+            minase_core::Rules::JCSA,
         )
         .unwrap()
         .encode();
@@ -207,7 +207,7 @@ impl Fixture {
                 &weights,
                 v0_piece_values().map(|value| value * 2),
                 317.25,
-                "L0,P0,R1,E0",
+                minase_core::Rules::JCSA,
                 minase::eval::pst::FmWeights {
                     embeddings: &vec![[771; FM_RANK]; FEATURE_COUNT],
                     signs: &[1; FM_RANK],
@@ -305,7 +305,7 @@ fn continuous_two_epochs_equal_one_plus_resume_in_weights_moments_and_logs() {
             initial_score
         );
         assert_eq!(written.cp_per_logit(), 317.25);
-        assert_eq!(written.rule_set(), "L0,P0,R1,E0");
+        assert_eq!(written.rules(), minase_core::Rules::JCSA);
         for (state, value) in v0_piece_values().into_iter().enumerate() {
             assert_eq!(written.piece_value_of_state(state), value * 2);
         }
@@ -445,9 +445,14 @@ fn asymmetric_init_is_averaged_except_when_positive_init_reference_requires_symm
     weights[0] = [8, 16];
     fs::write(
         &args.init,
-        Pst::from_weights(&weights, v0_piece_values(), 317.25, "L0,P0,R1,E0")
-            .unwrap()
-            .encode(),
+        Pst::from_weights(
+            &weights,
+            v0_piece_values(),
+            317.25,
+            minase_core::Rules::JCSA,
+        )
+        .unwrap()
+        .encode(),
     )
     .unwrap();
     assert!(matches!(

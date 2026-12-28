@@ -1,4 +1,4 @@
-//! 同時学習したPSTとFMを、補正の縮小を行わずMNPT版3へ保存する。
+//! 同時学習したPSTとFMを、補正の縮小を行わずMNPT版4へ保存する。
 //! PSTは1/8センチポーンへ偶数丸めし、FMは[`crate::fm::quantize`]で整数化する。
 //! 初期値と最良モデルの両方に平均量子化誤差2センチポーン以下を要求する。
 //!
@@ -111,7 +111,7 @@ fn quantized(model: &Model, base: &Pst) -> Result<Pst> {
         &pst::export::quantize(&model.pst)?,
         std::array::from_fn(|s| base.piece_value_of_state(s)),
         base.cp_per_logit(),
-        base.rule_set(),
+        base.rules(),
         fm.as_weights(),
     )?)
 }
@@ -190,7 +190,7 @@ pub(super) fn quantization_report(
 ) -> Result<QuantizationReport> {
     report(dataset, model, &quantized(model, base)?, sample, seed)
 }
-/// MNPT版3の`pst.bin`と5配列の`pst-float.npz`を書き出す。
+/// MNPT版4の`pst.bin`と5配列の`pst-float.npz`を書き出す。
 /// NPZは圧縮せず、`middlegame`と`endgame`はdtype `<f4`、形`[13680]`のセンチポーン単位の実数PSTとする。
 /// 端点は鏡映対を展開した特徴番号順の値である。
 /// `V`は`<f4`の`[13680, 32]`、`a`は`<f4`の`[32]`、`mask`は`|b1`の`[13680]`である。
@@ -215,7 +215,7 @@ pub(super) fn write_best(
     if written.weights() != output.weights()
         || written.fm_weights() != output.fm_weights()
         || written.cp_per_logit().to_bits() != base.cp_per_logit().to_bits()
-        || written.rule_set() != base.rule_set()
+        || written.rules() != base.rules()
         || (0..pst::v0_piece_values().len())
             .any(|s| written.piece_value_of_state(s) != base.piece_value_of_state(s))
     {

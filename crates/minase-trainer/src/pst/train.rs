@@ -15,7 +15,7 @@
 //! | `training.jsonl` | 学習前のエポック0と、検証を終えた各エポックの[`EpochRecord`]を1行ずつ保存する。 |
 //! | `latest.npz` | 最後に検証を終えたモデル、Adamの状態、進捗、累積秒数、照合用設定をNPZで保存する。 |
 //! | `best.npz` | 最良エポックの同じ内容を保存する。 |
-//! | `pst.bin` | 最良モデルをFMの次元0のMNPT版3で保存する。 |
+//! | `pst.bin` | 最良モデルをFMの次元0のMNPT版4で保存する。 |
 //! | `pst-float.npz` | 量子化前の実数PSTを[`super::npz::encode_pst_npz`]の形式で保存する。 |
 //! | `summary.json` | 停止理由、最良エポック、量子化検査、初期局面評価を[`Summary`]で保存する。 |
 //!
@@ -23,7 +23,7 @@
 //! `--output-dir`と`--resume`は同じディレクトリを指す。
 //! `--data`と`--init`は`settings`から外すが、正規化したパスと識別情報を`inputs`で照合するため、入力ファイルを移動すると再開できない。
 //! `fm train`と`joint train`も同じファイル構成を使う。
-//! FM学習は重みを`fm.bin`と`fm-float.npz`へ、同時学習はMNPT版3の`pst.bin`と5配列の`pst-float.npz`へ保存する。
+//! FM学習は重みを`fm.bin`と`fm-float.npz`へ、同時学習はMNPT版4の`pst.bin`と5配列の`pst-float.npz`へ保存する。
 //! 各チェックポイントの配列は[`crate::fm::Checkpoint`]と[`crate::joint::Checkpoint`]に定める。
 
 use super::{
@@ -98,10 +98,7 @@ impl Session {
                 "training and validation sets must both be nonempty",
             ));
         }
-        if dataset
-            .headers()
-            .any(|header| header.rule_set() != base.rule_set)
-        {
+        if dataset.headers().any(|header| header.rules() != base.rules) {
             return Err(Error::Invalid("MNSD rule set differs from initial MNPT"));
         }
         let calibration = args

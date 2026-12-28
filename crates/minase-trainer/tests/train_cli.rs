@@ -122,7 +122,8 @@ fn write_small_teacher(
     use minase::training::records::{Header, Origin, TeacherKind};
     use minase_trainer::data::{Outcome, Sample};
     let header = Header::new(
-        rules.into(),
+        minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
+            .unwrap(),
         "1".repeat(40),
         [2; 32],
         TeacherKind::AlphaBeta,
@@ -412,7 +413,7 @@ fn cpu_training_discards_the_tail_and_records_epochs() {
     args.lr_schedule = "constant:1".parse().unwrap();
     args.batches_per_superbatch = 1.try_into().unwrap();
     let header = Header::new(
-        "JCSA".into(),
+        minase_core::Rules::JCSA,
         "1".repeat(40),
         [2; 32],
         TeacherKind::AlphaBeta,

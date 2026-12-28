@@ -23,7 +23,7 @@ static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 fn validation_keeps_played_moves_without_values_in_input_order() {
     let fixture = Fixture::new();
     let header = Header::new(
-        "lishogi".into(),
+        minase_core::Rules::LISHOGI,
         "a1".repeat(20),
         [0; 32],
         TeacherKind::NoSearch,
@@ -418,7 +418,7 @@ impl Fixture {
 
     fn write(&self, kind: TeacherKind, games: &[GameRecord]) -> PathBuf {
         let header =
-            Header::new("JCSA".into(), "a1".repeat(20), [37; 32], kind, 1_234, 11).unwrap();
+            Header::new(minase_core::Rules::JCSA, "a1".repeat(20), [37; 32], kind, 1_234, 11).unwrap();
         let mut writer = Writer::new(Cursor::new(Vec::new()), header).unwrap();
         for game in games {
             writer.write_game(game).unwrap();
@@ -531,7 +531,6 @@ fn article_15_4_5_alpha_beta_policy_positions_match_trainer_records_in_original_
     }
     assert_eq!(actual.sides, [1, 0, 0, 1]);
     assert_eq!(actual.info.origin, Some(Origin::RandomSelfplay));
-    assert_eq!(actual.info.header.rule_set(), "JCSA");
     assert_eq!(actual.info.header.rules(), Rules::JCSA);
     assert_eq!(actual.info.header.generation_commit(), "a1".repeat(20));
     assert_eq!(actual.info.header.network_checksum(), &[37; 32]);

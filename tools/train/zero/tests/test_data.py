@@ -20,7 +20,7 @@ def single_game(
     number: int, side: int, outcome: int, value: int | None, probabilities: tuple[int, ...],
     *, moves: tuple[int, ...] = (),
 ) -> bytes:
-    """Write a small version-3 game with the given moves followed by a final position."""
+    """Write a small game with the given moves followed by a final position."""
     board = bytearray(144)
     # 先手の王将と飛車、後手の王将と歩兵を置き、合法手と両陣営の王駒を確保する。
     board[0], board[12], board[143], board[131] = 12, 8, 76, 65
@@ -34,10 +34,15 @@ def single_game(
 
 
 def write_small(path: Path, games: list[bytes], rule_set: str, *, seed=20261038) -> None:
-    """Write the fixture games and their total entry count in a version-3 file."""
+    """Write the fixture games and their total entry count in a version-4 file."""
+    rule_bytes = {
+        "lishogi": bytes((3, 1, 1, 3, 0x45)),
+        "JCSA": bytes((1, 1, 1, 1, 0)),
+        "L0,P1,R1,E0": bytes((1, 2, 1, 1, 0)),
+    }[rule_set]
     entry_count = sum(struct.unpack_from("<I", game, 10)[0] for game in games)
     header = (
-        b"MNSD" + struct.pack("<I", 3) + rule_set.encode("utf-8").ljust(32, b"\0")
+        b"MNSD" + struct.pack("<I", 4) + rule_bytes + bytes(27)
         + b"a" * 40 + bytes(range(32))
         + struct.pack("<B7xQQQQ", 1, 128, seed, len(games), entry_count)
     )
@@ -141,7 +146,7 @@ class DataTests(unittest.TestCase):
         path = self.directory / "scalars.mnsd"
         write_small(path, [single_game(0x10203040, 0, 1, 0x1234, (65535,))], "lishogi")
         raw = minase_mnsd_reader.read(str(path))
-        self.assertEqual(minase_mnsd_reader.FORMAT_VERSION, 3)
+        self.assertEqual(minase_mnsd_reader.FORMAT_VERSION, 4)
         for key in ("origin", "teacher_kind", "teacher_search_budget", "seed", "game_count", "entry_count"):
             self.assertIs(type(raw[key]), int)
         self.assertIs(type(raw["lishogi"]), bool)
@@ -264,16 +269,15 @@ class DataTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_replay_buffer([], [], 42, samples="latest", sample_multiplier=1, rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1)
 
-    def test_article_33_6_equivalent_rule_name_is_accepted_and_other_rules_rejected(self) -> None:
+    def test_article_33_6_lishogi_rules_are_accepted_and_other_rules_rejected(self) -> None:
         path = self.directory / "rules.mnsd"
         game = single_game(1, 0, 2, 32768, (65535,))
-        for rules in ("lishogi", "L1,L2,P0,P3,R1,E1,E3"):
-            with self.subTest(rules=rules):
-                write_small(path, [game], rules)
-                data, info = read_file(path)
-                self.assertEqual(len(data), 1)
-                self.assertTrue(info.header.lishogi)
-        for rules in ("JCSA", "L0,P0,R1,E0", "L0,P1,R1,E0"):
+        write_small(path, [game], "lishogi")
+        data, info = read_file(path)
+        self.assertEqual(len(data), 1)
+        self.assertTrue(info.header.lishogi)
+        self.assertEqual(info.header.rule_set, "L1,L2,P0,P3,R1,E1,E3")
+        for rules in ("JCSA", "L0,P1,R1,E0"):
             with self.subTest(rules=rules):
                 write_small(path, [game], rules)
                 with self.assertRaisesRegex(ValueError, "rules must equal lishogi"):

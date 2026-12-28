@@ -148,7 +148,7 @@ fn memory_and_spill_preserve_anchor_error_origin_and_skip_valueless_entries() {
     let path = directory.path().join("source.mnsd");
     let write = |with_value| {
         let header = Header::new(
-            "JCSA".into(),
+            minase_core::Rules::JCSA,
             "1".repeat(40),
             [2; 32],
             TeacherKind::AlphaBeta,

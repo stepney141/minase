@@ -1,8 +1,8 @@
-//! MNPT版3のバイト配置と検証を定める。
+//! MNPT版4のバイト配置と検証を定める。
 //! 多バイト数値はリトルエンディアンで、ヘッダは80バイトである。
-//! ヘッダの`0..4`は識別子`MNPT`、`4..8`は版u32の3、`8..12`は特徴数u32の13,680である。
-//! `12..16`は勝率尺度（1ロジットあたりのcp）のf32で正の有限値、`16..48`はUTF-8の規則セット名である。
-//! 規則名はNULを含まない最大32バイトの文字列で、空文字列も認め、不足分を0で埋める。
+//! ヘッダの`0..4`は識別子`MNPT`、`4..8`は版u32の4、`8..12`は特徴数u32の13,680である。
+//! `12..16`は勝率尺度（1ロジットあたりのcp）の正の有限なf32である。
+//! `16..48`は排他群4バイト、修飾ビット1バイト、予約27バイト（全0）である。
 //! `48..80`はFM節を含む本体全体（オフセット80から末尾まで）のSHA-256の32バイトである。
 //!
 //! 本体は序中盤のPST重み`i16[13680]`、終盤のPST重み`i16[13680]`、
@@ -20,7 +20,7 @@
 //! FM節の長さは`8 + D + 13,680×D×2`バイトである。
 //! 読み手は次元の欄まで読めることを確認してからDを検査し、
 //! ファイル長が`80 + 13,680×4 + 47×4 + 8 + D + 13,680×D×2`と一致することを確かめる。
-//! 版3以外、未定義の次元・指数・符号、切り詰め、余分なバイト、検査和の不一致は拒否する。
+//! 版4以外、未定義の次元・指数・符号、切り詰め、余分なバイト、検査和の不一致は拒否する。
 
 use core::fmt;
 
@@ -29,39 +29,36 @@ use sha2::{Digest, Sha256};
 use super::features::{FEATURE_COUNT, piece_state};
 use super::fm::{FM_RANK, Fm};
 use super::{EVALUATION_LIMIT, PIECE_STATE_COUNT, Pst};
-use minase_core::{Color, PieceCode, PieceKind};
+use crate::binary_rules;
+use minase_core::rules::RuleGroup;
+use minase_core::{Color, PieceCode, PieceKind, Rules};
 
 /// MNPTヘッダのバイト数。
 pub(super) const HEADER_LENGTH: usize = 80;
 /// 対応するMNPT形式の版。
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 
 impl Pst {
-    /// 学習済みの2端点と探索用駒価値から、FM補正を持たないMNPT版3を作る。
+    /// Constructs a PST without FM from feature-indexed middlegame and endgame weights
+    /// in eighths of a centipawn.
     ///
-    /// 重みは特徴番号順、各行は序中盤・終盤の順で、単位は1/8センチポーン。
-    /// 配列長、駒価値、正の有限な勝率尺度、32バイト以内でNULを含まない規則名を検査する。
-    /// 鏡映対称性は要求しない。検査和と探索用の派生値は復号時と同じ方法で求める。
+    /// Validates the weights' length, piece values, and positive finite scale.
+    /// Mirror symmetry is not required.
     pub fn from_weights(
         weights: &[[i16; 2]],
         piece_values: [i32; PIECE_STATE_COUNT],
         cp_per_logit: f32,
-        rule_set: &str,
+        rules: Rules,
     ) -> Result<Self, Error> {
         let weights = weights
             .try_into()
             .map_err(|_| Error::UnexpectedFeatureCount {
                 actual: weights.len() as u32,
             })?;
-        if rule_set.len() > 32 || rule_set.as_bytes().contains(&0) {
-            return Err(Error::InvalidRuleSet);
-        }
-        let mut rules = [0; 32];
-        rules[..rule_set.len()].copy_from_slice(rule_set.as_bytes());
         let candidate = Self {
             weights,
             fm: None,
-            rule_set: rules,
+            rules,
             piece_values,
             max_promotion_gain: 0,
             cp_per_logit,
@@ -70,14 +67,14 @@ impl Pst {
         Self::decode(&candidate.encode())
     }
 
-    /// 規則セットを保ち、MNPT版3へ符号化する。
+    /// Encodes this PST as MNPT version 4.
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"MNPT");
         bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
         bytes.extend_from_slice(&(FEATURE_COUNT as u32).to_le_bytes());
         bytes.extend_from_slice(&self.cp_per_logit.to_le_bytes());
-        bytes.extend_from_slice(&self.rule_set);
+        bytes.extend_from_slice(&binary_rules::encode(self.rules));
         bytes.extend_from_slice(&[0; 32]);
         for endpoint in 0..2 {
             for pair in &self.weights {
@@ -97,7 +94,7 @@ impl Pst {
         bytes
     }
 
-    /// MNPTバイト列を検証し、学習PSTへ復号する。
+    /// Validates and decodes MNPT version-4 bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let fm_offset = HEADER_LENGTH + FEATURE_COUNT * 4 + PIECE_STATE_COUNT * 4;
         if bytes.len() < HEADER_LENGTH {
@@ -144,13 +141,14 @@ impl Pst {
                 actual: cp_per_logit,
             });
         }
-        let rule_set = &bytes[16..48];
-        let rule_end = rule_set.iter().position(|&byte| byte == 0).unwrap_or(32);
-        if rule_set[rule_end..].iter().any(|&byte| byte != 0)
-            || std::str::from_utf8(&rule_set[..rule_end]).is_err()
-        {
-            return Err(Error::InvalidRuleSet);
-        }
+        let rules = binary_rules::decode(bytes[16..48].try_into().expect("fixed rule field"))
+            .map_err(|error| match error {
+                binary_rules::Error::Group(group, value) => Error::InvalidRuleGroup(group, value),
+                binary_rules::Error::Modifiers(value) => Error::InvalidRuleModifiers(value),
+                binary_rules::Error::Reserved(index, value) => {
+                    Error::NonzeroReservedRuleByte(index, value)
+                }
+            })?;
         let body = &bytes[HEADER_LENGTH..];
         let checksum: [u8; 32] = bytes[48..80].try_into().expect("slice length is fixed");
         let actual_checksum: [u8; 32] = Sha256::digest(body).into();
@@ -200,7 +198,7 @@ impl Pst {
                 }
                 None
             },
-            rule_set: rule_set.try_into().expect("validated rule-set length"),
+            rules,
             max_promotion_gain,
             weights,
             piece_values,
@@ -253,8 +251,12 @@ pub enum Error {
         /// Sign value read from the FM section.
         actual: i8,
     },
-    /// Rule-set name field is not valid UTF-8 or violates trailing NUL padding rules.
-    InvalidRuleSet,
+    /// An exclusive rule group has an undefined value.
+    InvalidRuleGroup(RuleGroup, u8),
+    /// The modifier byte contains an undefined bit.
+    InvalidRuleModifiers(u8),
+    /// A reserved rule byte is nonzero (section offset and value).
+    NonzeroReservedRuleByte(usize, u8),
     /// Win-probability scale (`cp_per_logit`) is not a positive finite floating-point number.
     InvalidCpPerLogit {
         /// Value read from the header.
@@ -318,7 +320,15 @@ impl fmt::Display for Error {
                 formatter,
                 "invalid MNPT FM sign at dimension {dimension}: {actual}"
             ),
-            Self::InvalidRuleSet => formatter.write_str("invalid MNPT rule-set field"),
+            Self::InvalidRuleGroup(group, value) => {
+                write!(formatter, "invalid rule group {group:?}: {value}")
+            }
+            Self::InvalidRuleModifiers(value) => {
+                write!(formatter, "invalid rule modifiers: {value:#04x}")
+            }
+            Self::NonzeroReservedRuleByte(index, value) => {
+                write!(formatter, "nonzero reserved rule byte at {index}: {value}")
+            }
             Self::InvalidCpPerLogit { actual } => {
                 write!(formatter, "invalid MNPT cp_per_logit: {actual}")
             }

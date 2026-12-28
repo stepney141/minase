@@ -88,9 +88,14 @@ fn python_integer_definitions_match_engine_for_both_sides_lion_and_clipping() {
                         let expected = pairs / (1_i64 << (2 * exponent));
                         assert_eq!(correction(fm, &features), expected);
                         let weights = vec![[8, -16]; FEATURE_COUNT];
-                        let pst =
-                            Pst::from_weights_with_fm(&weights, v0_piece_values(), 1.0, "test", fm)
-                                .unwrap();
+                        let pst = Pst::from_weights_with_fm(
+                            &weights,
+                            v0_piece_values(),
+                            1.0,
+                            minase_core::Rules::JCSA,
+                            fm,
+                        )
+                        .unwrap();
                         let baseline = i64::from(pst::evaluate_pst(&pst, &position));
                         assert_eq!(
                             i64::from(pst::evaluate(&pst, &position)),
