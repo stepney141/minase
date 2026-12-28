@@ -153,7 +153,7 @@ def cecp(session: Session, net: Path, version: str) -> None:
 def run_protocol(command: list[str], protocol: str, net: Path, version: str, timeout: float = 60) -> None:
     try:
         process = subprocess.Popen([*command, "--protocol", protocol], stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   stdout=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace")
     except OSError as exc:
         raise ValueError(f"{protocol}: cannot start engine: {exc}") from exc
@@ -172,7 +172,7 @@ def run_protocol(command: list[str], protocol: str, net: Path, version: str, tim
             # Broken stdin after a child failure must not mask that failure.
             try:
                 process.stdin.close()
-            except BrokenPipeError:
+            except OSError:
                 pass
 
 

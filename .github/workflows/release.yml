@@ -253,7 +253,7 @@ jobs:
     name: Prepare draft GitHub Release
     needs: [meta, verify, smoke]
     if: >-
-      ${{ always() && needs.meta.result == 'success' && needs.verify.result == 'success' &&
+      ${{ !cancelled() && needs.meta.result == 'success' && needs.verify.result == 'success' &&
           ((needs.meta.outputs.crate == 'minase' && needs.smoke.result == 'success') ||
            needs.meta.outputs.crate == 'minase-core') }}
     permissions:

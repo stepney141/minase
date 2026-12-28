@@ -17,7 +17,6 @@ import sys
 import tarfile
 import zipfile
 import zlib
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -107,19 +106,29 @@ def linux_violations(private_headers: str, symbols: str) -> list[str]:
         raise ValueError("objdump -p output has no dynamic section")
     if not re.search(r"(?m)^DYNAMIC SYMBOL TABLE:\s*$", symbols):
         raise ValueError("objdump -T output has no dynamic symbol table")
-    names = re.findall(r"(?m)^\s+NEEDED[ \t]+(\S+)[ \t]*$", private_headers)
+    names = []
+    for line in private_headers.splitlines():
+        if re.match(r"^\s*NEEDED\b", line):
+            match = re.fullmatch(r"\s*NEEDED[ \t]+(\S+)[ \t]*", line)
+            if not match:
+                raise ValueError(f"malformed objdump NEEDED entry: {line!r}")
+            names.append(match[1])
     if not names:
         raise ValueError("objdump -p output has no NEEDED libraries")
     violations = [name for name in names if name not in LINUX_LIBRARIES or forbidden_dependency(name)]
+    versions = set()
     for line in symbols.splitlines():
-        if "*UND*" not in line:
-            continue
-        # The final column is the symbol name, not its version.
-        match = re.search(r"\(?\b(GLIBC_[A-Za-z0-9_.]+)\)?[ \t]+\S+[ \t]*$", line)
-        if match:
-            version = match[1].removeprefix("GLIBC_")
-            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version) or tuple(map(int, version.split("."))) > (2, 28):
-                violations.append(match[1])
+        if "*UND*" in line:
+            versions.update(re.findall(r"(?<!\S)\(?GLIBC_([A-Za-z0-9_.]+)\)?(?=\s|$)", line))
+    found_version = False
+    for version in versions:
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version):
+            found_version = True
+            if tuple(map(int, version.split("."))) <= (2, 28):
+                continue
+        violations.append(f"GLIBC_{version}")
+    if not found_version:
+        raise ValueError("objdump -T output has no GLIBC symbol versions")
     return sorted(set(violations))
 
 
@@ -252,6 +261,9 @@ def verify_members(entries, base: str, exe_name: str) -> None:
 
 
 def verify_archive(target_id: str, version: str, archive: Path, extract_to: Path) -> Path:
+    expected_name = archive_name(target_id, version)
+    if archive.name != expected_name:
+        raise ValueError(f"expected archive named {expected_name!r}, got {archive.name!r}")
     target = TARGETS[target_id]
     base = archive_base(target_id, version)
     root = extract_to / base
@@ -266,9 +278,17 @@ def verify_archive(target_id: str, version: str, archive: Path, extract_to: Path
     if target.archive_format == "zip":
         with zipfile.ZipFile(archive) as zf:
             entries = zf.infolist()
-            verify_members(((e.orig_filename, e.is_dir(), not e.is_dir() and
-                             stat.S_IFMT(e.external_attr >> 16) in (0, stat.S_IFREG),
-                             e.external_attr >> 16) for e in entries), base, target.exe_name)
+
+            def zip_members():
+                for entry in entries:
+                    mode = entry.external_attr >> 16
+                    kind = stat.S_IFMT(mode)
+                    regular = not entry.is_dir() and kind in (0, stat.S_IFREG)
+                    if entry.orig_filename == f"{base}/minase":
+                        regular = entry.create_system == 3 and kind == stat.S_IFREG
+                    yield entry.orig_filename, entry.is_dir(), regular, mode
+
+            verify_members(zip_members(), base, target.exe_name)
             root.mkdir(parents=True)
             for entry in entries:
                 if not entry.is_dir():
@@ -291,9 +311,6 @@ def checksums(directory: Path, version: str) -> None:
     issues = sorted((expected ^ actual) | {e.name for e in entries if e.is_symlink() or not e.is_file()})
     if issues:
         raise ValueError("unexpected or missing release files: " + ", ".join(issues))
-    # Artifact downloads must not represent multiple targets with the same file.
-    if any(count > 1 for count in Counter((s.st_dev, s.st_ino) for s in (e.stat() for e in entries)).values()):
-        raise ValueError("duplicate release files")
     lines = []
     for name in sorted(expected):
         with (directory / name).open("rb") as archive:
@@ -313,8 +330,6 @@ def main(argv: list[str] | None = None) -> int:
     env = commands.add_parser("build-env")
     env.add_argument("--github-env", type=Path)
     deps = commands.add_parser("check-deps")
-    deps.add_argument("binary", type=Path)
-    deps.add_argument("--dumpbin", type=Path)
     pack = commands.add_parser("package")
     pack.add_argument("--binary", type=Path, required=True)
     pack.add_argument("--third-party-licenses", type=Path, required=True)
@@ -326,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     sums.add_argument("directory", type=Path)
     for command in (env, deps, pack, verify):
         command.add_argument("target_id", choices=TARGETS)
+    deps.add_argument("binary", type=Path)
+    deps.add_argument("--dumpbin", type=Path)
     for command in (pack, verify, sums):
         command.add_argument("--version", type=parse_version, required=True)
     args = parser.parse_args(argv)

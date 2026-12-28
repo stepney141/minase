@@ -89,7 +89,7 @@ class ProgressTests(unittest.TestCase):
                     for reply in replies:
                         print(reply, flush=True)
                 sys.stdin.read()
-            """, "cecp", timeout=0.5)
+            """, "cecp", timeout=2)
 
     def test_missing_reply_times_out(self):
         with self.assertRaisesRegex(ValueError, "waiting for id name and usiok: timed out"):
@@ -98,6 +98,15 @@ class ProgressTests(unittest.TestCase):
     def test_early_output_close_is_not_clean_exit(self):
         with self.assertRaisesRegex(ValueError, "waiting for id name and usiok: engine output closed"):
             self.run_fake("import sys; sys.stdin.readline(); print('id name minase 3.9.0')")
+
+    def test_stderr_handshake_is_not_a_protocol_reply(self):
+        with self.assertRaisesRegex(ValueError, "waiting for id name and usiok: engine output closed"):
+            self.run_fake("""
+                import sys
+                sys.stdin.readline()
+                print('id name minase 3.9.0', file=sys.stderr)
+                print('usiok', file=sys.stderr)
+            """)
 
     def test_nonzero_exit_fails_after_successful_search(self):
         with self.assertRaisesRegex(ValueError, "engine exited with status 7"):

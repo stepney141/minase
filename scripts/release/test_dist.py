@@ -3,12 +3,15 @@
 
 import contextlib
 import io
+import json
 import os
+import stat
 import tarfile
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import dist
 
@@ -74,6 +77,64 @@ class TargetTests(unittest.TestCase):
                 dist.parse_version(version)
 
 
+class CommandLineTests(unittest.TestCase):
+    def run_dist(self, *args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(dist.main(list(args)), 0)
+        return output.getvalue().strip()
+
+    def test_matrix_command_outputs_build_and_verify_entries(self):
+        matrix = json.loads(self.run_dist("matrix"))
+        self.assertEqual({target["id"] for target in matrix["include"]}, {row[0] for row in ROWS})
+
+    def test_build_env_accepts_target_before_output_option(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            envfile = Path(tmp) / "github-env"
+            with patch.dict(os.environ, clear=True):
+                self.run_dist("build-env", "linux-aarch64", "--github-env", str(envfile))
+            self.assertIn("RUST_TARGET=aarch64-unknown-linux-gnu\n", envfile.read_text())
+
+    def test_check_deps_accepts_target_before_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing.exe"
+            for args in (
+                ("linux-aarch64", str(missing)),
+                ("windows-aarch64", str(missing), "--dumpbin", str(Path(tmp) / "dumpbin.exe")),
+            ):
+                with self.subTest(args=args):
+                    error = io.StringIO()
+                    with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as exc:
+                        dist.main(["check-deps", *args])
+                    self.assertNotEqual(exc.exception.code, 0)
+                    self.assertIn("missing.exe", error.getvalue())
+                    self.assertNotIn("invalid choice", error.getvalue())
+
+    def test_package_and_verify_commands_accept_workflow_arguments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary, licenses = root / "binary", root / "licenses"
+            binary.write_bytes(b"exe")
+            licenses.write_bytes(b"licenses")
+            archive = self.run_dist(
+                "package", "linux-aarch64", "--version", VERSION, "--binary", str(binary),
+                "--third-party-licenses", str(licenses), "--out-dir", str(root / "archives"),
+            )
+            executable = self.run_dist(
+                "verify-archive", "linux-aarch64", "--version", VERSION, "--archive", archive,
+                "--extract-to", str(root / "extracted"),
+            )
+            self.assertEqual(Path(executable).read_bytes(), b"exe")
+
+    def test_checksums_accepts_directory_before_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for target, _, _, _, extension in ROWS:
+                (root / f"minase-v{VERSION}-{target}.{extension}").write_bytes(b"abc")
+            self.run_dist("checksums", str(root), "--version", VERSION)
+            self.assertIn(f"  minase-v{VERSION}-linux-aarch64.tar.gz\n", (root / "SHA256SUMS.txt").read_text())
+
+
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -107,16 +168,22 @@ class ArchiveTests(unittest.TestCase):
             files.pop()
         elif change == "no execute":
             files[0] = (files[0][0], 0o644)
+        elif change in ("valid", "non-Unix mode", "missing file type"):
+            pass
         else:
             entry = {"extra": f"{base}/extra", "second root": "extra/README-BINARY.txt",
                      "escape": f"{base}/../../escape", "duplicate": files[0][0]}[change]
             files.append((entry, 0o644))
-        path = self.root / f"{target}.{extension}"
+        path = self.root / f"{base}.{extension}"
         if extension == "zip":
             with zipfile.ZipFile(path, "w") as archive:
                 for name, mode in files:
                     entry = zipfile.ZipInfo(name)
-                    entry.external_attr = mode << 16
+                    entry.create_system = 3
+                    if name == files[0][0] and change == "non-Unix mode":
+                        entry.create_system = 0
+                    kind = 0 if name == files[0][0] and change == "missing file type" else stat.S_IFREG
+                    entry.external_attr = (kind | mode) << 16
                     if change == "duplicate" and name == files[0][0] and name in archive.namelist():
                         with self.assertWarns(UserWarning):
                             archive.writestr(entry, b"x")
@@ -140,6 +207,31 @@ class ArchiveTests(unittest.TestCase):
                         dist.verify_archive(target, VERSION, path, destination)
                     self.assertFalse(destination.exists())
                     self.assertFalse((self.root / "escape").exists())
+
+    def test_valid_members_cannot_be_under_wrong_archive_name(self):
+        for target, extension in FORMATS:
+            with self.subTest(target=target):
+                archive = self.make_archive(target, extension, "valid")
+                renamed = archive.rename(self.root / f"wrong.{extension}")
+                with self.assertRaisesRegex(ValueError, "expected archive named"):
+                    dist.verify_archive(target, VERSION, renamed, self.root / "extract")
+
+    def test_zip_requires_unix_regular_executable_attributes(self):
+        for change in ("non-Unix mode", "missing file type"):
+            with self.subTest(change=change):
+                archive = self.make_archive("macos-aarch64", "zip", change)
+                with self.assertRaisesRegex(ValueError, "archive member"):
+                    dist.verify_archive("macos-aarch64", VERSION, archive, self.root / f"extract-{change}")
+
+    def test_checksums_accepts_hard_links_under_distinct_expected_names(self):
+        names = sorted(f"minase-v{VERSION}-{target}.{extension}" for target, _, _, _, extension in ROWS)
+        first = self.root / names[0]
+        first.write_bytes(b"abc")
+        for name in names[1:]:
+            os.link(first, self.root / name)
+        dist.checksums(self.root, VERSION)
+        self.assertEqual([line.split("  ")[1] for line in (self.root / "SHA256SUMS.txt").read_text().splitlines()],
+                         names)
 
     def test_checksums_requires_exact_set(self):
         for variation in ("missing", "extra", "renamed", "exact"):
@@ -175,6 +267,27 @@ class DependencyTests(unittest.TestCase):
             self.assertEqual(dist.linux_violations(headers, symbols.format(version)), expected)
         self.assertEqual(dist.linux_violations(headers + "  NEEDED libonnxruntime.so.1\n", symbols.format("2.28")),
                          ["libonnxruntime.so.1"])
+
+    def test_linux_rejects_malformed_needed_alongside_valid_library(self):
+        headers = "Dynamic Section:\n  NEEDED libc.so.6\n  NEEDED libm.so.6 extra\n"
+        symbols = "DYNAMIC SYMBOL TABLE:\n00000000 DF *UND* 00000000 (GLIBC_2.28) fcntl\n"
+        with self.assertRaisesRegex(ValueError, "malformed .*NEEDED"):
+            dist.linux_violations(headers, symbols)
+
+    def test_linux_requires_version_info_for_imported_symbols(self):
+        headers = "Dynamic Section:\n  NEEDED libc.so.6\n"
+        symbols = "DYNAMIC SYMBOL TABLE:\n00000000 DF *UND* 00000000 Base fcntl\n"
+        with self.assertRaisesRegex(ValueError, "no GLIBC symbol versions"):
+            dist.linux_violations(headers, symbols)
+
+    def test_linux_checks_glibc_version_even_with_additional_columns(self):
+        headers = "Dynamic Section:\n  NEEDED libc.so.6\n"
+        symbols = (
+            "DYNAMIC SYMBOL TABLE:\n"
+            "00000000 DF *UND* 00000000 (GLIBC_2.28) stat\n"
+            "00000000 DF *UND* 00000000 (GLIBC_2.29) fcntl extra\n"
+        )
+        self.assertEqual(dist.linux_violations(headers, symbols), ["GLIBC_2.29"])
 
     def test_macos_system_paths_only(self):
         for name, expected in (("/usr/lib/libSystem.B.dylib", []), ("/System/Library/libX.dylib", []),
