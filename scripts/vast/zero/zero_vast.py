@@ -445,14 +445,15 @@ def select_offers(offers, *, available_budget_usd, estimated_branch_hours, disk_
                 and offer["cpu_ram"] >= 32 * 1024 * gpus and offer["pcie_bw"] >= 20
                 and offer["gpu_ram"] >= 16000 and offer["compute_cap"] >= 800
                 and offer["dlperf"] >= 64
+                and offer["inet_down"] >= 500 and offer["inet_up"] >= 200
                 and offer["duration"] >= 2 * estimated_branch_hours * 3600
             )
             numeric = [offer[key] for key in (
                 "id", "reliability2", "direct_port_count", "cuda_max_good", "disk_space",
                 "cpu_cores_effective", "cpu_ram", "pcie_bw", "duration", "dph_total",
-                "gpu_ram", "compute_cap", "dlperf",
+                "gpu_ram", "compute_cap", "dlperf", "inet_down", "inet_up",
                 "storage_cost", "inet_down_cost", "inet_up_cost",
-            )] + [offer.get("inet_down", 0), offer.get("inet_up", 0)]
+            )]
             if not eligible or not all(type(n) in (int, float) and math.isfinite(n) for n in numeric):
                 continue
             if offer["dph_total"] <= 0 or min(offer[key] for key in (
@@ -467,7 +468,7 @@ def select_offers(offers, *, available_budget_usd, estimated_branch_hours, disk_
         if quote.total_usd <= available_budget_usd:
             selected.append((offer, quote))
     return sorted(selected, key=lambda item: (
-        item[0]["dph_total"], -(item[0].get("inet_down", 0) + item[0].get("inet_up", 0)),
+        item[0]["dph_total"], -(item[0]["inet_down"] + item[0]["inet_up"]),
         item[0]["id"],
     ))
 

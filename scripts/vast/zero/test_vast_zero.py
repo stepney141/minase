@@ -349,6 +349,7 @@ class OfferSelectionTests(unittest.TestCase):
     def test_filters_technical_specs_without_gpu_name_and_sorts_by_hourly_price(self):
         good_boundary_1gpu = make_offer(
             id=1, gpu_name="RTX_5080", num_gpus=1, gpu_ram=16000, compute_cap=800, dlperf=64.0,
+            inet_down=500.0, inet_up=200.0,
             cpu_cores_effective=8.0, cpu_ram=32768, dph_total=0.95,
         )
         good_2gpu_5090 = make_offer(
@@ -378,6 +379,8 @@ class OfferSelectionTests(unittest.TestCase):
             make_offer(id=23, gpu_ram=15999),
             make_offer(id=24, compute_cap=799),
             make_offer(id=25, dlperf=63.99),
+            make_offer(id=26, inet_down=499.9),
+            make_offer(id=27, inet_up=199.9),
         ]
         selected = zero_vast.select_offers(
             [good_2gpu_5090, *bad_offers, good_4gpu_4090, good_1gpu_a100_low_fp32_flops, good_boundary_1gpu],
@@ -389,9 +392,9 @@ class OfferSelectionTests(unittest.TestCase):
         )
         self.assertEqual([offer["id"] for offer, _ in selected], [1, 4, 3, 2])
 
-    def test_rejects_missing_boolean_or_nonfinite_gpu_capability_fields(self):
+    def test_rejects_missing_boolean_or_nonfinite_capability_and_bandwidth_fields(self):
         good = make_offer(id=1, dph_total=1.0)
-        for field in ("gpu_ram", "compute_cap", "dlperf"):
+        for field in ("gpu_ram", "compute_cap", "dlperf", "inet_down", "inet_up"):
             missing = make_offer(id=10, dph_total=0.2)
             del missing[field]
             cases = [("missing", missing)] + [
@@ -758,6 +761,7 @@ class LifecycleAndSafetyTests(unittest.TestCase):
             "reliability>0.98", "verified=true", "rentable=true", "direct_port_count>=1",
             "cuda_vers>=13.0", "pcie_bw>=20", "num_gpus<=4", "cpu_cores_effective>=8",
             "cpu_ram>=32", "disk_space>=120", "gpu_ram>=16", "compute_cap>=800", "dlperf>=64",
+            "inet_down>=500", "inet_up>=200",
         ))
         options = args[3:]
         self.assertEqual(options.count("--raw"), 1)
