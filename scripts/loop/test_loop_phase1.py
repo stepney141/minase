@@ -2127,7 +2127,13 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
                         "amount_usd": 5.0,
                     }
                 )
-                lr.reconcile_startup()
+                # 借用機の一覧を照会できない間は、作成の意図に対応する借用機の有無を確かめられない。
+                # 差し替えないと実際のvastaiを呼び、結果が作業機の認証と通信の状態で変わる。
+                with mock.patch.object(
+                    runner.zero_vast, "check_auth_and_list_instances",
+                    side_effect=RuntimeError("instance listing unavailable"),
+                ):
+                    lr.reconcile_startup()
                 self.assertAlmostEqual(
                     lr.shared_ledger.available_vast_budget(
                         run_name="r-crash",
