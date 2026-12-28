@@ -28,14 +28,20 @@ jobs:
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             cpu: x86-64-v2
+            exe_suffix: .exe
+            extra_rustflags: '-C target-feature=+crt-static'
           - id: windows-x86_64-avx2
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             cpu: x86-64-v3
+            exe_suffix: .exe
+            extra_rustflags: '-C target-feature=+crt-static'
           - id: windows-aarch64
             runner: windows-11-arm
             target: aarch64-pc-windows-msvc
             cpu: generic
+            exe_suffix: .exe
+            extra_rustflags: '-C target-feature=+crt-static'
           - id: macos-aarch64
             runner: macos-15
             target: aarch64-apple-darwin
@@ -67,8 +73,8 @@ jobs:
             image: quay.io/pypa/manylinux_2_28_aarch64
     env:
       TARGET: ${{ matrix.target }}
-      ENGINE: target/${{ matrix.target }}/release/minase${{ runner.os == 'Windows' && '.exe' || '' }}
-      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }} ${{ runner.os == 'Windows' && '-C target-feature=+crt-static ' || '' }}-C llvm-args=-inline-threshold=1000
+      ENGINE: target/${{ matrix.target }}/release/minase${{ matrix.exe_suffix }}
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }} -C llvm-args=-inline-threshold=1000 ${{ matrix.extra_rustflags }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
