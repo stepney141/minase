@@ -1,0 +1,9 @@
+# Prefer MIT where dependencies offer it. Unicode-3.0 is a conjunctive
+# requirement of the Unicode data crates, not an alternative to MIT.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "ISC"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# The scan also visits the root package. Do not accept GPL for its dependencies.
+[minase]
+accepted = ["GPL-3.0-or-later"]
