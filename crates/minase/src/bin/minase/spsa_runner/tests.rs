@@ -1705,12 +1705,13 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
     fs::write(binary.with_extension("sha256"), &digest).unwrap();
     let run = repository.0.join("run");
     let mut m = manifest(settings(1, 1, 1));
-    // 子プロセスのcurrent_dirに合わせ、Unixではシンボリックリンクを解決し、
-    // Windowsではcanonicalizeが付ける拡張長パス接頭辞を持ち込まない。
+    // 子プロセスのcurrent_dirに合わせ、Unixではシンボリックリンクを解決する。
+    // WindowsではabsoluteでDirectory::newが追加した「..」を解決し、
+    // canonicalizeが付ける拡張長パス接頭辞は持ち込まない。
     #[cfg(unix)]
     let working_directory = fs::canonicalize(&repository.0).unwrap();
     #[cfg(not(unix))]
-    let working_directory = repository.0.clone();
+    let working_directory = std::path::absolute(&repository.0).unwrap();
     m.engine = EngineIdentity::Commit {
         hash,
         sha256: digest.clone(),
