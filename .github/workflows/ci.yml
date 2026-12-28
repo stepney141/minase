@@ -116,6 +116,34 @@ jobs:
       - name: Check minase library with embedded PST search
         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features --features embedded-pst-search -p minase
 
+  rust-windows-macos:
+    name: Rust tests on Windows and macOS (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            cpu: x86-64
+          - runner: macos-15
+            cpu: apple-m1
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # Override .cargo/config.toml's target-cpu=native so cached dependencies run on any runner CPU.
+      RUSTFLAGS: "-C target-cpu=${{ matrix.cpu }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Run engine and core tests
+        shell: bash
+        run: cargo nextest run -p minase-core -p minase
+
   msrv-minase-core:
     name: Check minase-core MSRV
     runs-on: ubuntu-latest
@@ -166,6 +194,8 @@ jobs:
           python3 scripts/bench/test_check_bench_unchanged.py
           python3 scripts/lishogi/test_select_validation_games.py
           python3 scripts/release/test_release_checks.py
+          python3 scripts/release/test_dist.py
+          python3 scripts/release/test_smoke_test.py
           python3 scripts/vast/common/test_common.py
           python3 scripts/vast/nnue/test_teacher_generation.py
           python3 scripts/vast/nnue/test_generation_chain.py

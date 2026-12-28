@@ -553,3 +553,5 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年12月21日 [lishogiのBot用ブリッジをPython標準ライブラリで新規実装し、`tools/lishogi-bot/`へ統合する](implement-an-in-tree-python-bridge-for-lishogi-bot.md)
 - 2026年12月28日 [無人ループの再標本化の信頼区間は、分位点の補間の方法と反復の数を契約とし、乱数の列を契約にしない](contract-the-interpolation-and-replicate-count-of-the-loop-bootstrap-interval-but-not-its-random-stream.md)
 - 2026年12月28日 [詰みの検証器の再利用、推論の先行の上限、および入出力のログの時刻を確かめるために、テストのためだけの入口を本番コードへ足さない](do-not-add-test-only-entry-points-for-verifier-reuse-pipeline-prefetch-and-io-log-time.md)
+- 2026年12月28日 [エンジンのビルド済みバイナリを9系統で配布し、基準命令セットを明示してビルドして、系統ごとに実行検証してから添付する](distribute-prebuilt-engine-binaries-for-nine-targets-built-with-explicit-cpu-baselines.md)
+- 2026年12月28日 [配布アーカイブに、生成した第三者ライセンス文書と、対応するソースコードのタグの案内を同梱する](bundle-generated-third-party-license-texts-and-name-the-source-tag-in-binary-archives.md)

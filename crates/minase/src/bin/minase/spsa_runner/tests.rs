@@ -660,6 +660,8 @@ fn abnormal_games_keep_opening_and_think_times_without_normal_movelist() {
     assert!(value.get("games").is_none());
 }
 
+// 偽エンジンをUnixのpython3コマンド名で起動する。
+#[cfg(unix)]
 #[test]
 fn command_engine_runs_resumes_and_sets_only_listed_parameters() {
     let directory = Directory::new();
@@ -1703,11 +1705,18 @@ fn cached_rebuilt_commit_emits_notice_on_stderr() {
     fs::write(binary.with_extension("sha256"), &digest).unwrap();
     let run = repository.0.join("run");
     let mut m = manifest(settings(1, 1, 1));
+    // 子プロセスのcurrent_dirに合わせ、Unixではシンボリックリンクを解決する。
+    // WindowsではabsoluteでDirectory::newが追加した「..」を解決し、
+    // canonicalizeが付ける拡張長パス接頭辞は持ち込まない。
+    #[cfg(unix)]
+    let working_directory = fs::canonicalize(&repository.0).unwrap();
+    #[cfg(not(unix))]
+    let working_directory = std::path::absolute(&repository.0).unwrap();
     m.engine = EngineIdentity::Commit {
         hash,
         sha256: digest.clone(),
         args: vec!["--search".into(), "mcts".into()],
-        working_directory: fs::canonicalize(&repository.0).unwrap(),
+        working_directory,
     };
     m.engine_sha256 = "0".repeat(64);
     drop(Store::create(&run, &m).unwrap());

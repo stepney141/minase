@@ -7,6 +7,7 @@
 //! [`commit_files`]は同じ確定手順を、呼び出し側が書き終えた任意の一時ファイルへ
 //! 適用する。
 
+use crate::harness::{sync_directory, sync_file};
 use fs2::FileExt;
 use serde::Serialize;
 use std::{
@@ -100,12 +101,12 @@ impl Drop for DirectoryLock {
 /// 呼び出し側は、渡す前に各一時ファイルへの書き込みを完了して閉じる。
 pub fn commit_files(directory: &Path, files: &[(&Path, &Path)]) -> Result<(), Error> {
     for (temporary, _) in files {
-        File::open(temporary)?.sync_all()?;
+        sync_file(temporary)?;
     }
     for (temporary, final_path) in files {
         fs::rename(temporary, final_path)?;
     }
-    File::open(directory)?.sync_all()?;
+    sync_directory(directory)?;
     Ok(())
 }
 

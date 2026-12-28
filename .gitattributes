@@ -1,0 +1,4 @@
+crates/minase/tests/fixtures/nn-positions.jsonl text eol=lf
+crates/minase/COPYING text eol=lf
+crates/minase-core/LICENSE-MIT text eol=lf
+scripts/release/dist/* text eol=lf

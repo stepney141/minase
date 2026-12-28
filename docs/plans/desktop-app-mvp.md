@@ -14,7 +14,7 @@
 ## 状態
 
 2026年12月18日に起案した段階であり、着手していない。
-着手の前提は、[トラック0（技術構成の確定と事前検証）](desktop-architecture-verification.md)と[トラック1（クロスプラットフォーム配布バイナリ整備）](cross-platform-binary-release.md)の完了である。
+着手の前提は、[トラック0（技術構成の確定と事前検証）](desktop-architecture-verification.md)と[トラック1（クロスプラットフォーム配布バイナリ整備）](archived/cross-platform-binary-release.md)の完了である。
 本書の技術詳細（組み込み方式、アプリ名、正準棋譜スキーマの詳細版数、Linux配布形式、および初回公開前の実機確認項目）は、トラック0の確定結果を受けて着手前に最終化する。
 
 ## 目的
@@ -59,7 +59,7 @@
 ## 依存関係
 
 - トラック0（[desktop-architecture-verification.md](desktop-architecture-verification.md)）のADRが定める組み込み方式、正準棋譜スキーマ、永続化規約、Linux配布形式、およびアプリ識別情報に準拠する。
-- トラック1（[cross-platform-binary-release.md](cross-platform-binary-release.md)）のターゲット行列とビルドフラグ規約に準拠する。
+- トラック1（[cross-platform-binary-release.md](archived/cross-platform-binary-release.md)）のターゲット行列とビルドフラグ規約に準拠する。
 - 盤面、棋譜一覧、評価値グラフ、探索情報、局面編集、および確認ダイアログは`@stepney141/minase-chushogi-ui`を40桁SHA固定で取り込み、必要な最小の拡張のみを共通パッケージへ反映する。
 - 規則の照会（合法手、移動先強調、手順再生、終局裁定）はRustバックエンドが`crates/minase-core`の`Game`を直接呼び出して行い、エンジン探索中もUIを詰まらせない。
 
@@ -118,6 +118,6 @@
 
 - [統括計画：中将棋デスクトップアプリとクロスプラットフォーム配布](desktop-distribution.md)
 - [トラック0：デスクトップアプリの技術構成の確定と事前検証](desktop-architecture-verification.md)
-- [トラック1：minase本体のクロスプラットフォーム配布バイナリ整備](cross-platform-binary-release.md)
+- [トラック1：minase本体のクロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)
 - `minase-gui`リポジトリの`README.md`
 - `minase-chushogi-wasm`リポジトリの`README.md`

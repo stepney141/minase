@@ -2206,7 +2206,10 @@ fn cache_directory_option_defaults_under_supplied_cache_home() {
     let SearchOptionKind::String { default } = option.kind else {
         panic!("NnCacheDir must be a string option");
     };
-    assert_eq!(default, "/cache with spaces/minase/tensorrt");
+    let expected = std::path::Path::new("/cache with spaces")
+        .join("minase")
+        .join("tensorrt");
+    assert_eq!(std::path::Path::new(&default), expected);
 }
 
 #[test]

@@ -143,6 +143,7 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 | `scripts/bench/bench_compare.py` | `python3 scripts/bench/test_bench_compare.py` |
 | `scripts/lishogi/select_validation_games.py` | `python3 scripts/lishogi/test_select_validation_games.py` |
 | `scripts/release/release_checks.py` | `python3 scripts/release/test_release_checks.py` |
+| `scripts/release/dist.py`、`scripts/release/smoke_test.py`、または`scripts/release/dist/`（配布アーカイブの補助スクリプトと同梱文書のひな形） | `python3 scripts/release/test_dist.py`および`python3 scripts/release/test_smoke_test.py`。CIのPythonジョブが3.11で実行するため、手元のPythonに加えてPython 3.11でも実行する。 |
 | `scripts/ci/check_doc_links.py`または`.githooks/pre-push` | `python3 scripts/ci/test_check_doc_links.py` |
 | `scripts/ci/check_research_archive.py`または`docs/research/` | `python3 scripts/ci/test_check_research_archive.py`および`python3 scripts/ci/check_research_archive.py` |
 | `tools/lishogi-bot/`（lishogiのBot用ブリッジ）または`crates/minase/src/protocol/usi.rs` | `python3 tools/lishogi-bot/tests/strict_run.py unit`を実行し、`cargo build --locked -p minase --bin minase`の後に`MINASE_BIN="$PWD/target/debug/minase" MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" python3 tools/lishogi-bot/tests/strict_run.py integration`を実行する。 |
