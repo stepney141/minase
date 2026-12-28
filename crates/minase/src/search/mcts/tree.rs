@@ -9,7 +9,7 @@
 mod validate;
 #[cfg(feature = "invariants")]
 #[doc(hidden)]
-pub use validate::TreeViolation;
+pub use validate::{PendingPathReason, TreeViolation};
 #[cfg(test)]
 mod tests;
 

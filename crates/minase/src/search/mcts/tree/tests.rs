@@ -546,7 +546,7 @@ fn rejects_condition6_invalid_endpoint() {
         tree.validate(),
         Err(TreeViolation::PendingPath {
             path: vec![],
-            reason: "endpoint is not pending, uncreated, or fixed",
+            reason: PendingPathReason::InvalidEndpoint,
             selections: 1,
             virtual_loss: false,
         })
@@ -565,7 +565,7 @@ fn rejects_condition6_duplicate_paths() {
         tree.validate(),
         Err(TreeViolation::PendingPath {
             path,
-            reason: "duplicate path",
+            reason: PendingPathReason::DuplicatePath,
             selections: 2,
             virtual_loss: true,
         })
@@ -582,11 +582,34 @@ fn rejects_condition6_mixed_selection_rules() {
         tree.validate(),
         Err(TreeViolation::PendingPath {
             path: first.path,
-            reason: "Gumbel selection must be exclusive",
+            reason: PendingPathReason::NonExclusiveGumbel,
             selections: 2,
             virtual_loss: false,
         })
     );
+}
+
+#[test]
+fn rejects_condition6_missing_edges_and_intermediate_children() {
+    for (path, reason) in [
+        (vec![2], PendingPathReason::MissingEdge),
+        (vec![0, 0], PendingPathReason::MissingIntermediateChild),
+    ] {
+        let mut tree = tree();
+        tree.pending.push(PendingSimulation {
+            path: path.clone(),
+            virtual_loss: true,
+        });
+        assert_eq!(
+            tree.validate(),
+            Err(TreeViolation::PendingPath {
+                path,
+                reason,
+                selections: 1,
+                virtual_loss: true,
+            })
+        );
+    }
 }
 
 #[test]

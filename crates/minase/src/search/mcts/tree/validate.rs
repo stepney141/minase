@@ -4,6 +4,33 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
+/// Why a pending selection path violates condition 6.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PendingPathReason {
+    /// A Gumbel selection is pending together with another selection.
+    NonExclusiveGumbel,
+    /// Another pending selection has the same path.
+    DuplicatePath,
+    /// An edge index does not exist at its node.
+    MissingEdge,
+    /// An edge before the end of the path has no child node.
+    MissingIntermediateChild,
+    /// The endpoint is neither pending nor fixed nor an uncreated child.
+    InvalidEndpoint,
+}
+
+impl fmt::Display for PendingPathReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NonExclusiveGumbel => "Gumbel selection must be exclusive",
+            Self::DuplicatePath => "duplicate path",
+            Self::MissingEdge => "missing edge",
+            Self::MissingIntermediateChild => "missing intermediate child",
+            Self::InvalidEndpoint => "endpoint is not pending, uncreated, or fixed",
+        })
+    }
+}
+
 /// 探索木の違反。経路は根からの辺の添字で、空なら根を指す。
 /// 各列挙子は条件番号に対応し、診断に必要な実測値と期待値を保持する。
 #[derive(Debug, PartialEq)]
@@ -80,7 +107,7 @@ pub enum TreeViolation {
         /// 根からの辺の添字。
         path: Vec<usize>,
         /// 経路が不正である理由。
-        reason: &'static str,
+        reason: PendingPathReason,
         /// 未完了の選択の総数。
         selections: usize,
         /// 仮想損失を使う選択なら真。
@@ -155,7 +182,17 @@ impl fmt::Display for TreeViolation {
             Self::ExpandedStatistics { .. } => (3, "expanded node statistics"),
             Self::FixedStatistics { .. } => (4, "fixed leaf statistics"),
             Self::VirtualLoss { .. } => (5, "virtual loss count"),
-            Self::PendingPath { .. } => (6, "pending selection path"),
+            Self::PendingPath {
+                path,
+                reason,
+                selections,
+                virtual_loss,
+            } => {
+                return write!(
+                    f,
+                    "MCTS condition 6 (pending selection path): PendingPath {{ path: {path:?}, reason: \"{reason}\", selections: {selections}, virtual_loss: {virtual_loss} }}"
+                );
+            }
             Self::Memory { .. } => (7, "tree memory accounting"),
             Self::Evaluation { .. } => (8, "evaluation and policy"),
             Self::Proof { .. } => (9, "proof from children"),
@@ -229,10 +266,10 @@ impl Tree {
                 virtual_loss: pending.virtual_loss,
             };
             if !pending.virtual_loss && self.pending.len() != 1 {
-                return Err(violation("Gumbel selection must be exclusive"));
+                return Err(violation(PendingPathReason::NonExclusiveGumbel));
             }
             if !paths.insert(&pending.path) {
-                return Err(violation("duplicate path"));
+                return Err(violation(PendingPathReason::DuplicatePath));
             }
             let mut node = self.root();
             let mut endpoint = pending.path.is_empty() && node.fixed_value().is_some();
@@ -240,7 +277,7 @@ impl Tree {
                 let edge = node
                     .edges
                     .get(index)
-                    .ok_or_else(|| violation("missing edge"))?;
+                    .ok_or_else(|| violation(PendingPathReason::MissingEdge))?;
                 if pending.virtual_loss {
                     *losses.entry(pending.path[..=depth].to_vec()).or_insert(0) += 1;
                 }
@@ -253,11 +290,11 @@ impl Tree {
                                 || node.fixed_value().is_some());
                     }
                     None if last => endpoint = true,
-                    None => return Err(violation("missing intermediate child")),
+                    None => return Err(violation(PendingPathReason::MissingIntermediateChild)),
                 }
             }
             if !endpoint {
-                return Err(violation("endpoint is not pending, uncreated, or fixed"));
+                return Err(violation(PendingPathReason::InvalidEndpoint));
             }
         }
         Ok(losses)
