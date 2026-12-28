@@ -551,3 +551,5 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年12月9日 [棋力測定で選ぶ方策の式と係数は数値例のテストで固定せず、どの式でも成り立つ契約と、ADRが固定の値として定める境界だけをテストする](do-not-pin-policy-formulas-and-coefficients-with-numeric-example-tests.md)
 - 2026年12月10日 [`test`を条件に含む`cfg`をテスト用の子モジュールの宣言だけに限る規則は、ソースを読む検査のスクリプトで強制する](enforce-the-test-only-code-rule-with-a-source-check.md)
 - 2026年12月21日 [lishogiのBot用ブリッジをPython標準ライブラリで新規実装し、`tools/lishogi-bot/`へ統合する](implement-an-in-tree-python-bridge-for-lishogi-bot.md)
+- 2026年12月28日 [無人ループの再標本化の信頼区間は、分位点の補間の方法と反復の数を契約とし、乱数の列を契約にしない](contract-the-interpolation-and-replicate-count-of-the-loop-bootstrap-interval-but-not-its-random-stream.md)
+- 2026年12月28日 [詰みの検証器の再利用、推論の先行の上限、および入出力のログの時刻を確かめるために、テストのためだけの入口を本番コードへ足さない](do-not-add-test-only-entry-points-for-verifier-reuse-pipeline-prefetch-and-io-log-time.md)

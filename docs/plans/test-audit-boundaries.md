@@ -23,8 +23,13 @@
 着手の前提である[契約違反を修正する設計書](archived/test-audit-contract-fixes.md)は、2026年12月28日に`master`へ入った（「依存関係」節）。
 「利用者の決定と確認が要る事項」節では、決定A（項目B30の信頼区間の契約の範囲）と決定B（項目B26の診断の優先の順）がいずれも選択肢(1)となり、確認C（項目B01の公開の関数`CaptureCache::capacity`の削除）は削除が認められた。
 利用者は、フェーズごとに検証が通れば`master`へマージしてよいと許可した。
-現在、進行を妨げる未決の事項や障害はない。
-次は、フェーズ1を実装役へ委任する。
+6つのフェーズの実装と検証は、2026年12月28日に終えた。
+30項目のすべてで、本書が挙げる変異が検出されたか、変異を挙げない項目について代わりに定めた確認が成功しており、マージする候補のコミット`295d817c`は「検証」節の4つの手順のすべてに成功した。
+結果は、[フェーズ1](../measurements/test-audit-boundaries/test-audit-boundaries-phase1.md)、[フェーズ2](../measurements/test-audit-boundaries/test-audit-boundaries-phase2.md)、[フェーズ3](../measurements/test-audit-boundaries/test-audit-boundaries-phase3.md)、[フェーズ4](../measurements/test-audit-boundaries/test-audit-boundaries-phase4.md)、[フェーズ5](../measurements/test-audit-boundaries/test-audit-boundaries-phase5.md)、および[フェーズ6](../measurements/test-audit-boundaries/test-audit-boundaries-phase6.md)の測定記録と、[マージの前の検証の記録](../measurements/test-audit-boundaries/test-audit-boundaries-merge.md)にある。
+項目B20について、本書の「項目」節は検査のスクリプトが作業機でも動くと書いているが、スクリプトの全体はCUDAのライブラリが導入された作業機では失敗するので、作業機ではカーネルのコンパイルを確かめる2件のテストだけを名前を指定して実行する手順にした（フェーズ4の測定記録）。
+残っているのは、`master`へのマージである。
+「依存関係」節のとおり、フェーズ5とフェーズ6の変更を`master`へマージする前には、無人で改善するループと学習のサイクルが実行中でないことを利用者に確かめる必要があり、検証の時点では、ループの実行`run-02`が`master`の作業ツリーの上で動いていた。
+次は、マージの時期について利用者の指示を受ける。
 
 ## 目的
 

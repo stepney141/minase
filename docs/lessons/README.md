@@ -24,6 +24,7 @@ Rustのコードやテストを書くとき、およびそれらを実装役の�
 - [合法手生成を疑似利きへ置き換える判定では、置き換えが成り立たない規則の例外を固定例で試験する](pin-rule-exceptions-when-replacing-generation-with-attacks.md) — 疑似利きや部分的な生成への置き換えは乱数対局の突き合わせだけで確かめず、獅子の捕獲制限や先獅子のように置き換えが成り立たない例外ごとに食い違いの固定例を書き、置き換えの誤りを入れて試験が失敗することを確かめる。
 - [ヒープの破壊は、検出された場所ではなく書き込んだ場所を監視点で探す](find-the-writer-of-heap-corruption-with-a-watchpoint.md) — glibcがヒープの破壊を検出して異常終了したら、手元で再現する構成を探してgdbの下で壊れる8バイトに監視点を置き、書き込んだコードのスタックを記録し、修正は異常終了の回数ではなく書き込みの有無で確かめる。
 - [テストは判断のある段で、その段の入力で検査する](test-each-decision-at-the-stage-that-makes-it.md) — テストを設計するときは確かめたい判断がある段を先に特定してその段の入力で検査し、判断のない段は小さな値の代表例で受け渡しだけを確かめる。
+- [判断を関数や型へ切り出してテストを値の検査へ移すときは、配線の代表例と診断の文言の検査を残す](keep-a-wiring-example-and-the-diagnostic-text-when-moving-tests-to-extracted-decisions.md) — 切り出した関数の変異に加えて、本番の呼び出し元が結果を使わない変異と、表示の実装が別の原因の文言を返す変異を入れ、置き換える前のテストが検出していた誤りを置き換えた後も検出することを確かめる。
 - [`git bisect run`でgitを呼ぶテストを実行するときは、`GIT_DIR`を外す](unset-git-dir-when-running-tests-under-git-bisect-run.md) — `git bisect run`、フック、またはgitの別名から、内部で`git`を呼ぶテストを実行するときは`env -u GIT_DIR -u GIT_WORK_TREE -u GIT_PREFIX`を付け、実行の後に`core.bare`と新しい参照を確かめる。
 
 ## 探索の変更と採否測定

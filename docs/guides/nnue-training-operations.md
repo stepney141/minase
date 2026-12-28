@@ -219,7 +219,7 @@ done
 第1層の幅は構造ごとに256で固定である。
 `--teacher-cp-per-logit`は合成した局面の教師値の換算に使うだけなので、次の制約を満たす正の有限な値ならよく、例の値は学習器のテストが使う値と同じである。
 制約は、8,128を`--teacher-cp-per-logit`の値で割って四捨五入した整数（学習器が整数の出力を換算する除数に使う）が、1以上`i32`の最大値（2,147,483,647）以下に収まることである。
-GPUとCPUの比較に使う許容差（|GPU−CPU| ≤ 1e-6 ＋ 1e-5×|CPU|）は、`crates/minase-trainer/src/nnue/layerstack/commands.rs`と`simple/commands.rs`の`ATOL`と`RTOL`にある。
+GPUとCPUの比較に使う許容差（|GPU−CPU| ≤ 1e-6 ＋ 1e-5×|CPU|）は、`crates/minase-trainer/src/nnue/gpu/mod.rs`の`ATOL`と`RTOL`にあり、2つの構造のコマンドが同じ値を使う。
 
 `gpu_`のテストは、これに加えて次の3つを確かめる。
 
@@ -231,18 +231,30 @@ GPUとCPUの比較に使う許容差（|GPU−CPU| ≤ 1e-6 ＋ 1e-5×|CPU|）�
 
 学習器は、CUDAの実行時コンパイラNVRTCがなければ`CompilerUnavailable`を、NVIDIAのドライバがなければ`DriverUnavailable`を返す。
 この2つのエラーはライブラリがない環境でしか確かめられないため、`crates/minase-trainer/src/nnue/gpu/tests.rs`の3件のテストを`#[ignore]`で通常の実行から外し、GitHub ActionsのCIで`scripts/ci/run_cuda_environment_tests.sh`が名指しして実行する。
+同じスクリプトは、2つの構造（LayerStackとSimple）の実際のGPUカーネルのソースがNVRTCでコンパイルできることを確かめる2件のテストも実行する。
+この2件はNVRTCがあればGPUがなくても動くが、NVRTCのない環境では失敗するので、同じく`#[ignore]`で通常の実行から外してある。
 
 ```sh
 scripts/ci/run_cuda_environment_tests.sh
 ```
 
 スクリプトはまず、NVRTCもドライバもないランナーの環境のままで2件を実行し、`compile_sources`が`CompilerUnavailable`を、`Device::new(0)`が`DriverUnavailable`を返すことを確かめる。
-続いて、`tools/train/zero/uv.lock`が固定する`nvidia-cuda-nvrtc`のwheelを取得してSHA-256を照合し、一時ディレクトリへ展開したNVRTCだけを`LD_LIBRARY_PATH`に足して残りの1件を実行する。
-この1件は、コンパイルが成功したうえで`Device::new(0)`が`DriverUnavailable`を返すことを確かめる。
+続いて、`tools/train/zero/uv.lock`が固定する`nvidia-cuda-nvrtc`のwheelを取得してSHA-256を照合し、一時ディレクトリへ展開したNVRTCだけを`LD_LIBRARY_PATH`に足して残りの3件を実行する。
+そのうちの1件は、コンパイルが成功したうえで`Device::new(0)`が`DriverUnavailable`を返すことを確かめる。
 NVRTCの有無を調べるべき箇所でドライバの有無を調べる取り違えは、この状態でだけ検出できる。
+残りの2件は、実際のカーネルのコンパイルを確かめる`nnue::layerstack::gpu::tests::cuda_sources_compile_with_nvrtc`と`nnue::simple::gpu::tests::cuda_sources_compile_with_nvrtc`である。
 
-3件ともCUDAとドライバのある作業機では失敗するため、作業機では実行しない。
-また、スクリプトは実行の前に3件の名前がテストの一覧にあることを確かめ、名前が変わって0件のまま成功することを防ぐ。
+ライブラリがないことを確かめる3件は、CUDAとドライバのある作業機では失敗するため、スクリプトの全体は作業機では実行しない。
+カーネルのソース（`crates/minase-trainer/kernels/`）を変えたときは、カーネルのコンパイルを確かめる2件のテストだけを、作業機で次のコマンドによって名指しして実行する。
+作業機には導入済みのNVRTCがあるので、wheelの取得は要らない。
+
+```sh
+cargo nextest run -p minase-trainer --lib --run-ignored only -- --exact \
+    nnue::layerstack::gpu::tests::cuda_sources_compile_with_nvrtc \
+    nnue::simple::gpu::tests::cuda_sources_compile_with_nvrtc
+```
+
+また、スクリプトは実行の前に5件の名前がテストの一覧にあることを確かめ、名前が変わったためにテストが1件も実行されないまま成功することを防ぐ。
 テストの名前を変えるときは、スクリプト側の名前も合わせて変える。
 
 ### GPUでの1更新の時間を測る
