@@ -205,6 +205,41 @@ pub(super) struct PonderIteration {
     pub(super) budget: TimeBudget,
 }
 
+impl PonderIteration {
+    /// 的中前に始めた反復の最初の時計検査だけで予算を当て直す。
+    /// 最新の完了反復が詰みの条件を満たす場合は、予算にかかわらず止める。
+    fn stops_on_hit(&mut self, hit: Duration) -> bool {
+        if self.mate_early_stop {
+            return true;
+        }
+        if self.budget.deadline || self.checked {
+            return false;
+        }
+        self.checked = true;
+        self.started < hit
+            && !iteration_prediction_fits(self.started, hit, self.budget, self.stable)
+    }
+}
+
+/// 的中後の時計検査では時間の上限を優先し、次に先読み反復の当て直しを行う。
+fn clock_stop_reason(
+    elapsed: Duration,
+    hit: Duration,
+    hard_limit: Duration,
+    ponder_iteration: Option<&mut PonderIteration>,
+) -> Option<StopReason> {
+    if elapsed.saturating_sub(hit) >= hard_limit {
+        Some(StopReason::HardLimit)
+    } else if ponder_iteration.is_some_and(|iteration| iteration.stops_on_hit(hit)) {
+        Some(StopReason::SoftLimit)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
 /// 探索経路上の1着手を、着手前の局面に基づいて記録する。
 ///
 /// ply `p`の通常探索と静止探索のノードでは`path_moves.len() == p`であり、
@@ -637,7 +672,7 @@ impl Searcher<'_> {
     /// 先読みから続く主ワーカーの反復は、最初の時計検査で詰みによる早期停止を判定し、
     /// 的中前に始めていた場合だけ[`iteration_prediction_fits`]を当て直す。
     /// 秒読み期と固定時間だけを指定した探索では、この当て直しを行わず、hard limitだけで中断する。
-    pub(super) fn check_time(&mut self) -> bool {
+    fn check_time(&mut self) -> bool {
         if let Some(poll) = &mut self.on_poll {
             poll(self.path_moves.len() as u32);
             if self.shared.observe_external_stop() {
@@ -654,28 +689,9 @@ impl Searcher<'_> {
         }
         let hit = Duration::from_nanos(hit_ns);
         let elapsed = self.shared.clock.elapsed();
-        let reason = if elapsed.saturating_sub(hit) >= limit.duration {
-            Some(StopReason::HardLimit)
-        } else if let Some(iteration) = &mut self.ponder_iteration {
-            if iteration.mate_early_stop {
-                Some(StopReason::SoftLimit)
-            } else if iteration.budget.deadline || iteration.checked {
-                return true;
-            } else {
-                iteration.checked = true;
-                (iteration.started < hit
-                    && !iteration_prediction_fits(
-                        iteration.started,
-                        hit,
-                        iteration.budget,
-                        iteration.stable,
-                    ))
-                .then_some(StopReason::SoftLimit)
-            }
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
+        if let Some(reason) =
+            clock_stop_reason(elapsed, hit, limit.duration, self.ponder_iteration.as_mut())
+        {
             self.shared.stop(reason);
             self.stop_reason = Some(reason);
             return false;

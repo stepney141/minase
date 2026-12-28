@@ -25,17 +25,20 @@ use super::time::{
 use crate::search::budget::TimeBudget;
 use crate::search::params;
 
+#[cfg(test)]
+mod tests;
+
 /// 完了反復ごとの時間伸縮と安定判定に使う係数。
 ///
 /// 時間伸縮は秒読みが0で`movetime`のない時計だけに適用する。
 /// `stable_iterations`による二値の短縮は、時間予算を持つほかの探索にも適用する。
 #[derive(Clone, Copy)]
-pub(super) struct IterationScalingCoefficients {
-    pub(super) falling_eval: FallingEvalCoefficients,
-    pub(super) best_move_stability: TimeReductionCoefficients,
-    pub(super) best_move_instability: TimeInstabilityCoefficients,
-    pub(super) best_move_effort: TimeEffortCoefficients,
-    pub(super) stable_iterations: usize,
+struct IterationScalingCoefficients {
+    falling_eval: FallingEvalCoefficients,
+    best_move_stability: TimeReductionCoefficients,
+    best_move_instability: TimeInstabilityCoefficients,
+    best_move_effort: TimeEffortCoefficients,
+    stable_iterations: usize,
 }
 
 impl IterationScalingCoefficients {
@@ -91,7 +94,7 @@ impl IterationBudgets {
     }
 
     /// 先読みで始める反復へ、最新の完了反復で伸縮した予算を渡す。
-    fn ponder_iteration(
+    fn next_ponder_iteration(
         self,
         started: Duration,
         stable: bool,
@@ -143,67 +146,7 @@ pub(super) fn auxiliary_depths(worker_index: usize, depth_limit: u32) -> impl It
 /// ことは保証しない。
 /// 秒読みつき時計の探索と固定時間だけを指定した探索では、[`super::time::uses_partial_results`]に従い、
 /// N＝1の場合だけ`adopt_partial`で根の順序と途中結果の採用を有効にする。
-#[expect(
-    clippy::too_many_arguments,
-    reason = "主ワーカーにだけ渡す時間制御を、共有の置換表と主ワーカー専用の履歴の借用から分ける"
-)]
-pub(super) fn run_main_worker(
-    weights: SearchWeights<'_>,
-    position: &Position,
-    rules: MoveRules,
-    repetition: SearchRepetition,
-    draw_value: i32,
-    root_moves: &[Move],
-    multi_pv: usize,
-    repetition_history: &RepetitionHistory,
-    depth_limit: u32,
-    time_budget: Option<TimeBudget>,
-    instability_scaling: Option<InstabilityScaling>,
-    shared: &SharedSearch<'_>,
-    tt: &TranspositionTable,
-    history: &mut HistoryTable,
-    capture_history: &mut CaptureHistory,
-    correction_values: &CorrectionValues,
-    continuation_correction: &mut ContinuationCorrectionHistory,
-    continuation_history: &ContinuationHistory,
-    pawn_history: &PawnHistory,
-    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
-    on_poll: Option<&mut dyn FnMut(u32)>,
-    ponder: bool,
-    adopt_partial: bool,
-) -> WorkerOutcome {
-    run_main_worker_with_iteration_hook(
-        weights,
-        position,
-        rules,
-        repetition,
-        draw_value,
-        root_moves,
-        multi_pv,
-        repetition_history,
-        depth_limit,
-        time_budget,
-        instability_scaling,
-        shared,
-        tt,
-        history,
-        capture_history,
-        correction_values,
-        continuation_correction,
-        continuation_history,
-        pawn_history,
-        on_progress,
-        on_poll,
-        ponder,
-        adopt_partial,
-        IterationScalingCoefficients::current(),
-        |_depth, _stable| false,
-    )
-}
-
-/// 指定した時間係数を使い、反復開始直後の検査フックを伴って主ワーカーを実行する。
-/// 通常経路は何もしないフックを渡し、テストは先読み的中を決定的な位置へ注入する。
-/// 反復の開始、先読みの予算、フック、および時間伸縮の開始は、全N本につき1回だけ実行する。
+/// 反復の開始、先読みの予算、および時間伸縮の開始は、全N本につき1回だけ実行する。
 /// 全N本が完了したときだけ進捗を送り、途中で止まった反復は丸ごと捨てる。
 /// k≥2の7つの処理と、基準の手の前回の値から詰みを探す印を決める規則は[`Searcher::search_iteration`]に従う。
 /// 時間管理の最善手、評価値の低下、反復間の安定、および探索量の割合は整列後の1本目で判断する。
@@ -213,9 +156,9 @@ pub(super) fn run_main_worker(
 /// 設計判断の理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
 #[expect(
     clippy::too_many_arguments,
-    reason = "主ワーカーと同じ借用を保ったまま、深さの反復ごとに実行するフックを差し替えられる"
+    reason = "主ワーカーにだけ渡す時間制御を、共有の置換表と主ワーカー専用の履歴の借用から分ける"
 )]
-pub(super) fn run_main_worker_with_iteration_hook(
+pub(super) fn run_main_worker(
     weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
@@ -239,9 +182,8 @@ pub(super) fn run_main_worker_with_iteration_hook(
     on_poll: Option<&mut dyn FnMut(u32)>,
     ponder: bool,
     adopt_partial: bool,
-    coefficients: IterationScalingCoefficients,
-    mut iteration_hook: impl FnMut(u32, bool) -> bool,
 ) -> WorkerOutcome {
+    let coefficients = IterationScalingCoefficients::current();
     let mut poll = on_poll.map(|callback| move |ply| callback(ply));
     let mut searcher = new_searcher(
         weights,
@@ -294,7 +236,7 @@ pub(super) fn run_main_worker_with_iteration_hook(
             let iteration_started = shared.clock.elapsed();
             let stable = stable_signal(&completed_bests, coefficients.stable_iterations);
             let iteration = iteration_budgets
-                .ponder_iteration(iteration_started, stable, mate_early_stop_on_hit)
+                .next_ponder_iteration(iteration_started, stable, mate_early_stop_on_hit)
                 .expect("a timed ponder search must have an iteration budget");
             // 前の境界の検査後やワーカー生成前に的中した場合も、開始条件を通す。
             // tを先に記録するので、このhの読み取りより後の的中は必ずtより後になる。
@@ -318,13 +260,6 @@ pub(super) fn run_main_worker_with_iteration_hook(
             searcher.ponder_iteration = Some(iteration);
         }
         searcher.begin_iteration();
-        let ponder_stable = searcher
-            .ponder_iteration
-            .as_ref()
-            .is_some_and(|iteration| iteration.stable);
-        if iteration_hook(depth, ponder_stable) && !searcher.check_time() {
-            break;
-        }
         if let Some(scaling) = &mut instability_scaling {
             scaling.begin_iteration();
         }

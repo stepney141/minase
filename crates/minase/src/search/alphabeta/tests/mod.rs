@@ -68,8 +68,7 @@ use crate::search::alphabeta::correction::{
     CorrectionTableKind, correction_piece_keys, material_key,
 };
 use crate::search::alphabeta::deepening::{
-    IterationScalingCoefficients, auxiliary_depths, run_auxiliary_worker, run_main_worker,
-    run_main_worker_with_iteration_hook, update_ponder_mate_early_stop,
+    auxiliary_depths, run_auxiliary_worker, run_main_worker, update_ponder_mate_early_stop,
 };
 use crate::search::alphabeta::engine::{Settings, start_search_with_clock};
 use crate::search::alphabeta::history::{

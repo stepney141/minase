@@ -286,6 +286,15 @@ pub struct HistoryTables {
     pub(crate) pawn: PawnHistory,
 }
 
+pub(super) struct WorkerHistories<'a> {
+    pub(super) quiet: &'a mut HistoryTable,
+    pub(super) capture: &'a mut CaptureHistory,
+    pub(super) continuation_correction: &'a mut ContinuationCorrectionHistory,
+    pub(super) correction: &'a CorrectionValues,
+    pub(super) continuation: &'a ContinuationHistory,
+    pub(super) pawn: &'a PawnHistory,
+}
+
 impl HistoryTables {
     /// Allocates history tables for `threads` worker threads initialized to their default values.
     pub fn new(threads: NonZeroUsize) -> Self {
@@ -306,6 +315,27 @@ impl HistoryTables {
             continuation: ContinuationHistory::new(),
             pawn: PawnHistory::new(threads),
         }
+    }
+
+    /// ワーカー番号の順に、それぞれの専用表とチーム共有の表を貸し出す。
+    pub(super) fn for_workers(&mut self) -> impl Iterator<Item = WorkerHistories<'_>> {
+        let correction = &self.correction;
+        let continuation = &self.continuation;
+        let pawn = &self.pawn;
+        self.workers
+            .iter_mut()
+            .zip(&mut self.capture)
+            .zip(&mut self.continuation_correction)
+            .map(
+                move |((quiet, capture), continuation_correction)| WorkerHistories {
+                    quiet,
+                    capture,
+                    continuation_correction,
+                    correction,
+                    continuation,
+                    pawn,
+                },
+            )
     }
 
     /// Resets all history tables and previous-search state to their initial values while keeping

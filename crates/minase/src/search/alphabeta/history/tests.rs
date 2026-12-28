@@ -1,5 +1,49 @@
 use super::*;
 
+#[test]
+fn worker_history_loans_follow_worker_order_and_update_the_original_tables() {
+    let mut tables = HistoryTables::new(NonZeroUsize::new(2).unwrap());
+    for (index, quiet, capture, correction) in [(0, 11, 21, 31), (1, 12, 22, 32)] {
+        tables.workers[index][0][0][0] = quiet;
+        tables.capture[index].values_mut()[0] = capture;
+        tables.continuation_correction[index].store(0, correction);
+    }
+
+    let mut loans = tables.for_workers();
+    for (quiet, capture, correction) in [(11, 21, 31), (12, 22, 32)] {
+        let loan = loans.next();
+        assert!(
+            loan.is_some(),
+            "missing loan for worker with quiet history {quiet}"
+        );
+        let loan = loan.unwrap();
+        assert_eq!(
+            (
+                loan.quiet[0][0][0],
+                loan.capture.values()[0],
+                loan.continuation_correction.read(0)
+            ),
+            (quiet, capture, i32::from(correction)),
+        );
+        loan.quiet[0][0][0] = quiet + 10;
+        loan.capture.values_mut()[0] = capture + 10;
+        loan.continuation_correction.store(0, correction + 10);
+    }
+    assert!(loans.next().is_none());
+    drop(loans);
+
+    for (index, quiet, capture, correction) in [(0, 21, 31, 41), (1, 22, 32, 42)] {
+        assert_eq!(
+            (
+                tables.workers[index][0][0][0],
+                tables.capture[index].values()[0],
+                tables.continuation_correction[index].read(0)
+            ),
+            (quiet, capture, correction),
+        );
+    }
+}
+
 impl ContinuationHistory {
     pub(in crate::search::alphabeta) fn new_for_test() -> Self {
         Self::new()

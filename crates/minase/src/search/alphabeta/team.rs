@@ -21,10 +21,8 @@ use minase_core::mv::Move;
 use minase_core::position::Position;
 use minase_core::rules::MoveRules;
 
-use super::capture_history::CaptureHistory;
-use super::correction::ContinuationCorrectionHistory;
 use super::deepening::{run_auxiliary_worker, run_main_worker};
-use super::history::{HistoryTable, HistoryTables, decayed_quiet_history};
+use super::history::{HistoryTables, WorkerHistories, decayed_quiet_history};
 use super::root::RootLine;
 use super::searcher::RepetitionHistory;
 use super::time::{
@@ -391,12 +389,7 @@ fn run_search_with_workers(
     };
 
     let repetition_history = RepetitionHistory::new(history_keys);
-    let correction = &histories.correction;
-    let continuation_history = &histories.continuation;
-    let pawn_history = &histories.pawn;
-    let run_main = |history: &mut HistoryTable,
-                    capture_history: &mut CaptureHistory,
-                    continuation_correction: &mut ContinuationCorrectionHistory,
+    let run_main = |histories: &mut WorkerHistories<'_>,
                     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
                     on_poll: Option<&mut dyn FnMut(u32)>| {
         run_main_worker(
@@ -413,12 +406,12 @@ fn run_search_with_workers(
             instability_scaling,
             &shared,
             tt,
-            history,
-            capture_history,
-            correction,
-            continuation_correction,
-            continuation_history,
-            pawn_history,
+            histories.quiet,
+            histories.capture,
+            histories.correction,
+            histories.continuation_correction,
+            histories.continuation,
+            histories.pawn,
             on_progress,
             on_poll,
             ponder,
@@ -429,25 +422,13 @@ fn run_search_with_workers(
     let mut inline_outcomes;
     let worker_outcomes: &mut [WorkerOutcome] = match execution {
         WorkerExecution::Threaded { on_progress, .. } => {
-            let mut worker_histories: Vec<_> = histories
-                .workers
-                .iter_mut()
-                .zip(&mut histories.capture)
-                .zip(&mut histories.continuation_correction)
-                .map(|((history, capture_history), continuation_correction)| {
-                    (history, capture_history, continuation_correction)
-                })
-                .collect();
-            threaded_outcomes = run_worker_team(
-                &mut worker_histories,
-                &shared,
-                |worker_index, (history, capture_history, continuation_correction)| {
+            let mut worker_histories: Vec<_> = histories.for_workers().collect();
+            threaded_outcomes =
+                run_worker_team(&mut worker_histories, &shared, |worker_index, histories| {
                     if worker_index == 0 {
                         let mut on_progress = on_progress;
                         run_main(
-                            history,
-                            capture_history,
-                            continuation_correction,
+                            histories,
                             on_progress
                                 .as_mut()
                                 .map(|notify| notify as &mut dyn FnMut(SearchProgress)),
@@ -467,16 +448,15 @@ fn run_search_with_workers(
                             worker_index,
                             &shared,
                             tt,
-                            history,
-                            capture_history,
-                            correction,
-                            continuation_correction,
-                            continuation_history,
-                            pawn_history,
+                            histories.quiet,
+                            histories.capture,
+                            histories.correction,
+                            histories.continuation_correction,
+                            histories.continuation,
+                            histories.pawn,
                         )
                     }
-                },
-            );
+                });
             &mut threaded_outcomes
         }
         WorkerExecution::CurrentThread {
@@ -484,9 +464,10 @@ fn run_search_with_workers(
             on_poll,
         } => {
             inline_outcomes = [run_main(
-                &mut histories.workers[0],
-                &mut histories.capture[0],
-                &mut histories.continuation_correction[0],
+                &mut histories
+                    .for_workers()
+                    .next()
+                    .expect("search team must have a main worker"),
                 on_progress,
                 on_poll,
             )];

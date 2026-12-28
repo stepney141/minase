@@ -147,9 +147,5 @@ mod test_support {
         pub(crate) fn values_mut(&mut self) -> &mut [i16] {
             &mut self.values
         }
-
-        pub(in crate::search::alphabeta) fn read_record(&self, record: MoveRecord) -> i32 {
-            i32::from(self.values[index_from_record(record)])
-        }
     }
 }

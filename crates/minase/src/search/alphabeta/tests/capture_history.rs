@@ -737,7 +737,6 @@ fn capture_history_updates_from_moves_and_records_share_only_the_logical_key() {
         "played capture: {penalized} >= {rewarded}"
     );
     assert_eq!(history.read(&board, mv), penalized);
-    assert_eq!(history.read_record(record), penalized);
     for (color, kind, to, victim) in [
         (Color::White, PieceKind::Lion, mv.to, victim),
         (Color::Black, PieceKind::Rook, mv.to, victim),

@@ -175,7 +175,11 @@ impl Engine {
     /// Defaults to the `tensorrt` backend with its cache directory placed under `XDG_CACHE_HOME`
     /// when set and non-empty.
     pub fn new() -> Self {
-        let cache_dir = default_cache_dir(std::env::var_os("XDG_CACHE_HOME").as_deref());
+        Self::with_cache_home(std::env::var_os("XDG_CACHE_HOME").as_deref())
+    }
+
+    fn with_cache_home(xdg_cache_home: Option<&OsStr>) -> Self {
+        let cache_dir = default_cache_dir(xdg_cache_home);
         Self {
             model_path: String::new(),
             network: None,

@@ -2194,16 +2194,19 @@ fn cache_default_uses_only_nonempty_xdg_cache_home() {
             expected.map(PathBuf::from)
         );
     }
-    let xdg = std::env::var_os("XDG_CACHE_HOME");
-    let expected = cache_root(xdg.as_deref()).unwrap_or_default();
-    let option = Engine::new()
+}
+
+#[test]
+fn cache_directory_option_defaults_under_supplied_cache_home() {
+    let option = Engine::with_cache_home(Some(OsStr::new("/cache with spaces")))
         .options()
         .into_iter()
         .find(|option| option.name == "NnCacheDir")
         .unwrap();
-    assert!(
-        matches!(option.kind, SearchOptionKind::String { default } if default == expected.to_string_lossy())
-    );
+    let SearchOptionKind::String { default } = option.kind else {
+        panic!("NnCacheDir must be a string option");
+    };
+    assert_eq!(default, "/cache with spaces/minase/tensorrt");
 }
 
 #[test]
