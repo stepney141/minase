@@ -17,6 +17,20 @@ use std::{
     path::Path,
 };
 
+/// Unixでは改名を記録したディレクトリを同期する。
+/// Windowsでは標準ライブラリでディレクトリを同期できないため、何もせず成功を返す。
+pub fn sync_directory(directory: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(directory)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = directory;
+        Ok(())
+    }
+}
+
 /// 生存中だけ保持する実行ディレクトリの排他ロック。
 #[derive(Debug)]
 pub struct RunLock(File);
@@ -70,7 +84,7 @@ pub fn atomic_write_json<T: Serialize>(
             ));
         }
         fs::rename(temporary_path, final_path)?;
-        File::open(directory)?.sync_all()
+        sync_directory(directory)
     })();
     if write_result.is_err() {
         let _ = fs::remove_file(temporary_path);
@@ -103,7 +117,7 @@ pub fn atomic_replace_json<T: Serialize>(
         writer.get_ref().sync_all()?;
         drop(writer);
         fs::rename(temporary_path, final_path)?;
-        File::open(directory)?.sync_all()
+        sync_directory(directory)
     })();
     if write_result.is_err() {
         let _ = fs::remove_file(temporary_path);

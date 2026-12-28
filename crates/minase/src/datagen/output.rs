@@ -7,6 +7,7 @@
 //! [`commit_files`]は同じ確定手順を、呼び出し側が書き終えた任意の一時ファイルへ
 //! 適用する。
 
+use crate::harness::sync_directory;
 use fs2::FileExt;
 use serde::Serialize;
 use std::{
@@ -105,7 +106,7 @@ pub fn commit_files(directory: &Path, files: &[(&Path, &Path)]) -> Result<(), Er
     for (temporary, final_path) in files {
         fs::rename(temporary, final_path)?;
     }
-    File::open(directory)?.sync_all()?;
+    sync_directory(directory)?;
     Ok(())
 }
 

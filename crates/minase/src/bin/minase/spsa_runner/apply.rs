@@ -33,11 +33,11 @@ use super::{
     params::{ParameterError, validate_parameters},
     storage::{read_iterations, validate_chain},
 };
-use minase::harness::lock_run_directory;
+use minase::harness::{lock_run_directory, sync_directory};
 use std::{
     collections::BTreeSet,
     fmt,
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{self, Write},
     ops::Range,
     path::Path,
@@ -392,9 +392,7 @@ fn replace_source(source: &Path, text: &str) -> Result<(), ApplyError> {
         let _ = fs::remove_file(&temporary);
         return Err(ApplyError::Write(error));
     }
-    File::open(parent)
-        .and_then(|directory| directory.sync_all())
-        .map_err(ApplyError::AfterWrite)
+    sync_directory(parent).map_err(ApplyError::AfterWrite)
 }
 
 /// 完了記録から最終θを復元して適用し、標準出力用の報告を返す。
