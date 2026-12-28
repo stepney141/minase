@@ -209,7 +209,7 @@ def _write_json(path: Path, value: dict) -> None:
         temporary.write_text(text, encoding="utf-8")
 
 
-def _save_checkpoint(path: Path, state: dict) -> None:
+def save_checkpoint(path: Path, state: dict) -> None:
     with _atomic_path(path) as temporary:
         torch.save(state, temporary)
 
@@ -311,7 +311,7 @@ def training_fabric(device_name: str, precision: str) -> Iterator[Fabric]:
     torch.distributed.destroy_process_group()
 
 
-def _validate_batches(config: dict, world_size: int, replay_threads: int) -> None:
+def validate_batches(config: dict, world_size: int, replay_threads: int) -> None:
     _validate_training(config)
     if type(replay_threads) is not int or replay_threads < 1:
         raise ValueError("replay-threads must be a positive integer")
@@ -358,7 +358,7 @@ def compiled_forward_context() -> Iterator[None]:
         yield
 
 
-def _environment(trainer_commit: str, device: torch.device) -> dict:
+def environment(trainer_commit: str, device: torch.device) -> dict:
     return {
         "trainer_commit": trainer_commit,
         "python_version": platform.python_version(),
@@ -369,7 +369,7 @@ def _environment(trainer_commit: str, device: torch.device) -> dict:
     }
 
 
-def _file_provenance(path: str, info: FileInfo) -> dict:
+def file_provenance(path: str, info: FileInfo) -> dict:
     header = asdict(info.header)
     header["network_checksum"] = info.header.network_checksum.hex()
     return {
@@ -383,7 +383,7 @@ def _file_provenance(path: str, info: FileInfo) -> dict:
     }
 
 
-def _load_checkpoint(path: Path) -> dict:
+def load_checkpoint(path: Path) -> dict:
     state = torch.load(path, map_location="cpu", weights_only=True)
     if not isinstance(state, dict):
         raise ValueError(f"{path}: checkpoint must be a dictionary")
@@ -409,7 +409,7 @@ def initialize(blocks: int, channels: int, seed: int, out_dir: Path, trainer_com
     _prepare_output(out_dir)
     torch.manual_seed(seed)
     model = ZeroNet(blocks, channels)
-    provenance = _environment(trainer_commit, torch.device("cpu"))
+    provenance = environment(trainer_commit, torch.device("cpu"))
     state = {
         "model": model.state_dict(), "optimizer": None,
         "completed_steps": 0, "total_steps": 0, "cycle": 0, "seed": seed,
@@ -417,7 +417,7 @@ def initialize(blocks: int, channels: int, seed: int, out_dir: Path, trainer_com
         "config": {"blocks": blocks, "channels": channels, "seed": seed, "trainer_commit": trainer_commit},
         "provenance": provenance,
     }
-    _save_checkpoint(out_dir / "checkpoint.pt", state)
+    save_checkpoint(out_dir / "checkpoint.pt", state)
     with _atomic_path(out_dir / "model.onnx") as temporary:
         export_onnx(model.eval(), temporary)
     _write_json(out_dir / "summary.json", {
@@ -619,7 +619,7 @@ def _mean(sums: dict[str, float], count: int) -> dict[str, float]:
     return {name: float(np.float32(value) / np.float32(count)) for name, value in sums.items()}
 
 
-def _counts(
+def counts(
     data: Dataset, infos: list[FileInfo], selected: NDArray[np.int64], config: dict, rank: int,
 ) -> tuple[int, int]:
     latest_start = len(infos) - len(config["latest_data"])
@@ -635,7 +635,7 @@ def _counts(
     return training, validation
 
 
-def _sampling_metadata(config: dict, infos: list[FileInfo], selected: NDArray[np.int64]) -> dict:
+def sampling_metadata(config: dict, infos: list[FileInfo], selected: NDArray[np.int64]) -> dict:
     return {
         "latest_data": config["latest_data"],
         "samples": config["samples"],
@@ -686,9 +686,9 @@ def train_new(config: dict, out_dir: Path) -> None:
     config = dict(config)
     replay_threads = config.pop("replay_threads")
     with training_fabric(config["device"], config["precision"]) as fabric:
-        _validate_batches(config, fabric.world_size, replay_threads)
+        validate_batches(config, fabric.world_size, replay_threads)
         config["data"] = _read_data_list(Path(config.pop("data_list")))
-        initial = _load_checkpoint(Path(config["init"]))
+        initial = load_checkpoint(Path(config["init"]))
         if initial["completed_steps"] != initial["total_steps"]:
             raise ValueError("init checkpoint has unfinished updates")
         if fabric.global_rank == 0:
@@ -698,14 +698,14 @@ def train_new(config: dict, out_dir: Path) -> None:
         started = time.perf_counter()
         data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)
         loading_peak_rss = _peak_rss_bytes()
-        training_count, validation_count = _counts(data, infos, selected, config, fabric.global_rank)
-        sampling = _sampling_metadata(config, infos, selected)
+        training_count, validation_count = counts(data, infos, selected, config, fabric.global_rank)
+        sampling = sampling_metadata(config, infos, selected)
         config.update(sampling)
         if fabric.global_rank == 0:
-            provenance = _environment(config["trainer_commit"], fabric.device)
+            provenance = environment(config["trainer_commit"], fabric.device)
             provenance["world_size"] = fabric.world_size
             provenance["init_sha256"] = _sha256(Path(config["init"]))
-            provenance["files"] = [_file_provenance(path, info) for path, info in zip(config["data"], infos)]
+            provenance["files"] = [file_provenance(path, info) for path, info in zip(config["data"], infos)]
         loading_seconds, loading_peak_rss = _loading_measurements(fabric, started, loading_peak_rss)
         state = {
             "model": initial["model"], "optimizer": optimizer_state,
@@ -730,7 +730,7 @@ def resume(out_dir: Path, device_name: str, replay_threads: int, lr: float) -> N
     """基準学習率、ファイル情報、抽出条件を照合し、最後に確定した更新から再開する。"""
     if (out_dir / "summary.json").exists():
         raise ValueError(f"training is already complete: {out_dir}")
-    state = _load_checkpoint(out_dir / "checkpoint.pt")
+    state = load_checkpoint(out_dir / "checkpoint.pt")
     if state["optimizer"] is None:
         raise ValueError("resume requires a training checkpoint")
     config = state["config"]
@@ -740,19 +740,19 @@ def resume(out_dir: Path, device_name: str, replay_threads: int, lr: float) -> N
     if lr != config["lr"]:
         raise ValueError(f"resume lr {lr} differs from checkpoint lr {config['lr']}")
     with training_fabric(device_name, config["precision"]) as fabric:
-        _validate_batches(config, fabric.world_size, replay_threads)
+        validate_batches(config, fabric.world_size, replay_threads)
         data, network = _resume(state, out_dir, fabric, replay_threads)
     if fabric.global_rank == 0:
         _finish(state, data, network, out_dir, fabric.device)
 
 
-def _validate_resume_paths(config: dict, records: list[dict]) -> None:
+def validate_resume_paths(config: dict, records: list[dict]) -> None:
     paths = [record["path"] for record in records]
     if config["data"] != paths:
         raise ValueError("replay buffer path sequence differs from provenance")
 
 
-def _validate_resume_file_info(records: list[dict], infos: list[FileInfo]) -> None:
+def validate_resume_file_info(records: list[dict], infos: list[FileInfo]) -> None:
     for record, info in zip(records, infos):
         if (record["size"], record["training_count"], record["validation_count"]) != (
             info.size, info.training_count, info.validation_count,
@@ -760,7 +760,7 @@ def _validate_resume_file_info(records: list[dict], infos: list[FileInfo]) -> No
             raise ValueError(f"replay buffer size or position counts differ: {record['path']}")
 
 
-def _validate_resume_sampling(state: dict, config: dict, sampling: dict) -> None:
+def validate_resume_sampling(state: dict, config: dict, sampling: dict) -> None:
     for key, value in sampling.items():
         if state[key] != value or config[key] != value:
             raise ValueError(f"replay buffer sampling condition differs: {key}")
@@ -769,13 +769,13 @@ def _validate_resume_sampling(state: dict, config: dict, sampling: dict) -> None
 def _resume(state: dict, out_dir: Path, fabric: Fabric, replay_threads: int) -> tuple[Dataset, ZeroNet]:
     config = state["config"]
     records = state["provenance"]["files"]
-    _validate_resume_paths(config, records)
+    validate_resume_paths(config, records)
     started = time.perf_counter()
     data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)
     peak_rss = _peak_rss_bytes()
-    _validate_resume_file_info(records, infos)
-    _validate_resume_sampling(state, config, _sampling_metadata(config, infos, selected))
-    if _counts(data, infos, selected, config, fabric.global_rank) != (state["training_count"], state["validation_count"]):
+    validate_resume_file_info(records, infos)
+    validate_resume_sampling(state, config, sampling_metadata(config, infos, selected))
+    if counts(data, infos, selected, config, fabric.global_rank) != (state["training_count"], state["validation_count"]):
         raise ValueError("replay buffer total position counts differ")
     batch_size = config["batch_size"]
     if state["total_steps"] != state["sample_count"] // batch_size:
@@ -817,11 +817,11 @@ def accumulate_gradients(
     return fabric.all_reduce(sums, reduce_op="sum")
 
 
-def _update_order_digest(previous: str, ordinals: NDArray[np.int64]) -> str:
+def update_order_digest(previous: str, ordinals: NDArray[np.int64]) -> str:
     return hashlib.sha256(bytes.fromhex(previous) + ordinals.astype("<i8", copy=False).tobytes()).hexdigest()
 
 
-def _weight_decay_groups(network: ZeroNet) -> tuple[list[nn.Parameter], list[nn.Parameter]]:
+def weight_decay_groups(network: ZeroNet) -> tuple[list[nn.Parameter], list[nn.Parameter]]:
     decay_by_id = {}
     for module in network.modules():
         for name, parameter in module.named_parameters(recurse=False, remove_duplicate=False):
@@ -863,7 +863,7 @@ def _initial_optimizer_state(initial: dict, targets: str) -> dict | None:
 
     network = _model(initial)
     all_groups = [list(network.parameters())]
-    weight_groups = _weight_decay_groups(network)
+    weight_groups = weight_decay_groups(network)
     source_groups = all_groups if source == "all" else weight_groups
     target_groups = all_groups if targets == "all" else weight_groups
     saved_ids = {}
@@ -902,7 +902,7 @@ def _run(
         )
         target_weight_decays = [config["weight_decay"]]
     else:
-        decay_params, no_decay_params = _weight_decay_groups(network)
+        decay_params, no_decay_params = weight_decay_groups(network)
         optimizer = torch.optim.SGD(
             [{"params": decay_params, "weight_decay": config["weight_decay"]},
              {"params": no_decay_params, "weight_decay": 0.0}],
@@ -944,7 +944,7 @@ def _run(
         state["optimizer_steps"] += 1
         interval_count += batch_size
         state["completed_steps"] = step + 1
-        state["data_order_sha256"] = _update_order_digest(
+        state["data_order_sha256"] = update_order_digest(
             state["data_order_sha256"], selected[step * batch_size:(step + 1) * batch_size],
         )
         if (step + 1) % config["checkpoint_steps"] == 0 or step + 1 == state["total_steps"]:
@@ -956,7 +956,7 @@ def _run(
                                             "optimizer_steps": state["optimizer_steps"]})
             if fabric.global_rank == 0:
                 state["model"], state["optimizer"] = network.state_dict(), optimizer.state_dict()
-                _save_checkpoint(out_dir / "checkpoint.pt", state)
+                save_checkpoint(out_dir / "checkpoint.pt", state)
                 print(
                     f"steps={step + 1}/{state['total_steps']} "
                     + " ".join(f"{name}={averages[name]:.6f}" for name in LOSS_NAMES)
@@ -969,7 +969,7 @@ def _run(
     return network
 
 
-def _diagnostic_sets(
+def diagnostic_sets(
     data: Dataset, config: dict, files: list[dict],
 ) -> Iterator[tuple[str, NDArray[np.int64], dict]]:
     """Select and describe each final diagnostic set in report order."""
@@ -996,7 +996,7 @@ def _finish(state: dict, data: Dataset, network: ZeroNet, out_dir: Path, device:
     network.eval()
     started = time.perf_counter()
     diagnostics = {}
-    for name, indices, metadata in _diagnostic_sets(data, config, state["provenance"]["files"]):
+    for name, indices, metadata in diagnostic_sets(data, config, state["provenance"]["files"]):
         diagnostics[name] = {**metadata, **diagnose(
             network, data, indices, device, {**config, "batch_size": config["micro_batch_size"]}, mask,
         )}
@@ -1026,7 +1026,7 @@ def export_checkpoint(checkpoint: Path, out: Path) -> dict[str, str]:
     """チェックポイントからONNXだけを書き出し、確定したファイルの検査和を返す。"""
     if out.exists() or out.is_symlink():
         raise ValueError(f"output already exists: {out}")
-    state = _load_checkpoint(checkpoint)
+    state = load_checkpoint(checkpoint)
     model = _model(state).eval()
     with _atomic_path(out) as temporary:
         export_onnx(model, temporary)
@@ -1035,7 +1035,7 @@ def export_checkpoint(checkpoint: Path, out: Path) -> dict[str, str]:
 
 def fixture_eval(checkpoint: Path, onnx: Path, fixture: Path, out: Path) -> None:
     """チェックポイントの重みとONNXの一致を確かめ、固定局面集をCPUで推論する。"""
-    state = _load_checkpoint(checkpoint)
+    state = load_checkpoint(checkpoint)
     model = _model(state).eval()
     onnx_bytes = onnx.read_bytes()
     with tempfile.TemporaryDirectory(prefix="minase-zero-fixture-") as directory:

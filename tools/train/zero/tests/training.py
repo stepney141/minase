@@ -8,7 +8,7 @@ import tempfile
 
 import torch
 
-from minase_zero.__main__ import _parse
+from minase_zero.__main__ import parse
 from minase_zero.net import ZeroNet
 from tests.cli import COMMIT, train_arguments
 from tests.test_data import single_game, write_small
@@ -82,7 +82,7 @@ def short_arguments(
 
 
 def train_config(arguments):
-    config = vars(_parse(arguments))
+    config = vars(parse(arguments))
     del config["command"]
     return config, config.pop("out_dir")
 
@@ -137,7 +137,9 @@ def assert_training_outputs_equal(case, continuous, resumed):
     return checkpoints[1], summaries[0]
 
 
-def saved_cycle(out: Path, paths: tuple[Path, ...], *, completed_steps: int, world_size=1) -> dict:
+def saved_cycle(
+    out: Path, paths: tuple[Path, ...], *, completed_steps: int, world_size=1, extra_validation: bool = False,
+) -> dict:
     """Write the fields checked by resume and read by finalization, not a full provenance record."""
     initial = out.parent / "initial.pt"
     if len(paths) == 1:
@@ -148,7 +150,7 @@ def saved_cycle(out: Path, paths: tuple[Path, ...], *, completed_steps: int, wor
     else:
         arguments = short_arguments(initial, out, paths)
         selected = SHORT_ORDER[:13]
-        file_counts = ((11, 3, 1), (22, 13, 2))
+        file_counts = ((11, 3, 1), (22, 13, 3 if extra_validation else 2))
     config, _ = train_config(arguments)
     del config["data_list"], config["replay_threads"]
     batch_size = config["batch_size"]

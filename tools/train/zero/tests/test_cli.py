@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from minase_zero.__main__ import _parse, main
+from minase_zero.__main__ import parse, main
 from tests.cli import assert_cli_error, invoke_main, kill_training, run_command, train_arguments
 from tests.training import workspace
 
@@ -43,7 +43,7 @@ class SamplesArgumentTests(unittest.TestCase):
             with self.subTest(spelling=spelling):
                 args = self.arguments.copy()
                 args[args.index("--samples") + 1] = spelling
-                value = _parse(args).samples
+                value = parse(args).samples
                 self.assertIs(type(value), type(expected))
                 self.assertEqual(value, expected)
 

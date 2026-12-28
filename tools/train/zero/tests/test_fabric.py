@@ -12,7 +12,7 @@ from unittest.mock import patch
 import torch
 
 from minase_zero.__main__ import main
-from minase_zero.train import _validate_batches, training_fabric
+from minase_zero.train import validate_batches, training_fabric
 
 from tests.cli import ZERO, assert_cli_error, environment, invoke_main, require_success, run_cli, run_command, train_arguments
 from tests.training import resume_arguments, save_initial, tiny_data, train_config, workspace
@@ -138,18 +138,20 @@ class FabricArgumentTests(unittest.TestCase):
             (15, 4, 1, "batch_size must be a multiple of micro_batch_size"),
             (0, 4, 1, "batch_size must be a positive integer"),
             (16, 0, 1, "micro_batch_size must be a positive integer"),
+            (16.0, 4, 1, "batch_size must be a positive integer"),
+            (16, 4.0, 1, "micro_batch_size must be a positive integer"),
             (16, 4, 0, "replay-threads must be a positive integer"),
         ):
             with self.subTest(batch=batch, micro=micro, threads=threads), self.assertRaisesRegex(ValueError, reason):
-                _validate_batches({**self.config, "batch_size": batch, "micro_batch_size": micro}, 1, threads)
+                validate_batches({**self.config, "batch_size": batch, "micro_batch_size": micro}, 1, threads)
 
     def test_microbatch_count_is_divisible_by_world_size(self):
         for samples in (12, "latest"):
             with self.subTest(samples=samples), self.assertRaisesRegex(
                 ValueError, "microbatch count K must be a multiple of WORLD_SIZE",
             ):
-                _validate_batches({**self.config, "batch_size": 12, "micro_batch_size": 4, "samples": samples}, 2, 1)
-        _validate_batches({**self.config, "batch_size": 16, "micro_batch_size": 4, "samples": 17}, 2, 1)
+                validate_batches({**self.config, "batch_size": 12, "micro_batch_size": 4, "samples": samples}, 2, 1)
+        validate_batches({**self.config, "batch_size": 16, "micro_batch_size": 4, "samples": 17}, 2, 1)
 
     def test_train_outside_torchrun_and_missing_environment_variables_fail(self):
         args = self.args

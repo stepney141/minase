@@ -29,7 +29,7 @@ from torch.nn import functional as F
 
 from .data import _dataset, _file_info
 from .encoding import policy_mask
-from .train import _batch, _legal_batch, _load_checkpoint, _model, _policy_diagnostics_per_position, _sha256, _validate_device
+from .train import _batch, _legal_batch, load_checkpoint, _model, _policy_diagnostics_per_position, _sha256, _validate_device
 
 
 def _average_games(games: NDArray[np.uint32], values: NDArray[np.float64]) -> dict:
@@ -67,7 +67,7 @@ def external_eval(checkpoint: Path, data: Path, device: str, out: Path) -> None:
     target = _validate_device(device, "fp32")
     checkpoint_sha256 = _sha256(checkpoint)
     data_sha256 = _sha256(path)
-    state = _load_checkpoint(checkpoint)
+    state = load_checkpoint(checkpoint)
     model = _model(state).to(device=target, dtype=torch.float32).eval()
     mask = torch.from_numpy(policy_mask()).to(target)
     config = {"precision": "fp32", "batch_size": 128}

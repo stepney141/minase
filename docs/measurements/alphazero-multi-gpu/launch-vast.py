@@ -48,10 +48,10 @@ FAILURES = (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessEr
 FORBIDDEN = ("--machine", "--vast-instance", "--deadline", "--session", "--cycle-cu", "--root")
 
 VALIDATE_RUNNER = """import sys
-from minase_zero.__main__ import _parse
+from minase_zero.__main__ import parse
 from minase_zero.runner import Options
 try:
-    arguments = vars(_parse(sys.argv[1:]))
+    arguments = vars(parse(sys.argv[1:]))
 except SystemExit as error:
     raise ValueError('run-cycles arguments must describe a run') from error
 arguments.pop('command')

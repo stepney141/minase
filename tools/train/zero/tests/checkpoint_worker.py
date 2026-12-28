@@ -11,7 +11,7 @@ from minase_zero.__main__ import main
 
 if __name__ == "__main__":
     ready = Path(sys.argv.pop(1))
-    save = train._save_checkpoint
+    save = train.save_checkpoint
 
     def save_and_park(path, state):
         save(path, state)
@@ -20,5 +20,5 @@ if __name__ == "__main__":
             while True:
                 signal.pause()
 
-    with patch.object(train, "_save_checkpoint", side_effect=save_and_park):
+    with patch.object(train, "save_checkpoint", side_effect=save_and_park):
         raise SystemExit(main())

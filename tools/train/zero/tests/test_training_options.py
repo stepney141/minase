@@ -763,6 +763,14 @@ class WeightDecayTargetsTests(unittest.TestCase):
             actual_buf = state_all["optimizer"]["state"][saved_id]["momentum_buffer"]
             torch.testing.assert_close(actual_buf.double(), expected_buffers_all[name], rtol=1e-5, atol=2e-6, msg=name)
 
+    def test_weight_decay_groups_decay_only_convolution_and_linear_weights(self):
+        with torch.random.fork_rng(devices=[]):
+            network = ZeroNet(1, 2)
+        decay, no_decay = train.weight_decay_groups(network)
+        parameters = dict(network.named_parameters())
+        self.assertEqual(set(decay), {parameters[name] for name in DECAYED_PARAMETER_NAMES})
+        self.assertEqual(set(no_decay), {parameters[name] for name in NON_DECAYED_PARAMETER_NAMES})
+
     def test_unclassified_module_parameter_fails_fast(self):
         class ExtraParamNet(torch.nn.Module):
             def __init__(self):
@@ -770,7 +778,7 @@ class WeightDecayTargetsTests(unittest.TestCase):
                 self.extra = torch.nn.Parameter(torch.ones(2))
 
         with self.assertRaisesRegex(ValueError, "unclassified parameter"):
-            train._weight_decay_groups(ExtraParamNet())
+            train.weight_decay_groups(ExtraParamNet())
 
     def test_weights_target_preserves_zero_weight_decay_across_sigkill_resume(self):
         paths = short_replay(self.root)

@@ -60,7 +60,7 @@ def _samples(value: str) -> str | int:
     return count
 
 
-def _parse(argv: list[str]) -> argparse.Namespace:
+def parse(argv: list[str]) -> argparse.Namespace:
     parser = _Parser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init", allow_abbrev=False)
@@ -122,7 +122,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 def main() -> int:
     """引数と実行時の条件違反を標準エラーの1行と終了コード1に変換する。"""
     try:
-        args = vars(_parse(sys.argv[1:]))
+        args = vars(parse(sys.argv[1:]))
         command = args.pop("command")
         if command == "init":
             initialize(**args)

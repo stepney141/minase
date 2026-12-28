@@ -36,8 +36,8 @@ import torch._inductor.config
 from minase_zero.data import read_replay_buffer
 from minase_zero.encoding import policy_mask
 from minase_zero.train import (
-    _batch, _load_checkpoint, _model, _validate_device,
-    compile_training, compiled_forward_context, compute_training_losses, total_loss,
+    _batch, _model, _validate_device,
+    compile_training, compiled_forward_context, compute_training_losses, load_checkpoint, total_loss,
 )
 
 
@@ -50,7 +50,7 @@ def compare_gradients(checkpoint: Path, paths: list[Path], micro_batch_size: int
         raise ValueError("seed must fit in uint64")
     precision = "bf16" if device_name == "cuda" else "fp32"
     device = _validate_device(device_name, precision)
-    state = _load_checkpoint(checkpoint)
+    state = load_checkpoint(checkpoint)
     if state["optimizer"] is None:
         value_lambda, value_lambda_source = 0.333, "init measurement condition"
     else:

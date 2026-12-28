@@ -244,7 +244,7 @@ class TrainingRecordsTests(unittest.TestCase):
         config, _, infos, selected = self.short_data()
         order = SHORT_ORDER[:13]
         self.assertEqual(selected.tolist(), list(order))
-        self.assertEqual(train._sampling_metadata(config, infos, selected), {
+        self.assertEqual(train.sampling_metadata(config, infos, selected), {
             "latest_data": config["latest_data"], "samples": "latest", "sample_multiplier": 1, "sample_count": 13,
             "replay_buffer_training_count": 16, "file_training_counts": [3, 13],
             "sample_sha256": hashlib.sha256(struct.pack("<13q", *order)).hexdigest(),
@@ -252,11 +252,11 @@ class TrainingRecordsTests(unittest.TestCase):
 
     def test_counts_exclude_the_tail_and_old_validation(self):
         config, data, infos, selected = self.short_data()
-        self.assertEqual(train._counts(data, infos, selected, config, 0), (12, 2))
+        self.assertEqual(train.counts(data, infos, selected, config, 0), (12, 2))
 
     def test_data_order_digest_preserves_each_global_batch_in_order(self):
-        first = train._update_order_digest(bytes(32).hex(), np.array([23, 0], dtype=np.int64))
-        second = train._update_order_digest(first, np.array([17, 8], dtype=np.int64))
+        first = train.update_order_digest(bytes(32).hex(), np.array([23, 0], dtype=np.int64))
+        second = train.update_order_digest(first, np.array([17, 8], dtype=np.int64))
         self.assertEqual(first, order_digest([23, 0], 2))
         self.assertEqual(second, order_digest([23, 0, 17, 8], 2))
 
@@ -264,7 +264,7 @@ class TrainingRecordsTests(unittest.TestCase):
         config, data, _, _ = self.short_data(extra_validation=True)
         files = [{"header": {"seed": 11}}, {"header": {"seed": 22}}]
         diagnostics = {name: (data.games[indices].tolist(), description)
-                       for name, indices, description in train._diagnostic_sets(data, config, files)}
+                       for name, indices, description in train.diagnostic_sets(data, config, files)}
         self.assertEqual(diagnostics, {
             "training_sample": ([13, 32], {"game_count": 2, "position_count": 2, "hash_modulus": 20,
                                           "hash_remainder": 1, "games": [{"seed": 11, "game": 13},
@@ -280,7 +280,7 @@ class TrainingRecordsTests(unittest.TestCase):
         info = infos[1]
         original = f"{info.path.parent}/./{info.path.name}"
         contents = info.path.read_bytes()
-        record = train._file_provenance(original, info)
+        record = train.file_provenance(original, info)
         self.assertEqual(record["path"], original)
         self.assertEqual(record["size"], len(contents))
         self.assertEqual(record["sha256"], hashlib.sha256(contents).hexdigest())
@@ -291,7 +291,7 @@ class TrainingRecordsTests(unittest.TestCase):
                          (22, "a" * 40, bytes(range(32)).hex()))
 
     def test_cpu_environment_records_the_actual_versions_and_machine(self):
-        self.assertEqual(train._environment(COMMIT, torch.device("cpu")), {
+        self.assertEqual(train.environment(COMMIT, torch.device("cpu")), {
             "trainer_commit": COMMIT, "python_version": platform.python_version(),
             "pytorch_version": str(torch.__version__), "numpy_version": str(np.__version__),
             "cuda_version": torch.version.cuda, "device_name": platform.machine(),
@@ -306,7 +306,7 @@ class ResumeTests(unittest.TestCase):
         paths = [str(self.root / "prior.mnsd"), str(self.root / "latest.mnsd")]
         records = [{"path": paths[0]}, {"path": f"{self.root}/./latest.mnsd"}]
         with self.assertRaisesRegex(ValueError, "path sequence differs from provenance"):
-            train._validate_resume_paths({"data": paths}, records)
+            train.validate_resume_paths({"data": paths}, records)
 
     def test_resume_checks_each_file_size_and_position_counts(self):
         header = Header(0, 1, "lishogi", True, "a" * 40, bytes(32), 128, 22, 15, 15)
@@ -318,7 +318,7 @@ class ResumeTests(unittest.TestCase):
         ]
         for field in ("size", "training_count", "validation_count"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "size or position counts differ"):
-                train._validate_resume_file_info([known[0], {**known[1], field: -1}], infos)
+                train.validate_resume_file_info([known[0], {**known[1], field: -1}], infos)
 
     def test_resume_checks_both_saved_sampling_records(self):
         correct = {"latest_data": ["latest.mnsd"], "samples": "latest", "sample_multiplier": 1, "sample_count": 13,
@@ -331,7 +331,7 @@ class ResumeTests(unittest.TestCase):
                 with self.subTest(field=field, state_changed=state is changed), self.assertRaisesRegex(
                     ValueError, f"sampling condition differs: {field}",
                 ):
-                    train._validate_resume_sampling(state, config, correct)
+                    train.validate_resume_sampling(state, config, correct)
 
     def test_resume_recomputes_and_rejects_changed_sampling_without_rewriting_checkpoint(self):
         paths = short_replay(self.root)
@@ -354,15 +354,15 @@ class ResumeTests(unittest.TestCase):
                     second["size"] += 1
                 self.assert_resume_rejected(out, state, reason)
 
-    def test_resume_reports_missing_provenance_path_before_missing_config_data(self):
-        out = self.root / "malformed"
-        out.mkdir()
-        config, _ = train_config(train_arguments(self.root / "unused.pt", out))
-        del config["data_list"], config["replay_threads"]
-        state = initial_state(optimizer_steps=1, completed_steps=1, total_steps=3)
-        state["config"].update(config)
-        state["provenance"] = {"files": [{}]}
-        self.assert_resume_rejected(out, state, "'path'")
+    def test_resume_paths_rejects_missing_provenance_path(self):
+        with self.assertRaises(KeyError) as error:
+            train.validate_resume_paths({"data": ["latest.mnsd"]}, [{}])
+        self.assertEqual(error.exception.args, ("path",))
+
+    def test_resume_paths_rejects_missing_config_data(self):
+        with self.assertRaises(KeyError) as error:
+            train.validate_resume_paths({}, [{"path": "latest.mnsd"}])
+        self.assertEqual(error.exception.args, ("data",))
 
     def assert_resume_rejected(self, out, state, reason):
         checkpoint = out / "checkpoint.pt"
@@ -481,6 +481,7 @@ class TrainingCycleTests(unittest.TestCase):
         self.run_training(train_arguments(initial, out, paths=[data], samples=1, batch_size=1, micro_batch_size=1))
         state = torch.load(out / "checkpoint.pt", weights_only=True)
         summary = json.loads((out / "summary.json").read_text())
+        self.assertGreater(summary["loading_peak_rss_bytes"], 0)
         for record in (state, summary):
             self.assertEqual((record["config"]["samples"], record["positions_seen"]), (1, 1))
             self.assertIs(type(record["config"]["samples"]), int)
@@ -493,13 +494,13 @@ class TrainingCycleTests(unittest.TestCase):
         summary = json.loads((out / "summary.json").read_text())
         self.assertEqual((summary["samples"], summary["sample_count"], summary["optimizer_steps_start"]), (2, 2, 12))
 
-    def test_summary_contains_three_final_diagnostics_and_loading_rss(self):
+    def test_finished_checkpoint_summary_combines_final_diagnostic_metadata_and_metrics(self):
         paths = short_replay(self.root, extra_validation=True)
         out = self.root / "short"
-        self.run_training(short_arguments(save_initial(self.root / "initial.pt"), out, paths))
+        state = saved_cycle(out, paths, completed_steps=3, extra_validation=True)
+        with isolated_cpu_fabric():
+            train.resume(out, "cpu", 1, 0.01)
         summary = json.loads((out / "summary.json").read_text())
-        self.assertGreater(summary["loading_peak_rss_bytes"], 0)
-        state = torch.load(out / "checkpoint.pt", weights_only=True)
         with torch.random.fork_rng(devices=[]):
             network = ZeroNet(1, 2)
         network.load_state_dict(state["model"])

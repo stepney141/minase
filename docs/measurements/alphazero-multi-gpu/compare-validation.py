@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "train" /
 
 from minase_zero.data import read_file
 from minase_zero.encoding import policy_mask
-from minase_zero.train import _batch, _load_checkpoint, _model, _sha256, _validate_device
+from minase_zero.train import _batch, _model, _sha256, _validate_device, load_checkpoint
 
 
 LOSS_NAMES = ("policy", "value")
@@ -120,7 +120,7 @@ def compare_validation(args: argparse.Namespace) -> dict:
         raise ValueError("duplicate normalized MNSD path")
     checkpoints = [args.reference.resolve(strict=True), args.candidate.resolve(strict=True)]
     hashes = [_sha256(path) for path in checkpoints]
-    models = [_model(_load_checkpoint(path)).to(device).eval() for path in checkpoints]
+    models = [_model(load_checkpoint(path)).to(device).eval() for path in checkpoints]
     mask = torch.from_numpy(policy_mask()).to(device)
     seen_games: set[tuple[int, int]] = set()
     all_sums, all_counts, files = [], [], []

@@ -245,7 +245,7 @@ def rank_microbatches(
 
     Each update must contain a whole number of microbatches, and that count must
     be divisible by world_size. Both new and resumed training check this in
-    train._validate_batches before reading the replay buffer.
+    train.validate_batches before reading the replay buffer.
     """
     used = selected[:len(selected) // batch_size * batch_size]
     return used.reshape(-1, batch_size // micro_batch_size, micro_batch_size)[:, rank::world_size]

@@ -18,7 +18,7 @@ import torch
 from minase_zero.data import read_file
 from minase_zero.encoding import policy_mask
 from minase_zero.net import ZeroNet
-from minase_zero.train import _load_checkpoint, compute_losses, diagnose
+from minase_zero.train import load_checkpoint, compute_losses, diagnose
 from tests.cli import ZERO, require_success, run_command
 from tests.test_data import FIXTURE, single_game, write_small
 from tests.training import save_initial
@@ -308,7 +308,7 @@ class ComparisonFileTests(unittest.TestCase):
 
     def test_nonfinite_network_losses_fail_without_output(self) -> None:
         checkpoint = self.directory / "nonfinite.pt"
-        state = _load_checkpoint(self.candidate)
+        state = load_checkpoint(self.candidate)
         state["model"]["policy_head.3.bias"].fill_(torch.nan)
         torch.save(state, checkpoint)
         with redirect_stderr(io.StringIO()) as errors:
