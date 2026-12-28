@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -193,6 +194,17 @@ class TimeBoundaryTests(unittest.TestCase):
         for remaining, reached in ((0.25, False), (0, True), (-0.25, True)):
             with self.subTest(remaining=remaining):
                 self.assertEqual(session.session_time_limit_reached(remaining), reached)
+
+    def test_starting_a_session_reserves_time_for_audits_due_after_adoptions(self):
+        for adoptions, seconds in ((0, 1), (1, 7_200), (2, 100_800)):
+            with self.subTest(adoptions=adoptions):
+                self.assertEqual(runner.session_start_required_seconds(adoptions), seconds)
+
+    def test_saved_hachu_start_leaves_a_one_hour_requirement_for_hachu_head(self):
+        self.assertEqual(runner.new_audit_required_seconds(2, (False, False)), 7_200)
+        self.assertIsNone(runner.new_audit_required_seconds(2, (True, False)))
+        self.assertIsNone(runner.new_audit_required_seconds(2, (True, False), audit_index=0))
+        self.assertEqual(runner.new_audit_required_seconds(2, (True, False), audit_index=1), 3_600)
 
 
 class EndOfRunEstimateTests(unittest.TestCase):
@@ -701,6 +713,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
                     "calls": [],
                     "create_stop_on_first_ltc": False,
                     "create_stop_on_first_hachu": False,
+                    "pause_on_ltc_until_interrupted": False,
                 }
             ),
             encoding="utf-8",
@@ -792,6 +805,11 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "        data['create_stop_on_first_ltc'] = False\n"
             "        st_path.write_text(json.dumps(data))\n"
             "        stop_path.write_text('stop\\n')\n"
+            "        signal.pause()\n"
+            "    if data.get('pause_on_ltc_until_interrupted'):\n"
+            "        data['pause_on_ltc_until_interrupted'] = False\n"
+            "        st_path.write_text(json.dumps(data))\n"
+            "        (run_dir / 'ready').touch()\n"
             "        signal.pause()\n"
             "    (run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 2000000000, 'interrupted': prev_interrupted, 'invocation_active': False}))\n"
             "    print(f'seed: {seed}')\n"
@@ -1111,23 +1129,32 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         self.assertEqual(state.run_status, "interrupted")
         self.assertEqual(state.proposals["p0001"].status, "pending")
 
+    def _started_audit_run(self, name, deadline, *, adoptions):
+        lr, repo, start, state_file = self._build_loop_runner(name, deadline=deadline)
+        parent = start
+        for index in range(1, adoptions + 1):
+            pid = f"p{index:04d}"
+            head = _commit_file(
+                repo, parent, "crates/minase/src/search/alphabeta/search.rs",
+                f"pub fn adopted_{index}() {{}}\n", f"feat: adoption {index}",
+            )
+            lr.run_ledger.append({
+                "event_type": "proposal_registered", "proposal_id": pid, "parent_proposal_id": None,
+                "kind": "strength", "perspective": "1", "claim": "adopted", "baseline_commit": parent,
+                "proposal_commit": head, "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
+            })
+            lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": pid, "stacked": False})
+            parent = head
+        _git(repo, "update-ref", f"refs/heads/{lr.branch}", parent)
+        for kind in lr.kind_defs:
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "done"})
+        return lr, start, state_file
+
     def test_past_deadline_skips_unstarted_audits_on_completion(self):
         for saved_start in (False, True):
             with self.subTest(saved_start=saved_start):
                 name = f"audit-expired-{int(saved_start)}"
-                lr, repo, start, _ = self._build_loop_runner(name, deadline="2000-01-01T00:00:00+00:00")
-                head = _commit_file(
-                    repo, start, "crates/minase/src/search/alphabeta/search.rs", "pub fn adopted() {}\n", "feat: adoption",
-                )
-                _git(repo, "update-ref", f"refs/heads/{lr.branch}", head)
-                lr.run_ledger.append({
-                    "event_type": "proposal_registered", "proposal_id": "p0001", "parent_proposal_id": None,
-                    "kind": "strength", "perspective": "1", "claim": "adopted", "baseline_commit": start,
-                    "proposal_commit": head, "diagnosis": {"condition": "stc", "observed": "10", "reason": "ok"},
-                })
-                lr.run_ledger.append({"event_type": "branch_advanced", "proposal_id": "p0001", "stacked": False})
-                for kind in lr.kind_defs:
-                    lr.run_ledger.append({"event_type": "kind_completed", "kind": kind, "decision": "done"})
+                lr, start, _ = self._started_audit_run(name, "2000-01-01T00:00:00+00:00", adoptions=1)
 
                 if saved_start:
                     seed = lr.shared_ledger.allocate_seed(lr.name, "audit-hachu-start")
@@ -1146,6 +1173,39 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
                     self.assertIn("audit-hachu-head は期限までの残り時間不足", retro)
                 else:
                     self.assertIn("audit-hachu-start と audit-hachu-head は期限までの残り時間不足", retro)
+
+    @staticmethod
+    def _audit_clock(read_now):
+        class AuditDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return read_now().astimezone(tz)
+
+        return mock.patch.object(runner, "datetime", AuditDateTime)
+
+    def test_audit_deadline_expiry_after_start_interrupts_and_preserves_seed_for_resume(self):
+        now = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+        deadline = now + timedelta(hours=27)
+        lr, _, state_file = self._started_audit_run("dlmid", deadline.isoformat(), adoptions=2)
+        data = json.loads(state_file.read_text())
+        data["pause_on_ltc_until_interrupted"] = True
+        state_file.write_text(json.dumps(data))
+        match_dir = lr.directory / "matches/audit-overall-ltc"
+        ready = match_dir / "ready"
+        fake_bin = self._fake_bin()
+        with mock.patch.dict(os.environ, {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}):
+            with self._audit_clock(lambda: deadline if ready.is_file() else now):
+                lr.run()
+            self.assertEqual(lr.status()["status"], "interrupted")
+            self.assertTrue(ready.is_file())
+            self.assertFalse((lr.directory / "retrospective.md").exists())
+            old_seed = json.loads((match_dir / "manifest.json").read_text())["seed"]
+            with self._audit_clock(lambda: deadline):
+                lr.extend(deadline=(deadline + timedelta(hours=3)).isoformat())
+                lr.run()
+        self.assertEqual(lr.status()["status"], "completed")
+        self.assertEqual(json.loads((match_dir / "manifest.json").read_text())["seed"], old_seed)
+        self.assertIn(["match", "run", "--resume", str(match_dir)], json.loads(state_file.read_text())["calls"])
 
     def test_audit_stop_resumes_after_partial_initialization(self):
         lr_stop, repo, start_commit, st_file = self._build_loop_runner("stop_audit")

@@ -169,6 +169,18 @@ def can_start_work(remaining_seconds, required_seconds):
     return remaining_seconds >= required_seconds
 
 
+def session_start_required_seconds(adoptions):
+    """Return the audit reserve, with a one-second minimum to start a session."""
+    return max(1.0, 3600 * retrospective.estimate_end_of_run_hours(adoptions))
+
+
+def new_audit_required_seconds(hours, resumable, *, audit_index=None):
+    """Return the minimum time to start the group or one audit, or None if resuming."""
+    if audit_index is None:
+        return None if any(resumable) else hours * 3600
+    return None if resumable[audit_index] else (hours / len(resumable)) * 3600
+
+
 def _name(value):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", value):
         raise ValueError(f"invalid loop name: {value}")
@@ -1608,8 +1620,8 @@ class LoopRunner:
                             and can_start_work(limit - state.kind_seconds.get(kind, 0), 1)
                             and len(state.kept_proposals.get(kind, [])) < cap
                             and budget > 0
-                            and can_start_work(self._deadline_remaining(), max(
-                                1.0, 3600 * retrospective.estimate_end_of_run_hours(retrospective.count_loop_adoptions(state))
+                            and can_start_work(self._deadline_remaining(), session_start_required_seconds(
+                                retrospective.count_loop_adoptions(state)
                             ))
                         )
                         if may_submit:
@@ -2004,11 +2016,13 @@ class LoopRunner:
                 audits = [(name, start if name == "audit-hachu-start" else head) for name in names]
                 resumable = [self._prepare_completion_audit(name, commit, via_finish=via_finish)
                              for name, commit in audits]
-                if not via_finish and not any(resumable) and not can_start_work(self._deadline_remaining(), hours * 3600):
+                required = None if via_finish else new_audit_required_seconds(hours, resumable)
+                if required is not None and not can_start_work(self._deadline_remaining(), required):
                     checks.append(f"{' と '.join(names)} は期限までの残り時間不足のため省略した。")
                     continue
-                for (name, commit), resume in zip(audits, resumable, strict=True):
-                    if not via_finish and not resume and not can_start_work(self._deadline_remaining(), (hours / len(names)) * 3600):
+                for index, ((name, commit), resume) in enumerate(zip(audits, resumable, strict=True)):
+                    required = None if via_finish else new_audit_required_seconds(hours, resumable, audit_index=index)
+                    if required is not None and not can_start_work(self._deadline_remaining(), required):
                         checks.append(f"{name} は期限までの残り時間不足のため省略した。")
                         continue
                     result = self._run_completion_audit(

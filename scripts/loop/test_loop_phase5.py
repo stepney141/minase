@@ -435,6 +435,7 @@ class ZeroEvalAndBootstrapTests(unittest.TestCase):
         candidate = self._summary_for_pair_scores([0.0, 0.25, 0.5, 0.75], 0.375)
         shifted = self._summary_for_pair_scores([0.25, 0.5, 0.75, 1.0], 0.625)
         before = zero_eval.paired_bootstrap_vs_control(candidate, control, seed=1, replicates=64)
+        self.assertLess(before.valid_both.lower, before.valid_both.upper)
         after = zero_eval.paired_bootstrap_vs_control(shifted, control, seed=1, replicates=64)
         for variant in ("valid_both", "discarded_as_losses", "discarded_as_wins"):
             with self.subTest(variant=variant):
