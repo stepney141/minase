@@ -85,7 +85,7 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Reject higher-priority Rust flags
         run: |
-          if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+          if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
             echo 'CARGO_ENCODED_RUSTFLAGS would override RUSTFLAGS' >&2
             exit 1
           fi
