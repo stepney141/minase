@@ -1,0 +1,268 @@
+name: Distribution runner probe
+
+on:
+  push:
+    branches: [cross-platform-binary-release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dist-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build and probe (${{ matrix.id }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-x86_64-sse42
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            cpu: x86-64-v2
+          - id: windows-x86_64-avx2
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            cpu: x86-64-v3
+          - id: windows-aarch64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            cpu: generic
+          - id: macos-aarch64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            cpu: apple-m1
+          - id: macos-x86_64-sse42
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            cpu: x86-64-v2
+          - id: macos-x86_64-avx2
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            cpu: x86-64-v3
+          - id: linux-x86_64-sse42
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            cpu: x86-64-v2
+            image: quay.io/pypa/manylinux_2_28_x86_64
+            qemu_cpu: Nehalem
+          - id: linux-x86_64-avx2
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            cpu: x86-64-v3
+            image: quay.io/pypa/manylinux_2_28_x86_64
+            qemu_cpu: Haswell-noTSX
+          - id: linux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            cpu: generic
+            image: quay.io/pypa/manylinux_2_28_aarch64
+    env:
+      TARGET: ${{ matrix.target }}
+      ENGINE: target/${{ matrix.target }}/release/minase${{ runner.os == 'Windows' && '.exe' || '' }}
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }} ${{ runner.os == 'Windows' && '-C target-feature=+crt-static ' || '' }}-C llvm-args=-inline-threshold=1000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Reject higher-priority Rust flags
+        run: |
+          if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+            echo 'CARGO_ENCODED_RUSTFLAGS would override RUSTFLAGS' >&2
+            exit 1
+          fi
+      - name: Build on Windows or macOS
+        if: runner.os != 'Linux'
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export MACOSX_DEPLOYMENT_TARGET=11.0
+          fi
+          cargo build --locked --release -p minase --bin minase --target "$TARGET"
+      - name: Build in manylinux
+        if: runner.os == 'Linux'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "$PWD:/work" --workdir /work \
+            --env HOME=/tmp --env RUSTFLAGS --env TARGET "$IMAGE" bash -euo pipefail -c '
+              curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs |
+                sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path --target "$TARGET"
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rustc -vV
+              cargo build --locked --release -p minase --bin minase --target "$TARGET"
+            '
+      - name: Log runner and toolchain details
+        if: always()
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              uname -srmo
+              cat /etc/os-release
+              lscpu
+              ;;
+            macOS)
+              sw_vers
+              sysctl -n machdep.cpu.brand_string
+              ;;
+            Windows)
+              powershell.exe -NoProfile -Command '
+                $ErrorActionPreference = "Stop"
+                Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,BuildNumber,OSArchitecture
+                Get-CimInstance Win32_Processor | Format-List Name
+              '
+              ;;
+          esac
+          rustc -vV
+      - name: Log Linux dynamic dependencies
+        if: runner.os == 'Linux'
+        run: |
+          objdump -p "$ENGINE" | awk '$1 == "NEEDED" {print $2}'
+          echo 'Highest required GLIBC symbol version:'
+          objdump -T "$ENGINE" |
+            awk '/\*UND\*/ && match($0, /GLIBC_[0-9]+(\.[0-9]+)+/) {print substr($0, RSTART, RLENGTH)}' |
+            sort -V | tail -n 1
+      - name: Log macOS dynamic dependencies and sign
+        if: runner.os == 'macOS'
+        run: |
+          otool -L "$ENGINE"
+          codesign --force -s - "$ENGINE"
+          codesign --verify --strict "$ENGINE"
+      - name: Log Windows DLL imports
+        if: runner.os == 'Windows'
+        run: |
+          program_files=$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("ProgramFilesX86")')
+          vswhere="$(cygpath -u "${program_files%$'\r'}")/Microsoft Visual Studio/Installer/vswhere.exe"
+          # A host tool can inspect both x64 and ARM64 PE files.
+          tools=$("$vswhere" -latest -products '*' -find 'VC\Tools\MSVC\**\bin\Host*\*\dumpbin.exe')
+          read -r dumpbin <<< "$tools"
+          if [[ -z "$dumpbin" ]]; then
+            echo 'vswhere did not find dumpbin.exe' >&2
+            exit 1
+          fi
+          dumpbin=$(cygpath -u "${dumpbin%$'\r'}")
+          MSYS2_ARG_CONV_EXCL=/dependents "$dumpbin" /dependents "$(cygpath -w "$ENGINE")"
+      - name: Run native USI smoke test
+        run: |
+          cat > "$RUNNER_TEMP/dist-probe-usi.py" <<'PY'
+          import os
+          from pathlib import Path
+          from queue import Empty, Queue
+          import subprocess
+          import sys
+          from threading import Thread
+          from time import monotonic
+
+          engine = Path(os.environ['ENGINE']).resolve(strict=True)
+          net = Path('crates/minase/nets/test-layer-stack.bin').resolve(strict=True)
+          command = [*sys.argv[1:], str(engine), '--protocol', 'usi']
+          print(f'Running {command}', flush=True)
+          lines = Queue()
+          with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, encoding='utf-8', errors='replace') as proc:
+              def read_output():
+                  for line in proc.stdout:
+                      print(line.rstrip(), flush=True)
+                      lines.put(line.rstrip())
+                  lines.put(None)
+
+              reader = Thread(target=read_output, daemon=True)
+              reader.start()
+
+              def wait_for(label, matches):
+                  deadline = monotonic() + 60
+                  while True:
+                      remaining = deadline - monotonic()
+                      if remaining <= 0:
+                          raise TimeoutError(f'timed out waiting for {label}')
+                      try:
+                          line = lines.get(timeout=remaining)
+                      except Empty:
+                          raise TimeoutError(f'timed out waiting for {label}') from None
+                      if matches(line):
+                          return line
+                      if line is None:
+                          print(f'Process exit status: {proc.wait(timeout=remaining)}', flush=True)
+                          raise RuntimeError(f'output ended before {label}')
+                      if line.startswith('info string error:'):
+                          raise RuntimeError(line)
+
+              def send(*commands):
+                  proc.stdin.write('\n'.join(commands) + '\n')
+                  proc.stdin.flush()
+
+              try:
+                  send('usi')
+                  wait_for('usiok', lambda line: line == 'usiok')
+                  send('setoption name RuleSet value JCSA', f'setoption name EvalFile value {net}',
+                       'setoption name USI_Hash value 1', 'isready')
+                  wait_for('readyok', lambda line: line == 'readyok')
+                  send('usinewgame', 'position startpos', 'go depth 1')
+                  move = wait_for('bestmove', lambda line: line is not None and line.startswith('bestmove ')).split()
+                  if len(move) < 2 or move[1] == 'resign':
+                      raise RuntimeError(f'no move returned: {move}')
+                  send('quit')
+                  wait_for('end of output', lambda line: line is None)
+                  status = proc.wait(timeout=60)
+                  if status != 0:
+                      raise RuntimeError(f'{command} exited with status {status}')
+              finally:
+                  if proc.poll() is None:
+                      proc.kill()
+                  reader.join(timeout=60)
+          PY
+          python "$RUNNER_TEMP/dist-probe-usi.py"
+      - name: Run USI smoke test at the minimum x86-64 CPU level
+        if: matrix.qemu_cpu != ''
+        env:
+          QEMU_CPU_MODEL: ${{ matrix.qemu_cpu }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+          qemu-x86_64 --version
+          python "$RUNNER_TEMP/dist-probe-usi.py" qemu-x86_64 -cpu "$QEMU_CPU_MODEL"
+      - name: Observe AVX2 binary on Nehalem
+        if: matrix.id == 'linux-x86_64-avx2'
+        run: |
+          ulimit -c 0
+          if python "$RUNNER_TEMP/dist-probe-usi.py" qemu-x86_64 -cpu Nehalem; then
+            echo 'AVX2 binary completed the smoke test on Nehalem.'
+          else
+            echo 'AVX2 binary failed on Nehalem; see the process status and QEMU output above.'
+          fi
+
+  test:
+    name: Tests (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            cpu: x86-64
+          - runner: macos-15
+            cpu: apple-m1
+    env:
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: cargo nextest run -p minase-core -p minase --no-fail-fast
