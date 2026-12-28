@@ -715,11 +715,11 @@ fn resume_rejects_dirty_committed_chunks_and_rewrites_empty_output() {
     }
 }
 
-/// 集計JSONに対応するMNSDがなければ出力先を開く段で拒否する。
+/// 集計JSONに対応するMNSDがなければ置換表を構築する前に拒否する。
 #[test]
-fn committed_summary_without_mnsd_is_rejected() {
+fn missing_committed_mnsd_fails_before_table_construction() {
     let temporary = TemporaryDirectory::new();
-    let conditions = conditions(2, 2, 1, 1);
+    let conditions = conditions(2, 2, 1, usize::MAX);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     atomic_json(
@@ -736,9 +736,19 @@ fn committed_summary_without_mnsd_is_rejected() {
     )
     .unwrap();
 
-    let error = open_output(&output, &conditions).err();
+    let error = output_error(generate_to_directory(
+        &output,
+        &conditions,
+        &fixed_network(),
+        None,
+        nz_usize(1),
+    ));
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    let cause = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<OutputError>());
     assert!(
-        matches!(&error, Some(OutputError::MissingChunkFile { chunk: 0, path })
+        matches!(cause, Some(OutputError::MissingChunkFile { chunk: 0, path })
             if path == &output.join(chunk_mnsd_name(0))),
         "{error:?}"
     );

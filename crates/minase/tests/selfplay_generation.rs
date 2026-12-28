@@ -230,6 +230,10 @@ fn unpaired_sparse_search_option_fails_without_creating_output() {
     let book = directory.0.join("book");
     let result = generate(&book, "7", "1", "0", &["--record-one-in", "4"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(
+        std::str::from_utf8(&result.stderr).unwrap(),
+        "error: --record-one-in and --cheap-nodes must be specified together\n"
+    );
     assert!(!book.exists());
 }
 

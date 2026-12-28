@@ -215,6 +215,25 @@ mod tests {
         }
     }
 
+    /// 型付きのエラーに移す前のCLI診断を保つ。
+    #[test]
+    fn sparse_search_errors_keep_the_cli_diagnostics() {
+        use SparseSearchError::*;
+        for (error, expected) in [
+            (
+                UnpairedOptions,
+                "--record-one-in and --cheap-nodes must be specified together",
+            ),
+            (RecordIntervalTooSmall, "--record-one-in must be at least 2"),
+            (
+                CheapBudgetNotSmaller,
+                "--cheap-nodes must be smaller than --nodes",
+            ),
+        ] {
+            assert_eq!(error.to_string(), expected, "{error:?}");
+        }
+    }
+
     /// 指定ファイル全体の識別子を生成条件と教師ヘッダの両方に記録する。
     #[test]
     fn generation_carries_external_digest_into_config_and_header() {
