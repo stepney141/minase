@@ -81,9 +81,11 @@ git diff 3af2383c3bdf3b46cfa25eff8cfd33f06c9a936c 295d817c52ee11f1709828a1bd6c83
 ## 対象
 
 比較の基準は、`master`の先端のコミット`3af2383c3bdf3b46cfa25eff8cfd33f06c9a936c`である。
-作業ブランチはこのコミットから切っており、検証の時点でも`master`の先端はこのコミットのままであった。
+作業ブランチはこのコミットから切っており、手順1から手順4までを実行した時点でも、`master`の先端はこのコミットのままであった。
+その後、マージの直前に`master`の先端が`b535278ff294ef9627326f6ba26eb94e2b450a09`へ進んだ。
+そのため、新しい`master`を作業ブランチへ取り込んだ状態でも検証し直した（「結果」節の「`master`が進んだ後の再検証」の項）。
 
-マージする候補は、ブランチ`test-audit-boundaries`のコミット`295d817c52ee11f1709828a1bd6c83a33604ce2d`である。
+手順1から手順4までの対象としたマージする候補は、ブランチ`test-audit-boundaries`のコミット`295d817c52ee11f1709828a1bd6c83a33604ce2d`である。
 ブランチには検証の後に、測定記録、設計判断の記録、教訓、手引きの改訂、および設計書の凍結を行う`docs`のコミットを積んだが、コード、テスト、およびRustのビルドの入力は`295d817c`から変わらない。
 
 基準と候補の差分は76ファイルであり、そのうち`crates/`、`scripts/`、`tools/`、および`docs/measurements/alphazero-multi-gpu/`の下が74ファイル、残りの2ファイルが、着手のときに状態の欄を更新した本マイルストーンの設計書と`docs/ROADMAP.md`である。
@@ -137,6 +139,44 @@ lishogiのBot用ブリッジのユニットテストと統合テスト、およ�
 本番コードの差分についての同じ判定は、フェーズごとの差分のレビューで、GPT系とGemini系の2つの分析役からも得ている。
 挙動を変えていないことは、`bench`の探索結果のほかに、教師データの比較、固定の乱数の種を使う統合テスト、および学習の重みと損失の比較でも確かめており、その結果は、[フェーズ3](test-audit-boundaries-phase3.md)、[フェーズ4](test-audit-boundaries-phase4.md)、および[フェーズ5](test-audit-boundaries-phase5.md)の測定記録にある。
 
+### `master`が進んだ後の再検証
+
+手順1から手順4までを終えた後、マージの直前に、`master`の先端が`3af2383c`から`b535278ff294ef9627326f6ba26eb94e2b450a09`へ進んだ。
+進んだ分は、別のブランチ`unattended-improvement-loop`のマージであり、変更は`scripts/vast/common/common.py`、`scripts/vast/common/test_common.py`、および`scripts/vast/zero/test_vast_zero.py`の3ファイルである。
+本作業のブランチが変更したファイルとは重ならない。
+
+作業ブランチへ`master`を取り込んだマージコミット`fb45409e82d8d951ff2bf8207b8792e8360bcf4e`を新しい候補とし、新しい基準`b535278f`と比べて検証し直した。
+Rustのコードとビルドの入力は`295d817c`から変わらないので、Rustの検査は書式の検査とワークスペースのテストに絞った。
+あわせて、`master`の変更が入った`scripts/vast/`のテスト、`scripts/loop/`のテスト、文書と規則の検査のスクリプト、および`bench`の照合を、次のコマンドで実行した。
+`scripts/vast/common/common.py`を読む`tools/train/zero/`のテストも、開発用のコンテナの中で実行し直した。
+
+```console
+cargo fmt --all --check
+cargo nextest run --workspace
+python3 scripts/ci/check_doc_links.py
+python3 scripts/ci/check_research_archive.py
+python3 scripts/ci/check_workflow_tests.py
+python3 scripts/ci/check_cfg_test.py
+for py in python3 /home/stepney141/.local/share/uv/python/cpython-3.11-linux-x86_64-gnu/bin/python3.11; do
+  "$py" scripts/vast/common/test_common.py
+  "$py" scripts/vast/nnue/test_teacher_generation.py
+  "$py" scripts/vast/nnue/test_generation_chain.py
+  "$py" scripts/vast/spsa/test_spsa.py
+  "$py" scripts/vast/zero/test_vast_zero.py
+  for t in 1 2 3 5 6 7b; do "$py" scripts/loop/test_loop_phase$t.py; done
+done
+python3 scripts/bench/check_bench_unchanged.py --direct \
+  b535278ff294ef9627326f6ba26eb94e2b450a09 \
+  fb45409e82d8d951ff2bf8207b8792e8360bcf4e
+```
+
+書式の検査と、文書と規則の検査の4つのスクリプトは、すべて成功した。
+`cargo nextest run --workspace`は2,743件を実行してすべて通り、`scripts/vast/`の5本と`scripts/loop/`の6本のテストは、Python 3.14.10とPython 3.11.15のどちらでもすべて通った。
+開発用のコンテナの中で実行し直した`tests.strict_run`は、391件がすべて通った。
+`bench`の探索結果は、基準`b535278f`と候補`fb45409e`で一致した。
+基準と候補の差分のうち本番コードの部分は、手順4で読んだ差分と同じである。
+
 ## 結論
 
-マージする候補`295d817c`は、設計書の「検証」節の4つの手順のすべてに成功した。
+マージする候補`295d817c`では、設計書の「検証」節の4つの手順がすべて成功した。
+`master`を取り込んだ後の候補`fb45409e`でも、実行し直した検査と`bench`の照合がすべて成功した。
