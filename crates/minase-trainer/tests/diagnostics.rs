@@ -86,8 +86,7 @@ impl Fixture {
     fn records(&self, name: &str, records: &[Sample], seed: u64, rules: &str) -> PathBuf {
         let path = self.path(name);
         let header = Header::new(
-            minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
-                .unwrap(),
+            rules.parse::<minase_core::Rules>().unwrap(),
             "1".repeat(40),
             [2; 32],
             minase::training::records::TeacherKind::AlphaBeta,
@@ -731,7 +730,7 @@ fn moves_use_negamax_and_include_fm_while_empty_positions_have_null_statistics()
         common::position(&kings, Color::White, None),
         Position::empty(Color::Black),
     ];
-    f.data("data.mnsd", &positions, 11, &[1; 3], "L1,L2,P0,P3,R1,E1,E3");
+    f.data("data.mnsd", &positions, 11, &[1; 3], "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only");
     f.baseline("base.bin", &vec![[0.0; 2]; FEATURE_COUNT], 2);
     f.network("net.bin", &tempo_model());
     let report = f.success(&moves_args(), "report.json");

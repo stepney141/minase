@@ -57,7 +57,7 @@ fn identities_use_paths_lengths_and_header_fields() {
         identity,
         json!({
             "path": path.canonicalize().unwrap(), "byte_length": 320,
-            "header": {"rule_set": "L0,P0,R1,E0", "generation_commit": "a".repeat(40),
+            "header": {"rule_set": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard", "generation_commit": "a".repeat(40),
                 "network_checksum": "07".repeat(32), "teacher_kind": 0, "teacher_search_budget": 200, "seed": 11, "game_count": 1, "entry_count": 1}
         })
     );

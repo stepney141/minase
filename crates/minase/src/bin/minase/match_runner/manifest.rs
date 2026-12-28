@@ -127,7 +127,7 @@ pub(super) fn run_manifest(
             network_sha256: baseline_defaults.network_sha256,
         },
         rules_source: rules.source.clone(),
-        canonical_rules: rules.codes.iter().map(ToString::to_string).collect(),
+        canonical_rules: rules.rules.to_string(),
         mode,
         seed,
         max_ply,

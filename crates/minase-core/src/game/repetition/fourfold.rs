@@ -127,7 +127,7 @@ impl FourfoldHistory {
 
     pub(super) fn unrecord(&mut self, key: u64, undo: FourfoldUndo) {
         let Entry::Occupied(mut entry) = self.positions.entry(FourfoldKey(key)) else {
-            panic!("missing R1 occurrence to undo");
+            panic!("missing repetition:fourfold-draw occurrence to undo");
         };
         // Older occurrences retain their original first ply.
         if entry.get().occurrences == 1 {

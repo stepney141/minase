@@ -13,11 +13,14 @@ const G: usize = 161;
 const E: usize = H + G;
 
 fn header(kind: TeacherKind) -> Header {
-    named_header(kind, "L0,P0,R1,E0")
+    named_header(
+        kind,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
+    )
 }
 fn named_header(kind: TeacherKind, rules: &str) -> Header {
     Header::new(
-        Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap()).unwrap(),
+        rules.parse::<minase_core::Rules>().unwrap(),
         COMMIT.into(),
         [0x35; 32],
         kind,
@@ -497,7 +500,10 @@ fn truncation_excess_bytes_and_header_counts_are_rejected() {
 
 #[test]
 fn promotion_deferred_survives_serialization_and_affects_legal_moves() {
-    let h = named_header(TeacherKind::AlphaBeta, "L0,P2,R1,E0");
+    let h = named_header(
+        TeacherKind::AlphaBeta,
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
+    );
     let start = position(
         Color::Black,
         &[
@@ -557,7 +563,16 @@ fn promotion_deferred_survives_serialization_and_affects_legal_moves() {
 
 #[test]
 fn repetition_history_controls_move_indices_for_r2_and_r3() {
-    for (rules, cycles) in [("L0,P0,R2,E2", 0), ("L0,P0,R3,E2", 2)] {
+    for (rules, cycles) in [
+        (
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none",
+            0,
+        ),
+        (
+            "lion-counter:protected+promotion:standard+repetition:forbid-fourth+exhaustion:none",
+            2,
+        ),
+    ] {
         let h = named_header(TeacherKind::AlphaBeta, rules);
         let start = position(
             Color::Black,
@@ -865,7 +880,11 @@ fn terminal_capture_is_restored_and_continuation_is_rejected() {
 
 #[test]
 fn sorted_keys_are_unique_across_random_play_and_all_lion_power_moves() {
-    let rules = named_header(TeacherKind::AlphaBeta, "L0,P0,R1,E2").rules();
+    let rules = named_header(
+        TeacherKind::AlphaBeta,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+    )
+    .rules();
     let mut random = 0x41b3_c261_528d_709f_u64;
     let mut visited = 0;
     for _ in 0..8 {

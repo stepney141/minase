@@ -1,8 +1,8 @@
 //! コーパスの全順方向辺について元の局面が逆生成に含まれることと、返却集合全体の健全性を検査する。
 
 use super::*;
+use crate::RuleOption::*;
 use crate::test_util::{bench_positions, sampled_random_positions};
-use crate::{RuleCode::*, Rules};
 
 fn all_forward_edges(rules: MoveRules) {
     let forward = MoveGenerator::new(rules);
@@ -45,14 +45,32 @@ fn predecessor_completeness_standard() {
 #[test]
 #[ignore = "ローカルルールの全合法辺を検査する(標準規則版と同程度以上)"]
 fn predecessor_completeness_unconditional_non_lion_kirin_promotion_recapture_per_step_protection() {
-    all_forward_edges(Rules::from_codes(&[L1, L2, L3, P0, R1, E0]).unwrap().moves);
+    all_forward_edges(
+        crate::rules::tests::options_for_test(&[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PerStepProtection,
+            PromotionStandard,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }
 
 /// lion-counter:protected-non-lionとpromotion:one-move-recoveryの組合せで、全順方向辺の逆包含と返却集合の健全性を検査する。
 #[test]
 #[ignore = "ローカルルールの全合法辺を検査する(標準規則版と同程度以上)"]
 fn predecessor_completeness_protected_non_lion_one_move_recovery() {
-    all_forward_edges(Rules::from_codes(&[L0, L4, P1, R1, E0]).unwrap().moves);
+    all_forward_edges(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtectedNonLion,
+            PromotionOneMoveRecovery,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }
 
 /// promotion:zone-with-entry-delay、deferred-pawn-last-rank-only、forced-last-rank-promotionの組合せで、全順方向辺の逆包含と返却集合の健全性を検査する。
@@ -60,5 +78,15 @@ fn predecessor_completeness_protected_non_lion_one_move_recovery() {
 #[ignore = "ローカルルールの全合法辺を検査する(標準規則版と同程度以上)"]
 fn predecessor_completeness_zone_with_entry_delay_deferred_pawn_last_rank_only_forced_last_rank_promotion()
  {
-    all_forward_edges(Rules::from_codes(&[L0, P2, P5, P6, R1, E0]).unwrap().moves);
+    all_forward_edges(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionZoneWithEntryDelay,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }

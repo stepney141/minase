@@ -433,7 +433,7 @@ mod tests {
         manifest.max_ply = 16;
         manifest.ponder = true;
         manifest.mode = ManifestMode::Elo;
-        manifest.canonical_rules = ["L0", "P0", "R1", "E0"].map(str::to_owned).to_vec();
+        manifest.canonical_rules = Rules::JCSA.to_string();
         manifest
             .candidate
             .limit

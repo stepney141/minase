@@ -359,7 +359,7 @@ mod tests {
                 parse_player_spec("cecp:engine --option value").unwrap(),
                 parse_search_limit(text).unwrap(),
                 None,
-                "R1",
+                "JCSA",
                 Vec::new(),
                 None,
             );
@@ -381,7 +381,7 @@ mod tests {
             parse_player_spec("engine").unwrap(),
             parse_search_limit("depth=1").unwrap(),
             Some(300),
-            "R1",
+            "JCSA",
             Vec::new(),
             None,
         )
@@ -405,7 +405,7 @@ mod tests {
                 parse_player_spec(spec).unwrap(),
                 parse_search_limit("depth=1").unwrap(),
                 Some(hash_mb),
-                "R1",
+                "JCSA",
                 Vec::new(),
                 None,
             )
@@ -423,7 +423,7 @@ mod tests {
             parse_player_spec(spec).unwrap(),
             parse_search_limit("depth=1").unwrap(),
             None,
-            "R1",
+            "JCSA",
             vec![("Tune_First".to_owned(), "17".to_owned())],
             None,
         );

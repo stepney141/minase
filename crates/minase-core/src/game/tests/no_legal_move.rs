@@ -73,8 +73,12 @@ fn article_23_3_forbid_any_filtered_out_moves_cause_a_stalemate_loss() {
     pieces.extend((2..=11).map(|rank| (sq(0, rank), piece(Color::Black, PieceKind::Pawn))));
 
     for codes in [
-        &[RuleCode::R2, RuleCode::E2][..],
-        &[RuleCode::R2, RuleCode::E1, RuleCode::E2][..],
+        &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone][..],
+        &[
+            RuleOption::RepetitionForbidAny,
+            RuleOption::RoyalCaptureOnly,
+            RuleOption::ExhaustionNone,
+        ][..],
     ] {
         let mut game = game_with_codes(position(Color::White, &pieces), codes);
         assert_eq!(game.play(step(sq(5, 5), sq(5, 4))), Ok(GameStatus::Ongoing));

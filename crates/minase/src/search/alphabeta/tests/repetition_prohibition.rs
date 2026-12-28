@@ -3,7 +3,6 @@
 use super::*;
 use crate::search::REPETITION_WIN;
 use crate::search::alphabeta::pruning::late_move_limit;
-use minase_core::rules::parse_rule_set;
 use minase_core::{Game, GameResult, GameStatus, RepetitionRule, Rules, WinReason};
 
 fn step(from: Square, to: Square) -> Move {
@@ -16,14 +15,16 @@ fn step(from: Square, to: Square) -> Move {
 }
 
 fn rules(codes: &str) -> Rules {
-    Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap()
+    codes.parse::<Rules>().unwrap()
 }
 
 /// 捕獲も成りもない金将の往復。白は金将2枚分の駒損をしている。
 fn cycle_fixture(rule: RepetitionRule, prefix: bool) -> (Game, [Move; 4]) {
     let rules = Rules {
         repetition: rule,
-        ..rules("L0,P0,R1,E1,E2")
+        ..rules(
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+        )
     };
     let start = position(
         if prefix { Color::White } else { Color::Black },
@@ -317,7 +318,9 @@ fn trapped_fixture(rule: RepetitionRule) -> (Game, [Move; 4]) {
     pieces.extend((2..=11).map(|rank| (sq(0, rank), Color::Black, PieceKind::Pawn)));
     let rules = Rules {
         repetition: rule,
-        ..rules("L0,P0,R2,E1,E2")
+        ..rules(
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        )
     };
     (
         Game::from_position(rules, position(Color::White, &pieces)),
@@ -405,7 +408,9 @@ fn articles_31_forbid_any_forbid_fourth_and_23_all_forbidden_moves_lose_in_the_r
 
 fn check_no_generated_moves_keep_the_mate_score() {
     let game = Game::from_position(
-        rules("L0,P0,R2,E1,E2"),
+        rules(
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        ),
         position(
             Color::White,
             &[
@@ -440,7 +445,9 @@ pub(super) fn articles_31_forbid_any_and_23_forbidden_tt_killer_and_quiet_moves_
     // 白の候補は王3手、金6手、歩1手であり、金の戻り1手だけが禁止される。
     // 禁止手を除いた候補数と、現在の静かな手の上限から探索件数を求める。
     let mut game = Game::from_position(
-        rules("L0,P0,R2,E1,E2"),
+        rules(
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        ),
         position(
             Color::Black,
             &[
@@ -718,7 +725,9 @@ pub(super) fn forbidden_move_does_not_reduce_the_first_allowed_search() {
 fn zone_with_entry_delay_fixture(rule: RepetitionRule) -> (Game, Position, Move) {
     let rules = Rules {
         repetition: rule,
-        ..rules("L1,L3,P2,P5,P6,R2,E1,E2")
+        ..rules(
+            "lion-counter:unconditional-non-lion+per-step-protection+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        )
     };
     let mut game = Game::from_position(
         rules,

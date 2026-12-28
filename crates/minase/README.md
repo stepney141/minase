@@ -24,8 +24,8 @@ The engine reads the file at `isready` (in CECP, at `new` or when a search start
 If `EvalFile` is not set, or the file cannot be read or is not a valid network, the engine reports the error and exits with status 1.
 A relative path is resolved from the working directory of the engine.
 
-`RuleSet` accepts `JCSA` (the rules of the Japan Chu Shogi Association with its repetition rule replaced by R1, L0,P0,R1,E0), `lishogi` (L1,L2,P0,P3,R1,E1,E3), or a comma-separated list with exactly one code from each of the groups L, P, R, and E.
-The rule codes are defined in [chu-shogi.md](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md) (Japanese).
+`RuleSet` accepts the presets `JCSA` (the rules of the Japan Chu Shogi Association with its repetition rule replaced by fourfold-repetition adjudication), `lishogi` (the rules used on lishogi), and `hachu` (HaChu's default settings), or a `+`-separated list with one option from each of `lion-counter`, `promotion`, `repetition`, and `exhaustion`, plus optional modifier flags (for example, `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`). Preset and option names are ASCII case-insensitive, and the value must not contain spaces.
+The rule options are defined in [chu-shogi.md](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md) (Japanese).
 
 `cargo install minase` installs the single executable `minase`. The development tools used in the [Minase repository](https://github.com/stepney141/minase), such as the SPRT harness (`minase match run`) and the parameter tuner (`minase spsa`), run as its subcommands. Diagnostics of the engine itself, such as `bench` and `perft`, are USI commands of the running engine.
 

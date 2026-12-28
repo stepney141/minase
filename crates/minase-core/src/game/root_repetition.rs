@@ -135,8 +135,8 @@ fn search_key(position: &Position) -> u64 {
 /// 合法手を対局の写しへ適用する。生成と受理が食い違えば内部の不整合である。
 fn played(game: &Game, mv: Move) -> Game {
     let mut after_move = game.clone();
-    after_move
-        .play(mv)
-        .expect("a generated legal move must be accepted by an ongoing R1 game");
+    after_move.play(mv).expect(
+        "a generated legal move must be accepted by an ongoing repetition:fourfold-draw game",
+    );
     after_move
 }

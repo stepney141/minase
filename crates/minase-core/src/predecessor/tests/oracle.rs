@@ -1,7 +1,7 @@
 //! 有限集合内の全順方向辺から直前局面表を作り、逆生成の結果を同じ有限集合に制限して完全一致を検査する。
 
 use super::*;
-use crate::{RuleCode::*, Rules};
+use crate::RuleOption::*;
 use std::collections::HashMap;
 
 /// この有限集合に対する集合Aの独立判定。
@@ -152,19 +152,44 @@ fn predecessor_oracle_standard() {
 #[test]
 #[ignore = "ローカルルールの有限状態全列挙(標準規則版と同程度以上)"]
 fn predecessor_oracle_one_move_recovery() {
-    compare_oracle(Rules::from_codes(&[L0, P1, R1, E0]).unwrap().moves);
+    compare_oracle(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionOneMoveRecovery,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }
 
 /// promotion:zone-with-entry-delayの待機状態も全列挙し、有限集合上で直前局面表との完全一致を検査する。
 #[test]
 #[ignore = "ローカルルールの有限状態全列挙(標準規則版と同程度以上)"]
 fn predecessor_oracle_zone_with_entry_delay() {
-    compare_oracle(Rules::from_codes(&[L0, P2, R1, E0]).unwrap().moves);
+    compare_oracle(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionZoneWithEntryDelay,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }
 
 /// deferred-pawn-last-rank-onlyの歩兵保留も全列挙し、有限集合上で直前局面表との完全一致を検査する。
 #[test]
 #[ignore = "ローカルルールの有限状態全列挙(標準規則版と同程度以上)"]
 fn predecessor_oracle_standard_deferred_pawn_last_rank_only() {
-    compare_oracle(Rules::from_codes(&[L0, P0, P5, R1, E0]).unwrap().moves);
+    compare_oracle(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionStandard,
+            DeferredPawnLastRankOnly,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }

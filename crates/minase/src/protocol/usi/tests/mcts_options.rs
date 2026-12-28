@@ -5,7 +5,7 @@ use crate::search::mcts::{Engine, test_support::has_ponderhit};
 use crate::search::{PrepareError, SearchOptionValue, Searcher};
 use crate::test_util::receive;
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
-use minase_core::rules::{RuleCode, parse_rule_set};
+use minase_core::rules::RuleOption;
 use minase_core::{Game, Rules};
 use std::collections::HashSet;
 use std::io;
@@ -484,19 +484,18 @@ fn eval_reports_all_current_legal_moves_with_raw_logits_and_tempered_priors() {
 }
 
 #[test]
-fn every_rule_code_reaches_the_go_request() {
+fn every_rule_option_reaches_the_go_request() {
     use crate::search::mcts::test_support::assert_snapshot_rules;
     let mut covered = HashSet::new();
     for rules in [
         "JCSA",
         "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,L4,P1,P4,R3,E0",
-        "L0,L4,P2,P5,P6,R2,E1,E2",
+        "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        "lion-counter:protected-non-lion+promotion:one-move-recovery+go-between-last-rank-rescue+repetition:forbid-fourth+exhaustion:standard",
+        "lion-counter:protected-non-lion+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
     ] {
-        let codes = parse_rule_set(rules).unwrap();
-        covered.extend(codes.iter().copied());
-        let expected = Rules::from_codes(&codes).unwrap();
+        let expected = rules.parse::<Rules>().unwrap();
+        covered.extend(expected.options());
         let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
         let (result, output) = run(
             &mut protocol,
@@ -508,7 +507,7 @@ fn every_rule_code_reaches_the_go_request() {
             assert_snapshot_rules(&request.snapshot, expected);
         });
     }
-    assert_eq!(covered, HashSet::from(RuleCode::ALL));
+    assert_eq!(covered, HashSet::from(RuleOption::ALL));
 }
 
 fn assert_legal_bestmove(output: &str, game: &Game) {
@@ -538,7 +537,13 @@ fn eval_moves(output: &str) -> HashSet<String> {
 #[test]
 fn article_30_zone_with_entry_delay_eval_reports_moves_present_and_absent_under_two_rules() {
     let sfen = "k11/12/4P7/12/9g2/12/12/12/12/12/12/11K b - 1";
-    for (rules, promotes) in [("JCSA", false), ("L0,P2,R1,E0", true)] {
+    for (rules, promotes) in [
+        ("JCSA", false),
+        (
+            "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
+            true,
+        ),
+    ] {
         let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
         let (result, output) = run(
             &mut protocol,
@@ -641,14 +646,14 @@ fn eval_reports_the_legal_moves_of_a_deferred_promotion_position() {
     use minase_core::Move;
     use minase_core::test_util::sq;
 
-    let rules = Rules::from_codes(&parse_rule_set("L0,P1,R1,E0").unwrap()).unwrap();
+    let rules = "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard".parse::<Rules>().unwrap();
     let setup = parse_extended_sfen(DEFERRED_SFEN, rules.moves).unwrap();
     let game = Game::from_position(rules, setup.restore_position().unwrap());
     let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
     let (result, output) = run(
         &mut protocol,
         &format!(
-            "setoption name RuleSet value L0,P1,R1,E0\nposition sfen {DEFERRED_SFEN}\neval\nusi\n"
+            "setoption name RuleSet value lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard\nposition sfen {DEFERRED_SFEN}\neval\nusi\n"
         ),
     );
     result.unwrap();
@@ -695,8 +700,8 @@ fn articles_30_deferred_pawn_last_rank_only_and_33_7_hachu_default_rules_search_
     use minase_core::test_util::sq;
 
     let sfen = "k11/4p7/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b - 41 8c";
-    let rules_text = "L1,L3,P0,P5,P6,R2,E1,E2";
-    let rules = Rules::from_codes(&parse_rule_set(rules_text).unwrap()).unwrap();
+    let rules_text = "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only";
+    let rules = rules_text.parse::<Rules>().unwrap();
     let setup = parse_extended_sfen(sfen, rules.moves).unwrap();
     let game = Game::from_position(rules, setup.restore_position().unwrap());
     assert!(game.position().promotion_deferred().contains(sq(4, 9)));

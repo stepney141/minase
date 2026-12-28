@@ -7,17 +7,16 @@ use crate::{RepetitionRule, repetition_key};
 fn articles_24_31_forbid_any_zone_with_entry_delay_keys_ignore_waiting_rights_while_fourfold_distinguishes_them()
  {
     // 第31条repetition:forbid-anyの補充規定では第24条第1項dを除く。禁止手しかなければ第23条で負ける。
-    let rules = Rules::from_codes(&[
-        RuleCode::L1,
-        RuleCode::L3,
-        RuleCode::P2,
-        RuleCode::P5,
-        RuleCode::P6,
-        RuleCode::R2,
-        RuleCode::E1,
-        RuleCode::E2,
-    ])
-    .unwrap();
+    let rules = crate::rules::tests::options_for_test(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PerStepProtection,
+        RuleOption::PromotionZoneWithEntryDelay,
+        RuleOption::DeferredPawnLastRankOnly,
+        RuleOption::ForcedLastRankPromotion,
+        RuleOption::RepetitionForbidAny,
+        RuleOption::RoyalCaptureOnly,
+        RuleOption::ExhaustionNone,
+    ]);
     let mut game = Game::from_position(
         rules,
         position(
@@ -124,7 +123,10 @@ fn article_31_fourfold_public_attack_counters_follow_moves_and_adjudication() {
 
 #[test]
 fn article_31_fourfold_attack_counters_are_absent_under_forbid_any_and_forbid_fourth() {
-    for code in [RuleCode::R2, RuleCode::R3] {
+    for code in [
+        RuleOption::RepetitionForbidAny,
+        RuleOption::RepetitionForbidFourth,
+    ] {
         let mut game = game_with_codes(Position::initial(), &[code]);
         assert_eq!(game.consecutive_attacking_moves(), None);
         assert_eq!(game.play(step(sq(3, 4), sq(3, 5))), Ok(GameStatus::Ongoing));
@@ -170,7 +172,7 @@ fn article_24_1_b_side_to_move_distinguishes_identical_boards() {
                 (sq(8, 8), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R2, RuleCode::E2],
+        &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
     );
 
     let plies = [
@@ -206,7 +208,7 @@ fn article_24_1_c_lion_trigger_state_distinguishes_positions() {
                 (sq(11, 0), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R2],
+        &[RuleOption::RepetitionForbidAny],
     );
 
     // 黒歩が白獅子を取る。残る黒獅子(8,8)には金(8,7)の足があり、先獅子の
@@ -243,7 +245,7 @@ fn article_24_1_occurrences_accumulate_across_different_paths() {
                 (sq(8, 8), piece(Color::White, PieceKind::GoldGeneral)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
 
     let cycle_a = [
@@ -310,7 +312,10 @@ fn article_31_fourfold_requires_twelve_reversible_plies_after_an_irreversible_mo
         if let Some(captured) = captured {
             pieces.push((mv.to, captured));
         }
-        let mut game = game_with_codes(position(Color::Black, &pieces), &[RuleCode::R1]);
+        let mut game = game_with_codes(
+            position(Color::Black, &pieces),
+            &[RuleOption::RepetitionFourfoldDraw],
+        );
         for ply in 1..=11 {
             assert_eq!(
                 game.play(cycle[(ply - 1) % 2]),
@@ -360,7 +365,10 @@ fn article_31_fourfold_requires_twelve_reversible_plies_after_an_irreversible_mo
             pieces.push((sq(8, 8), piece(Color::White, PieceKind::Lion)));
         }
         pieces.push((mv.from, mover));
-        let mut game = game_with_codes(position(Color::Black, &pieces), &[RuleCode::R1]);
+        let mut game = game_with_codes(
+            position(Color::Black, &pieces),
+            &[RuleOption::RepetitionFourfoldDraw],
+        );
         for ply in 1..=11 {
             assert_eq!(
                 game.play(cycle[(ply - 1) % 2]),
@@ -531,7 +539,7 @@ fn article_31_forbid_any_applies_to_the_checked_side_but_never_to_captures() {
                 (sq(10, 9), piece(Color::White, PieceKind::GoBetween)),
             ],
         ),
-        &[RuleCode::R2, RuleCode::E2],
+        &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
     );
     for mv in [
         step(sq(10, 9), sq(10, 8)),

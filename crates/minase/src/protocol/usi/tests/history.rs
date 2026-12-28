@@ -50,7 +50,7 @@ fn unchanged_and_rejected_usi_threads_keep_history_and_tt() {
         ),
         (
             "setoption name RuleSet value XX9",
-            "info string error: unknown rule code 'XX9'\n",
+            "info string error: unknown rule option: \"XX9\"\n",
         ),
         (
             "setoption name USI_Hash value 0",
@@ -88,7 +88,7 @@ fn new_games_and_accepted_rule_and_hash_options_clear_usi_histories() {
     let mut protocol = setup(1);
     for command in [
         "usinewgame",
-        "setoption name RuleSet value L0,P0,R2,E0",
+        "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard",
         "setoption name USI_Hash value 1",
         "setoption name USI_Hash value 2",
     ] {

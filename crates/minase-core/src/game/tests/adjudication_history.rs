@@ -52,7 +52,12 @@ fn article_21_3_fourfold_eleven_and_twelve_reversible_plies_change_mate() {
                 },
                 &fourfold_pass_mate_pieces(),
             ),
-            &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
         );
         if prefix_pass {
             // 黒飛がまだ(1,2)にいるので、最初の白じっとでは詰まない。
@@ -90,7 +95,12 @@ fn article_21_3_fourfold_eleven_and_twelve_reversible_plies_change_mate() {
 fn article_21_3_fourfold_third_occurrence_at_twelve_plies_does_not_rescue_mate() {
     let mut game = game_with_codes(
         position(Color::White, &fourfold_pass_mate_pieces()),
-        &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2],
+        &[
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ],
     );
     let white_pass = step(sq(8, 3), sq(8, 3));
     // 白飛と黒飛が途中で1段ずつ遠回りするため、黒飛が(1,8)に戻る白手番の局面は
@@ -141,7 +151,12 @@ fn article_21_3_fourfold_irreversible_move_resets_the_mate_escape_prerequisite()
         }
         let mut game = game_with_codes(
             position(Color::Black, &pieces),
-            &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
         );
         let black_pass = step(sq(10, 10), sq(10, 10));
         let white_pass = step(sq(8, 3), sq(8, 3));
@@ -176,9 +191,14 @@ fn article_21_3_fourfold_repetition_loss_is_not_an_escape_through_play() {
     pieces.retain(|&(square, _)| square != sq(2, 9));
     pieces.push((sq(9, 10), piece(Color::White, PieceKind::Pawn)));
     for royal_capture_only in [false, true] {
-        let mut codes = vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2];
+        let mut codes = vec![
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ];
         if royal_capture_only {
-            codes.push(RuleCode::E1);
+            codes.push(RuleOption::RoyalCaptureOnly);
         }
         let mut game = game_with_codes(position(Color::White, &pieces), &codes);
         let white_pass = step(sq(8, 3), sq(8, 3));
@@ -221,9 +241,14 @@ fn articles_21_3_and_31_forbid_fourth_fourth_occurrence_removes_the_only_escape(
         step(sq(0, 0), sq(0, 1)),
     ];
     for royal_capture_only in [false, true] {
-        let mut codes = vec![RuleCode::L0, RuleCode::P0, RuleCode::R3, RuleCode::E2];
+        let mut codes = vec![
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionForbidFourth,
+            RuleOption::ExhaustionNone,
+        ];
         if royal_capture_only {
-            codes.push(RuleCode::E1);
+            codes.push(RuleOption::RoyalCaptureOnly);
         }
         let mut game = game_with_codes(position(Color::White, &pieces), &codes);
         // 白王が往復する間に、黒王は飛車の利く(0,0)と安全な(0,1)を往復する。
@@ -281,9 +306,14 @@ fn articles_23_and_31_forbid_fourth_fourth_occurrence_removes_the_last_legal_mov
         step(sq(0, 1), sq(0, 0)),
     ];
     for royal_capture_only in [false, true] {
-        let mut codes = vec![RuleCode::L0, RuleCode::P0, RuleCode::R3, RuleCode::E2];
+        let mut codes = vec![
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionForbidFourth,
+            RuleOption::ExhaustionNone,
+        ];
         if royal_capture_only {
-            codes.push(RuleCode::E1);
+            codes.push(RuleOption::RoyalCaptureOnly);
         }
         let mut game = game_with_codes(position(Color::White, &pieces), &codes);
         for _ in 0..2 {

@@ -5,7 +5,7 @@
 use super::cli::Mode;
 use super::storage::{EngineRecord, ManifestMode, RunManifest, StoredSearchLimit};
 use minase::harness::*;
-use minase_core::{Rules, rules::parse_rule_set};
+use minase_core::Rules;
 use std::num::NonZeroU64;
 use std::{io, time::Duration};
 
@@ -77,10 +77,7 @@ impl std::error::Error for ModeMismatch {}
 /// 置換表容量は記録値と既定値が等しければ送らず、異なれば記録値を送る。
 /// 理由は`docs/adr/resume-from-the-manifest-and-accept-rebuilt-tuning-commits.md`にある。
 pub(super) fn restore(manifest: &RunManifest) -> io::Result<(Rules, PlayerConfig, PlayerConfig)> {
-    let codes = parse_rule_set(&manifest.rules_source)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let rules = Rules::from_codes(&codes)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let rules = super::checked_manifest_rules(&manifest.rules_source, &manifest.canonical_rules)?;
     let candidate = restore_player(
         EngineSide::Candidate,
         &manifest.candidate,
@@ -224,7 +221,7 @@ mod tests {
 
     fn random_manifest() -> RunManifest {
         serde_json::from_value(serde_json::json!({
-            "format_version": 8, "ponder": false,
+            "format_version": 9, "ponder": false,
             "candidate": {
                 "identity": {"kind": "random"},
                 "limit": {"kind": "movetime", "movetime_ms": 300, "timemargin_ms": 100},
@@ -235,7 +232,7 @@ mod tests {
                 "limit": {"kind": "movetime", "movetime_ms": 1, "timemargin_ms": 0},
                 "options": [], "network_sha256": null
             },
-            "rules_source": "JCSA", "canonical_rules": ["L0", "P0", "R1", "E0"],
+            "rules_source": "JCSA", "canonical_rules": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
             "mode": {"kind": "elo"},
             "seed": 1, "max_ply": 16, "response_timeout_secs": 5, "concurrency": 1,
             "engine_threads": {"candidate": 1, "baseline": 1},

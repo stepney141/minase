@@ -384,7 +384,12 @@ mod tests {
         )
         .unwrap();
         fs::write(&args.base, baseline.encode()).unwrap();
-        write_teacher(&args.positions, "L1,L2,P0,P3,R1,E1,E3", 11, &[(0, &board)]);
+        write_teacher(
+            &args.positions,
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
+            11,
+            &[(0, &board)],
+        );
 
         let report = run(&args).expect("terminal moves must not reach the Simple evaluator");
         assert_eq!(report.terminal_count, terminal);

@@ -137,11 +137,10 @@ fn article_15_direct_legality_rejects_protected_sente_lion() {
 fn article_30_direct_legality_preserves_promotion_choices() {
     use crate::piece::{PieceCode, PieceKind};
     use crate::position::PositionBuilder;
-    use crate::rules::{Rules, parse_rule_set};
     use crate::test_util::sq;
     let cases = [
         (
-            "L0,P0,R1,E0",
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::Lance,
             7,
             11,
@@ -150,7 +149,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, true],
         ),
         (
-            "L0,P0,P6,R1,E0",
+            "lion-counter:protected+promotion:standard+forced-last-rank-promotion+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::Lance,
             7,
             11,
@@ -159,7 +158,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [false, true],
         ),
         (
-            "L0,P0,P5,R1,E0",
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::Pawn,
             10,
             11,
@@ -168,7 +167,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [false, true],
         ),
         (
-            "L0,P0,P5,R1,E0",
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::Pawn,
             10,
             11,
@@ -177,7 +176,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, false],
         ),
         (
-            "L0,P0,P5,R1,E0",
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::Pawn,
             8,
             9,
@@ -186,7 +185,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, false],
         ),
         (
-            "L0,P1,R1,E0",
+            "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::SilverGeneral,
             8,
             9,
@@ -195,7 +194,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, false],
         ),
         (
-            "L0,P1,R1,E0",
+            "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::SilverGeneral,
             8,
             9,
@@ -204,7 +203,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, true],
         ),
         (
-            "L0,P2,R1,E0",
+            "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::SilverGeneral,
             8,
             9,
@@ -213,7 +212,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, false],
         ),
         (
-            "L0,P2,R1,E0",
+            "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::SilverGeneral,
             8,
             9,
@@ -222,7 +221,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, true],
         ),
         (
-            "L0,P2,R1,E0",
+            "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::SilverGeneral,
             8,
             9,
@@ -231,7 +230,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
             [true, true],
         ),
         (
-            "L0,P2,P5,R1,E0",
+            "lion-counter:protected+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
             PieceKind::Pawn,
             10,
             11,
@@ -241,11 +240,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
         ),
     ];
     for (text, kind, from_rank, to_rank, deferred, capture, expected) in cases {
-        let generator = MoveGenerator::new(
-            Rules::from_codes(&parse_rule_set(text).unwrap())
-                .unwrap()
-                .moves,
-        );
+        let generator = MoveGenerator::new(text.parse::<crate::Rules>().unwrap().moves);
         let from = sq(5, from_rank);
         let to = sq(5, to_rank);
         let mut builder = PositionBuilder::new(Color::Black);

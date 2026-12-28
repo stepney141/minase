@@ -19,30 +19,42 @@ def old_file(rules=b"lishogi") -> bytes:
 
 
 def inspect_lishogi(_: Path) -> str:
-    return "rule_set: L1,L2,P0,P3,R1,E1,E3\ngames: 2\nentries: 8\n"
+    return "rule_set: lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only\ngames: 2\nentries: 8\n"
 
 
 class RuleEncodingTests(unittest.TestCase):
+    def test_all_modifiers_follow_their_groups_in_canonical_order(self):
+        source = b"E1,E3,R3,P6,P5,P4,P3,P2,L3,L2,L1"
+        rules, codes = migration.encode_rules(source.ljust(32, b"\0"))
+        self.assertEqual(rules, bytes((3, 3, 3, 3, 0x7F)) + bytes(27))
+        self.assertEqual(
+            migration.expected_rule_set(codes),
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+per-step-protection"
+            "+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue"
+            "+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-fourth"
+            "+exhaustion:immediate-bare-king+royal-capture-only",
+        )
+
     def test_legacy_codes_encode_and_display_in_canonical_order(self):
         for source, prefix, canonical in (
-            ("r1,E0,p0,l0", (1, 1, 1, 1, 0), "L0,P0,R1,E0"),
-            ("L4,P0,E0,L0,R1", (2, 1, 1, 1, 0), "L0,L4,P0,R1,E0"),
-            ("P0,E0,L1,R1", (3, 1, 1, 1, 0), "L1,P0,R1,E0"),
-            ("P1,E0,R1,L0", (1, 2, 1, 1, 0), "L0,P1,R1,E0"),
-            ("P2,E0,R1,L0", (1, 3, 1, 1, 0), "L0,P2,R1,E0"),
-            ("R2,E0,P0,L0", (1, 1, 2, 1, 0), "L0,P0,R2,E0"),
-            ("R3,E0,P0,L0", (1, 1, 3, 1, 0), "L0,P0,R3,E0"),
-            ("E2,R1,P0,L0", (1, 1, 1, 2, 0), "L0,P0,R1,E2"),
-            ("E3,R1,P0,L0", (1, 1, 1, 3, 0), "L0,P0,R1,E3"),
-            ("L2,E0,R1,P0,L0", (1, 1, 1, 1, 0x01), "L0,L2,P0,R1,E0"),
-            ("L3,E0,R1,P0,L0", (1, 1, 1, 1, 0x02), "L0,L3,P0,R1,E0"),
-            ("P3,E0,R1,P0,L0", (1, 1, 1, 1, 0x04), "L0,P0,P3,R1,E0"),
-            ("P4,E0,R1,P0,L0", (1, 1, 1, 1, 0x08), "L0,P0,P4,R1,E0"),
-            ("P5,E0,R1,P0,L0", (1, 1, 1, 1, 0x10), "L0,P0,P5,R1,E0"),
-            ("P6,E0,R1,P0,L0", (1, 1, 1, 1, 0x20), "L0,P0,P6,R1,E0"),
-            ("E1,E0,R1,P0,L0", (1, 1, 1, 1, 0x40), "L0,P0,R1,E0,E1"),
-            ("JCSA", (1, 1, 1, 1, 0), "L0,P0,R1,E0"),
-            ("lishogi", (3, 1, 1, 3, 0x45), "L1,L2,P0,P3,R1,E1,E3"),
+            ("r1,E0,p0,l0", (1, 1, 1, 1, 0), "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"),
+            ("L4,P0,E0,L0,R1", (2, 1, 1, 1, 0), "lion-counter:protected-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:standard"),
+            ("P0,E0,L1,R1", (3, 1, 1, 1, 0), "lion-counter:unconditional-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:standard"),
+            ("P1,E0,R1,L0", (1, 2, 1, 1, 0), "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard"),
+            ("P2,E0,R1,L0", (1, 3, 1, 1, 0), "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard"),
+            ("R2,E0,P0,L0", (1, 1, 2, 1, 0), "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard"),
+            ("R3,E0,P0,L0", (1, 1, 3, 1, 0), "lion-counter:protected+promotion:standard+repetition:forbid-fourth+exhaustion:standard"),
+            ("E2,R1,P0,L0", (1, 1, 1, 2, 0), "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none"),
+            ("E3,R1,P0,L0", (1, 1, 1, 3, 0), "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king"),
+            ("L2,E0,R1,P0,L0", (1, 1, 1, 1, 0x01), "lion-counter:protected+kirin-promotion-recapture+promotion:standard+repetition:fourfold-draw+exhaustion:standard"),
+            ("L3,E0,R1,P0,L0", (1, 1, 1, 1, 0x02), "lion-counter:protected+per-step-protection+promotion:standard+repetition:fourfold-draw+exhaustion:standard"),
+            ("P3,E0,R1,P0,L0", (1, 1, 1, 1, 0x04), "lion-counter:protected+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:standard"),
+            ("P4,E0,R1,P0,L0", (1, 1, 1, 1, 0x08), "lion-counter:protected+promotion:standard+go-between-last-rank-rescue+repetition:fourfold-draw+exhaustion:standard"),
+            ("P5,E0,R1,P0,L0", (1, 1, 1, 1, 0x10), "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard"),
+            ("P6,E0,R1,P0,L0", (1, 1, 1, 1, 0x20), "lion-counter:protected+promotion:standard+forced-last-rank-promotion+repetition:fourfold-draw+exhaustion:standard"),
+            ("E1,E0,R1,P0,L0", (1, 1, 1, 1, 0x40), "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only"),
+            ("JCSA", (1, 1, 1, 1, 0), "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"),
+            ("lishogi", (3, 1, 1, 3, 0x45), "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"),
         ):
             with self.subTest(source=source):
                 rules, codes = migration.encode_rules(source.encode().ljust(32, b"\0"))
@@ -68,8 +80,8 @@ class MigrationTests(unittest.TestCase):
         custom = self.root / "second.mnsd"
         custom.write_bytes(old_file(b"e1,L4,r3,p2,L0,P6,E2"))
         expected = [
-            (self.original, bytes((3, 1, 1, 3, 0x45)), "L1,L2,P0,P3,R1,E1,E3"),
-            (custom, bytes((2, 3, 3, 2, 0x60)), "L0,L4,P2,P6,R3,E1,E2"),
+            (self.original, bytes((3, 1, 1, 3, 0x45)), "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"),
+            (custom, bytes((2, 3, 3, 2, 0x60)), "lion-counter:protected-non-lion+promotion:zone-with-entry-delay+forced-last-rank-promotion+repetition:forbid-fourth+exhaustion:none+royal-capture-only"),
         ]
 
         def inspect(path):
@@ -78,7 +90,7 @@ class MigrationTests(unittest.TestCase):
             if data[8] == 3:
                 return inspect_lishogi(path)
             self.assertEqual(data[8], 2)
-            return "rule_set: L0,L4,P2,P6,R3,E1,E2\ngames: 2\nentries: 8\n"
+            return "rule_set: lion-counter:protected-non-lion+promotion:zone-with-entry-delay+forced-last-rank-promotion+repetition:forbid-fourth+exhaustion:none+royal-capture-only\ngames: 2\nentries: 8\n"
 
         self.migrate(self.original, custom, inspect=inspect)
         ledger = []
@@ -247,7 +259,7 @@ class MigrationTests(unittest.TestCase):
         second = self.root / "second.mnsd"
         second.write_bytes(old_file())
         correct = inspect_lishogi(second)
-        for key, wrong in [("rule_set", correct.replace("L1,L2", "L0")),
+        for key, wrong in [("rule_set", correct.replace("lion-counter:unconditional-non-lion", "lion-counter:protected")),
                            ("games", correct.replace("games: 2", "games: 0")),
                            ("entries", correct.replace("entries: 8", "entries: 0"))]:
             with self.subTest(key=key):

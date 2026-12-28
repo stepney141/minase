@@ -2,7 +2,7 @@
 """初形からUSI自己対局を行い、先手の指定手数までの時計と探索情報を記録する。
 
 使い方:
-    scripts/match/byoyomi_game_profile.py --engine target/release/minase --eval-file /path/to/network.bin --rules L0,P0,R1,E0 --hash 256 --time 3000+0 --byoyomi 300 --black-moves 3 --budget quadruple-soft --record /tmp/byoyomi.json
+    scripts/match/byoyomi_game_profile.py --engine target/release/minase --eval-file /path/to/network.bin --rules JCSA --hash 256 --time 3000+0 --byoyomi 300 --black-moves 3 --budget quadruple-soft --record /tmp/byoyomi.json
 """
 
 import argparse

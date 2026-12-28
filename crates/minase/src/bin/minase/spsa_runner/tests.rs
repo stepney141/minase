@@ -54,7 +54,7 @@ pub(super) fn manifest(s: Settings) -> Manifest {
         settings: s,
         each: "nodes=1".to_owned(),
         rules_source: "JCSA".to_owned(),
-        canonical_rules: vec!["L1".to_owned()],
+        canonical_rules: minase_core::Rules::JCSA.to_string(),
         max_ply: 4096,
         response_timeout_secs: 120,
     }
@@ -1608,6 +1608,56 @@ fn resume_rejects_manifest_missing_commit_startup_args() {
     let error = Store::resume(&directory.0).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().contains("missing field `args`"));
+}
+
+#[test]
+fn spsa_manifest_persists_rule_text_and_rejects_a_mismatch_before_engine_start() {
+    let directory = Directory::new();
+    let mut m = manifest(settings(1, 1, 1));
+    drop(Store::create(&directory.0, &m).unwrap());
+    let (store, _) = Store::resume(&directory.0).unwrap();
+    assert_eq!(
+        store.manifest.canonical_rules,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
+    );
+    drop(store);
+
+    m.canonical_rules = Rules::HACHU.to_string();
+    fs::write(
+        directory.0.join("manifest.json"),
+        serde_json::to_vec(&m).unwrap(),
+    )
+    .unwrap();
+    let arguments = Arguments::try_parse_from([
+        std::ffi::OsStr::new("spsa"),
+        std::ffi::OsStr::new("--resume"),
+        directory.0.as_os_str(),
+    ])
+    .unwrap();
+    let error = execute(arguments, &[]).unwrap_err();
+    let error = error.downcast_ref::<io::Error>().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(
+        error.to_string(),
+        "canonical_rules does not match rules_source"
+    );
+}
+
+#[test]
+fn resume_rejects_a_rule_array_before_restoring_an_engine() {
+    let directory = Directory::new();
+    let m = manifest(settings(1, 1, 1));
+    drop(Store::create(&directory.0, &m).unwrap());
+    let mut document = serde_json::to_value(m).unwrap();
+    document["canonical_rules"] = serde_json::json!(["lion-counter:protected"]);
+    fs::write(
+        directory.0.join("manifest.json"),
+        serde_json::to_vec(&document).unwrap(),
+    )
+    .unwrap();
+    let error = Store::resume(&directory.0).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.get_ref().unwrap().is::<serde_json::Error>());
 }
 
 #[test]

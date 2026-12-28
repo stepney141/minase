@@ -82,7 +82,7 @@ fn article_21_3_c_and_31_fourfold_repetition_win_rescues_mate() {
     let y_out = step(sq(3, 9), sq(3, 10));
     let candidate = step(sq(3, 10), sq(3, 9));
 
-    let mut game = game_with_codes(start, &[RuleCode::R1]);
+    let mut game = game_with_codes(start, &[RuleOption::RepetitionFourfoldDraw]);
     let plies = [
         w_out, z_out, w_back, z_back, w_out, z_out, w_back, z_back, w_out, y_out, w_back,
     ];
@@ -111,7 +111,7 @@ fn article_21_3_c_and_31_fourfold_repetition_win_rescues_mate() {
             (sq(11, 0), piece(Color::White, PieceKind::King)),
         ],
     );
-    let mut fresh_game = game_with_codes(fresh, &[RuleCode::R1]);
+    let mut fresh_game = game_with_codes(fresh, &[RuleOption::RepetitionFourfoldDraw]);
     assert_eq!(fresh_game.play(w_back), win(Color::White, WinReason::Mate));
 }
 
@@ -229,7 +229,10 @@ fn articles_21_3_and_31_forbid_any_mate_judgement_uses_the_filtered_move_set() {
 
     let mut fourfold = game_with_codes(
         position(Color::White, &pieces),
-        &[RuleCode::R1, RuleCode::E2],
+        &[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ],
     );
     for mv in sequence {
         assert_eq!(fourfold.play(mv), Ok(GameStatus::Ongoing));
@@ -237,7 +240,7 @@ fn articles_21_3_and_31_forbid_any_mate_judgement_uses_the_filtered_move_set() {
 
     let mut forbid_any = game_with_codes(
         position(Color::White, &pieces),
-        &[RuleCode::R2, RuleCode::E2],
+        &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
     );
     assert_eq!(forbid_any.play(sequence[0]), Ok(GameStatus::Ongoing));
     assert_eq!(forbid_any.play(sequence[1]), Ok(GameStatus::Ongoing));

@@ -274,7 +274,7 @@ mod tests {
         };
         let failure = InvariantFailure {
             issue: Issue::MoveRejected(GameError::GameAlreadyOver),
-            rules: "L0,P0,R1,E0".to_owned(),
+            rules: "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard".to_owned(),
             base_seed: 7,
             game_number: NonZeroU64::new(2).unwrap(),
             ply: 3,
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(
             &lines[1..],
             [
-                "rules: L0,P0,R1,E0",
+                "rules: lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
                 "seed: 7",
                 "game: 2",
                 "ply: 3",
@@ -342,7 +342,7 @@ mod tests {
         let rules = Rules::JCSA;
         let first = run_game(
             rules,
-            "L0,P0,R1,E0",
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
             20_260_814,
             NonZeroU64::MIN,
             NonZeroU32::new(16).unwrap(),
@@ -352,7 +352,7 @@ mod tests {
         // run_gameの契約により、全合法手の適用検査を有効にしても同じ対局になる。
         let second = run_game(
             rules,
-            "L0,P0,R1,E0",
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
             20_260_814,
             NonZeroU64::MIN,
             NonZeroU32::new(16).unwrap(),

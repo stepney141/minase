@@ -1233,7 +1233,7 @@ mod tests {
     use super::super::{MateMainLine, MateShortest, MateStats, ZeroClock};
     use super::*;
     use minase_core::notation::{sfen::parse_extended_sfen, usi};
-    use minase_core::{DrawReason, Rules, WinReason, rules::parse_rule_set};
+    use minase_core::{DrawReason, Rules, WinReason};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     impl MateNote {
@@ -1359,7 +1359,10 @@ mod tests {
     }
 
     fn three_ply() -> (MateReferee, [Move; 3]) {
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E2").unwrap()).unwrap();
+        let rules =
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none"
+                .parse::<Rules>()
+                .unwrap();
         let referee = diagram("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", rules);
         let main =
             ["2d1c", "1a2a", "3d3a"].map(|text| usi::parse(referee.position(), text).unwrap());
@@ -1928,7 +1931,10 @@ mod tests {
     }
 
     fn branching_line() -> (MateReferee, [Move; 5]) {
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E2").unwrap()).unwrap();
+        let rules =
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none"
+                .parse::<Rules>()
+                .unwrap();
         let referee = diagram("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", rules);
         let main = ["3d3a", "1a1b", "3a3b", "1b1a", "5d1d"]
             .map(|text| usi::parse(referee.position(), text).unwrap());
@@ -1968,7 +1974,7 @@ mod tests {
 
     #[test]
     fn article_8_defense_preserves_unknown_reply_then_records_later_edge() {
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+        let rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only".parse::<Rules>().unwrap();
         let mut referee = diagram("12/12/12/12/12/6k5/12/12/12/6R5/12/12 w - 1", rules);
         let replies =
             ["6f5e", "6f5f", "6f7e"].map(|text| usi::parse(referee.position(), text).unwrap());
@@ -2144,72 +2150,72 @@ mod tests {
         for (sfen, codes, n, main) in [
             (
                 "12/12/12/12/12/12/12/12/12/p8O2/10pp/10pk b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["3j1j", "12j12k", "1j1l"][..],
             ),
             (
                 "11k/9R2/12/12/8H1R1/12/12/12/12/12/12/K11 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["4e1b", "1a1b", "3b1b"],
             ),
             (
                 "11k/9R2/12/12/8H1R1/12/12/12/12/12/12/K11 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["4e1b", "1a2a", "2e2a"],
             ),
             (
                 "10k1/8+D3/12/8B3/12/12/12/12/12/12/12/K11 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["4b2b", "2a1a", "2b1a2b"],
             ),
             (
                 "11k/12/10p1/9N2/12/12/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["3d2c1c", "1a1b", "1c1b"],
             ),
             (
                 "11k/12/10p1/9N2/12/12/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["3d2c1c", "1a2a", "1c2a"],
             ),
             (
                 "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
                 5,
                 &["3d3a", "1a1b", "3a3b", "1b1a", "5d1d"],
             ),
             (
                 "11k/12/9K2/12/8R3/9Q2/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 5,
                 &["4e4a", "1a1b", "3f1d", "1b1c", "1d1c"],
             ),
             (
                 "K11/12/12/12/12/12/12/9Q2/12/12/8m2L/10pk b - 1",
-                "L0,P0,R1,E0,E1",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
                 4,
                 &["3h3j", "4k2k", "3j2k", "1l1k"],
             ),
             (
                 "11k/9KI1/10R1/12/12/12/12/12/12/12/12/n2n8 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 &["2c1c", "12l11l12l", "1c1a"],
             ),
             (
                 "12/12/12/12/12/12/12/12/10B1/10pK/11L/10pk b - 1",
-                "L0,P2,R1,E0,E1",
+                "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
                 4,
                 &["2i3j", "2j2k", "3j2k", "1l1k"],
             ),
         ] {
-            let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
+            let rules = codes.parse::<Rules>().unwrap();
             let mut referee = diagram(sfen, rules);
             let root = referee.position().clone();
             let main: Vec<_> = referee.with_undos(main.len(), |referee, undos| {
@@ -2348,7 +2354,7 @@ mod tests {
     #[test]
     fn article_24_1_jitto_merge_survives_budget_stop_on_principal_scan() {
         use super::super::reference;
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+        let rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only".parse::<Rules>().unwrap();
         let mut referee = diagram("11k/9KI1/10R1/12/12/12/12/12/12/12/12/n2n8 b - 1", rules);
         let first = usi::parse(referee.position(), "2c1c").unwrap();
         let (_, undo) = referee.play(first).unwrap();
@@ -2399,7 +2405,7 @@ mod tests {
     fn article_24_1_shared_off_line_jitto_position_is_expanded_once() {
         use super::super::reference;
         use minase_core::Game;
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+        let rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only".parse::<Rules>().unwrap();
         let mut referee = diagram("11k/9KI1/10R1/12/12/12/12/12/12/12/12/n2n8 b - 1", rules);
         let root = referee.position().clone();
         let main = ["2c1c", "1a1b", "1c1b"].map(|text| usi::parse(&root, text).unwrap());
@@ -2645,7 +2651,7 @@ mod tests {
 
     #[test]
     fn graph_keeps_only_noncontradictory_partial_expansions() {
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+        let rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only".parse::<Rules>().unwrap();
         let stop = AtomicBool::new(false);
         let edges = [MateReason::NodeBudget, MateReason::Contradiction].map(|reason| {
             let mut referee = diagram("12/12/12/12/12/6k5/12/12/12/6R5/12/12 w - 1", rules);
@@ -2666,7 +2672,7 @@ mod tests {
 
     #[test]
     fn article_22_defense_aborts_the_node_on_contradictory_child_bound() {
-        let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E0,E1").unwrap()).unwrap();
+        let rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only".parse::<Rules>().unwrap();
         let mut referee = diagram("K11/12/12/12/12/12/12/9Q2/12/12/8m2L/10pk b - 1", rules);
         let check = usi::parse(referee.position(), "3h3j").unwrap();
         referee.play(check).unwrap();
@@ -2702,48 +2708,48 @@ mod tests {
         for (sfen, codes, n, prefix) in [
             (
                 "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 3,
                 ["2c1c", "1a1b"],
             ),
             (
                 "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
                 3,
                 ["2d1c", "1a2a"],
             ),
             (
                 "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
-                "L0,P0,R1,E1,E2",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
                 5,
                 ["2d1c", "1a2a"],
             ),
             (
                 "K11/12/12/12/12/12/12/12/9+RQ1/12/9p2/11k b - 1",
-                "L0,P0,R1,E1,E3",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
                 3,
                 ["2i1j", "1l2l"],
             ),
             (
                 "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
-                "L0,P0,R1,E0,E1",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
                 2,
                 ["3j2k", "1l1k"],
             ),
             (
                 "K11/12/12/12/12/12/12/9Q2/12/12/8m2L/10pk b - 1",
-                "L0,P0,R1,E0,E1",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
                 4,
                 ["3h3j", "4k2k"],
             ),
             (
                 "12/12/12/12/12/12/12/12/10B1/10pK/11L/10pk b - 1",
-                "L0,P2,R1,E0,E1",
+                "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
                 4,
                 ["2i3j", "2j2k"],
             ),
         ] {
-            let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
+            let rules = codes.parse::<Rules>().unwrap();
             let mut referee = diagram(sfen, rules);
             let root = referee.position().clone();
             let prefix = prefix.map(|text| usi::parse(&root, text).unwrap());

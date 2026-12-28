@@ -20,7 +20,7 @@ pub enum PromotionChoice {
     PromotionOptional,
     // 規則参照: chu-shogi.md 第30条 deferred-pawn-last-rank-only・forced-last-rank-promotion
     /// The piece must promote; leaving it unpromoted is illegal under the active promotion rules
-    /// (such as [`MoveRules::p5`] or [`MoveRules::p6`]).
+    /// (such as [`MoveRules::deferred_pawn_last_rank_only`] or [`MoveRules::forced_last_rank_promotion`]).
     PromotionForced,
 }
 
@@ -84,15 +84,15 @@ impl MoveRules {
     ///
     /// This method does not require a full [`Position`], so it can also be used for hypothetical
     /// exchange sequences. It applies the standard chu shogi promotion rules together with the
-    /// configured local promotion variants ([`Self::promotion`], [`Self::p3`], [`Self::p4`],
-    /// [`Self::p5`], and [`Self::p6`]).
+    /// configured local promotion variants ([`Self::promotion`], [`Self::lance_last_rank_rescue`], [`Self::go_between_last_rank_rescue`],
+    /// [`Self::deferred_pawn_last_rank_only`], and [`Self::forced_last_rank_promotion`]).
     ///
     /// Promotion-zone entry and exit are checked from `from` and `to` alone without inspecting a
     /// two-step intermediate square, because all pieces with two-step movement
     /// ([`PieceKind::Lion`], [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`]) cannot
     /// promote. Set `deferred` to `true` when the moving piece on `from` currently has deferred
     /// promotion status (applicable under [`PromotionRule::OneMoveRecovery`], [`PromotionRule::ZoneWithEntryDelay`], and
-    /// [`Self::p5`]). For full rule definitions, see the
+    /// [`Self::deferred_pawn_last_rank_only`]). For full rule definitions, see the
     /// [chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
     #[expect(
         clippy::too_many_arguments,
@@ -144,11 +144,11 @@ impl MoveRules {
                 PieceKind::GoBetween => self.go_between_last_rank_rescue,
                 _ => false,
             };
-        let p2_waiting_promotion = self.promotion == PromotionRule::ZoneWithEntryDelay
+        let zone_delay_promotion = self.promotion == PromotionRule::ZoneWithEntryDelay
             && !has_capture
             && (from_in_zone || to_in_zone)
             && !deferred;
-        let p1_recovered_promotion = self.promotion == PromotionRule::OneMoveRecovery
+        let recovered_promotion = self.promotion == PromotionRule::OneMoveRecovery
             && from_in_zone
             && to_in_zone
             && !has_capture
@@ -157,8 +157,8 @@ impl MoveRules {
         if enters_zone
             || capture_in_or_from_zone
             || piece_reaches_last_rank_without_capture
-            || p2_waiting_promotion
-            || p1_recovered_promotion
+            || zone_delay_promotion
+            || recovered_promotion
         {
             if self.forced_last_rank_promotion
                 && matches!(moving_kind, PieceKind::Pawn | PieceKind::Lance)

@@ -45,16 +45,16 @@ fn lion_triples(rules: &[RuleCase]) -> impl Iterator<Item = [usize; 3]> + '_ {
 }
 
 fn declared_lion_triples() -> BTreeSet<[Codes; 3]> {
-    let base = bit(RuleCode::L0);
-    let modifier = bit(RuleCode::L4);
+    let base = bit(RuleOption::LionCounterProtected);
+    let modifier = bit(RuleOption::LionCounterProtectedNonLion);
     declared_codes(false)
         .into_iter()
         .filter(|code| code.0 & (base | modifier) == base)
         .map(|code| {
             [
                 code,
-                Codes(code.0 | modifier),
-                Codes((code.0 & !base) | bit(RuleCode::L1)),
+                Codes((code.0 & !base) | modifier),
+                Codes((code.0 & !base) | bit(RuleOption::LionCounterUnconditionalNonLion)),
             ]
         })
         .collect()
@@ -205,7 +205,7 @@ fn article_29_unconditional_non_lion_filters_all_non_lion_recaptures() {
     }
     let expected = declared_codes(false)
         .into_iter()
-        .filter(|code| code.0 & bit(RuleCode::L1) != 0)
+        .filter(|code| code.0 & bit(RuleOption::LionCounterUnconditionalNonLion) != 0)
         .collect();
     assert_coverage("L-B", &checked, &expected);
     assert_eq!(checked.len(), 192);

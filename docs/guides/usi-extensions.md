@@ -46,7 +46,7 @@ USI原典のコマンド体系と基本的な使い方は、[USI原典仕様とl
 各欄の記法、並び順、具体例、および制約の詳細は[拡張SFENの記法](extended-sfen.md)に、解析の契約の正本は`crates/minase-core/src/notation/sfen.rs`の`parse_extended_sfen`のdocコメントにある。
 
 - **第3欄（獅子を取った升）**：標準の将棋の持ち駒欄に代えて、直前の着手で獅子以外の駒が獅子を取った升を書き、該当する捕獲がない場合は`-`を書く。先獅子（[chu-shogi.md](../rules/chu-shogi.md)第15条）の判定に使う。
-- **第5欄（成りの保留、minase独自）**：規則`P1`、`P2`、または`P5`の下で成りを保留している駒の升をコンマ区切りで書き、該当する駒がない場合は`-`を書く。4欄の入力では第5欄を`-`とみなす。
+- **第5欄（成りの保留、minase独自）**：規則`promotion:one-move-recovery`、`promotion:zone-with-entry-delay`、または`deferred-pawn-last-rank-only`の下で成りを保留している駒の升をコンマ区切りで書き、該当する駒がない場合は`-`を書く。4欄の入力では第5欄を`-`とみなす。
 
 拡張SFENは千日手の判定に使う局面の履歴を含まない。
 したがって、着手列のない`position sfen`で途中局面から始めた対局では、その局面から履歴を数え始める。
@@ -89,7 +89,7 @@ USI原典は解釈できないコマンドを無視するよう定めるが、mi
 
 minaseは規則セットの既定値を持たない（[ADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)）。
 そのため、GUIや対局用のプログラムは、`isready`より前に`setoption name RuleSet value <規則>`を送る必要がある。
-規則セットは対局に採用する規則コードの組であり、値の書き方は「[オプション](#オプション)」の表にある。
+規則セットは対局に採用する規則オプションの組であり、値の書き方は「[オプション](#オプション)」の表にある。
 
 規則セットの未設定、再指定、および不正な値は、次のとおり扱う。
 
@@ -98,6 +98,7 @@ minaseは規則セットの既定値を持たない（[ADR](../adr/require-the-r
 - **他オプションとの順序**：`USI_Hash`や`Threads`などの他のオプションは規則セットより先に送ってよく、届いた時点で検査して適用する。
 - **反映のタイミング**：最初に受け付けた`RuleSet`は直ちに現在の対局の規則になり、以降の対局にも引き継がれる。2回目以降の`RuleSet`は次の対局の規則だけを変え、進行中の対局には影響しない。
 - **空値の拒否**：値のない`RuleSet`と、空の文字列を表す`<empty>`の指定は、`info string error: RuleSet requires a value`で拒否する。
+- **余分な語の拒否**：`name RuleSet`と`value`の間に語がある指定と、`value`の後に2語以上が続く指定は、`info string error: RuleSet requires exactly one value immediately after 'value'`で拒否し、それまでの規則セットを保つ。規則セットの値は空白を含まない1語である。
 
 ### isready
 
@@ -183,16 +184,16 @@ MCTSは正常に始まった`go`のたびに、この違いを`info string nodes
 
 このため、次の2つは詰み探索の結果に影響しない。
 
-- **`RuleSet`の反復規則**：`R1`、`R2`、および`R3`のどれを指定しても、詰み探索は同じ結果を返す。反復規則以外の規則（獅子、成り、駒枯れ、および王駒が実際に取られるまで対局を続ける`E1`）は、指定どおりに使う。
+- **`RuleSet`の反復規則**：`repetition:fourfold-draw`、`repetition:forbid-any`、および`repetition:forbid-fourth`のどれを指定しても、詰み探索は同じ結果を返す。反復規則以外の規則（獅子、成り、駒枯れ、および王駒が実際に取られるまで対局を続ける`royal-capture-only`）は、指定どおりに使う。
 - **問題図より前の履歴**：`position ... moves`で与えた着手列は問題図を決めるためだけに使い、問題図より前に現れた局面は反復に数えない。
 
 ただし、`position ... moves`の着手列そのものは、反復規則も含めて、指定した`RuleSet`に従って再生される。
-着手列の途中に`R2`や`R3`が禁じる着手があれば`position`が拒否され、`R1`のもとで同一局面の4回目の出現によって対局が終わっていれば`go mate`が拒否される。
+着手列の途中に`repetition:forbid-any`や`repetition:forbid-fourth`が禁じる着手があれば`position`が拒否され、`repetition:fourfold-draw`のもとで同一局面の4回目の出現によって対局が終わっていれば`go mate`が拒否される。
 反復規則や問題図より前の履歴が異なっていても同じ結果になるのは、どの指定でも`position`が受け付けられ、対局が続いている状態で同じ問題図に達した場合である。
 
 minaseが返す手順には、問題図を含めて同じ局面が2回現れない。
 この手順をほかのプログラムの審判で確かめるときは、問題図の拡張SFEN（獅子を取った升と成りの保留の欄を含む5欄。独自コマンド`d`で得られる）から、履歴のない状態で再生する。
-問題図より前の着手列を付けたまま対局の反復規則で再生すると、`R2`や`R3`が手順の中の着手を禁じたり、`R1`が問題図より前の出現回数を数えたりして、結果が食い違うことがある。
+問題図より前の着手列を付けたまま対局の反復規則で再生すると、`repetition:forbid-any`や`repetition:forbid-fourth`が手順の中の着手を禁じたり、`repetition:fourfold-draw`が問題図より前の出現回数を数えたりして、結果が食い違うことがある。
 
 #### 引数と前提条件
 
@@ -488,7 +489,7 @@ minaseは`usi`への応答で次のオプションを宣言する。
 
 | 名前 | 型と範囲 | 既定値 | 意味 |
 |---|---|---|---|
-| `RuleSet` | string | `<empty>`（未設定） | 規則セット（`chu-shogi.md`第33条）。規則コードのコンマ区切り、`JCSA`、または`lishogi`で指定する。指定は必須であり、最初の指定は直ちに、2回目以降の指定は次の対局から反映される（「[規則セットの指定](#規則セットの指定)」の節）。 |
+| `RuleSet` | string | `<empty>`（未設定） | 規則セット（`chu-shogi.md`第33条）。プリセット名（`JCSA`、`lishogi`、または`hachu`）を単独で指定するか、規則オプションを`+`で連結した列（例：`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）で指定する。値ではASCIIの大文字と小文字を区別しない。指定は必須であり、最初の指定は直ちに、2回目以降の指定は次の対局から反映される（「[規則セットの指定](#規則セットの指定)」の節）。 |
 | `USI_Variant` | string | `chushogi` | 変種名。`chushogi`だけを受け付け、それ以外の値はエラーにする。Lishogi-Botが対局ごとに変種名として送る値を受けるための宣言である。 |
 | `USI_Hash` | spin、1〜65,536 | 256 | αβ探索では置換表、MCTSでは探索木、`go mate`では詰み探索用の置換表の大きさ（MiB）。 |
 | `Threads` | spin、αβ探索は1〜256、MCTSは1だけ | 1 | 探索スレッドの数。 |
@@ -513,7 +514,7 @@ minaseは`usi`への応答で次のオプションを宣言する。
 オプションの変更に伴う副作用と入力規則は次のとおりである。
 各オプションの受理で置換表や探索木を消すかどうかと、拒否の文言は、`UsiProtocol::handle_setoption`のdocコメントにある。
 
-- **引き分けの評価値**：`DrawValueBlack`と`DrawValueWhite`は、規則R1の千日手のように探索が引き分けと判定する局面で使う（[ADR](../adr/set-the-draw-value-by-usi-option-signed-from-the-root-side.md)）。
+- **引き分けの評価値**：`DrawValueBlack`と`DrawValueWhite`は、規則`repetition:fourfold-draw`の千日手のように探索が引き分けと判定する局面で使う（[ADR](../adr/set-the-draw-value-by-usi-option-signed-from-the-root-side.md)）。
 - **MCTSの推論器と探索木**：`NnBackend`、`NnCacheDir`、または`NnBatchSize`を変えると、次の`isready`で推論器を作り直す。`NnCpPerLogit`を変えると、探索木を捨てる。
 - **`NnModel`の変更**：別の値へ変えると、読み込み済みのネット、推論器、およびMCTSが対局の間に持ち越す探索木を捨てる。次の`isready`でネットを読み直すまで、通常の`go`、`go mate`、`eval`、および`nn-eval`を拒否する。
 - **`EvalFile`の設定**：同じ値であっても、読み込み済みのネット、置換表、および探索の履歴表（history表）を捨て、次の`isready`でネットを読み直すまで通常の`go`、`go mate`、`bench`、および`eval`を拒否する。同じパスのファイルを差し替えた場合に、古いネットのまま進まないようにするためである。
@@ -595,7 +596,7 @@ info string movestats profile stop <停止理由> prepare-us <N> select-us <N> r
 検討で最善手に次ぐ手がどれだけ劣るかを見たり、評価関数が候補手をどう順位づけるかを調べたりするための機能であり、対局と棋力測定は既定値1で行う（[ADR](../adr/declare-multipv-in-the-usi-layer-and-rank-info-lines-only-when-it-is-two-or-more.md)）。
 
 Nは、`MultiPV`の値と根の候補手数の小さい方である。
-根の候補手は、同一局面の反復に関する規則R1で反復勝ちの手があればその手だけ、なければ反復負けに直結する手を除いた手であり、ほかの規則では全合法手である（[chu-shogi.md](../rules/chu-shogi.md)第31条）。
+根の候補手は、同一局面の反復に関する規則`repetition:fourfold-draw`で反復勝ちの手があればその手だけ、なければ反復負けに直結する手を除いた手であり、ほかの規則では全合法手である（[chu-shogi.md](../rules/chu-shogi.md)第31条）。
 
 ```text
 info depth <d> multipv <k> score <評価> nodes <n> nps <nps> time <ms> pv <着手>...

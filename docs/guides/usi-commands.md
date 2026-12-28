@@ -48,7 +48,7 @@ state
 ```
 
 適用中の規則、盤面、および対局の状態を、`state rules <規則> board <盤面> <手番> status <状態>`の1行で返す。
-`<規則>`は規則コードを正準順でコンマ区切りにした文字列、`<盤面> <手番>`はSFENの最初の2欄である。
+`<規則>`は規則オプションを正準順に並べて`+`で連結した小文字の文字列（[chu-shogi.md](../rules/chu-shogi.md)第33条第4項）であり、プリセットで指定した場合も規則オプションの列で返す。`<盤面> <手番>`はSFENの最初の2欄である。
 `<状態>`は次のいずれかをとり、`black`は先手、`white`は後手を表す。
 
 ```text
@@ -58,7 +58,7 @@ win white royal-capture|repetition|piece-exhaustion|bare-king|stalemate|mate
 draw repetition|piece-exhaustion|bare-king
 ```
 
-`piece-exhaustion`は[chu-shogi.md](../rules/chu-shogi.md)第22条の駒枯れ、`bare-king`はローカルルールE3の裸玉裁定を表し、採用する規則によっていずれか一方だけが現れる。
+`piece-exhaustion`は[chu-shogi.md](../rules/chu-shogi.md)第22条の駒枯れ、`bare-king`はローカルルール`exhaustion:immediate-bare-king`の裸玉裁定を表し、採用する規則によっていずれか一方だけが現れる。
 現行のUSIには対局へ投了や引き分け合意を伝えるコマンドがないため、`resignation`と`agreement`は文法に含めない。
 内部状態がこれらの裁定になっていた場合は、`state`行を出さずに`info string error: ...`を返す。
 

@@ -48,7 +48,7 @@ fn article_20_2_promoted_elephant_becomes_a_royal_prince() {
                 (sq(11, 11), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
     assert_eq!(
         unpromoted.play(step(sq(11, 0), sq(0, 0))),
@@ -111,7 +111,7 @@ fn adjudication_contract_from_position_defers_adjudication_to_the_first_move() {
                 (sq(11, 11), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
     assert_eq!(exhausted.status(), GameStatus::Ongoing);
     assert_eq!(

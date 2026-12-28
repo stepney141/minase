@@ -20,9 +20,9 @@
 //!     nnue::{LayerStackNetwork, LayerStackParameters, Network, input::FeatureSet},
 //! };
 //! use minase::protocol::{Engine, EngineCommand, EngineLifecycle, EngineReply};
-//! use minase_core::{Position, RuleCode, notation::sfen::SetupPosition};
+//! use minase_core::{Position, Rules, notation::sfen::SetupPosition};
 //!
-//! let mut engine = Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0])?;
+//! let mut engine = Engine::new(Rules::JCSA);
 //! let setup = SetupPosition::new(Position::initial(), None, 1)?;
 //! let reply = engine.handle(EngineCommand::SetPosition {
 //!     setup,

@@ -7,7 +7,7 @@ use crate::movegen::MoveGenerator;
 use crate::mv::Move;
 use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::Position;
-use crate::rules::{MoveRules, RuleCode, Rules};
+use crate::rules::{MoveRules, RuleOption, Rules};
 use crate::test_util::{position_from_codes, sq};
 
 // ---------- 共通の補助 ----------
@@ -41,8 +41,8 @@ fn base() -> MoveRules {
     Rules::JCSA.moves
 }
 
-fn rules_of(codes: &[RuleCode]) -> MoveRules {
-    Rules::from_codes(codes).unwrap().moves
+fn rules_of(codes: &[RuleOption]) -> MoveRules {
+    crate::rules::tests::options_for_test(codes).moves
 }
 
 fn mv(from: Square, to: Square) -> Move {
@@ -892,8 +892,12 @@ fn articles_16_1_and_16_11_a_lion_captured_in_the_mid_square_is_a_valuable_piece
 fn article_29_unconditional_non_lion_forbids_non_lion_recapture_regardless_of_foot() {
     // 第29条lion-counter:unconditional-non-lionに従い、足のないF9aでも、lion-counter:unconditional-non-lionでは非獅子による直後の
     // 取り返しが禁止される。標準規則とlion-counter:unconditional-non-lionを弁別する最小局面。
-    let unconditional_non_lion =
-        rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
+    let unconditional_non_lion = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
+    ]);
     let mut position = f9(false);
     play(
         unconditional_non_lion,
@@ -930,8 +934,12 @@ fn article_29_unconditional_non_lion_restricts_only_non_lion_pieces() {
     // 第29条lion-counter:unconditional-non-lion・第14条3項に従い、同一局面・同一手番で、lion-counter:unconditional-non-lionは非獅子
     // (横行)の取り返しだけを禁じ、獅子による捕獲は第14条だけに従う
     // (非隣接だが足なしなので合法)。
-    let unconditional_non_lion =
-        rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
+    let unconditional_non_lion = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
+    ]);
     let mut restricted = f19();
     play(
         unconditional_non_lion,
@@ -957,8 +965,12 @@ fn article_29_unconditional_non_lion_plus_kirin_promotion_recapture_reproduces_t
     // 第29条lion-counter:unconditional-non-lion・kirin-promotion-recaptureおよび同条注記に従い、英語文献の原文規則はlion-counter:unconditional-non-lionとkirin-promotion-recaptureの
     // 併用で再現される。lion-counter:unconditional-non-lion単独では麒麟(捕獲時点で非獅子)による捕獲として
     // 足の有無によらず取り返しが禁止され、lion-counter:unconditional-non-lion＋kirin-promotion-recaptureでは例外が働く。
-    let unconditional_non_lion =
-        rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
+    let unconditional_non_lion = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
+    ]);
     let mut unconditional_non_lion_footed = f11(true);
     play(
         unconditional_non_lion,
@@ -972,11 +984,11 @@ fn article_29_unconditional_non_lion_plus_kirin_promotion_recapture_reproduces_t
     ));
 
     let unconditional_non_lion_kirin_promotion_recapture = rules_of(&[
-        RuleCode::L1,
-        RuleCode::L2,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::KirinPromotionRecapture,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
     let mut exempted = f11(true);
     play(
@@ -999,11 +1011,11 @@ fn article_29_kirin_promotion_recapture_exempts_only_the_new_promoted_lion() {
     // 麒麟由来の成獅子でも同じである。成獅子が同じ側に2枚並ぶ局面は初期配置
     // からは生じないが、例外の対象は駒の種類でなく、その着手で生じた獅子で決まる。
     let protected_kirin_promotion_recapture = rules_of(&[
-        RuleCode::L0,
-        RuleCode::L2,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+        RuleOption::LionCounterProtected,
+        RuleOption::KirinPromotionRecapture,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
     for existing_lion in [
         piece(Color::Black, PieceKind::Lion),
@@ -1041,11 +1053,11 @@ fn article_29_per_step_protection_adopts_stage_wise_foot_judgement() {
     // 足が消滅したと判定し、喰い進みを認める(第16条8〜10項の不適用)。
     // 跳びでは足の駒が盤上に残るため、per-step-protectionでも含まれない。
     let per_step_protection = rules_of(&[
-        RuleCode::L0,
-        RuleCode::L3,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+        RuleOption::LionCounterProtected,
+        RuleOption::PerStepProtection,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
     let go_between = f12(Some(PieceKind::GoBetween), false);
     assert!(is_legal(
@@ -1086,11 +1098,10 @@ fn article_29_protected_non_lion_limits_senjishi_to_non_lion_recaptures() {
     // 第29条lion-counter:protected-non-lion: 非獅子が獅子を取った直後、足のある残存獅子を獅子で
     // 取り返す着手は認めるが、非獅子による取り返しは禁止したままとする。
     let protected_non_lion = rules_of(&[
-        RuleCode::L0,
-        RuleCode::L4,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+        RuleOption::LionCounterProtectedNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
 
     let mut adjacent_protected_non_lion = f17();

@@ -7,7 +7,7 @@ use crate::search::mcts::test_support::*;
 use crate::search::mcts::tree::{Edge, Node};
 use crate::test_util::receive;
 use minase_core::test_util::{position, sq};
-use minase_core::{Color, Game, GameStatus, PieceKind, RepetitionRule, Rules};
+use minase_core::{Color, Game, GameStatus, PieceKind, RepetitionRule};
 use std::error::Error as _;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -1823,8 +1823,12 @@ fn mcts_start_rejects_missing_evaluator_and_depth() {
 // 探索開始の契約: 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-onlyを採用した規則でも根の候補手から着手を返す。
 #[test]
 fn mcts_start_accepts_rules_that_track_deferred_promotion() {
-    for codes in ["L0,P1,R1,E2", "L0,P2,R1,E2", "L0,P0,P5,R1,E2"] {
-        let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(codes).unwrap()).unwrap();
+    for codes in [
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none",
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:none",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
+    ] {
+        let rules = codes.parse::<minase_core::Rules>().unwrap();
         let input =
             SearchSnapshot::from_game(&Game::from_position(rules, initial().position().clone()))
                 .unwrap();
@@ -2552,7 +2556,7 @@ fn diagnostic_inference_does_not_change_search_visits_or_fixed_node_result() {
 #[test]
 fn inference_boundary_passes_deferred_promotion_positions_to_the_evaluator() {
     let rules =
-        Rules::from_codes(&minase_core::rules::parse_rule_set("L0,P1,R1,E0").unwrap()).unwrap();
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard".parse::<minase_core::Rules>().unwrap();
     let game = |deferred| {
         let sfen = format!("k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41{deferred}");
         let setup = minase_core::notation::sfen::parse_extended_sfen(&sfen, rules.moves).unwrap();

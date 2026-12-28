@@ -108,7 +108,7 @@ class Commands:
         for number in range(job['target_books']):
             if number in job['skip_books']:
                 continue
-            fields = {'rule_set': 'L1,L2,P0,P3,R1,E1,E3', 'generation_commit': job['commit'],
+            fields = {'rule_set': 'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only', 'generation_commit': job['commit'],
                       'network_checksum': hashlib.sha256((self.root / 'network.bin').read_bytes()).hexdigest(), 'teacher_search_budget': job['nodes'],
                       'seed': job['generation_seed'] + job['book_step'] * number,
                       'game_count': 9, 'entry_count': 136} | self.bad_header
@@ -467,7 +467,7 @@ class TeacherTests(unittest.TestCase):
                 self.assertTrue(source.samefile(accepted_file), rel)
 
     def test_jcsa_books_are_rejected_before_acceptance(self) -> None:
-        self.commands.bad_header = {'rule_set': 'L0,P0,R1,E0'}
+        self.commands.bad_header = {'rule_set': 'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard'}
         self.assertEqual(self.execute(), 1)
         self.assertIn('rule_setが一致しません', self.errors.getvalue())
         self.assertFalse(list((self.root / 'run/gen-3/teacher').glob('*.mnsd')))

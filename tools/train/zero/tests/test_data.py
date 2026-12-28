@@ -38,7 +38,7 @@ def write_small(path: Path, games: list[bytes], rule_set: str, *, seed=20261038)
     rule_bytes = {
         "lishogi": bytes((3, 1, 1, 3, 0x45)),
         "JCSA": bytes((1, 1, 1, 1, 0)),
-        "L0,P1,R1,E0": bytes((1, 2, 1, 1, 0)),
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard": bytes((1, 2, 1, 1, 0)),
     }[rule_set]
     entry_count = sum(struct.unpack_from("<I", game, 10)[0] for game in games)
     header = (
@@ -60,7 +60,7 @@ class FixtureDataTests(unittest.TestCase):
         data, info = self.dataset, self.info
         self.assertEqual(info.header.teacher_kind, 1)
         self.assertEqual(info.header.origin, 0)
-        self.assertEqual(info.header.rule_set, "L1,L2,P0,P3,R1,E1,E3")
+        self.assertEqual(info.header.rule_set, "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only")
         self.assertTrue(info.header.lishogi)
         self.assertEqual(info.header.teacher_search_budget, 32)
         self.assertEqual(info.header.seed, 20261038)
@@ -276,8 +276,8 @@ class DataTests(unittest.TestCase):
         data, info = read_file(path)
         self.assertEqual(len(data), 1)
         self.assertTrue(info.header.lishogi)
-        self.assertEqual(info.header.rule_set, "L1,L2,P0,P3,R1,E1,E3")
-        for rules in ("JCSA", "L0,P1,R1,E0"):
+        self.assertEqual(info.header.rule_set, "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only")
+        for rules in ("JCSA", "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard"):
             with self.subTest(rules=rules):
                 write_small(path, [game], rules)
                 with self.assertRaisesRegex(ValueError, "rules must equal lishogi"):

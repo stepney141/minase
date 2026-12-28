@@ -1186,7 +1186,7 @@ mod tests {
     /// 升は[`Square::dense_index`]の昇順で記す。
     #[test]
     fn deferred_field_is_a_strictly_ordered_comma_list_that_round_trips() {
-        let p1 = MoveRules {
+        let recovery = MoveRules {
             promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
@@ -1198,14 +1198,14 @@ mod tests {
 
         // 7j (29) が 8c (112) より先に来る。
         let text = format!("{board} b - 1 7j,8c");
-        let accepted = parse_extended_sfen(&text, p1).unwrap();
+        let accepted = parse_extended_sfen(&text, recovery).unwrap();
         assert_eq!(
             accepted.position().promotion_deferred(),
             Bitboard::from_squares([sq(5, 2), sq(4, 9)])
         );
         assert_eq!(to_extended_sfen(&accepted), text);
         assert_eq!(
-            parse_extended_sfen(&format!("{board} b - 1 8c,7j"), p1),
+            parse_extended_sfen(&format!("{board} b - 1 8c,7j"), recovery),
             Err(SfenError::PromotionDeferredNotStrictlyAscending {
                 previous: sq(4, 9),
                 current: sq(5, 2),
@@ -1214,7 +1214,7 @@ mod tests {
 
         // 重複・空要素・不正升名の拒否。
         assert_eq!(
-            parse_extended_sfen(&format!("{board} b - 1 8c,8c"), p1),
+            parse_extended_sfen(&format!("{board} b - 1 8c,8c"), recovery),
             Err(SfenError::PromotionDeferredNotStrictlyAscending {
                 previous: sq(4, 9),
                 current: sq(4, 9),
@@ -1222,7 +1222,7 @@ mod tests {
         );
         for invalid in ["7j,,8c", ",8c", "8c,", "13a"] {
             assert_eq!(
-                parse_extended_sfen(&format!("{board} b - 1 {invalid}"), p1),
+                parse_extended_sfen(&format!("{board} b - 1 {invalid}"), recovery),
                 Err(SfenError::InvalidPromotionDeferredSquare),
                 "{invalid}"
             );
@@ -1231,14 +1231,14 @@ mod tests {
         // 同じ段でも 8c (112) が 7c (113) より先に来る。
         let board = board_with_row(2, "4SS6");
         let text = format!("{board} b - 1 8c,7c");
-        let accepted = parse_extended_sfen(&text, p1).unwrap();
+        let accepted = parse_extended_sfen(&text, recovery).unwrap();
         assert_eq!(
             accepted.position().promotion_deferred(),
             Bitboard::from_squares([sq(4, 9), sq(5, 9)])
         );
         assert_eq!(to_extended_sfen(&accepted), text);
         assert_eq!(
-            parse_extended_sfen(&format!("{board} b - 1 7c,8c"), p1),
+            parse_extended_sfen(&format!("{board} b - 1 7c,8c"), recovery),
             Err(SfenError::PromotionDeferredNotStrictlyAscending {
                 previous: sq(5, 9),
                 current: sq(4, 9),
@@ -1287,7 +1287,7 @@ mod tests {
     /// 成れる駒種はchu-shogi.md第17条第1項による。
     #[test]
     fn deferred_squares_must_hold_an_unpromoted_promotable_piece() {
-        let p1 = MoveRules {
+        let recovery = MoveRules {
             promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
@@ -1297,7 +1297,7 @@ mod tests {
         let board = rows.join("/");
 
         // 未成の歩兵がいる升（9c）は受理する。
-        let ok = parse_extended_sfen(&format!("{board} b - 1 9c"), p1).unwrap();
+        let ok = parse_extended_sfen(&format!("{board} b - 1 9c"), recovery).unwrap();
         assert_eq!(
             ok.position().promotion_deferred(),
             Bitboard::from_square(sq(3, 9))
@@ -1306,7 +1306,7 @@ mod tests {
         // 空升12c・王将11c・成駒10c・獅子8c・奔王7cはいずれも拒否する。
         for (invalid, file) in [("12c", 0), ("11c", 1), ("10c", 2), ("8c", 4), ("7c", 5)] {
             assert_eq!(
-                parse_extended_sfen(&format!("{board} b - 1 {invalid}"), p1),
+                parse_extended_sfen(&format!("{board} b - 1 {invalid}"), recovery),
                 Err(SfenError::PositionBuild(
                     PositionBuildError::InvalidPosition(PositionError::InvalidPromotionDeferred {
                         square: sq(file, 9)
@@ -1345,7 +1345,7 @@ mod tests {
     #[test]
     fn extended_output_always_writes_five_fields_and_round_trips_all_state() {
         // 盤面・手番・獅子捕獲升・手数・保留集合のすべてが往復で一致する。
-        let p1 = MoveRules {
+        let recovery = MoveRules {
             promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
@@ -1366,7 +1366,7 @@ mod tests {
         let text = "12/12/4S7/12/12/12/12/12/12/5s6/12/12 w 8c 4321 7j";
         assert_eq!(to_extended_sfen(&setup), text);
 
-        let parsed = parse_extended_sfen(text, p1).unwrap();
+        let parsed = parse_extended_sfen(text, recovery).unwrap();
         assert_eq!(parsed.next_move_number(), 4321);
         let mut expected = position;
         expected.set_lion_capture(Some(black_silver)).unwrap();

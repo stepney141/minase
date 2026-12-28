@@ -111,7 +111,7 @@ pub(super) fn quiescence_stand_pat_clamps_at_evaluation_limit() {
     let mut parameters = crate::eval::nnue::test_util::layer_stack_parameters();
     // 上限直前の出力を明示し、特定の駒配置や学習済み重みに依存しない。
     parameters.output_weights.fill(0);
-    parameters.unconditional_non_lion_weights[15 * parameters.width..].fill(0);
+    parameters.l1_weights[15 * parameters.width..].fill(0);
     parameters.output_bias = (EVALUATION_LIMIT - 1) * parameters.fv_scale;
     let network =
         Network::LayerStack(crate::eval::nnue::LayerStackNetwork::new(parameters).unwrap());

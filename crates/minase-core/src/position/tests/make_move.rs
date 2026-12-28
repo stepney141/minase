@@ -138,7 +138,7 @@ fn make_unmake_scenarios() -> Vec<(Position, MoveRules, Vec<Move>)> {
         promote,
     };
     let standard = MoveRules::standard();
-    let p1 = MoveRules {
+    let recovery = MoveRules {
         promotion: PromotionRule::OneMoveRecovery,
         ..MoveRules::standard()
     };
@@ -247,7 +247,7 @@ fn make_unmake_scenarios() -> Vec<(Position, MoveRules, Vec<Move>)> {
                     (sq(10, 10), Color::White, PieceKind::GoldGeneral),
                 ],
             ),
-            p1,
+            recovery,
             vec![
                 mv(sq(4, 7), None, sq(4, 8), false),
                 mv(sq(10, 10), None, sq(10, 9), false),

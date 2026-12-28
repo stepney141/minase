@@ -71,7 +71,7 @@ python3 -I $F/run_match.py hachu --harness $W/target/release/minase --mcts-commi
 | サブコマンドとスクリプト | 対戦カード | 規則と手数上限 | 同時対局数 | ペア数と用途 |
 |---|---|---|---|---|
 | `alphabeta`（`run_match.py`） | MCTSの1手800シミュレーション 対 コミット45d5db54のαβ探索の1手500ノード | 規則セット`lishogi`、上限4,096手 | 4 | 400ペア（10サイクルごとの定例測定） |
-| `hachu`（`run_match.py`） | 同じMCTS 対 深さ3に固定したHaChu | HaChu既定の規則`L1,L3,P0,P5,P6,R2,E1,E2`、上限1,900手 | 4 | 100ペア（10サイクルごとの定例測定） |
+| `hachu`（`run_match.py`） | 同じMCTS 対 深さ3に固定したHaChu | HaChu既定の規則`lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only`、上限1,900手 | 4 | 100ペア（10サイクルごとの定例測定） |
 | `random`（`run_rl2_match.py`） | 探索なしのネット（MCTSの1手1シミュレーション） 対 乱択エンジン | 規則セット`lishogi`、上限4,096手 | 2 | 100ペア（サイクル10の初期確認） |
 | `versus`（`run_rl2_match.py`） | 2つのネットのMCTSどうし（1手800シミュレーション） | 規則セット`lishogi`、上限4,096手 | 2 | 設計書のフェーズ2でサイクル3のネットと初期ネットを比較 |
 
@@ -208,7 +208,7 @@ DDPはPyTorchの分散データ並列（DistributedDataParallel）を指す。
 
 | 項目 | 値 | 場所 |
 |---|---|---|
-| 規則 | `lishogi`（規則コードL1,L2,P0,P3,R1,E1,E3）。学習器も、規則が`lishogi`と一致する教師データだけを訓練に受け付ける | `bin/minase/zero_selfplay/mod.rs`の`RULES`、`tools/train/zero/minase_zero/data.py`の`_training_file_info` |
+| 規則 | プリセット`lishogi`（`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`）。学習器も、規則が`lishogi`と一致する教師データだけを訓練に受け付ける | `bin/minase/zero_selfplay/mod.rs`の`RULES`、`tools/train/zero/minase_zero/data.py`の`_training_file_info` |
 | 手数の上限 | 3,000手。到達した対局は引き分け（MNSDの終局理由14）として学習に残す | `bin/minase/zero_selfplay/mod.rs`の`MAX_PLY` |
 | 開始局面の作り方 | `initial`は標準の初期局面。`shuffled-setup`は歩兵と仲人を動かさず、1〜3段目の駒を段の中で並べ替え、2枚の角行を筋の偶奇の異なるマスに置き、後手を先手と点対称に置く | `bin/minase/zero_selfplay/game.rs`、`crates/minase-core/src/position/setup.rs`の`Position::shuffled_initial` |
 | 序盤の抽選 | 初期局面からの手数が0〜29の局面では、根の各辺の訪問回数に比例して指す手を抽選する | `bin/minase/zero_selfplay/game.rs`の`explorative_action` |

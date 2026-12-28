@@ -45,12 +45,12 @@ use crate::search::{
     self, ClockLimits, SearchEvent, SearchHandle, SearchLimits, SearchOptionValue, SearchSnapshot,
     Searcher,
 };
+use minase_core::Rules;
 use minase_core::game::{DrawReason, GameResult, IllegalMoveCause, WinReason};
 use minase_core::notation::cecp;
 use minase_core::notation::sfen::{SetupPosition, parse_extended_sfen};
 use minase_core::piece::Color;
 use minase_core::position::Position;
-use minase_core::rules::parse_rule_set;
 
 use super::engine::{Engine, EngineCommand, EngineLifecycle, EngineReply, RejectReason};
 use super::{Protocol, RuleSetNotSet};
@@ -329,8 +329,9 @@ impl CecpProtocol {
 
     /// Processes CECP commands from a reader-thread channel concurrently with search events.
     ///
-    /// Each channel item represents one command line (trailing whitespace is trimmed). While a
-    /// search is active, stop and abort commands (`?`, `force`, `result`, `new`, and `quit`) are
+    /// Each channel item is a command line without its line terminator. The `RuleSet` value is
+    /// parsed verbatim, including any trailing spaces. While a search is active, stop and abort
+    /// commands (`?`, `force`, `result`, `new`, and `quit`) are
     /// checked before polling search completion, whereas other commands (including `ping`) are
     /// queued and processed in arrival order after the search finishes. When the channel sender is
     /// dropped, any active finite search runs to completion before this method returns.
@@ -364,7 +365,7 @@ impl CecpProtocol {
                 } else {
                     break;
                 };
-                match self.handle_idle_line(line.trim_end(), output)? {
+                match self.handle_idle_line(&line, output)? {
                     LineAction::Continue => {}
                     LineAction::Start(search) => active = Some(*search),
                     LineAction::Quit => break,
@@ -376,12 +377,7 @@ impl CecpProtocol {
             if input_open {
                 match input.try_recv() {
                     Ok(Ok(line)) => {
-                        self.handle_searching_line(
-                            &mut active,
-                            &mut pending,
-                            line.trim_end(),
-                            output,
-                        )?;
+                        self.handle_searching_line(&mut active, &mut pending, &line, output)?;
                         continue;
                     }
                     Ok(Err(error)) => {
@@ -405,12 +401,9 @@ impl CecpProtocol {
                 )]
                 let received = input.recv_timeout(Duration::from_millis(10));
                 match received {
-                    Ok(Ok(line)) => self.handle_searching_line(
-                        &mut active,
-                        &mut pending,
-                        line.trim_end(),
-                        output,
-                    )?,
+                    Ok(Ok(line)) => {
+                        self.handle_searching_line(&mut active, &mut pending, &line, output)?
+                    }
                     Ok(Err(error)) => {
                         self.discard_search(&mut active)?;
                         return Err(error);
@@ -793,7 +786,7 @@ impl CecpProtocol {
     /// `EvalFile`はパスを保存し、ネットを破棄する。読み取りは準備時に行う。
     /// 確保済みの置換表とhistory表は、確保した領域を残して内容を消す。
     /// `RuleSet`との指定順は自由である。
-    /// 規則の値はUSIの規則オプションと同じ[`parse_rule_set`]の文法で読む。
+    /// 規則の値はUSIと同じ[`Rules`]の文法で読む。
     /// 最初の有効な指定で対局状態を生成し、以後は次局の規則だけを更新する。受理時は置換表とhistory表を空にする。
     /// 不正なら`Error (invalid option value): <受信行>`を返す。
     fn handle_option(&mut self, line: &str, output: &mut dyn Write) -> io::Result<()> {
@@ -809,38 +802,29 @@ impl CecpProtocol {
                 .as_mut()
                 .ok_or_else(|| io::Error::other("searcher is busy"))?;
             return searcher
-                .set_option("EvalFile", SearchOptionValue::String(value.to_owned()))
+                .set_option(
+                    "EvalFile",
+                    SearchOptionValue::String(value.trim_end().to_owned()),
+                )
                 .map_err(io::Error::other);
         }
         if name != "RuleSet" {
             return Ok(());
         }
 
-        let accepted = parse_rule_set(value).is_ok_and(|codes| {
-            if let Some(engine) = &mut self.engine {
-                matches!(
-                    engine.handle(EngineCommand::SetRules(codes)),
-                    EngineReply::Accepted { .. }
-                )
-            } else {
-                match Engine::new(codes) {
-                    Ok(engine) => {
-                        self.engine = Some(engine);
-                        true
-                    }
-                    Err(_) => false,
-                }
-            }
-        });
-        if accepted {
-            self.searcher
-                .as_mut()
-                .expect("idle protocol must own its searcher")
-                .clear();
-            Ok(())
+        let Ok(rules) = value.parse::<Rules>() else {
+            return writeln!(output, "Error (invalid option value): {line}");
+        };
+        if let Some(engine) = &mut self.engine {
+            engine.handle(EngineCommand::SetRules(rules));
         } else {
-            writeln!(output, "Error (invalid option value): {line}")
+            self.engine = Some(Engine::new(rules));
         }
+        self.searcher
+            .as_mut()
+            .expect("idle protocol must own its searcher")
+            .clear();
+        Ok(())
     }
 
     /// `memory MB`を1〜65,536 MiBとして受理し、置換表を確保または作り直す。
@@ -1007,7 +991,7 @@ impl Protocol for CecpProtocol {
                 if input.read_line(&mut line)? == 0 {
                     break;
                 }
-                line.trim_end().to_owned()
+                line.trim_end_matches(['\r', '\n']).to_owned()
             };
 
             if active.is_some() {
@@ -1151,8 +1135,7 @@ mod tests {
 
     use super::*;
     use crate::protocol::UsiProtocol;
-    use crate::protocol::engine::canonical_rules_text;
-    use minase_core::rules::RuleCode;
+    use minase_core::rules::RuleOption;
     use minase_core::{Game, Rules};
 
     /// chu-shogi.md第5条の初期配置に対応するSFEN盤面部（setboard・position共用）。
@@ -1188,27 +1171,45 @@ mod tests {
     /// 先手歩兵e8が次の前進e9で敵陣（chu-shogi.md第18条）へ入る局面。
     const PAWN_PROMO: &str = "11k/12/12/12/4P7/12/12/12/12/12/12/K11";
 
-    fn rule_codes(codes: &[RuleCode]) -> Vec<RuleCode> {
+    fn rules_from_options(codes: &[RuleOption]) -> Rules {
         let mut complete = codes.to_vec();
-        if !complete
-            .iter()
-            .any(|code| matches!(code, RuleCode::L0 | RuleCode::L1))
-        {
-            complete.push(RuleCode::L0);
+        if !complete.iter().any(|code| {
+            matches!(
+                code,
+                RuleOption::LionCounterProtected
+                    | RuleOption::LionCounterProtectedNonLion
+                    | RuleOption::LionCounterUnconditionalNonLion
+            )
+        }) {
+            complete.push(RuleOption::LionCounterProtected);
         }
-        if !complete
-            .iter()
-            .any(|code| matches!(code, RuleCode::P0 | RuleCode::P1 | RuleCode::P2))
-        {
-            complete.push(RuleCode::P0);
+        if !complete.iter().any(|code| {
+            matches!(
+                code,
+                RuleOption::PromotionStandard
+                    | RuleOption::PromotionOneMoveRecovery
+                    | RuleOption::PromotionZoneWithEntryDelay
+            )
+        }) {
+            complete.push(RuleOption::PromotionStandard);
         }
-        if !complete
-            .iter()
-            .any(|code| matches!(code, RuleCode::E0 | RuleCode::E2 | RuleCode::E3))
-        {
-            complete.push(RuleCode::E0);
+        if !complete.iter().any(|code| {
+            matches!(
+                code,
+                RuleOption::ExhaustionStandard
+                    | RuleOption::ExhaustionNone
+                    | RuleOption::ExhaustionImmediateBareKing
+            )
+        }) {
+            complete.push(RuleOption::ExhaustionStandard);
         }
         complete
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("+")
+            .parse()
+            .unwrap()
     }
 
     fn test_protocol() -> CecpProtocol {
@@ -1230,7 +1231,7 @@ mod tests {
             .unwrap();
     }
 
-    fn search_session(codes: &[RuleCode], input: &str) -> String {
+    fn search_session(codes: &[RuleOption], input: &str) -> String {
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
         set_rules(&mut protocol, codes);
@@ -1305,6 +1306,27 @@ mod tests {
 
     // 第19条と第33条: lishogiのlance-last-rank-rescueは香車にも最奥段での追加の成りを認める。
     #[test]
+    fn article_33_ruleset_rejects_trailing_space_without_preparing_search() {
+        let mut protocol = test_protocol();
+        assert_eq!(run(&mut protocol, "option RuleSet=hachu\r\n"), "");
+        assert_eq!(
+            run(&mut protocol, "option RuleSet=JCSA \r\n"),
+            "Error (invalid option value): option RuleSet=JCSA \n"
+        );
+        assert_eq!(
+            protocol.engine.as_ref().unwrap().pending_rules(),
+            Rules::HACHU
+        );
+        let text = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+        assert_eq!(run(&mut protocol, &format!("option RuleSet={text}\n")), "");
+        assert_eq!(
+            protocol.engine.as_ref().unwrap().pending_rules(),
+            Rules::JCSA
+        );
+        assert_unprepared(&protocol);
+    }
+
+    #[test]
     fn article_33_first_ruleset_applies_lishogi_to_the_first_new() {
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
@@ -1328,7 +1350,7 @@ mod tests {
         // [`TimeControl`]の換算は出力に現れないため、内部時計を直接観測して係数10を検査する。
         for input in ["time 6000\notim 123\n", "otim 123\ntime 6000\n"] {
             let mut protocol = test_protocol();
-            let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+            let rules = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
             let mut setup_output = Vec::new();
             protocol
                 .run(
@@ -1403,7 +1425,7 @@ mod tests {
     fn new_and_level_clear_the_stored_opponent_time() {
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         let mut setup_output = Vec::new();
         protocol
             .run(
@@ -1440,27 +1462,27 @@ mod tests {
         String::from_utf8(output).unwrap()
     }
 
-    fn session(codes: &[RuleCode], input: &str) -> String {
+    fn session(codes: &[RuleOption], input: &str) -> String {
         let mut protocol = test_protocol();
         set_rules(&mut protocol, codes);
         run(&mut protocol, input)
     }
 
-    fn set_rules(protocol: &mut CecpProtocol, codes: &[RuleCode]) {
-        let rules = canonical_rules_text(&rule_codes(codes));
+    fn set_rules(protocol: &mut CecpProtocol, codes: &[RuleOption]) {
+        let rules = rules_from_options(codes).to_string();
         assert_eq!(run(protocol, &format!("option RuleSet={rules}\n")), "");
     }
 
-    fn queued_session(codes: &[RuleCode], input: &str) -> String {
+    fn queued_session(codes: &[RuleOption], input: &str) -> String {
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
         set_rules(&mut protocol, codes);
         run_queued(&mut protocol, input)
     }
 
-    fn usi_session(codes: &[RuleCode], input: &str) -> String {
+    fn usi_session(codes: &[RuleOption], input: &str) -> String {
         let mut protocol = UsiProtocol::new();
-        let rules = canonical_rules_text(&rule_codes(codes));
+        let rules = rules_from_options(codes).to_string();
         let mut setup_output = Vec::new();
         protocol
             .run(
@@ -1543,7 +1565,7 @@ mod tests {
         assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 256);
         assert_unprepared(&protocol);
 
-        set_rules(&mut protocol, &[RuleCode::R1]);
+        set_rules(&mut protocol, &[RuleOption::RepetitionFourfoldDraw]);
         assert_unprepared(&protocol);
         // 探索開始へ渡す値を受信後に観測し、設定の無視や丸めを検出する。
         for threads in [2, 1, 2] {
@@ -1702,14 +1724,14 @@ mod tests {
         // 同一盤面をCECPのwとUSIのbで設定すると、先手の同じ着手が双方で受理される。
         assert_eq!(
             session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!("setboard {INITIAL_BOARD} w\nusermove g4g5\n"),
             ),
             ""
         );
         assert_eq!(
             usi_session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!("position sfen {INITIAL_BOARD} b - 1 moves 6i6h\n"),
             ),
             ""
@@ -1718,13 +1740,13 @@ mod tests {
         // 逆の手番文字では同じ先手の着手が双方で拒否される。
         assert_eq!(
             session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!("setboard {INITIAL_BOARD} b\nusermove g4g5\n"),
             ),
             "Illegal move: g4g5\n"
         );
         let output = usi_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             &format!("position sfen {INITIAL_BOARD} w - 1 moves 6i6h\n"),
         );
         assert_eq!(output.lines().count(), 1);
@@ -1736,7 +1758,10 @@ mod tests {
         // モジュールdocの色の読み替えと[`write_result`]の理由表、
         // [`CecpProtocol::handle_usermove`]の結果通知順を検査する。
         let output = session(
-            &[RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
             &format!("setboard {ROYAL_BLACK_WINS} w\nusermove f6f9\nping 3\n"),
         );
         // usermoveでの終局はmove行なしのRESULT1回であり、後続コマンドで再生成されない。
@@ -1744,7 +1769,10 @@ mod tests {
 
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("setboard {ROYAL_WHITE_WINS} b\nusermove f6f4\n"),
             ),
             "0-1 {royal capture}\n"
@@ -1755,7 +1783,10 @@ mod tests {
         let cycles = KINGS_CYCLE.repeat(3);
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("setboard {KINGS} w\n{cycles}"),
             ),
             "1/2-1/2 {repetition}\n"
@@ -1767,14 +1798,20 @@ mod tests {
         // [`minase_core::notation::cecp::parse`]の契約: 受信はコンマ区切り単一文字列、第2レグの始点不一致は拒否。
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("setboard {LION_TWO_STAGE} w\nusermove e6d6,d6c6\nusermove l12k12\n"),
             ),
             "" // 2段階捕獲が受理され、後続の後手の着手も受理される
         );
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("setboard {LION_TWO_STAGE} w\nusermove e6d6,b6a6\n"),
             ),
             "Illegal move: e6d6,b6a6\n"
@@ -1782,7 +1819,10 @@ mod tests {
         // 居喰い（chu-shogi.md第12条）は@@@@ではなく明示レグで送る。
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("setboard {LION_IGUI} w\nusermove f6g7,g7f6\nusermove l12k12\n"),
             ),
             ""
@@ -1794,7 +1834,10 @@ mod tests {
         // [`minase_core::notation::cecp::parse`]の契約: 成否の接尾辞は最終レグの末尾に限る。
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!(
                     "setboard {LION_TWO_STAGE} w\nusermove e6d6=,d6c6\nusermove e6d6+,d6c6\nusermove e6d6,d6c6=\nusermove l12k12\n"
                 ),
@@ -1805,7 +1848,10 @@ mod tests {
         // 成りの成立は、成駒（歩兵→金将の動き、chu-shogi.md第9条）の横移動の受理で観測する。
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!(
                     "setboard {PAWN_PROMO} w\nusermove e8e9+\nusermove l12k12\nusermove e9f9\n"
                 ),
@@ -1816,7 +1862,10 @@ mod tests {
         for unpromoted in ["e8e9", "e8e9="] {
             assert_eq!(
                 session(
-                    &[RuleCode::R1, RuleCode::E2],
+                    &[
+                        RuleOption::RepetitionFourfoldDraw,
+                        RuleOption::ExhaustionNone
+                    ],
                     &format!(
                         "setboard {PAWN_PROMO} w\nusermove {unpromoted}\nusermove l12k12\nusermove e9f9\n"
                     ),
@@ -1827,7 +1876,7 @@ mod tests {
         // 成れない着手への+も拒否する（chu-shogi.md第26条）。
         assert_eq!(
             session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!("setboard {INITIAL_BOARD} w\nforce\nusermove g4g5+\n")
             ),
             "Illegal move: g4g5+\n"
@@ -1840,7 +1889,9 @@ mod tests {
         assert_eq!(
             run(
                 &mut protocol,
-                &format!("option RuleSet=L0,P0,R1,E2\nsetboard {LIONS_JITTO} w\n")
+                &format!(
+                    "option RuleSet=lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none\nsetboard {LIONS_JITTO} w\n"
+                )
             ),
             ""
         );
@@ -1874,7 +1925,10 @@ mod tests {
         // じっと可能な駒がない局面では拒否する。
         assert_eq!(
             session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("setboard {KINGS_ONLY} w\nusermove @@@@\n"),
             ),
             "Illegal move: @@@@\n"
@@ -1886,7 +1940,7 @@ mod tests {
         // [`CecpProtocol::apply_engine_move`]と[`minase_core::notation::cecp::legs`]の契約を検査する。
         // 探索の具体的な着手は評価依存のため固定せず、レグ連結をparseへ往復して合法手集合への所属だけを検証する。
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             &format!("sd 1\nsetboard {INITIAL_BOARD} w\ngo\n"),
         );
         assert_single_legal_move(&output, &Game::new(Rules::JCSA));
@@ -1917,14 +1971,14 @@ mod tests {
         // [`CecpProtocol::handle_usermove`]の拒否形式: Movementは省略形、Repetitionは注記付き
         // である。chu-shogi.md第27条第4項により、repetition:forbid-anyの禁止手は不合法な着手として扱う。
         let output = session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             &format!("setboard {INITIAL_BOARD} w\nforce\nusermove a1b1\nusermove g4g5\n"),
         );
         // 拒否後も同じ局面で別の合法手が受理される（状態不変）。
         assert_eq!(output, "Illegal move: a1b1\n");
 
         let output = session(
-            &[RuleCode::R2, RuleCode::E2],
+            &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
             &format!(
                 "setboard {KINGS} w\nusermove d4d5\nusermove i9i8\nusermove d5d4\nusermove i8i9\nusermove i8i7\n"
             ),
@@ -1937,7 +1991,10 @@ mod tests {
     fn usermove_triggers_exactly_one_automatic_reply() {
         // [`PlayMode`]とモジュールdocのコマンド表: usermove後、¬force∧継続中∧手番=担当なら探索する。
         // [`CecpProtocol::handle_new`]の契約: newは初期局面でInGameへ入り、エンジンは着手を自発しない。
-        let output = search_session(&[RuleCode::R1], "new\nsd 1\nping 1\nusermove g4g5\n");
+        let output = search_session(
+            &[RuleOption::RepetitionFourfoldDraw],
+            "new\nsd 1\nping 1\nusermove g4g5\n",
+        );
         let (after_new, reply) = output.split_once('\n').unwrap_or((&output, ""));
         assert_eq!(after_new, "pong 1");
 
@@ -1952,7 +2009,7 @@ mod tests {
         // [`PlayMode`]とモジュールdocのコマンド表: forceは着手を出さずusermoveを両陣営分適用する。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        set_rules(&mut protocol, &[RuleCode::R1]);
+        set_rules(&mut protocol, &[RuleOption::RepetitionFourfoldDraw]);
         assert_eq!(
             run(
                 &mut protocol,
@@ -1977,7 +2034,7 @@ mod tests {
         // [`PlayMode`]とモジュールdocのコマンド表: goは継続中に限りforceを解除し現在手番を担当して探索する。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        set_rules(&mut protocol, &[RuleCode::R1]);
+        set_rules(&mut protocol, &[RuleOption::RepetitionFourfoldDraw]);
         let output = run(
             &mut protocol,
             &format!("sd 1\nsetboard {INITIAL_BOARD} w\nforce\nusermove g4g5\ngo\n"),
@@ -2000,7 +2057,7 @@ mod tests {
         let reply = run(&mut protocol, &format!("usermove {player_move_text}\n"));
         assert_single_legal_move(&reply, &game);
 
-        let output = session(&[RuleCode::R1], "sd 1\ngo\n");
+        let output = session(&[RuleOption::RepetitionFourfoldDraw], "sd 1\ngo\n");
         assert_eq!(output, "Error (command not legal now): go\n");
         // Finished後のgo拒否はarticle_21_an_engine_finishing_move_emits_move_then_result_onceが検証する。
     }
@@ -2011,7 +2068,7 @@ mod tests {
         // せずtellusererrorを返す（暗黙フォールバックは禁止）。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         let mut setup_output = Vec::new();
         protocol
             .run(
@@ -2030,7 +2087,10 @@ mod tests {
         // [`CecpProtocol::apply_engine_move`]の契約: ApplyMove→move行→newly_finished時のみRESULT1回。
         // RESULT後のgoは拒否される。
         let output = search_session(
-            &[RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
             &format!("sd 1\nsetboard {ROOK_MATE} w\ngo\nping 5\ngo\n"),
         );
         assert_eq!(logical_move_count(&output), 1);
@@ -2045,7 +2105,7 @@ mod tests {
         // [`PlayMode`]とモジュールdocのコマンド表: resultは外部要因を含む確定通知であり、エンジンは異議を唱えず
         // AwaitingStartへ戻る。
         let mut protocol = test_protocol();
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         let mut setup_output = Vec::new();
         protocol
             .run(
@@ -2079,7 +2139,7 @@ mod tests {
         // move行が漏れない。
         assert_eq!(
             queued_session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!(
                     "sd 256\nsetboard {INITIAL_BOARD} w\ngo\nresult 1-0 {{external}}\nusermove g4g5\nping 1\n"
                 )
@@ -2088,14 +2148,14 @@ mod tests {
         );
         assert_eq!(
             queued_session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!("sd 256\nsetboard {INITIAL_BOARD} w\ngo\nquit\nping 2\n")
             ),
             ""
         );
         assert_eq!(
             queued_session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!(
                     "sd 256\nsetboard {INITIAL_BOARD} w\ngo\nforce\nusermove g4g5\nusermove g9g8\n"
                 ),
@@ -2106,7 +2166,10 @@ mod tests {
         // g4g5は開始局面では合法だが、探索を始めた2王局面にはg4の駒がない。
         assert_eq!(
             queued_session(
-                &[RuleCode::R1, RuleCode::E2],
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone
+                ],
                 &format!("sd 256\nsetboard {KINGS} w\ngo\nnew\nforce\nusermove g4g5\nping 3\n")
             ),
             "pong 3\n"
@@ -2118,7 +2181,7 @@ mod tests {
         // [`CecpProtocol::handle_searching_line`]の停止とpingの順序、および探索中のcoresを次の探索に適用する契約を検査する。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        set_rules(&mut protocol, &[RuleCode::R1]);
+        set_rules(&mut protocol, &[RuleOption::RepetitionFourfoldDraw]);
         assert_eq!(run(&mut protocol, "?\nping 42\n"), "pong 42\n");
         assert_eq!(run(&mut protocol, "cores 1\n"), "");
         let output = run_queued(
@@ -2248,7 +2311,7 @@ mod tests {
         // 極大の外部設定値を拒否した後も、同じセッションで容量を変更して探索できる。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        set_rules(&mut protocol, &[RuleCode::R1]);
+        set_rules(&mut protocol, &[RuleOption::RepetitionFourfoldDraw]);
         assert_eq!(
             run(&mut protocol, &format!("memory {}\nping 1\n", usize::MAX)),
             "Error (invalid command): memory\npong 1\n"
@@ -2269,7 +2332,10 @@ mod tests {
         // [`CecpProtocol::handle_setboard`]の契約: 2欄必須・3欄目以降は無視・解析失敗はtellusererror
         // Illegal positionで状態不変。
         let output = session(
-            &[RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
             &format!(
                 concat!(
                     "setboard {} w\nforce\n",
@@ -2304,7 +2370,11 @@ mod tests {
         // Error (invalid option value): <受信行>。commitはnew。
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
-        let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1, RuleCode::E2]));
+        let rules = rules_from_options(&[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ])
+        .to_string();
         let mut setup_output = Vec::new();
         protocol
             .run(
@@ -2319,15 +2389,15 @@ mod tests {
             &format!(
                 concat!(
                     "setboard {} w\n",
-                    "{}", // R1では2回目の同一局面は合法
-                    "option RuleSet=L0,P0,R2,E2\n",
+                    "{}", // repetition:fourfold-drawでは2回目の同一局面は合法
+                    "option RuleSet=lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none\n",
                     "{}", // 変更は対局中に反映されない（3回目の出現も合法のまま）
                     "option RuleSet=XX9\n",
-                    "option RuleSet=L1,E1\n", // 反復規則欠如も受信時に拒否
+                    "option RuleSet=lion-counter:unconditional-non-lion+royal-capture-only\n", // 反復規則欠如も受信時に拒否
                     "new\nforce\n",
                     "setboard {} w\n",
                     "usermove d4d5\nusermove i9i8\nusermove d5d4\n",
-                    "usermove i8i9\n", // R2がcommit済みなら反復禁止手になる
+                    "usermove i8i9\n", // repetition:forbid-anyがcommit済みなら反復禁止手になる
                 ),
                 KINGS, cycle, cycle, KINGS
             ),
@@ -2337,7 +2407,7 @@ mod tests {
             output,
             concat!(
                 "Error (invalid option value): option RuleSet=XX9\n",
-                "Error (invalid option value): option RuleSet=L1,E1\n",
+                "Error (invalid option value): option RuleSet=lion-counter:unconditional-non-lion+royal-capture-only\n",
                 "Illegal move (repetition): i8i9\n",
             )
         );

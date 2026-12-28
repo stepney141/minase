@@ -533,7 +533,7 @@ fn inspect_dump_reports_entry_fields_and_summarizes_all_games() {
     for (key, expected) in [
         ("magic", "MNSD".to_owned()),
         ("format_version", "4".to_owned()),
-        ("rule_set", "L0,P0,R1,E0".to_owned()),
+        ("rule_set", "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard".to_owned()),
         ("generation_commit", "1".repeat(40)),
         ("network_checksum", "ab".repeat(32)),
         ("teacher_kind", format!("{kind:?}")),

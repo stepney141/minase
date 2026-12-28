@@ -175,7 +175,7 @@ impl ReuseTable {
 
 #[cfg(test)]
 mod tests {
-    use minase_core::{Rules, notation::sfen::parse_extended_sfen, rules::parse_rule_set};
+    use minase_core::{Rules, notation::sfen::parse_extended_sfen};
 
     use super::*;
     use crate::search::mate::MateSolver;
@@ -191,7 +191,7 @@ mod tests {
     const BOARD: &str = "11k/12/4S7/12/12/12/12/12/12/12/12/K11";
 
     fn position(board: &str, state: &str) -> Position {
-        let rules = Rules::from_codes(&parse_rule_set("L0,P1,R1,E2").unwrap()).unwrap();
+        let rules = "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none".parse::<Rules>().unwrap();
         parse_extended_sfen(&format!("{board} {state}"), rules.moves)
             .unwrap()
             .restore_position()

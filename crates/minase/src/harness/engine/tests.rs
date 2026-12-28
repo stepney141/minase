@@ -724,7 +724,7 @@ fn usi_options_are_sent_in_order_before_isready() {
         parse_player_spec("python3").unwrap(),
         parse_search_limit("depth=1").unwrap(),
         Some(64),
-        "R1",
+        "JCSA",
         vec![
             ("Tune_First".to_owned(), "17".to_owned()),
             ("Tune_Second".to_owned(), "-3".to_owned()),
@@ -740,7 +740,7 @@ fn usi_options_are_sent_in_order_before_isready() {
 import sys
 expected = [
     'usi',
-    'setoption name RuleSet value R1',
+    'setoption name RuleSet value JCSA',
     'setoption name USI_Hash value 64',
     'setoption name ResignValue value 99999',
     'setoption name Tune_First value 17',

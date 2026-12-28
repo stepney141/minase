@@ -14,6 +14,7 @@ use clap::error::ErrorKind;
 pub(super) use cli::Arguments;
 pub(crate) use cli::parse_usi_option;
 use cli::time_seed;
+pub(crate) use cli::{RuleSetArgument, parse_rule_set_argument};
 use manifest::run_manifest;
 use minase::harness::*;
 use minase::stats::{GSPRT_H1_ELO, GsprtDecision};
@@ -25,6 +26,29 @@ use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 pub(super) use storage::FORMAT_VERSION;
+
+#[derive(Debug)]
+struct CanonicalRulesMismatch;
+
+impl std::fmt::Display for CanonicalRulesMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("canonical_rules does not match rules_source")
+    }
+}
+
+impl std::error::Error for CanonicalRulesMismatch {}
+
+pub(super) fn checked_manifest_rules(source: &str, canonical: &str) -> std::io::Result<Rules> {
+    use std::io::{Error, ErrorKind};
+
+    let rules: Rules = source
+        .parse()
+        .map_err(|error| Error::new(ErrorKind::InvalidData, error))?;
+    if rules.to_string() != canonical {
+        return Err(Error::new(ErrorKind::InvalidData, CanonicalRulesMismatch));
+    }
+    Ok(rules)
+}
 use storage::{ManifestMode, RunStore};
 use summary::{integrate_pair_statistics, print_elo_summary, print_gsprt_summary};
 
@@ -79,12 +103,7 @@ pub(super) fn main(arguments: Arguments) {
                 )
                 .exit();
         };
-        let rules = match Rules::from_codes(&rule_argument.codes) {
-            Ok(rules) => rules,
-            Err(error) => crate::subcommand_command(&["match", "run"])
-                .error(ErrorKind::ValueValidation, error.to_string())
-                .exit(),
-        };
+        let rules = rule_argument.rules;
         let base_seed = match arguments.seed {
             Some(seed) => seed,
             None => match time_seed() {
@@ -178,7 +197,7 @@ pub(super) fn main(arguments: Arguments) {
     let max_ply = manifest.max_ply;
     let ponder = manifest.ponder;
     let use_gsprt = matches!(manifest.mode, ManifestMode::Gsprt { .. });
-    let rules_text = manifest.canonical_rules.join(",");
+    let rules_text = &manifest.canonical_rules;
     let response_timeout = Duration::from_secs(manifest.response_timeout_secs);
     println!("run_dir: {}", store.path().display());
     println!("rules: {rules_text}");
@@ -257,7 +276,7 @@ pub(super) fn main(arguments: Arguments) {
         |pair_number, stop| {
             let pair = run_pair(
                 rules,
-                &rules_text,
+                rules_text,
                 base_seed,
                 pair_number,
                 max_ply,

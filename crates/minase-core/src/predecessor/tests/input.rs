@@ -76,11 +76,11 @@ fn article_30_deferred_state_must_match_promotion_rules() {
     for color in Color::ALL {
         let rank = if color == Color::Black { 9 } else { 2 };
         let squares = [sq(4, rank), sq(5, rank)];
-        let p1 = MoveRules {
+        let recovery = MoveRules {
             promotion: PromotionRule::OneMoveRecovery,
             ..MoveRules::standard()
         };
-        let p2 = MoveRules {
+        let zone_delay = MoveRules {
             promotion: PromotionRule::ZoneWithEntryDelay,
             ..MoveRules::standard()
         };
@@ -92,7 +92,7 @@ fn article_30_deferred_state_must_match_promotion_rules() {
                 deferred_pawn_last_rank_only: true,
                 ..MoveRules::standard()
             },
-            p2,
+            zone_delay,
         ] {
             assert_eq!(
                 PredecessorGenerator::new(rules).generate_predecessors(&target),
@@ -101,14 +101,14 @@ fn article_30_deferred_state_must_match_promotion_rules() {
             );
         }
         assert_eq!(
-            PredecessorGenerator::new(p1).generate_predecessors(&target),
+            PredecessorGenerator::new(recovery).generate_predecessors(&target),
             Ok(Vec::new()),
-            "{color:?} golds, {p1:?}"
+            "{color:?} golds, {recovery:?}"
         );
 
         let pawns = squares.map(|s| (s, PieceCode::new(color, PieceKind::Pawn).unwrap()));
         let target = deferred_position(color, &pawns, &squares);
-        for rules in [MoveRules::standard(), p1, p2] {
+        for rules in [MoveRules::standard(), recovery, zone_delay] {
             let rules = MoveRules {
                 deferred_pawn_last_rank_only: true,
                 ..rules
@@ -120,9 +120,9 @@ fn article_30_deferred_state_must_match_promotion_rules() {
             );
         }
         assert_eq!(
-            PredecessorGenerator::new(p2).generate_predecessors(&target),
+            PredecessorGenerator::new(zone_delay).generate_predecessors(&target),
             Err(PredecessorError::RuleStateMismatch),
-            "{color:?} pawns, {p2:?}"
+            "{color:?} pawns, {zone_delay:?}"
         );
     }
 }

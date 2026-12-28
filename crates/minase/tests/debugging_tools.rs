@@ -19,12 +19,11 @@ fn usi_session(preparation: Preparation, input: &str) -> Output {
 /// debugging-tools.md「perftの規則と拡張SFEN」: dから渡した局面を元の合法手と照合する。
 #[test]
 fn article_29_30_perft_accepts_d_output_with_lion_and_deferred_promotion() {
-    let rules = "L1,L2,P1,R1,E2";
+    let rules = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none";
     let mut protocol = UsiProtocol::new();
     let mut output = Vec::new();
     use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
     use minase_core::notation::usi;
-    use minase_core::rules::RuleCode::{E2, L1, L2, P1, R1};
     use minase_core::test_util::{position_from_codes, sq};
     use minase_core::{
         Color::{Black, White},
@@ -53,7 +52,7 @@ fn article_29_30_perft_accepts_d_output_with_lion_and_deferred_promotion() {
     builder.mark_promotion_deferred(sq(4, 9)).unwrap();
     let setup = SetupPosition::new(builder.finish().unwrap(), Some(sq(5, 6)), 41).unwrap();
     let restored = setup.restore_position().unwrap();
-    let generator = MoveGenerator::new(Rules::from_codes(&[L1, L2, P1, R1, E2]).unwrap().moves);
+    let generator = MoveGenerator::new("lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none".parse::<Rules>().unwrap().moves);
     let move_texts = |position| {
         let mut moves = Vec::new();
         generator.generate_moves(position, &mut moves);

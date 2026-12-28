@@ -646,7 +646,7 @@ class TeacherCommonTests(unittest.TestCase):
 
     def test_inspection_validates_every_header_and_summary_field(self) -> None:
         expected = {'generation_commit': 'a' * 40, 'network_checksum': '12' * 32,
-                    'rule_set': 'L0,P0,R1,E0', 'seed': 9700100000, 'teacher_search_budget': 20000}
+                    'rule_set': 'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard', 'seed': 9700100000, 'teacher_search_budget': 20000}
         settings = {'games': 10, 'nodes': 20000, 'max_ply': 4000, 'hash_mb': 16, 'random_moves': 0}
         header = expected | {'game_count': 9, 'eligible_positions': 120}
         summary = {'games_completed': 10, 'nodes': 20000, 'max_ply': 4000, 'hash_mb': 16,

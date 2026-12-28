@@ -13,7 +13,7 @@ pub(super) use cli::Arguments;
 use cli::Command;
 use engine::{resolve_engine, restore_engine};
 use minase::harness::*;
-use minase_core::{Rules, rules::parse_rule_set};
+use minase_core::Rules;
 use model::{ALPHA, GAMMA, Settings, validate_settings};
 use params::{declarations, parse_parameters};
 use std::{
@@ -41,13 +41,22 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
         }
         return Ok(());
     }
-    let (store, saved, player) = match (&arguments.run_dir, &arguments.resume) {
+    let (store, saved, player, rules) = match (&arguments.run_dir, &arguments.resume) {
         (Some(path), None) => {
-            let (manifest, player) = new_session(&arguments, engine_args)?;
-            (Store::create(path, &manifest)?, BTreeMap::new(), player)
+            let (manifest, player, rules) = new_session(&arguments, engine_args)?;
+            (
+                Store::create(path, &manifest)?,
+                BTreeMap::new(),
+                player,
+                rules,
+            )
         }
         (None, Some(path)) => {
             let (store, saved) = Store::resume(path)?;
+            let rules = crate::match_runner::checked_manifest_rules(
+                &store.manifest.rules_source,
+                &store.manifest.canonical_rules,
+            )?;
             let mut player = restore_engine(&store.manifest)?;
             player.options = store.manifest.options.clone();
             let defaults = probe_engine_defaults(
@@ -63,12 +72,11 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
                 .into());
             }
             player.network_sha256 = store.manifest.network_sha256.clone();
-            (store, saved, player)
+            (store, saved, player, rules)
         }
         _ => unreachable!("clap requires exactly one operation"),
     };
     let manifest = &store.manifest;
-    let rules = Rules::from_codes(&parse_rule_set(&manifest.rules_source)?)?;
     let timeout = Duration::from_secs(manifest.response_timeout_secs);
     if (saved.len() as u64) < manifest.settings.iterations {
         store.begin_invocation()?;
@@ -151,11 +159,11 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
 fn new_session(
     arguments: &Arguments,
     engine_args: &[String],
-) -> Result<(Manifest, PlayerConfig), Box<dyn std::error::Error>> {
+) -> Result<(Manifest, PlayerConfig, Rules), Box<dyn std::error::Error>> {
     // 必須引数の存在はclapが検査済み。
-    let rules_source = arguments.rules.clone().expect("required rules");
-    let codes = parse_rule_set(&rules_source)?;
-    Rules::from_codes(&codes)?;
+    let argument = arguments.rules.as_ref().expect("required rules");
+    let rules_source = argument.source.clone();
+    let rules = argument.rules;
     let each = arguments.each.expect("required each");
     let mut player = resolve_engine(
         arguments.engine.clone().expect("required engine"),
@@ -190,11 +198,11 @@ fn new_session(
         settings,
         each: each.cli_text(),
         rules_source,
-        canonical_rules: codes.iter().map(ToString::to_string).collect(),
+        canonical_rules: rules.to_string(),
         max_ply: arguments.max_ply,
         response_timeout_secs: arguments.response_timeout,
     };
-    Ok((manifest, player))
+    Ok((manifest, player, rules))
 }
 
 pub(super) fn main(arguments: Arguments) {

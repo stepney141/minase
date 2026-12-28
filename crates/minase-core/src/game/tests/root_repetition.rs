@@ -290,7 +290,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
     let [mutual, quiet] = drawn_cycles();
     let cases = [
         (
-            "31_r1_direct_loss",
+            "31_fourfold_direct_loss",
             direct,
             direct_move,
             4,
@@ -299,7 +299,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
             true,
         ),
         (
-            "31_r1_reply_loss",
+            "31_fourfold_reply_loss",
             reply,
             reply_move,
             3,
@@ -308,7 +308,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
             true,
         ),
         (
-            "31_r1_detour_reply_loss",
+            "31_fourfold_detour_reply_loss",
             detour,
             detour_move,
             2,
@@ -317,7 +317,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
             true,
         ),
         (
-            "31_r1_mutual_attacks_draw",
+            "31_fourfold_mutual_attacks_draw",
             mutual,
             rook_cycle()[3],
             4,
@@ -326,7 +326,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
             false,
         ),
         (
-            "31_r1_no_attacks_draw",
+            "31_fourfold_no_attacks_draw",
             quiet,
             rook_cycle()[3],
             4,
@@ -336,7 +336,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
         ),
     ];
     for (name, game, mv, occurrences, outcome, reply, losing) in cases {
-        if name == "31_r1_direct_loss" {
+        if name == "31_fourfold_direct_loss" {
             assert_eq!(
                 game.position().side_to_move(),
                 Color::Black,
@@ -366,7 +366,7 @@ fn article_31_fourfold_root_classification_follows_repetition_outcomes() {
     assert_eq!(
         one_attacker.repetition_root_moves().winning(),
         &[mv],
-        "31_r1_one_attacker: {mv:?}"
+        "31_fourfold_one_attacker: {mv:?}"
     );
 }
 
@@ -461,8 +461,15 @@ fn classified_states() -> Vec<Game> {
         after_plies(game(rook_cycle_position()), &rook_cycle(), 7),
     ];
     states.extend(drawn_cycles());
-    for code in [RuleCode::R2, RuleCode::R3] {
-        let plies = if code == RuleCode::R2 { 3 } else { 11 };
+    for code in [
+        RuleOption::RepetitionForbidAny,
+        RuleOption::RepetitionForbidFourth,
+    ] {
+        let plies = if code == RuleOption::RepetitionForbidAny {
+            3
+        } else {
+            11
+        };
         states.push(after_plies(
             game_with_codes(rook_cycle_position(), &[code]),
             &rook_cycle(),

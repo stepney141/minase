@@ -1,4 +1,4 @@
-//! 規則コードの差を、条文が定める組どうしの関係で検査する。
+//! 規則オプションの差を、条文が定める組どうしの関係で検査する。
 //!
 //! 同じ局面の合法手を2つ以上の規則の組で生成し、集合の等式、包含、増減する着手の条件が条文に従うかを確かめる。
 //! `MoveRules` の型が表せる576通りをすべて列挙し、関係ごとに条文が定める組を比べる。
@@ -55,7 +55,7 @@ use std::sync::{LazyLock, OnceLock};
 
 use crate::notation::sfen::{SetupPosition, square_to_text, to_extended_sfen};
 use crate::rng::XorShift64;
-use crate::rules::{LionRule, MoveRules, PromotionRule, RuleCode, Rules};
+use crate::rules::{LionRule, MoveRules, PromotionRule, RuleOption, Rules};
 use crate::test_util::{capture_test_positions, reflect_ranks_and_swap_colors};
 use crate::{Move, MoveGenerator, PieceKind, Position, PositionBuilder, Square};
 
@@ -67,7 +67,7 @@ const P_BASES: [PromotionRule; 3] = [
 ];
 const P_RULE_COUNT: usize = 48;
 
-// 第33条の規則コード列を、正準順の集合として保持する。
+// 第33条の規則オプション列を、正準順の集合として保持する。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Codes(u16);
 
@@ -75,7 +75,7 @@ impl fmt::Debug for Codes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
             .entries(
-                RuleCode::ALL
+                RuleOption::ALL
                     .into_iter()
                     .filter(is_move_code)
                     .filter(|&code| self.0 & bit(code) != 0),
@@ -84,20 +84,21 @@ impl fmt::Debug for Codes {
     }
 }
 
-const fn bit(code: RuleCode) -> u16 {
+const fn bit(code: RuleOption) -> u16 {
     1 << code as u8
 }
 
-fn is_move_code(code: &RuleCode) -> bool {
-    *code as u8 <= RuleCode::P6 as u8
+fn is_move_code(code: &RuleOption) -> bool {
+    *code as u8 <= RuleOption::ForcedLastRankPromotion as u8
 }
 
 fn move_codes(rules: MoveRules) -> Codes {
     Codes(
-        Vec::<RuleCode>::from(Rules {
+        (Rules {
             moves: rules,
             ..Rules::JCSA
         })
+        .options()
         .into_iter()
         .filter(is_move_code)
         .fold(0, |bits, code| bits | bit(code)),
@@ -150,11 +151,11 @@ fn rule_indices() -> &'static HashMap<MoveRules, usize> {
     &INDICES
 }
 
-fn promotion_code(base: PromotionRule) -> RuleCode {
+fn promotion_code(base: PromotionRule) -> RuleOption {
     match base {
-        PromotionRule::Standard => RuleCode::P0,
-        PromotionRule::OneMoveRecovery => RuleCode::P1,
-        PromotionRule::ZoneWithEntryDelay => RuleCode::P2,
+        PromotionRule::Standard => RuleOption::PromotionStandard,
+        PromotionRule::OneMoveRecovery => RuleOption::PromotionOneMoveRecovery,
+        PromotionRule::ZoneWithEntryDelay => RuleOption::PromotionZoneWithEntryDelay,
     }
 }
 
@@ -200,19 +201,19 @@ impl Change {
 
     fn code_delta(self) -> (u16, u16) {
         let lion_base = |base| match base {
-            Protected => bit(RuleCode::L0),
-            ProtectedNonLion => bit(RuleCode::L0) | bit(RuleCode::L4),
-            UnconditionalNonLion => bit(RuleCode::L1),
+            Protected => bit(RuleOption::LionCounterProtected),
+            ProtectedNonLion => bit(RuleOption::LionCounterProtectedNonLion),
+            UnconditionalNonLion => bit(RuleOption::LionCounterUnconditionalNonLion),
         };
         let (before, after) = match self {
             Self::LionBase(from, to) => (lion_base(from), lion_base(to)),
             Self::PromotionBase(from, to) => (bit(promotion_code(from)), bit(promotion_code(to))),
-            Self::KirinPromotionRecapture => (0, bit(RuleCode::L2)),
-            Self::PerStepProtection => (0, bit(RuleCode::L3)),
-            Self::LanceLastRankRescue => (0, bit(RuleCode::P3)),
-            Self::GoBetweenLastRankRescue => (0, bit(RuleCode::P4)),
-            Self::DeferredPawnLastRankOnly => (0, bit(RuleCode::P5)),
-            Self::ForcedLastRankPromotion => (0, bit(RuleCode::P6)),
+            Self::KirinPromotionRecapture => (0, bit(RuleOption::KirinPromotionRecapture)),
+            Self::PerStepProtection => (0, bit(RuleOption::PerStepProtection)),
+            Self::LanceLastRankRescue => (0, bit(RuleOption::LanceLastRankRescue)),
+            Self::GoBetweenLastRankRescue => (0, bit(RuleOption::GoBetweenLastRankRescue)),
+            Self::DeferredPawnLastRankOnly => (0, bit(RuleOption::DeferredPawnLastRankOnly)),
+            Self::ForcedLastRankPromotion => (0, bit(RuleOption::ForcedLastRankPromotion)),
         };
         (before & !after, after & !before)
     }
@@ -233,9 +234,9 @@ fn pair_codes(rules: &[RuleCase], (left, right): (usize, usize)) -> (Codes, Code
 // relations.md「比べる規則の組」の直積。実際の MoveRules の列や対は使わない。
 fn declared_codes(promotion_only: bool) -> BTreeSet<Codes> {
     const L_BASES: [u16; 3] = [
-        bit(RuleCode::L0),
-        bit(RuleCode::L0) | bit(RuleCode::L4),
-        bit(RuleCode::L1),
+        bit(RuleOption::LionCounterProtected),
+        bit(RuleOption::LionCounterProtectedNonLion),
+        bit(RuleOption::LionCounterUnconditionalNonLion),
     ];
     let l_bases = if promotion_only {
         &L_BASES[..1]
@@ -246,10 +247,16 @@ fn declared_codes(promotion_only: bool) -> BTreeSet<Codes> {
     let mut codes = BTreeSet::new();
     for &l in l_bases {
         for lm in l_modifiers.clone() {
-            for p in [RuleCode::P0, RuleCode::P1, RuleCode::P2] {
+            for p in [
+                RuleOption::PromotionStandard,
+                RuleOption::PromotionOneMoveRecovery,
+                RuleOption::PromotionZoneWithEntryDelay,
+            ] {
                 for pm in 0..16 {
                     codes.insert(Codes(
-                        l | (lm * bit(RuleCode::L2)) | bit(p) | (pm * bit(RuleCode::P3)),
+                        l | (lm * bit(RuleOption::KirinPromotionRecapture))
+                            | bit(p)
+                            | (pm * bit(RuleOption::LanceLastRankRescue)),
                     ));
                 }
             }
@@ -720,7 +727,7 @@ fn samples() -> &'static [PositionMoves] {
                     .try_make_move(swap_move(mv), &generator)
                     .unwrap_or_else(|err| {
                         panic!(
-                            "D2 sample {seed:#x} ply {ply} L0,P0: {err}; SFEN {}",
+                            "D2 sample {seed:#x} ply {ply} lion-counter:protected+promotion:standard: {err}; SFEN {}",
                             extended_sfen(&swapped)
                         );
                     });

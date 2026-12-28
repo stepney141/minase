@@ -804,7 +804,7 @@ impl Training {
         let fixed = [
             "minase-trainer".to_owned(),
             "--rules".into(),
-            "L0,P0,R1,E0".into(),
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard".into(),
             "--data".into(),
             self.data.paths[0].to_str().unwrap().into(),
             "--output-dir".into(),

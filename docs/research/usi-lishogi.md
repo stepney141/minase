@@ -135,14 +135,14 @@ lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPP
 
 1. 盤面部は、段aから段lへ向かって12段を`/`で区切り、各段は12筋から1筋へ向かって走査する。空升の連続は10進数で圧縮し、中将棋では`12`までの2桁が現れる。数字の解析は桁を累積する方式であり、`1`の直後の`2`は12と解釈される［S1: src/sfen.ts `parseBoardSfen`、`makeBoardSfen`］［S2: Sfen.scala `boardToString`］。
 2. 手番部は`b`が先手、`w`が後手である［S1: src/sfen.ts `parseColorLetter`、src/util.ts `toBW`］。
-3. 獅子捕獲升部は、直前の着手で獅子以外の駒が相手の獅子（麒麟が成った獅子を含む）を取った場合に、その捕獲が起きた升の名前（たとえば`7f`）を書き、それ以外は`-`を書く［S1: src/sfen.ts `lastLionCapture`、src/types.ts `Setup.lastLionCapture`］。scalashogiは着手適用時に、動かした駒が獅子でない場合、移動元を除く経由升と到達升を最終升側から調べ、相手獅子が捕獲された升を記録する［S2: src/main/scala/Situation.scala 133〜152行］。shogiopsも中間升と到達升の双方を獅子捕獲升として扱う［S1: src/position/position.ts 350〜374行］。したがって、角鷹または飛鷲が2段階移動の第1段階（経由升）で獅子を取った場合も第3欄に記録される（この条件は[独立監査](../audits/protocols-audit-2026-08-10.md)の指摘を受けて訂正した）。この欄は規則書のL1（足条件なし先獅子）に対応する一時状態であり、合法手生成では「非獅子駒はこの升にいる獅子だけを取り返せる」制限（麒麟が成った獅子を同じ升で取る例外、規則書のL2に相当）として使われる［S1: src/position/rules/chushogi.ts `moveDests`のコメント「can't recapture lion on another square (allow capturing lion on the same square from kirin promotion)」］。
+3. 獅子捕獲升部は、直前の着手で獅子以外の駒が相手の獅子（麒麟が成った獅子を含む）を取った場合に、その捕獲が起きた升の名前（たとえば`7f`）を書き、それ以外は`-`を書く［S1: src/sfen.ts `lastLionCapture`、src/types.ts `Setup.lastLionCapture`］。scalashogiは着手適用時に、動かした駒が獅子でない場合、移動元を除く経由升と到達升を最終升側から調べ、相手獅子が捕獲された升を記録する［S2: src/main/scala/Situation.scala 133〜152行］。shogiopsも中間升と到達升の双方を獅子捕獲升として扱う［S1: src/position/position.ts 350〜374行］。したがって、角鷹または飛鷲が2段階移動の第1段階（経由升）で獅子を取った場合も第3欄に記録される（この条件は[独立監査](../audits/protocols-audit-2026-08-10.md)の指摘を受けて訂正した）。この欄は規則書の`lion-counter:unconditional-non-lion`（足条件なし先獅子）に対応する一時状態であり、合法手生成では「非獅子駒はこの升にいる獅子だけを取り返せる」制限（麒麟が成った獅子を同じ升で取る例外、規則書の`kirin-promotion-recapture`に相当）として使われる［S1: src/position/rules/chushogi.ts `moveDests`のコメント「can't recapture lion on another square (allow capturing lion on the same square from kirin promotion)」］。
 4. 手数部は次の着手が第何手目かを表す整数であり、初期局面は1である。shogiopsは書き出し時に、scalashogiは解析時に、それぞれ値を1以上9999以下へ丸める［S1: src/sfen.ts `makeSfen`］［S2: Sfen.scala `toSituationPlus`］。
 
 解析側の寛容性は実装で異なる。shogiopsの`parseSfen`は区切りとして空白と`_`の両方を受理し、`startpos`という文字列も初期局面として受理し、手番以降の欄の省略を許す（手番省略時は先手番）［S1: src/sfen.ts `parseSfen`］。scalashogiは欄を位置で取り出すため省略に寛容である。直接の解析は`_`区切りと`startpos`を受理しないが、公開の正規化関数`Sfen.clean`は`_`を空白へ変換する［S2: Sfen.scala 193行］。実運用の入口が常に`clean`を通るかは未確認である。書き出しはどちらも常に4欄である。
 
 ### 成りの可否判定
 
-指し手表記の`+`が合法になる条件として、shogiopsの中将棋の成り判定を記録する。成れるのは、(1) 敵陣外から敵陣（各色の奥4段）へ入る捕獲の有無を問わない着手、(2) 移動元か移動先が敵陣にある捕獲の着手、(3) 歩兵と香車が相手側最奥段へ達する着手、のいずれかである［S1: src/position/util.ts `pieceCanPromote`］。この(3)は規則書のP3（香車最奥段救済）に当たる。強制成りは存在しない［S1: src/position/util.ts `pieceForcePromote`］。
+指し手表記の`+`が合法になる条件として、shogiopsの中将棋の成り判定を記録する。成れるのは、(1) 敵陣外から敵陣（各色の奥4段）へ入る捕獲の有無を問わない着手、(2) 移動元か移動先が敵陣にある捕獲の着手、(3) 歩兵と香車が相手側最奥段へ達する着手、のいずれかである［S1: src/position/util.ts `pieceCanPromote`］。この(3)は規則書の`lance-last-rank-rescue`（香車最奥段救済）に当たる。強制成りは存在しない［S1: src/position/util.ts `pieceForcePromote`］。
 
 ## lishogiへのエンジン接続経路
 

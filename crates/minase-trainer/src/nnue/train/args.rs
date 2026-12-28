@@ -45,7 +45,7 @@ pub struct Args {
     /// 教師の勝率尺度を正の有限なcp/ロジットで指定する。
     #[arg(long)]
     pub teacher_cp_per_logit: f64,
-    /// 全教師のヘッダと照合する規則セット名または規則コード列。
+    /// 全教師のヘッダと照合する規則セット名または規則オプション列。
     #[arg(long)]
     pub rules: String,
     /// 設定、ログ、チェックポイント、学習済みネットワークの保存先を指定する。
@@ -155,10 +155,9 @@ impl Args {
         Ok(())
     }
 
-    /// 名前とコード列を同じ規則の値へ正規化する。
+    /// プリセット名と規則オプション列を同じ規則の値へ正規化する。
     pub fn parsed_rules(&self) -> Result<minase_core::rules::Rules> {
-        let codes = minase_core::rules::parse_rule_set(&self.rules)?;
-        Ok(minase_core::rules::Rules::from_codes(&codes)?)
+        Ok(self.rules.parse()?)
     }
 
     /// 更新予算の積を、桁あふれを拒否して求める。

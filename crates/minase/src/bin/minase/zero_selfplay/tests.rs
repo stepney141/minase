@@ -281,7 +281,10 @@ fn generated_calibration_continues_then_records_a_terminal_entry() {
     assert_eq!(header.network_checksum(), &CHECKSUM);
     let saved_config: serde_json::Value =
         serde_json::from_reader(File::open(directory.0.join("config.json")).unwrap()).unwrap();
-    assert_eq!(saved_config["rules"], "L1,L2,P0,P3,R1,E1,E3");
+    assert_eq!(
+        saved_config["rules"],
+        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"
+    );
     let saved: Summary =
         serde_json::from_reader(File::open(directory.0.join("summary.json")).unwrap()).unwrap();
     assert_eq!(saved, report.summary);

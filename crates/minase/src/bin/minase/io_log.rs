@@ -5,8 +5,7 @@
 //! 各行は`<起動からの経過ミリ秒> <向き> <入出力の1行>`の空白区切りとする。
 //! 向きは受信が`>`、送信が`<`である。
 //!
-//! 受信は入力スレッドが1行を読み終えた後に記録し、末尾の`\n`とその直前の`\r`だけを取り除く。
-//! チャネルへ渡す行は末尾の空白を除いた文字列である。
+//! 受信は入力スレッドが1行を読み終えた後に記録する。記録とチャネルには、末尾の`\n`とその直前の`\r`だけを除いた同じ行を渡す。
 //! 送信は標準出力が書き込みを受理した後に、改行まで揃った行だけを記録する。
 //! 未完の行は次の書き込みまで持ち越す。
 //! 時刻はログのロック取得後に測り、記録とフラッシュまで直列化して、記録順と時刻順を一致させる。
@@ -59,7 +58,7 @@ impl<W: Write> IoLog<W> {
     }
 }
 
-/// 受信行を読み終えた直後に記録し、従来の末尾空白除去を施してチャネルへ送る。
+/// 行終端のLFまたはCRLFだけを除き、受信行を記録してチャネルへ送る。
 pub(super) fn read_input<W: Write>(
     mut input: impl BufRead,
     sender: mpsc::Sender<io::Result<String>>,
@@ -71,16 +70,12 @@ pub(super) fn read_input<W: Write>(
         let result = match input.read_line(&mut line) {
             Ok(0) => break,
             Ok(_) => {
-                let record = if let Some(log) = log {
-                    let received = match line.strip_suffix('\n') {
-                        Some(body) => body.strip_suffix('\r').unwrap_or(body),
-                        None => &line,
-                    };
-                    log.record('>', received.as_bytes())
-                } else {
-                    Ok(())
+                let received = match line.strip_suffix('\n') {
+                    Some(body) => body.strip_suffix('\r').unwrap_or(body),
+                    None => &line,
                 };
-                record.map(|()| line.trim_end().to_owned())
+                let record = log.map_or(Ok(()), |log| log.record('>', received.as_bytes()));
+                record.map(|()| received.to_owned())
             }
             Err(error) => Err(error),
         };
@@ -147,7 +142,10 @@ mod tests {
             Some(&log),
         );
         let commands: Vec<_> = receiver.into_iter().map(Result::unwrap).collect();
-        assert_eq!(commands, ["usi", "isready", "", "  未知の入力", "quit"]);
+        assert_eq!(
+            commands,
+            ["usi  \t", "isready", "", "  未知の入力 \t", "quit\r"]
+        );
         let text = String::from_utf8(log.writer.into_inner().unwrap()).unwrap();
         let records: Vec<_> = text
             .split_terminator('\n')
@@ -156,6 +154,24 @@ mod tests {
         assert_eq!(
             records,
             ["usi  \t", "isready", "", "  未知の入力 \t", "quit\r"]
+        );
+    }
+
+    #[test]
+    fn cecp_rejects_rules_with_trailing_space_from_the_input_channel() {
+        let (sender, receiver) = mpsc::channel();
+        read_input(
+            "option RuleSet=JCSA \r\nping 7 \t\nquit\n".as_bytes(),
+            sender,
+            None::<&IoLog<Vec<u8>>>,
+        );
+        let mut output = Vec::new();
+        minase::protocol::CecpProtocol::new()
+            .run_channel(&receiver, &mut output)
+            .unwrap();
+        assert_eq!(
+            output,
+            b"Error (invalid option value): option RuleSet=JCSA \npong 7\n"
         );
     }
 

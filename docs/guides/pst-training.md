@@ -105,7 +105,7 @@ cd -
 
 ### 生成器の規則と出力の確認
 
-生成器は、規則セット`lishogi`（L1,L2,P0,P3,R1,E1,E3）で対局する。
+生成器は、規則セット`lishogi`（`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`）で対局する。
 教師の探索に使うNNUEのネットは、必須の引数`--eval-file`で渡すファイルから1回だけ読む。
 ネットは実行ファイルに埋め込まれていないため、生成コミットとは別に、NASに置いたネットのファイルを指定する。
 

@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use super::RuleCode;
+use super::RuleOption;
 
 // 反復規則の排他群（第31条）。
 /// Repetition rule adopted for a game.
@@ -57,17 +57,28 @@ pub enum ExhaustionRule {
 }
 
 // 排他群の識別子（第33条第2項）。
-/// Exclusive rule group to which a required [`RuleCode`] belongs.
+/// Exclusive rule group to which a required [`RuleOption`] belongs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum RuleGroup {
-    /// Lion capture restriction group (`L0`, `L1`).
+    /// Lion capture restriction group.
     LionCounter,
-    /// Promotion group (`P0`, `P1`, `P2`).
+    /// Promotion group.
     Promotion,
-    /// Repetition group (`R1`, `R2`, `R3`).
+    /// Repetition group.
     Repetition,
-    /// Bare-king / exhaustion group (`E0`, `E2`, `E3`).
+    /// Bare-king / exhaustion group.
     Exhaustion,
+}
+
+impl fmt::Display for RuleGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::LionCounter => "lion-counter",
+            Self::Promotion => "promotion",
+            Self::Repetition => "repetition",
+            Self::Exhaustion => "exhaustion",
+        })
+    }
 }
 
 // 着手生成と局面更新に用いる規則（第29条・第30条）。
@@ -118,31 +129,14 @@ impl MoveRules {
 // 代数的データ型で表現する理由は `docs/adr/represent-rule-sets-as-algebraic-data-types.md` にある。
 /// Complete set of chu shogi rules governing a game.
 ///
-/// Mutually exclusive groups are encoded as enums. Construct values via [`Self::from_codes`],
-/// the preset constants [`Self::JCSA`], [`Self::LISHOGI`], and [`Self::HACHU`], or struct literals.
-///
-/// # Examples
+/// Parse a rule-set string or construct rules using a preset or a struct literal.
 ///
 /// ```
-/// use minase_core::rules::parse_rule_set;
-/// use minase_core::{RuleCode, Rules};
+/// use minase_core::Rules;
 ///
-/// // Presets format to canonical comma-separated rule codes.
-/// assert_eq!(Rules::JCSA.to_string(), "L0,P0,R1,E0");
-/// assert_eq!(Rules::LISHOGI.to_string(), "L1,L2,P0,P3,R1,E1,E3");
-///
-/// // Parse a preset name or explicit code list and assemble Rules.
-/// let codes = parse_rule_set("lishogi").unwrap();
-/// let parsed = Rules::from_codes(&codes).unwrap();
-/// assert_eq!(parsed, Rules::LISHOGI);
-///
-/// let custom = Rules::from_codes(&[
-///     RuleCode::L0,
-///     RuleCode::P1,
-///     RuleCode::R2,
-///     RuleCode::E2,
-/// ]).unwrap();
-/// assert_eq!(custom.to_string(), "L0,P1,R2,E2");
+/// assert_eq!("LiShOgI".parse(), Ok(Rules::LISHOGI));
+/// assert_eq!(Rules::JCSA.to_string(),
+///     "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard");
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Rules {
@@ -160,11 +154,10 @@ pub struct Rules {
 }
 
 impl Rules {
-    // 規則セット名 JCSA: L0・P0・R1・E0（第33条第5項）。
-    /// Standard Japan Chu Shogi Association preset (`L0,P0,R1,E0`).
+    /// Standard Japan Chu Shogi Association preset.
     ///
-    /// Because the traditional Japan Chu Shogi Association repetition rule (`R0`) is not offered as
-    /// a selectable code, this preset substitutes [`RepetitionRule::FourfoldDraw`] for repetition while
+    /// Because the traditional Japan Chu Shogi Association repetition rule is not offered as
+    /// a selectable option, this preset substitutes [`RepetitionRule::FourfoldDraw`] for repetition while
     /// keeping standard lion, promotion, and exhaustion rules.
     pub const JCSA: Self = Self {
         moves: MoveRules::standard(),
@@ -173,8 +166,7 @@ impl Rules {
         exhaustion: ExhaustionRule::Standard,
     };
 
-    // Lishogi に近い規則集合: L1・L2・P0・P3・R1・E1・E3（第33条第6項）。
-    /// Lishogi-compatible preset (`L1,L2,P0,P3,R1,E1,E3`).
+    /// Lishogi-compatible preset.
     pub const LISHOGI: Self = Self {
         moves: MoveRules {
             lion: LionRule::UnconditionalNonLion,
@@ -207,43 +199,52 @@ impl Rules {
 }
 
 impl Rules {
-    /// 指定コードを採用しているかどうかを返す。L0、P0およびE0も採用コードとして数える。
-    const fn adopts(self, code: RuleCode) -> bool {
-        match code {
-            RuleCode::L0 => matches!(
-                self.moves.lion,
-                LionRule::Protected | LionRule::ProtectedNonLion
-            ),
-            RuleCode::L1 => matches!(self.moves.lion, LionRule::UnconditionalNonLion),
-            RuleCode::L2 => self.moves.kirin_promotion_recapture,
-            RuleCode::L3 => self.moves.per_step_protection,
-            RuleCode::L4 => matches!(self.moves.lion, LionRule::ProtectedNonLion),
-            RuleCode::P0 => matches!(self.moves.promotion, PromotionRule::Standard),
-            RuleCode::P1 => matches!(self.moves.promotion, PromotionRule::OneMoveRecovery),
-            RuleCode::P2 => matches!(self.moves.promotion, PromotionRule::ZoneWithEntryDelay),
-            RuleCode::P3 => self.moves.lance_last_rank_rescue,
-            RuleCode::P4 => self.moves.go_between_last_rank_rescue,
-            RuleCode::P5 => self.moves.deferred_pawn_last_rank_only,
-            RuleCode::P6 => self.moves.forced_last_rank_promotion,
-            RuleCode::R1 => matches!(self.repetition, RepetitionRule::FourfoldDraw),
-            RuleCode::R2 => matches!(self.repetition, RepetitionRule::ForbidAny),
-            RuleCode::R3 => matches!(self.repetition, RepetitionRule::ForbidFourth),
-            RuleCode::E0 => matches!(self.exhaustion, ExhaustionRule::Standard),
-            RuleCode::E1 => self.royal_capture_only,
-            RuleCode::E2 => matches!(self.exhaustion, ExhaustionRule::None),
-            RuleCode::E3 => matches!(self.exhaustion, ExhaustionRule::ImmediateBareKing),
+    /// Returns whether the rule set adopts the option.
+    pub const fn adopts(self, option: RuleOption) -> bool {
+        match option {
+            RuleOption::LionCounterProtected => matches!(self.moves.lion, LionRule::Protected),
+            RuleOption::LionCounterUnconditionalNonLion => {
+                matches!(self.moves.lion, LionRule::UnconditionalNonLion)
+            }
+            RuleOption::KirinPromotionRecapture => self.moves.kirin_promotion_recapture,
+            RuleOption::PerStepProtection => self.moves.per_step_protection,
+            RuleOption::LionCounterProtectedNonLion => {
+                matches!(self.moves.lion, LionRule::ProtectedNonLion)
+            }
+            RuleOption::PromotionStandard => {
+                matches!(self.moves.promotion, PromotionRule::Standard)
+            }
+            RuleOption::PromotionOneMoveRecovery => {
+                matches!(self.moves.promotion, PromotionRule::OneMoveRecovery)
+            }
+            RuleOption::PromotionZoneWithEntryDelay => {
+                matches!(self.moves.promotion, PromotionRule::ZoneWithEntryDelay)
+            }
+            RuleOption::LanceLastRankRescue => self.moves.lance_last_rank_rescue,
+            RuleOption::GoBetweenLastRankRescue => self.moves.go_between_last_rank_rescue,
+            RuleOption::DeferredPawnLastRankOnly => self.moves.deferred_pawn_last_rank_only,
+            RuleOption::ForcedLastRankPromotion => self.moves.forced_last_rank_promotion,
+            RuleOption::RepetitionFourfoldDraw => {
+                matches!(self.repetition, RepetitionRule::FourfoldDraw)
+            }
+            RuleOption::RepetitionForbidAny => matches!(self.repetition, RepetitionRule::ForbidAny),
+            RuleOption::RepetitionForbidFourth => {
+                matches!(self.repetition, RepetitionRule::ForbidFourth)
+            }
+            RuleOption::ExhaustionStandard => matches!(self.exhaustion, ExhaustionRule::Standard),
+            RuleOption::RoyalCaptureOnly => self.royal_capture_only,
+            RuleOption::ExhaustionNone => matches!(self.exhaustion, ExhaustionRule::None),
+            RuleOption::ExhaustionImmediateBareKing => {
+                matches!(self.exhaustion, ExhaustionRule::ImmediateBareKing)
+            }
         }
     }
-}
 
-// 第33条第4項。
-/// Lists all adopted rule codes in [`RuleCode::ALL`] order, including base identifiers `L0`, `P0`,
-/// and `E0`.
-impl From<Rules> for Vec<RuleCode> {
-    fn from(rules: Rules) -> Self {
-        RuleCode::ALL
+    /// Returns the adopted options in canonical order.
+    pub fn options(self) -> Vec<RuleOption> {
+        RuleOption::ALL
             .into_iter()
-            .filter(|&code| rules.adopts(code))
+            .filter(|&option| self.adopts(option))
             .collect()
     }
 }
@@ -251,9 +252,12 @@ impl From<Rules> for Vec<RuleCode> {
 impl fmt::Display for Rules {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut first = true;
-        for code in RuleCode::ALL.into_iter().filter(|&code| self.adopts(code)) {
+        for code in RuleOption::ALL
+            .into_iter()
+            .filter(|&code| self.adopts(code))
+        {
             if !first {
-                formatter.write_str(",")?;
+                formatter.write_str("+")?;
             }
             write!(formatter, "{code}")?;
             first = false;

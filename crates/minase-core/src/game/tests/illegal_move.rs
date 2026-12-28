@@ -99,7 +99,10 @@ fn article_27_4_forbid_any_forbid_fourth_reject_before_acceptance() {
     let cycle = king_cycle();
     let alternative = step(sq(8, 7), sq(9, 7));
 
-    let mut forbid_any = game_with_codes(king_cycle_position(), &[RuleCode::R2, RuleCode::E2]);
+    let mut forbid_any = game_with_codes(
+        king_cycle_position(),
+        &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
+    );
     for mv in cycle.into_iter().take(3) {
         assert_eq!(forbid_any.play(mv), Ok(GameStatus::Ongoing));
     }
@@ -109,12 +112,18 @@ fn article_27_4_forbid_any_forbid_fourth_reject_before_acceptance() {
     assert_rejection_is_pure(&mut forbid_any, cycle[3], IllegalMoveCause::Repetition);
     assert_eq!(forbid_any.play(alternative), Ok(GameStatus::Ongoing));
 
-    let mut forbid_fourth = game_with_codes(king_cycle_position(), &[RuleCode::R3, RuleCode::E2]);
+    let mut forbid_fourth = game_with_codes(
+        king_cycle_position(),
+        &[
+            RuleOption::RepetitionForbidFourth,
+            RuleOption::ExhaustionNone,
+        ],
+    );
     for ply in 1..=11 {
         assert_eq!(
             forbid_fourth.play(cycle[(ply - 1) % cycle.len()]),
             Ok(GameStatus::Ongoing),
-            "R3 ply {ply}"
+            "repetition:forbid-fourth ply {ply}"
         );
     }
     let legal = forbid_fourth.legal_moves();

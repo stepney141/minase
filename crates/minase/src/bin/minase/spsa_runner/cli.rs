@@ -36,8 +36,8 @@ pub(crate) struct Arguments {
     #[arg(long, required_unless_present = "resume", conflicts_with = "resume")]
     pub(super) params: Option<PathBuf>,
     /// 両エンジンと審判に適用する規則。
-    #[arg(long, required_unless_present = "resume", conflicts_with = "resume")]
-    pub(super) rules: Option<String>,
+    #[arg(long, required_unless_present = "resume", conflicts_with = "resume", value_parser = crate::match_runner::parse_rule_set_argument)]
+    pub(super) rules: Option<crate::match_runner::RuleSetArgument>,
     /// 両エンジンの思考制限。
     #[arg(long, required_unless_present = "resume", conflicts_with = "resume", value_parser = parse_search_limit)]
     pub(super) each: Option<SearchLimit>,
@@ -121,32 +121,50 @@ impl Arguments {
 mod tests {
     use super::*;
 
+    const NEW_RUN: [&str; 19] = [
+        "spsa",
+        "--run-dir",
+        "run",
+        "--seed",
+        "1",
+        "--engine",
+        "engine",
+        "--params",
+        "params.txt",
+        "--rules",
+        "JCSA",
+        "--each",
+        "nodes=1",
+        "--concurrency",
+        "1",
+        "--iterations",
+        "1",
+        "--pairs-per-iteration",
+        "1",
+    ];
+    #[test]
+    fn explicit_rules_are_parsed_before_engine_resolution() {
+        let mut explicit = NEW_RUN;
+        explicit[10] = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+        assert_eq!(
+            Arguments::try_parse_from(explicit)
+                .unwrap()
+                .rules
+                .unwrap()
+                .rules,
+            minase_core::Rules::JCSA,
+        );
+        explicit[10] = "L0,P0,R1,E0";
+        let error = Arguments::try_parse_from(explicit).err().unwrap();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
+    }
+
     #[test]
     fn fixed_options_reject_duplicate_and_tuning_names_regardless_of_case() {
-        let base = [
-            "spsa",
-            "--run-dir",
-            "run",
-            "--seed",
-            "1",
-            "--engine",
-            "engine",
-            "--params",
-            "params.txt",
-            "--rules",
-            "JCSA",
-            "--each",
-            "nodes=1",
-            "--concurrency",
-            "1",
-            "--iterations",
-            "1",
-            "--pairs-per-iteration",
-            "1",
-        ];
         let parse = |options: &[&str]| {
             Arguments::try_parse_from(
-                base.into_iter()
+                NEW_RUN
+                    .into_iter()
                     .chain(options.iter().flat_map(|&value| ["--option", value])),
             )
             .unwrap()

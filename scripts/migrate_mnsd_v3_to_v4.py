@@ -19,7 +19,28 @@ from typing import BinaryIO, Callable
 PRESETS = {"JCSA": "L0,P0,R1,E0", "LISHOGI": "L1,L2,P0,P3,R1,E1,E3"}
 GROUPS = (("L0", "L1"), ("P0", "P1", "P2"), ("R1", "R2", "R3"), ("E0", "E2", "E3"))
 MODIFIERS = ("L2", "L3", "P3", "P4", "P5", "P6", "E1")
-CANONICAL_ORDER = "L0 L1 L2 L3 L4 P0 P1 P2 P3 P4 P5 P6 R1 R2 R3 E0 E1 E2 E3".split()
+CANONICAL_OPTIONS = (
+    (("L0",), "lion-counter:protected"),
+    (("L0", "L4"), "lion-counter:protected-non-lion"),
+    (("L1",), "lion-counter:unconditional-non-lion"),
+    (("L2",), "kirin-promotion-recapture"),
+    (("L3",), "per-step-protection"),
+    (("P0",), "promotion:standard"),
+    (("P1",), "promotion:one-move-recovery"),
+    (("P2",), "promotion:zone-with-entry-delay"),
+    (("P3",), "lance-last-rank-rescue"),
+    (("P4",), "go-between-last-rank-rescue"),
+    (("P5",), "deferred-pawn-last-rank-only"),
+    (("P6",), "forced-last-rank-promotion"),
+    (("R1",), "repetition:fourfold-draw"),
+    (("R2",), "repetition:forbid-any"),
+    (("R3",), "repetition:forbid-fourth"),
+    (("E0",), "exhaustion:standard"),
+    (("E2",), "exhaustion:none"),
+    (("E3",), "exhaustion:immediate-bare-king"),
+    (("E1",), "royal-capture-only"),
+)
+V3_CODES = {code for required, _ in CANONICAL_OPTIONS for code in required}
 CHUNK_SIZE = 1024 * 1024
 
 
@@ -30,8 +51,8 @@ def encode_rules(field: bytes) -> tuple[bytes, frozenset[str]]:
     text = name.decode("ascii").upper()
     tokens = PRESETS.get(text, text).split(",")
     codes = frozenset(tokens)
-    if len(codes) != len(tokens) or not codes.issubset(CANONICAL_ORDER):
-        raise ValueError("unknown or duplicate rule code")
+    if len(codes) != len(tokens) or not codes.issubset(V3_CODES):
+        raise ValueError("unknown or duplicate v3 rule code")
     values = []
     for group in GROUPS:
         selected = codes.intersection(group)
@@ -46,7 +67,11 @@ def encode_rules(field: bytes) -> tuple[bytes, frozenset[str]]:
 
 
 def expected_rule_set(codes: frozenset[str]) -> str:
-    return ",".join(code for code in CANONICAL_ORDER if code in codes)
+    return "+".join(
+        option
+        for required, option in CANONICAL_OPTIONS
+        if codes.issuperset(required) and (required != ("L0",) or "L4" not in codes)
+    )
 
 
 @dataclass(frozen=True)

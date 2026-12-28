@@ -390,7 +390,6 @@ pub(super) fn line_remaining_plies(
 mod tests {
     use minase_core::Color::{Black, White};
     use minase_core::notation::{sfen::parse_extended_sfen, usi};
-    use minase_core::rules::parse_rule_set;
     use minase_core::{
         Color, GameError, GameResult, GameStatus, IllegalMoveCause, Move, MoveGenerator, Rules,
         WinReason,
@@ -404,11 +403,12 @@ mod tests {
 
     const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
     const NONCHECKING_MATE: &str = "11k/9R2/9K2/12/12/12/12/12/12/12/12/12 b - 1";
-    const E2: &str = "L0,P0,R1,E2";
-    const CAPTURE_END: &str = "L0,P0,R1,E1,E2";
+    const WITHOUT_EXHAUSTION: &str =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+    const CAPTURE_END: &str = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only";
 
     fn game(sfen: &str, codes: &str) -> Line {
-        let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
+        let rules = codes.parse::<Rules>().unwrap();
         let position = parse_extended_sfen(sfen, rules.moves)
             .unwrap()
             .restore_position()
@@ -431,7 +431,10 @@ mod tests {
 
     #[test]
     fn article_34_2_a_check_returning_at_the_ply_limit_ends_the_line() {
-        let mut line = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+        let mut line = game(
+            "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
+            WITHOUT_EXHAUSTION,
+        );
         for text in ["5d5a", "1a2b", "5a5b", "2b1a"] {
             let mv = mv(&line, text);
             assert_eq!(line.play_checking_move(Black, mv), Ok(()));
@@ -454,7 +457,7 @@ mod tests {
 
     #[test]
     fn article_21_adjudication_takes_precedence_over_zero_bound() {
-        let mut won = game(BOUNDARY, E2);
+        let mut won = game(BOUNDARY, WITHOUT_EXHAUSTION);
         let mut drawn = won.clone();
         let finishing_move = mv(&won, "2c1c");
         assert_eq!(
@@ -476,14 +479,14 @@ mod tests {
 
     #[test]
     fn ongoing_game_is_not_mated_at_bound_zero() {
-        let root = game(BOUNDARY, E2);
+        let root = game(BOUNDARY, WITHOUT_EXHAUSTION);
         assert!(!mates_within(&root, Black, 0));
         assert_eq!(shortest_mate_plies(&root, Black, 0), None);
     }
 
     #[test]
     fn article_32_royal_capture_only_counts_until_actual_royal_capture() {
-        let mate_end = game(BOUNDARY, E2);
+        let mate_end = game(BOUNDARY, WITHOUT_EXHAUSTION);
         assert!(mates_within(&mate_end, Black, 1));
         assert_eq!(shortest_mate_plies(&mate_end, Black, 3), Some(1));
 
@@ -506,7 +509,7 @@ mod tests {
     #[test]
     fn article_8_7_check_against_two_existing_royals_can_mate_in_one_ply() {
         let sfen = "K11/12/12/12/12/12/12/12/8N3/9N2/9p2/9p+ek b - 1";
-        let mate_end = game(sfen, E2);
+        let mate_end = game(sfen, WITHOUT_EXHAUSTION);
         assert!(mates_within(&mate_end, Black, 1));
         assert_eq!(shortest_mate_plies(&mate_end, Black, 1), Some(1));
         assert_eq!(
@@ -523,7 +526,7 @@ mod tests {
     fn articles_8_7_and_20_2_promotion_does_not_escape_dual_capture_mate() {
         // 4l2j checks, and the lion can still take both royals after 1h1i+.
         let sfen = "K9R1/12/12/12/12/12/12/11e/12/11k/12/8N3 b - 1";
-        let mate_end = game(sfen, E2);
+        let mate_end = game(sfen, WITHOUT_EXHAUSTION);
         assert_eq!(shortest_mate_plies(&mate_end, Black, 1), Some(1));
 
         let capture_end = game(sfen, CAPTURE_END);
@@ -553,7 +556,10 @@ mod tests {
     fn articles_8_7_and_23_separate_attacks_do_not_make_stalemate_a_candidate() {
         // The rooks can attack the two boxed-in royals, but not take both
         // in one move.
-        let root = game("9R1R/12/12/12/12/12/12/12/12/12/pp8pp/+ep8pk b - 1", E2);
+        let root = game(
+            "9R1R/12/12/12/12/12/12/12/12/12/pp8pp/+ep8pk b - 1",
+            WITHOUT_EXHAUSTION,
+        );
         let mut after = root.clone();
         assert_eq!(
             after.game.play(mv(&root, "3a12a")),
@@ -569,7 +575,7 @@ mod tests {
     #[test]
     fn article_21_3_nonchecking_mate_is_not_a_candidate() {
         // 3b2b covers every escape without attacking the king on 1a.
-        let root = game(NONCHECKING_MATE, E2);
+        let root = game(NONCHECKING_MATE, WITHOUT_EXHAUSTION);
         let mut after = root.clone();
         assert_eq!(
             after.game.play(mv(&root, "3b2b")),
@@ -586,7 +592,7 @@ mod tests {
     fn article_22_1_defenders_move_can_end_mate_in_two_plies() {
         let root = game(
             "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
-            "L0,P0,R1,E0,E1",
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
         );
         let line = [mv(&root, "3j2k"), mv(&root, "1l1k")];
         assert!(!mates_within(&root, Black, 1));
@@ -616,7 +622,10 @@ mod tests {
     fn article_23_1_ongoing_defender_without_legal_moves_vacuously_satisfies_positive_bound() {
         // The king on 1a is surrounded by friendly pieces. The pawns on 1b and
         // 2b cannot advance, and the pawn on 2a is on its last rank.
-        let root = game("10PK/10PP/12/12/12/12/12/12/12/12/12/k11 b - 1", E2);
+        let root = game(
+            "10PK/10PP/12/12/12/12/12/12/12/12/12/k11 b - 1",
+            WITHOUT_EXHAUSTION,
+        );
         assert!(!mates_within(&root, White, 0));
         assert!(mates_within(&root, White, 1));
         assert!(!mates_within(&root, Black, 1));
@@ -624,7 +633,7 @@ mod tests {
 
     #[test]
     fn line_remaining_plies_rejects_illegal_move() {
-        let root = game(BOUNDARY, E2);
+        let root = game(BOUNDARY, WITHOUT_EXHAUSTION);
         let illegal = mv(&root, "2c1b");
         assert_eq!(
             line_remaining_plies(&root, Black, &[illegal], 1),
@@ -637,7 +646,7 @@ mod tests {
 
     #[test]
     fn articles_8_1_and_21_3_line_remaining_plies_rejects_nonchecking_mate() {
-        let root = game(NONCHECKING_MATE, E2);
+        let root = game(NONCHECKING_MATE, WITHOUT_EXHAUSTION);
         let nonchecking = mv(&root, "3b2b");
         assert_eq!(
             line_remaining_plies(&root, Black, &[nonchecking], 1),

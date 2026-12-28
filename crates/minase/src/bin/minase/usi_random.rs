@@ -419,7 +419,7 @@ mod tests {
     fn article_33_ruleset_rejects_mixed_presets_and_applies_lishogi() {
         // 第33条: プリセットの併記を拒否し、単独の指定で次局の規則を切り替える。
         let output = run(concat!(
-            "setoption name RuleSet value lishogi,P1\n",
+            "setoption name RuleSet value lishogi+promotion:one-move-recovery\n",
             "setoption name RuleSet value lishogi\n",
             "usinewgame\n",
             "position startpos\n",
@@ -436,7 +436,14 @@ mod tests {
             .strip_prefix("state rules ")
             .and_then(|state| state.split_once(" board "))
             .map(|(rules, _)| rules);
-        assert_eq!(rules, Some("L1,L2,P0,P3,R1,E1,E3"), "{}", lines[1]);
+        assert_eq!(
+            rules,
+            Some(
+                "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"
+            ),
+            "{}",
+            lines[1]
+        );
         assert_legal_bestmove(&Game::new(Rules::LISHOGI), lines[2]);
     }
 }

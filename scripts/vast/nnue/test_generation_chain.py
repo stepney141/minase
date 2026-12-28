@@ -61,7 +61,7 @@ def network(generation: int) -> bytes:
 
 def header_fields(generation: int, number: int, entries: int) -> dict:
     """指示書のシードと、1本10局の試験条件を与える。"""
-    return {'rule_set': 'L1,L2,P0,P3,R1,E1,E3', 'generation_commit': '0' * 40,
+    return {'rule_set': 'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only', 'generation_commit': '0' * 40,
             'network_checksum': hashlib.sha256(network(generation - 1)).hexdigest(),
             'teacher_search_budget': 20000, 'seed': 9000000000 + 10000000 * generation + 100000 * number,
             'game_count': 9, 'entry_count': entries}
@@ -70,9 +70,9 @@ def header_fields(generation: int, number: int, entries: int) -> dict:
 def write_book(path: Path, fields: dict) -> None:
     """公開されたMNSD版4のヘッダを組み立てる。本文の復号は偽inspectの担当とする。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    rules = {'L1,L2,P0,P3,R1,E1,E3': bytes((3, 1, 1, 3, 0x45)),
-             'L0,P0,R1,E0': bytes((1, 1, 1, 1, 0)),
-             'L0,P0,R2,E0': bytes((1, 1, 2, 1, 0))}
+    rules = {'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only': bytes((3, 1, 1, 3, 0x45)),
+             'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard': bytes((1, 1, 1, 1, 0)),
+             'lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard': bytes((1, 1, 2, 1, 0))}
     path.write_bytes(struct.pack('<4sI32s40s32sB7sQQQQ', b'MNSD', 4, rules[fields['rule_set']],
                                  fields['generation_commit'].encode(), bytes.fromhex(fields['network_checksum']),
                                  0, bytes(7), fields['teacher_search_budget'], fields['seed'],
@@ -82,9 +82,9 @@ def write_book(path: Path, fields: dict) -> None:
 def inspect_book(path: Path) -> dict:
     """偽のinspectが本の固定ヘッダから表示する値を読む。"""
     data = path.read_bytes()
-    rules = {bytes((3, 1, 1, 3, 0x45)): 'L1,L2,P0,P3,R1,E1,E3',
-             bytes((1, 1, 1, 1, 0)): 'L0,P0,R1,E0',
-             bytes((1, 1, 2, 1, 0)): 'L0,P0,R2,E0'}
+    rules = {bytes((3, 1, 1, 3, 0x45)): 'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only',
+             bytes((1, 1, 1, 1, 0)): 'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard',
+             bytes((1, 1, 2, 1, 0)): 'lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard'}
     return {'rule_set': rules[data[8:13]], 'generation_commit': data[40:80].decode(),
             'network_checksum': data[80:112].hex(), 'teacher_search_budget': int.from_bytes(data[120:128], 'little'),
             'seed': int.from_bytes(data[128:136], 'little'), 'game_count': int.from_bytes(data[136:144], 'little'),
@@ -1031,7 +1031,7 @@ class ChainTests(ChainTestCase):
         log.write_text('games_completed: 10\nnodes: 20000\nmax_ply: 4000\nhash_mb: 16\n'
                        'random_moves_max: 0\ngames_discarded_max_ply: 1\nrecorded_positions: 120\n')
         header = header_fields(1, 0, 120)
-        for field, value in (('rule_set', 'L0,P0,R2,E0'), ('network_checksum', 'ff' * 32),
+        for field, value in (('rule_set', 'lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard'), ('network_checksum', 'ff' * 32),
                              ('teacher_search_budget', 19999), ('seed', 9010000001)):
             with self.subTest(field=field):
                 write_book(received, header | {field: value})

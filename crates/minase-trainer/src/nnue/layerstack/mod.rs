@@ -19,6 +19,8 @@ pub use reference::{Features, Forward, backward, forward, loss, train_batch};
 /// 引数、数値演算、保存または書き出しの失敗。
 #[derive(Debug)]
 pub enum Error {
+    /// An invalid rule-set string in the checkpoint.
+    RuleSet(minase_core::RuleSetParseError),
     /// 教師尺度が正の有限数でない。
     TeacherScale(f64),
     /// 丸めた出力の除数が正のi32に収まらない。
@@ -50,6 +52,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::RuleSet(error) => error.fmt(f),
             Self::TeacherScale(v) => write!(f, "invalid teacher scale: {v}"),
             Self::OutputScale(v) => write!(f, "invalid output divisor: {v}"),
             Self::Invalid(s) => write!(f, "invalid LayerStack input: {s}"),
@@ -68,6 +71,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::RuleSet(error) => Some(error),
             Self::Common(e) => Some(e),
             Self::Data(e) => Some(e),
             Self::Network(e) => Some(e),

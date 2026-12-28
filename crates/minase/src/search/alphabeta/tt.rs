@@ -623,21 +623,14 @@ mod diagnostic_tests {
     use crate::search::{MATE, snapshot::search_key};
     use minase_core::position::PositionBuilder;
     use minase_core::test_util::sq;
-    use minase_core::{Color, PieceCode, PieceKind, RuleCode};
+    use minase_core::{Color, PieceCode, PieceKind};
     use minase_core::{MoveGenerator, Rules};
 
     /// 同じ照合関数で有無、全欄、手数0・1の詰み補正を読み、表を変更しない。
     #[test]
     fn diagnostic_probe_preserves_entries_and_corrects_mate_distance() {
         // lion-counter:unconditional-non-lion/kirin-promotion-recaptureの獅子捕獲状態とpromotion:one-move-recoveryの成り保留を含む局面を、repetition:fourfold-draw/exhaustion:noneのエンジン規則で照合する。
-        let rules = Rules::from_codes(&[
-            RuleCode::L1,
-            RuleCode::L2,
-            RuleCode::P1,
-            RuleCode::R1,
-            RuleCode::E2,
-        ])
-        .unwrap();
+        let rules = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none".parse::<Rules>().unwrap();
         let mut builder = PositionBuilder::new(Color::Black);
         for (square, color, kind) in [
             (sq(0, 11), Color::White, PieceKind::King),

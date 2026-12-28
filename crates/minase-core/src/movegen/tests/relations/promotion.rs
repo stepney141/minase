@@ -654,7 +654,7 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
                 without_u3 = expected_pairs
                     .iter()
                     .copied()
-                    .filter(|(left, _)| left.0 & bit(RuleCode::P2) == 0)
+                    .filter(|(left, _)| left.0 & bit(RuleOption::PromotionZoneWithEntryDelay) == 0)
                     .collect();
                 &without_u3
             } else {
@@ -732,7 +732,7 @@ fn article_30_recovered_zone_with_entry_delay_allows_quiet_zone_exit() {
         let without_deferred_pawn_last_rank_only = expected_pairs
             .iter()
             .copied()
-            .filter(|(left, _)| left.0 & bit(RuleCode::P5) == 0)
+            .filter(|(left, _)| left.0 & bit(RuleOption::DeferredPawnLastRankOnly) == 0)
             .collect();
         let mut changed = 0;
         let mut comparisons = 0;
@@ -847,7 +847,8 @@ fn article_30_deferred_pawn_last_rank_only_preserves_waiting_non_pawn_and_limits
         let expected: BTreeSet<_> = declared_codes(false)
             .into_iter()
             .filter(|code| {
-                code.0 & bit(RuleCode::P5) != 0 && !(quiet_last && code.0 & bit(RuleCode::P1) != 0)
+                code.0 & bit(RuleOption::DeferredPawnLastRankOnly) != 0
+                    && !(quiet_last && code.0 & bit(RuleOption::PromotionOneMoveRecovery) != 0)
             })
             .collect();
         for side in COLORS {

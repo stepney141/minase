@@ -25,8 +25,7 @@ impl Advice for NoAdvice {
 }
 
 fn mate_fixture(sfen: &str, rules: &str) -> Game {
-    let codes = minase_core::rules::parse_rule_set(rules).unwrap();
-    let rules = Rules::from_codes(&codes).unwrap();
+    let rules = rules.parse::<Rules>().unwrap();
     let position = minase_core::notation::sfen::parse_extended_sfen(sfen, rules.moves)
         .unwrap()
         .restore_position()
@@ -35,7 +34,7 @@ fn mate_fixture(sfen: &str, rules: &str) -> Game {
 }
 
 fn internal_fixture(sfen: &str) -> Game {
-    mate_fixture(sfen, E1_E2)
+    mate_fixture(sfen, ROYAL_CAPTURE_WITHOUT_EXHAUSTION)
 }
 
 fn referee(game: &Game) -> MateReferee {
@@ -96,7 +95,7 @@ fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
     let defense = internal_fixture("11k/12/12/12/12/12/12/12/12/12/r11/K11 w - 1");
     let exhaustion = mate_fixture(
         "11k/11R/12/12/12/12/12/12/12/12/12/K11 w - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let finish = |game: &Game, text, result| {
         let mut referee = referee(game);
@@ -241,14 +240,20 @@ fn article_32_royal_capture_only_public_upper_bound_counts_until_referee_adjudic
     let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
     for (game, budget, status, height) in [
         (
-            mate_fixture(sfen, "L0,P0,R1,E2"),
+            mate_fixture(
+                sfen,
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+            ),
             128,
             MateStatus::Mate,
             Some(1),
         ),
         (internal_fixture(sfen), 128, MateStatus::Mate, Some(3)),
         (
-            mate_fixture(sfen, "L0,P0,R1,E0,E1"),
+            mate_fixture(
+                sfen,
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
+            ),
             128,
             MateStatus::Mate,
             Some(3),
@@ -577,7 +582,7 @@ fn pre_stopped_search_keeps_zero_visits_and_reports_elapsed_duration() {
         }
     }
 
-    let game = mate_fixture(CAPTURE_IN_ONE, E2);
+    let game = mate_fixture(CAPTURE_IN_ONE, WITHOUT_EXHAUSTION);
     let clock = SteppingClock(AtomicBool::new(false));
     let result = MateSolver::with_entry_count(1)
         .unwrap()
@@ -600,7 +605,7 @@ fn pre_stopped_search_keeps_zero_visits_and_reports_elapsed_duration() {
 fn solve_duration_includes_time_spent_accepting_a_conclusion() {
     use crate::search::clock::test_support::ManualClock;
 
-    let game = mate_fixture(CAPTURE_IN_ONE, E2);
+    let game = mate_fixture(CAPTURE_IN_ONE, WITHOUT_EXHAUSTION);
     let clock = ManualClock::new(Duration::from_millis(40));
     let result = MateSolver::with_entry_count(1)
         .unwrap()
@@ -686,8 +691,9 @@ fn article_21_5_lion_takes_both_royals_in_one_move() {
 
 const CAPTURE_IN_ONE: &str = "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1";
 const DETOUR: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1";
-const E2: &str = "L0,P0,R1,E2";
-const E1_E2: &str = "L0,P0,R1,E1,E2";
+const WITHOUT_EXHAUSTION: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+const ROYAL_CAPTURE_WITHOUT_EXHAUSTION: &str = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only";
 const DEFENDING_RETURN: &str = "5b3p1k/6M5/12/8K1V1/12/12/12/12/12/12/12/12 b - 1";
 const TIED_FIVE_PLY: &str = "11k/12/12/8R1Q1/12/12/12/12/12/12/12/12 b - 1";
 const SEVEN_PLY_RESTORE: &str = "11k/12/7RQ3/12/12/12/12/12/12/12/12/12 b - 1";
@@ -1055,7 +1061,7 @@ fn restore_rejects_a_record_with_excess_height() {
 
 #[test]
 fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_upper_line() {
-    let game = mate_fixture(TIED_FIVE_PLY, E2);
+    let game = mate_fixture(TIED_FIVE_PLY, WITHOUT_EXHAUSTION);
     let (first, g1) = fixture_step(&game, "2d3c");
     let (reply, g2) = fixture_step(&g1, "1a1b");
     let (check, defender) = fixture_step(&g2, "4d1d");
@@ -1098,7 +1104,7 @@ fn article_21_3_restore_prefers_an_escaping_reply_at_two_plies_even_with_an_uppe
 fn article_32_royal_capture_only_solve_restores_the_shortest_line_with_or_without_royal_capture_only()
  {
     let mut solver = MateSolver::with_entry_count(4096).unwrap();
-    for rules in [E2, E1_E2] {
+    for rules in [WITHOUT_EXHAUSTION, ROYAL_CAPTURE_WITHOUT_EXHAUSTION] {
         let game = mate_fixture(DETOUR, rules);
         let result = solver
             .solve(
@@ -1183,7 +1189,7 @@ fn restore_uses_a_reply_recorded_by_an_intermediate_disproof_query() {
 
 #[test]
 fn articles_21_3_and_22_restore_uses_the_record_at_three_plies_but_not_at_two_or_one() {
-    let game = mate_fixture(TIED_FIVE_PLY, E2);
+    let game = mate_fixture(TIED_FIVE_PLY, WITHOUT_EXHAUSTION);
     let (m0, g1) = fixture_step(&game, "2d3c");
     let (reply1, g2) = fixture_step(&g1, "1a1b");
     let (m2, g3) = fixture_step(&g2, "4d1d");
@@ -1207,7 +1213,7 @@ fn articles_21_3_and_22_restore_uses_the_record_at_three_plies_but_not_at_two_or
     // fourth-ply capture. It supplies a distinct witness for a three-ply query.
     let game = mate_fixture(
         "12/12/12/12/12/12/12/12/10B1/10pK/11L/10pk b - 1",
-        "L0,P2,R1,E0,E1",
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     assert_eq!(shortest_mate_plies(&game, Color::Black, 4), Some(4));
     let (m0, g1) = fixture_step(&game, "2i3j");
@@ -1243,7 +1249,7 @@ fn restore_cook_suffix_records_at_a_four_ply_query_limit() {
     // fifth ply. Promoting the second pawn delays the finish just as long.
     let game = mate_fixture(
         "12/12/12/12/12/12/12/12/8Bp2/10pK/11L/10pk w - 1",
-        "L0,P2,R1,E0,E1",
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     assert_eq!(shortest_mate_plies(&game, Color::Black, 5), Some(5));
     let (first_reply, g1) = fixture_step(&game, "3i3j");
@@ -1368,7 +1374,7 @@ fn assert_oracle_long_main_line(game: &Game, expected: u32) {
 
 #[test]
 fn shortest_main_line_stays_optimal_with_multiple_longest_replies() {
-    let game = mate_fixture(TIED_FIVE_PLY, E2);
+    let game = mate_fixture(TIED_FIVE_PLY, WITHOUT_EXHAUSTION);
     let (_, checked) = fixture_step(&game, "2d3c");
     assert_eq!(shortest_mate_plies(&checked, Color::Black, 4), Some(4));
     for reply in ["1a1b", "1a2a"] {
@@ -1380,7 +1386,10 @@ fn shortest_main_line_stays_optimal_with_multiple_longest_replies() {
 
 #[test]
 fn article_34_five_ply_main_line_stays_optimal_despite_a_returning_checking_detour() {
-    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = mate_fixture(
+        "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let mut line = oracle_line(&game);
     let mut tip = game.clone();
     for text in ["5d5a", "1a2b", "5a5b", "2b1a"] {
@@ -1404,7 +1413,7 @@ fn articles_21_5_and_22_1_shortest_mate_counts_dual_capture_and_defender_adjudic
     );
     let game = mate_fixture(
         "12/12/12/12/12/12/12/12/12/9B1K/10pL/10pk b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     assert_oracle_shortest(&game, 2);
     let result = shortest_result(&game, 1);
@@ -1425,7 +1434,7 @@ fn articles_21_5_and_22_1_shortest_mate_counts_dual_capture_and_defender_adjudic
 fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_bound() {
     let game = mate_fixture(
         "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     assert_eq!(shortest_mate_plies(&game, Color::Black, 2), Some(2));
     for entries in [1, 16] {
@@ -1445,7 +1454,10 @@ fn shortest_clears_bounds_between_solves_but_any_leaves_them_untouched() {
 
     // 2c1c mates without royal-capture-only. Under royal-capture-only it merely checks: White gets a reply
     // before Black can capture the king. So a bound from royal-capture-only cannot be reused.
-    let game = mate_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = mate_fixture(
+        "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let position = game.position();
     let rules = MateRules::from(game.rules());
     let max_ply = NonZeroU32::new(3).unwrap();
@@ -1550,7 +1562,7 @@ fn shortest_stage_seeds_only_recorded_verified_subtrees() {
             (branch.play(reply) == Ok(GameStatus::Ongoing) && branch.can_capture_last_royal())
                 .then_some(branch)
         })
-        .expect("an E1 reply leaves the last royal en prise");
+        .expect("a royal-capture-only reply leaves the last royal en prise");
     assert_eq!(
         solver
             .table
@@ -1639,7 +1651,7 @@ fn verified_bound_can_be_reused_when_restoring_another_prefix() {
 
 #[test]
 fn article_34_shortest_mate_can_be_found_despite_a_checking_detour() {
-    let game = mate_fixture(DETOUR, E2);
+    let game = mate_fixture(DETOUR, WITHOUT_EXHAUSTION);
     let mut line = oracle_line(&game);
     let returns = ["2d1d", "1a2a", "1d2d", "2a1a"];
     let mut tip = game.clone();
@@ -1737,8 +1749,8 @@ fn article_34_solver_disproof_query_accepts_the_return_at_the_limit() {
 
 #[test]
 fn article_21_3_main_line_prefers_an_escape_when_two_plies_remain() {
-    let three = mate_fixture(DETOUR, E2);
-    let five = mate_fixture(TIED_FIVE_PLY, E2);
+    let three = mate_fixture(DETOUR, WITHOUT_EXHAUSTION);
+    let five = mate_fixture(TIED_FIVE_PLY, WITHOUT_EXHAUSTION);
     for (game, plies) in [(three, 3), (five, 5)] {
         let result = shortest_result(&game, 1);
         let finish = assert_oracle_main_line(&game, &result, plies);
@@ -1763,7 +1775,10 @@ fn article_21_3_main_line_prefers_an_escape_when_two_plies_remain() {
 
 #[test]
 fn article_21_main_line_chooses_the_longest_reply_over_the_first_legal_reply() {
-    let game = mate_fixture("12/12/12/12/12/12/12/12/2Q9/2R9/12/k11 b - 1", E2);
+    let game = mate_fixture(
+        "12/12/12/12/12/12/12/12/2Q9/2R9/12/k11 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let result = shortest_result(&game, 1);
     assert_oracle_main_line(&game, &result, 5);
 
@@ -1785,7 +1800,7 @@ fn article_22_main_line_avoids_the_first_proofs_detour() {
     // count for exhaustion. Both king moves escape the first lion check.
     let game = mate_fixture(
         "4P7/12/12/12/12/12/3N8/1K10/12/12/2kp8/12 b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let mv = |game: &Game, text| usi::parse(game.position(), text).unwrap();
     let m0 = mv(&game, "9g11i");
@@ -1954,7 +1969,7 @@ fn one_ply_upper_bound_is_polled_again_only_for_non_default_goals() {
 
 #[test]
 fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
-    let game = mate_fixture(DETOUR, E2);
+    let game = mate_fixture(DETOUR, WITHOUT_EXHAUSTION);
     let mut solver = MateSolver::with_entry_count(16).unwrap();
     let stop = AtomicBool::new(false);
     let max_ply = NonZeroU32::new(9).unwrap();
@@ -2071,7 +2086,7 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
 fn conclusion_poll_rejects_only_the_conclusion_it_stops() {
     use std::cell::{Cell, RefCell};
 
-    let game = mate_fixture(DETOUR, E2);
+    let game = mate_fixture(DETOUR, WITHOUT_EXHAUSTION);
     let mut solver = MateSolver::with_entry_count(16).unwrap();
     let max_ply = NonZeroU32::new(9).unwrap();
     // Stay below the first periodic poll so every poll concerns a conclusion.
@@ -2236,8 +2251,16 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
     use reference::examination::NoteKind;
 
     for (sfen, rule_set, max_ply) in [
-        ("11k/12/12/12/11R/12/12/12/12/12/12/K11 b - 1", E1_E2, 1),
-        ("11k/10R1/12/8Q3/12/12/12/12/12/12/12/12 b - 1", E2, 5),
+        (
+            "11k/12/12/12/11R/12/12/12/12/12/12/K11 b - 1",
+            ROYAL_CAPTURE_WITHOUT_EXHAUSTION,
+            1,
+        ),
+        (
+            "11k/10R1/12/8Q3/12/12/12/12/12/12/12/12 b - 1",
+            WITHOUT_EXHAUSTION,
+            5,
+        ),
     ] {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();
@@ -2325,7 +2348,10 @@ fn article_21_examination_matches_oracle_and_replays_each_attack() {
 
 #[test]
 fn article_24_1_examination_retains_completed_notes_with_different_table_sizes() {
-    let game = mate_fixture("12/12/12/12/12/12/12/12/12/p8O2/10pp/10pk b - 1", E1_E2);
+    let game = mate_fixture(
+        "12/12/12/12/12/12/12/12/12/p8O2/10pp/10pk b - 1",
+        ROYAL_CAPTURE_WITHOUT_EXHAUSTION,
+    );
     let solve = |entries| {
         let mut solver = MateSolver::with_entry_count(entries).unwrap();
         solver
@@ -2362,7 +2388,10 @@ fn article_24_1_examination_retains_completed_notes_with_different_table_sizes()
 fn article_24_1_solver_reselects_and_reannotates_against_full_width_oracle() {
     use reference::examination::NoteKind;
 
-    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = mate_fixture(
+        "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let rules = game.rules().into();
     let oracle = reference::examine(game.position(), rules, 5, 0).unwrap();
     let expected_main = &oracle.lines[oracle.principal].moves;
@@ -2445,7 +2474,10 @@ fn article_24_1_solver_reselects_and_reannotates_against_full_width_oracle() {
 fn article_21_solver_extends_the_selected_line_with_verified_upper_bounds() {
     use reference::examination::NoteKind;
 
-    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = mate_fixture(
+        "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let rules = game.rules().into();
     let oracle = reference::examine(game.position(), rules, 5, 2).unwrap();
     let solve = |goal| {
@@ -2536,7 +2568,10 @@ fn article_21_solver_extends_the_selected_line_with_verified_upper_bounds() {
 fn article_21_examination_extension_matches_oracle_without_clamping() {
     use reference::examination::NoteKind;
 
-    let game = mate_fixture("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = mate_fixture(
+        "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let rules = game.rules().into();
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| fixture_move(&game, text));
     let oracle = reference::examine(game.position(), rules, 3, 0).unwrap();
@@ -2696,7 +2731,10 @@ fn article_21_examination_checks_budget_even_for_immediate_finishes() {
 
 #[test]
 fn article_21_examination_interrupted_during_defense_retains_the_completed_suffix() {
-    let game = mate_fixture("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = mate_fixture(
+        "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| fixture_move(&game, text));
     // The final attacking turn has eight non-mating checks and one finish.
     assert_ne!(referee_after(&game, &main[..1]).legal_moves()[0], main[1]);
@@ -2740,7 +2778,10 @@ fn article_21_examination_interrupted_during_defense_retains_the_completed_suffi
 
 #[test]
 fn article_8_4_white_attack_does_not_count_unfinished_defensive_replies() {
-    let game = mate_fixture("12/12/12/12/12/12/12/12/1qr9/12/12/K11 w - 1", E2);
+    let game = mate_fixture(
+        "12/12/12/12/12/12/12/12/1qr9/12/12/K11 w - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let main = ["11i12j", "12l11l", "10i10l"].map(|text| fixture_move(&game, text));
     let defender = referee_after(&game, &main[..1]);
     assert_eq!(
@@ -2789,10 +2830,22 @@ fn articles_8_and_32_solver_defender_notes_match_oracle_on_the_returned_line() {
     use reference::examination::NoteKind;
 
     for (sfen, rule_set, max_ply) in [
-        ("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1", E1_E2, 3),
-        ("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2, 7),
-        (TIED_FIVE_PLY, E2, 9),
-        ("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2, 9),
+        (
+            "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1",
+            ROYAL_CAPTURE_WITHOUT_EXHAUSTION,
+            3,
+        ),
+        (
+            "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
+            WITHOUT_EXHAUSTION,
+            7,
+        ),
+        (TIED_FIVE_PLY, WITHOUT_EXHAUSTION, 9),
+        (
+            "11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1",
+            WITHOUT_EXHAUSTION,
+            9,
+        ),
     ] {
         let game = mate_fixture(sfen, rule_set);
         let rules = game.rules().into();

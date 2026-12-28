@@ -52,8 +52,7 @@ fn selection_filters_before_taking_five_then_sorts_by_ply() {
 
 fn header(rules: &str, seed: u64, checksum: u8) -> Header {
     Header::new(
-        minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
-            .unwrap(),
+        rules.parse::<minase_core::Rules>().unwrap(),
         "1".repeat(40),
         [checksum; 32],
         TeacherKind::AlphaBeta,
@@ -94,11 +93,11 @@ fn ingest_rejects_duplicate_seeds_and_mismatched_teacher_identity() {
             |_| Ok(0),
         )
     };
-    let rules = "L0,P0,R1,E0";
+    let rules =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
     let make = |rules: &str, hex: &str, checksum, kind, budget, seed| {
         Header::new(
-            minase_core::Rules::from_codes(&minase_core::rules::parse_rule_set(rules).unwrap())
-                .unwrap(),
+            rules.parse::<minase_core::Rules>().unwrap(),
             hex.repeat(40),
             [checksum; 32],
             kind,
@@ -114,7 +113,17 @@ fn ingest_rejects_duplicate_seeds_and_mismatched_teacher_identity() {
     ingest(&mut inputs, make(rules, "A", 1, ab, 20000, 4)).unwrap();
 
     for (field, header) in [
-        ("rules", make("L1,L2,P0,P3,R1,E1,E3", "a", 1, ab, 20000, 5)),
+        (
+            "rules",
+            make(
+                "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
+                "a",
+                1,
+                ab,
+                20000,
+                5,
+            ),
+        ),
         ("checksum", make(rules, "a", 9, ab, 20000, 6)),
         ("commit", make(rules, "b", 1, ab, 20000, 7)),
         ("budget", make(rules, "a", 1, ab, 20001, 8)),
@@ -153,7 +162,14 @@ fn record(
 }
 
 fn encode(games: &[GameRecord]) -> Vec<u8> {
-    encode_with_header(header("L0,P0,R1,E0", 7_100_000, 1), games)
+    encode_with_header(
+        header(
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
+            7_100_000,
+            1,
+        ),
+        games,
+    )
 }
 
 fn encode_with_header(header: Header, games: &[GameRecord]) -> Vec<u8> {

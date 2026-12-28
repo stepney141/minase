@@ -31,13 +31,12 @@ pub(super) fn rule_variants() -> [crate::rules::MoveRules; 5] {
     [
         "JCSA",
         "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L1,L2,P2,P3,P4,R2,E0",
+        "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:standard",
     ]
     .map(|text| {
-        crate::rules::Rules::from_codes(&crate::rules::parse_rule_set(text).unwrap())
-            .unwrap()
+        text.parse::<crate::Rules>().unwrap()
             .moves
     })
 }

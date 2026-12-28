@@ -42,13 +42,16 @@ impl ForbidAnyHistory {
         let inserted = self
             .positions
             .insert(ProhibitionKey::from_position(position));
-        debug_assert!(inserted, "R2 must reject repeated positions");
+        debug_assert!(
+            inserted,
+            "repetition:forbid-any must reject repeated positions"
+        );
     }
 
     pub(super) fn unrecord(&mut self, key: u64) {
         assert!(
             self.positions.remove(&ProhibitionKey(key)),
-            "missing R2 occurrence to undo"
+            "missing repetition:forbid-any occurrence to undo"
         );
     }
 }
@@ -81,7 +84,7 @@ impl ForbidFourthHistory {
 
     pub(super) fn unrecord(&mut self, key: u64) {
         let Entry::Occupied(mut entry) = self.positions.entry(ProhibitionKey(key)) else {
-            panic!("missing R3 occurrence to undo");
+            panic!("missing repetition:forbid-fourth occurrence to undo");
         };
         if *entry.get() == 1 {
             entry.remove();

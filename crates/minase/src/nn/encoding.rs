@@ -160,7 +160,7 @@ mod tests {
     use super::*;
     use crate::nn::test_support::{random_positions, rotate};
     use minase_core::test_util::{position, sq};
-    use minase_core::{Color, Move, MoveGenerator, PieceCode, PieceKind, PositionBuilder, Rules};
+    use minase_core::{Color, Move, MoveGenerator, PieceCode, PieceKind, PositionBuilder};
 
     // [`encode`]の契約: バッファを消去し、後手番では両座標を反転し、先獅子を面94へ置く。
     #[test]
@@ -246,9 +246,12 @@ mod tests {
         assert!(without_deferred.promotion_deferred().is_empty());
         let mut expected = vec![0; INPUT_SIZE];
         encode(&without_deferred, &mut expected);
-        for codes in ["L0,P1,R1,E0", "L0,P2,R1,E0", "L0,P0,P5,R1,E0"] {
-            let rules =
-                Rules::from_codes(&minase_core::rules::parse_rule_set(codes).unwrap()).unwrap();
+        for codes in [
+            "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+            "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
+        ] {
+            let rules = codes.parse::<minase_core::Rules>().unwrap();
             let generator = MoveGenerator::new(rules.moves);
             let mut position = position(Color::Black, &[(sq(4, 7), Color::Black, PieceKind::Pawn)]);
             position

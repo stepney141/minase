@@ -505,7 +505,7 @@ fn real_workers_reproduce_missing_chunk_across_parallelism() {
     assert_eq!(
         saved,
         serde_json::json!({
-            "rules": "L1,L2,P0,P3,R1,E1,E3",
+            "rules": "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
             "generation_commit": COMMIT,
             "network_checksum": hex(&NETWORK_DIGEST),
             "seed": 7,

@@ -3,8 +3,7 @@
 use clap::{ArgGroup, Parser, Subcommand};
 use minase::harness::*;
 use minase::stats::{GSPRT_H1_ELO, GsprtHypotheses, GsprtHypothesesError};
-use minase_core::RuleCode;
-use minase_core::rules::parse_rule_set;
+use minase_core::{RuleSetParseError, Rules};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,7 +41,7 @@ pub(crate) struct Arguments {
     /// 全ペアの乱数列を派生させる基本シード。
     #[arg(long)]
     pub(super) seed: Option<u64>,
-    /// 採用するローカルルールコード列または規則セット名。
+    /// 採用する規則オプション列または規則セット名。
     #[arg(
         long,
         required_unless_present = "resume",
@@ -275,23 +274,21 @@ fn parse_finite_elo(text: &str) -> Result<f64, String> {
     Ok(value)
 }
 
-/// `--rules`の入力原文と解析済みコード列。
+/// `--rules`の入力原文と解析済み規則。
 #[derive(Clone)]
-pub(super) struct RuleSetArgument {
+pub(crate) struct RuleSetArgument {
     /// 両エンジンへ渡す入力原文。
-    pub(super) source: String,
-    /// 審判層と測定記録に使う解析済みコード列。
-    pub(super) codes: Vec<RuleCode>,
+    pub(crate) source: String,
+    /// 審判層と測定記録に使う解析済み規則。
+    pub(crate) rules: Rules,
 }
 
-/// `--rules`の値を規則セット名またはコード列として解析する。
-pub(super) fn parse_rule_set_argument(input: &str) -> Result<RuleSetArgument, String> {
-    parse_rule_set(input)
-        .map(|codes| RuleSetArgument {
-            source: input.to_owned(),
-            codes,
-        })
-        .map_err(|error| error.to_string())
+/// `--rules`の値を規則セット名または規則オプション列として解析する。
+pub(crate) fn parse_rule_set_argument(input: &str) -> Result<RuleSetArgument, RuleSetParseError> {
+    Ok(RuleSetArgument {
+        source: input.to_owned(),
+        rules: input.parse()?,
+    })
 }
 
 /// 0より大きい`usize`を解析する。
@@ -356,8 +353,8 @@ mod tests {
     #[test]
     fn usi_options_reject_reserved_names_newlines_and_missing_separators() {
         let invalid = [
-            "RuleSet=R1",
-            "rUlEsEt=R1",
+            "RuleSet=JCSA",
+            "rUlEsEt=JCSA",
             "USI_Hash=64",
             "usi_hash=64",
             "ResignValue=0",
@@ -378,7 +375,7 @@ mod tests {
         for (flag, input) in invalid
             .into_iter()
             .map(|input| ("--candidate-option", input))
-            .chain([("--baseline-option", "RuleSet=R1")])
+            .chain([("--baseline-option", "RuleSet=JCSA")])
         {
             let error = Arguments::try_parse_from([
                 "match_runner",
@@ -822,47 +819,36 @@ mod tests {
         ])
         .expect("explicit JCSA must be accepted");
         assert_eq!(default.rules.as_ref().unwrap().source, "JCSA");
-        assert_eq!(
-            default.rules.as_ref().unwrap().codes,
-            vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0]
-        );
+        assert_eq!(default.rules.unwrap().rules, Rules::JCSA);
 
-        let lishogi = Arguments::try_parse_from([
+        let explicit = "exhaustion:standard+repetition:fourfold-draw+promotion:standard+lion-counter:protected";
+        let parsed = Arguments::try_parse_from([
             "match_runner",
             "--run-dir",
             "run",
             "--rules",
-            "LISHOGI",
+            explicit,
             "gsprt",
         ])
-        .expect("preset names must match case-insensitively");
-        assert_eq!(lishogi.rules.as_ref().unwrap().source, "LISHOGI");
-        assert_eq!(
-            lishogi.rules.as_ref().unwrap().codes,
-            vec![
-                RuleCode::L1,
-                RuleCode::L2,
-                RuleCode::P0,
-                RuleCode::P3,
-                RuleCode::R1,
-                RuleCode::E1,
-                RuleCode::E3
-            ]
-        );
-        assert!(
-            Arguments::try_parse_from([
-                "match_runner",
-                "--run-dir",
-                "run",
-                "--rules",
-                "lishogi,P1",
-                "gsprt",
-            ])
-            .is_err()
-        );
+        .unwrap()
+        .rules
+        .unwrap();
+        assert_eq!(parsed.source, explicit);
+        assert_eq!(parsed.rules, Rules::JCSA);
+
+        let error = Arguments::try_parse_from([
+            "match_runner",
+            "--run-dir",
+            "run",
+            "--rules",
+            "L0,P0,R1,E0",
+            "gsprt",
+        ])
+        .err()
+        .expect("obsolete rule text must be rejected");
+        assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
     }
 
-    // [`Arguments::validate_ponder`]の先読み条件を検査する。
     #[test]
     fn ponder_arguments_require_two_usi_time_controls() {
         for extra in [

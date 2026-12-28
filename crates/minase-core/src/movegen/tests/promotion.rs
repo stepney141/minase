@@ -376,9 +376,9 @@ fn article_30_zone_with_entry_delay_entry_defers_quiet_promotion_until_the_follo
     let rules = promotion_rules(PromotionRule::ZoneWithEntryDelay);
     let generator = MoveGenerator::new(rules);
     for (article, extra) in [
-        ("第30条P2: 非捕獲の入陣", None),
+        ("第30条promotion:zone-with-entry-delay: 非捕獲の入陣", None),
         (
-            "第30条P2: 捕獲の入陣",
+            "第30条promotion:zone-with-entry-delay: 捕獲の入陣",
             Some((msq(6, 4), Color::White, PieceKind::Pawn)),
         ),
     ] {
@@ -545,13 +545,13 @@ fn article_30_deferred_pawn_last_rank_only_deferred_pawn_last_rank_promotion_dep
  {
     let cases = [
         (
-            "第30条P5: 標準規則の非捕獲では成れない",
+            "第30条deferred-pawn-last-rank-only: 標準規則の非捕獲では成れない",
             modifier_rules(false, false, true, false),
             None,
             (1, 0),
         ),
         (
-            "第30条P2・P5: 非捕獲でも強制成り",
+            "第30条promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: 非捕獲でも強制成り",
             MoveRules {
                 promotion: PromotionRule::ZoneWithEntryDelay,
                 deferred_pawn_last_rank_only: true,
@@ -561,7 +561,7 @@ fn article_30_deferred_pawn_last_rank_only_deferred_pawn_last_rank_promotion_dep
             (0, 1),
         ),
         (
-            "第30条P5: 捕獲では強制成り",
+            "第30条deferred-pawn-last-rank-only: 捕獲では強制成り",
             modifier_rules(false, false, true, false),
             Some((msq(6, 1), Color::White, PieceKind::Lance)),
             (0, 1),

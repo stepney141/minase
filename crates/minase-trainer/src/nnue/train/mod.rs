@@ -1063,7 +1063,7 @@ mod tests {
             data: vec![fixture.write()],
             train_subsample: None,
             teacher_cp_per_logit: 1072.65,
-            rules: "L0,P0,R1,E0".into(),
+            rules: "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard".into(),
             output_dir: fixture.0.join("output"),
             lookahead_gamma: None,
             lookahead_plies: None,

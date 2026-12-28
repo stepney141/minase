@@ -6,11 +6,11 @@ fn bare_king_game(position: Position) -> Game {
     game_with_codes(
         position,
         &[
-            RuleCode::L0,
-            RuleCode::P0,
-            RuleCode::R1,
-            RuleCode::E1,
-            RuleCode::E3,
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::RoyalCaptureOnly,
+            RuleOption::ExhaustionImmediateBareKing,
         ],
     )
 }
@@ -21,7 +21,14 @@ fn article_32_royal_capture_only_defers_the_win_to_actual_royal_capture() {
     // 指し続けられる。実際に最後の王駒が取られた着手の完了時に第21条1項で
     // 終局する。
     let (position, mv) = mate_predecessor();
-    let mut game = game_with_codes(position, &[RuleCode::R1, RuleCode::E1, RuleCode::E2]);
+    let mut game = game_with_codes(
+        position,
+        &[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::RoyalCaptureOnly,
+            RuleOption::ExhaustionNone,
+        ],
+    );
 
     assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
     assert_eq!(game.result(), None);
@@ -45,14 +52,23 @@ fn article_32_royal_capture_only_leaves_other_adjudications_active() {
                 (sq(11, 11), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1, RuleCode::E1],
+        &[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::RoyalCaptureOnly,
+        ],
     );
     assert_eq!(
         exhaustion.play(step(sq(4, 4), sq(4, 5))),
         win(Color::Black, WinReason::PieceExhaustion)
     );
 
-    let mut stalemate = game_with_codes(f3_no_move_position(), &[RuleCode::R1, RuleCode::E1]);
+    let mut stalemate = game_with_codes(
+        f3_no_move_position(),
+        &[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::RoyalCaptureOnly,
+        ],
+    );
     assert_eq!(
         stalemate.play(step(sq(10, 0), sq(10, 1))),
         win(Color::White, WinReason::Stalemate)
@@ -62,7 +78,15 @@ fn article_32_royal_capture_only_leaves_other_adjudications_active() {
 #[test]
 fn article_32_no_exhaustion_disables_all_piece_exhaustion_adjudication() {
     // exhaustion:none採用時は第22条の裁定を一切行わず対局を継続する。
-    let no_exhaustion_game = |position| game_with_codes(position, &[RuleCode::R1, RuleCode::E2]);
+    let no_exhaustion_game = |position| {
+        game_with_codes(
+            position,
+            &[
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
+        )
+    };
 
     // 即時勝ちになるはずの局面(第22条1項)でも裁定しない。
     let mut immediate = no_exhaustion_game(position(

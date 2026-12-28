@@ -585,7 +585,7 @@ fn article_31_prohibition_counts_the_root_once_and_includes_the_child_path() {
 }
 
 fn promotion_game(codes: &str, kind: PieceKind, extra: &[(Square, Color, PieceKind)]) -> Game {
-    let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(codes).unwrap()).unwrap();
+    let rules = codes.parse::<minase_core::Rules>().unwrap();
     let mut pieces = vec![
         (sq(0, 0), Color::Black, PieceKind::King),
         (sq(11, 11), Color::White, PieceKind::King),
@@ -669,7 +669,11 @@ fn assert_tree_and_root_promotion(
 // 第30条promotion:one-move-recovery: 回復には、不成を選んだ駒自身の追加の1回の移動が要る。
 #[test]
 fn article_30_one_move_recovery_tree_and_root_restore_promotion_after_the_piece_moves_once_more() {
-    let game = promotion_game("L0,P1,R1,E2", PieceKind::FerociousLeopard, &[]);
+    let game = promotion_game(
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::FerociousLeopard,
+        &[],
+    );
     let line = promotion_line();
     assert_tree_and_root_promotion(&game, &line[..2], step(sq(5, 8), sq(5, 9)), true, false);
     assert_tree_and_root_promotion(&game, &line[..4], step(sq(5, 9), sq(5, 10)), true, true);
@@ -680,7 +684,11 @@ fn article_30_one_move_recovery_tree_and_root_restore_promotion_after_the_piece_
 // 第30条promotion:zone-with-entry-delay: 直後の自分の1手番が過ぎれば、別の駒を動かした場合も待機は満了する。
 #[test]
 fn article_30_zone_with_entry_delay_tree_and_root_block_quiet_promotion_for_one_own_turn() {
-    let game = promotion_game("L0,P2,R1,E2", PieceKind::FerociousLeopard, &[]);
+    let game = promotion_game(
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::FerociousLeopard,
+        &[],
+    );
     let line = promotion_line();
     assert_tree_and_root_promotion(&game, &line[..2], step(sq(5, 8), sq(5, 9)), true, false);
     assert_tree_and_root_promotion(&game, &line[..4], step(sq(5, 9), sq(5, 10)), true, true);
@@ -695,16 +703,20 @@ fn article_30_deferred_pawn_last_rank_only_tree_and_root_limit_a_deferred_pawn_t
     let line = promotion_line();
     // 第18条第2項aの捕獲でも、最奥段以外への成りはdeferred-pawn-last-rank-onlyが禁じる。
     let capture = promotion_game(
-        "L0,P0,P5,R1,E2",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
         PieceKind::Pawn,
         &[(sq(5, 9), Color::White, PieceKind::Pawn)],
     );
     assert_tree_and_root_promotion(&capture, &line[..2], step(sq(5, 8), sq(5, 9)), true, false);
     // deferred-pawn-last-rank-onlyでは、第19条第1項の非捕獲による成りの機会がない。
-    let quiet = promotion_game("L0,P0,P5,R1,E2", PieceKind::Pawn, &[]);
+    let quiet = promotion_game(
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::Pawn,
+        &[],
+    );
     assert_tree_and_root_promotion(&quiet, &line, step(sq(5, 10), sq(5, 11)), true, false);
     let last_rank_capture = promotion_game(
-        "L0,P0,P5,R1,E2",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
         PieceKind::Pawn,
         &[(sq(5, 11), Color::White, PieceKind::Lance)],
     );
@@ -715,8 +727,12 @@ fn article_30_deferred_pawn_last_rank_only_tree_and_root_limit_a_deferred_pawn_t
         false,
         true,
     );
-    let p2 = promotion_game("L0,P2,P5,R1,E2", PieceKind::Pawn, &[]);
-    assert_tree_and_root_promotion(&p2, &line, step(sq(5, 10), sq(5, 11)), false, true);
+    let zone_delay = promotion_game(
+        "lion-counter:protected+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::Pawn,
+        &[],
+    );
+    assert_tree_and_root_promotion(&zone_delay, &line, step(sq(5, 10), sq(5, 11)), false, true);
 }
 
 // 駆動部の契約: 同じ159面でも、辺は各対局の審判層に従う。
@@ -725,7 +741,7 @@ fn article_30_deferred_pawn_last_rank_only_tree_and_root_limit_a_deferred_pawn_t
 fn article_30_deferred_pawn_last_rank_only_positions_differing_only_in_deferred_promotion_expand_to_their_own_legal_moves()
  {
     let mut game_x = promotion_game(
-        "L0,P0,P5,R1,E2",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
         PieceKind::Pawn,
         &[(sq(5, 11), Color::White, PieceKind::Lance)],
     );
@@ -773,8 +789,7 @@ fn article_30_deferred_pawn_last_rank_only_positions_differing_only_in_deferred_
 #[test]
 fn reuse_requires_the_same_deferred_promotion_state() {
     let rules =
-        Rules::from_codes(&minase_core::rules::parse_rule_set("L1,L3,P0,P5,P6,R2,E1,E2").unwrap())
-            .unwrap();
+        "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only".parse::<minase_core::Rules>().unwrap();
     let without_deferred = position(
         Color::Black,
         &[

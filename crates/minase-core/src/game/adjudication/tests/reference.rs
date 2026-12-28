@@ -11,7 +11,7 @@ use crate::game::repetition::{repetition_is_forbidden, retain_repetition_allowed
 use crate::game::result::DrawReason;
 use crate::position::PositionBuilder;
 use crate::rng::{XorShift64, derive_seed};
-use crate::rules::RuleCode;
+use crate::rules::RuleOption;
 use crate::test_util::{bench_positions, capture_test_rules, sampled_random_positions};
 
 pub(super) fn production_is_mate(
@@ -111,19 +111,92 @@ fn articles_8_22_31_function_results_match_full_generation() {
 
 // 第33条に従って全群を明示し、repetition:fourfold-draw〜repetition:forbid-fourth、exhaustion:standard・exhaustion:none・exhaustion:immediate-bare-king、royal-capture-onlyの有無、
 // lion-counter:protected〜lion-counter:protected-non-lion、promotion:standard〜forced-last-rank-promotionを含める。repetition:forbid-any・repetition:forbid-fourthにもroyal-capture-onlyなしの組合せを置く。
-const RULE_SETS: [&[RuleCode]; 10] = {
-    use RuleCode::*;
+const RULE_SETS: [&[RuleOption]; 10] = {
+    use RuleOption::*;
     [
-        &[L0, P0, R1, E0],
-        &[L1, L2, P0, P3, R1, E1, E0],
-        &[L0, L3, P0, P4, R1, E2],
-        &[L0, P1, R2, E0],
-        &[L0, P2, R3, E0],
-        &[L1, L2, L3, P1, P3, P4, R2, E1, E2],
-        &[L1, L2, L3, P1, P3, P4, R3, E2],
-        &[L1, L2, P0, P3, R1, E1, E3],
-        &[L1, L3, P0, P5, P6, R2, E1, E2],
-        &[L0, L4, P2, P5, P6, R3, E3],
+        &[
+            LionCounterProtected,
+            PromotionStandard,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PromotionStandard,
+            LanceLastRankRescue,
+            RepetitionFourfoldDraw,
+            RoyalCaptureOnly,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterProtected,
+            PerStepProtection,
+            PromotionStandard,
+            GoBetweenLastRankRescue,
+            RepetitionFourfoldDraw,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterProtected,
+            PromotionOneMoveRecovery,
+            RepetitionForbidAny,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterProtected,
+            PromotionZoneWithEntryDelay,
+            RepetitionForbidFourth,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PerStepProtection,
+            PromotionOneMoveRecovery,
+            LanceLastRankRescue,
+            GoBetweenLastRankRescue,
+            RepetitionForbidAny,
+            RoyalCaptureOnly,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PerStepProtection,
+            PromotionOneMoveRecovery,
+            LanceLastRankRescue,
+            GoBetweenLastRankRescue,
+            RepetitionForbidFourth,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PromotionStandard,
+            LanceLastRankRescue,
+            RepetitionFourfoldDraw,
+            RoyalCaptureOnly,
+            ExhaustionImmediateBareKing,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            PerStepProtection,
+            PromotionStandard,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionForbidAny,
+            RoyalCaptureOnly,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterProtectedNonLion,
+            PromotionZoneWithEntryDelay,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionForbidFourth,
+            ExhaustionImmediateBareKing,
+        ],
     ]
 };
 
@@ -398,7 +471,7 @@ fn article_22_sparse_random_games_have_position_determined_grace() {
 fn articles_21_23_31_32_random_games_match_full_generation() {
     let mut outcomes = Outcomes::default();
     for (index, codes) in RULE_SETS.into_iter().enumerate() {
-        let rules = Rules::from_codes(codes).unwrap();
+        let rules = crate::rules::tests::options_for_test(codes);
         let generator = MoveGenerator::new(rules.moves);
         let base = 0x5245_4645_5245_4500 + index as u64 * 1_000;
         compare_random_game(

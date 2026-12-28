@@ -200,8 +200,8 @@ class ExternalEvaluationTests(unittest.TestCase):
 
     def test_binary_lishogi_rules_are_reported_in_canonical_form(self) -> None:
         write_validation(self.data, [(1, (13,), 0, 0)])
-        summary = self.evaluate("rule-codes.json")
-        self.assertEqual(summary["data"]["rule_set"], "L1,L2,P0,P3,R1,E1,E3")
+        summary = self.evaluate("rule-options.json")
+        self.assertEqual(summary["data"]["rule_set"], "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only")
         self.assertAlmostEqual(summary["diagnostics"]["value_result"], WIN_LOSS, places=5)
         self.assertEqual(summary["diagnostics"]["policy_agreement"], 1)
 
@@ -257,7 +257,7 @@ class ExternalEvaluationTests(unittest.TestCase):
         self.assertEqual((summary["device"], summary["precision"], summary["batch_size"]), ("cpu", "fp32", 128))
         self.assertEqual(summary["data"], {
             "path": str(self.data.resolve(strict=True)), "size": len(data_bytes),
-            "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+            "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
             "generation_commit": "a" * 40, "seed": 11, "game_count": 3,
         })
 

@@ -142,7 +142,7 @@ def _sample_manifest(
     base_commit: str = "0" * 40,
 ) -> dict:
     return {
-        "format_version": 8,
+        "format_version": 9,
         "ponder": False,
         "candidate": {
             "identity": {
@@ -169,7 +169,7 @@ def _sample_manifest(
             "network_sha256": eval_sha if base_sha is None else (None if base_sha == "NULL" else base_sha),
         },
         "rules_source": "JCSA",
-        "canonical_rules": ["L1", "L2"],
+        "canonical_rules": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
         "mode": {"kind": "gsprt", "h0_elo": 0.0, "h1_elo": 10.0, "alpha": 0.05, "beta": 0.05},
         "seed": seed,
         "max_ply": 4096,
@@ -1419,14 +1419,14 @@ class RunnerIntegrationFakeCommandTests(unittest.TestCase):
             "    base = args[args.index('--baseline') + 1].removeprefix('commit:')\n"
             "    conc = int(args[args.index('--concurrency') + 1]) if '--concurrency' in args else 17\n"
             "    manifest = {\n"
-            "        'format_version': 8, 'ponder': False,\n"
+            "        'format_version': 9, 'ponder': False,\n"
             "        'candidate': {'identity': {'kind': 'commit', 'hash': cand, 'sha256': 'c'*64, 'args': [], 'working_directory': str(os.getcwd())},\n"
             "                      'limit': {'kind': 'time', 'base_ms': 10000, 'increment_ms': 100, 'byoyomi_ms': 0},\n"
             "                      'options': [['EvalFile', 'eval.bin']], 'network_sha256': eval_sha},\n"
             "        'baseline': {'identity': {'kind': 'commit', 'hash': base, 'sha256': 'b'*64, 'args': [], 'working_directory': str(os.getcwd())},\n"
             "                     'limit': {'kind': 'time', 'base_ms': 10000, 'increment_ms': 100, 'byoyomi_ms': 0},\n"
             "                     'options': [['EvalFile', 'eval.bin']], 'network_sha256': eval_sha},\n"
-            "        'rules_source': 'JCSA', 'canonical_rules': ['L1'],\n"
+            "        'rules_source': 'JCSA', 'canonical_rules': 'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard',\n"
             "        'mode': {'kind': 'gsprt', 'h0_elo': 0.0, 'h1_elo': 10.0, 'alpha': 0.05, 'beta': 0.05},\n"
             "        'seed': seed, 'max_ply': 4096, 'response_timeout_secs': 120,\n"
             "        'engine_threads': {'candidate': 1, 'baseline': 1},\n"

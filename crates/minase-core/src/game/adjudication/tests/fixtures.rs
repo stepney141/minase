@@ -8,7 +8,7 @@ use super::*;
 use crate::game::Game;
 use crate::game::result::DrawReason;
 use crate::position::PositionBuilder;
-use crate::rules::RuleCode;
+use crate::rules::RuleOption;
 use std::cell::Cell;
 
 fn promoted(color: Color, kind: PieceKind) -> PieceCode {
@@ -139,12 +139,16 @@ fn articles_11_12_15_royal_capture_jumps_over_uncapturable_blockers() {
 fn article_30_deferred_pawn_last_rank_only_forced_last_rank_promotion_forced_promotion_preserves_royal_capture()
  {
     for (kind, code, deferred) in [
-        (PieceKind::Pawn, RuleCode::P5, true),
-        (PieceKind::Lance, RuleCode::P6, false),
+        (PieceKind::Pawn, RuleOption::DeferredPawnLastRankOnly, true),
+        (PieceKind::Lance, RuleOption::ForcedLastRankPromotion, false),
     ] {
-        let rules =
-            Rules::from_codes(&[RuleCode::L0, RuleCode::P0, code, RuleCode::R1, RuleCode::E0])
-                .unwrap();
+        let rules = crate::rules::tests::options_for_test(&[
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            code,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionStandard,
+        ]);
         let generator = MoveGenerator::new(rules.moves);
         let from = sq(5, 10);
         let to = sq(5, 11);
@@ -508,7 +512,7 @@ fn assert_fourfold_candidate(
     expected: Option<GameResult>,
 ) {
     let RepetitionHistory::FourfoldDraw(history) = state.repetition() else {
-        panic!("R1 fixture requires R1 history");
+        panic!("repetition:fourfold-draw fixture requires repetition:fourfold-draw history");
     };
     let before = history.clone();
     let mover = position.side_to_move();
@@ -639,8 +643,12 @@ fn assert_mate(position: &mut Position, context: &AdjudicationContext<'_>, expec
 /// 王将と太子が離れていれば1手では両方を取れず、回避手が残る。
 #[test]
 fn article_21_mate_handles_one_two_and_separated_royals_and_restores_position() {
-    let rules =
-        Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+    let rules = crate::rules::tests::options_for_test(&[
+        RuleOption::LionCounterProtected,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionNone,
+    ]);
     let generator = MoveGenerator::new(rules.moves);
     let mut single = position(
         Color::Black,

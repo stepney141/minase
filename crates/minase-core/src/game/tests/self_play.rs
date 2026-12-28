@@ -19,7 +19,7 @@ fn adjudication_order_contract_exhaustion_is_evaluated_before_mate() {
                 (sq(5, 5), piece(Color::White, PieceKind::Rook)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
 
     // 飛車の(0,5)への移動は黒王将の詰みを作ると同時に、黒が飛車を取れない
@@ -30,7 +30,13 @@ fn adjudication_order_contract_exhaustion_is_evaluated_before_mate() {
     );
     // exhaustion:immediate-bare-kingの裸玉と詰みが同時に成立しても、裸玉を先に裁定する。
     let (position, mv) = mate_predecessor();
-    let mut bare_king = game_with_codes(position, &[RuleCode::R1, RuleCode::E3]);
+    let mut bare_king = game_with_codes(
+        position,
+        &[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionImmediateBareKing,
+        ],
+    );
     assert_eq!(bare_king.play(mv), win(Color::White, WinReason::BareKing));
 }
 
@@ -60,115 +66,129 @@ fn representative_rule_sets_random_self_play_accepts_legal_moves_and_valid_resul
     // 代表規則セット群の決定的シードのランダム自己対局で、
     // 対局合法手はすべて受理され、終局理由は発動し得る裁定に限られる。
     const PLY_CAP: u32 = 1_500;
-    const RULE_SETS: [(&str, &[RuleCode], u64); 10] = [
+    const RULE_SETS: [(&str, &[RuleOption], u64); 10] = [
         (
             "JCSA",
-            &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0],
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionStandard,
+            ],
             0x4741_4d45_5f53_4f41,
         ),
         (
-            "L1+L2+P3+R1+E1",
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+lance-last-rank-rescue+repetition:fourfold-draw+royal-capture-only",
             &[
-                RuleCode::L1,
-                RuleCode::L2,
-                RuleCode::P0,
-                RuleCode::P3,
-                RuleCode::R1,
-                RuleCode::E1,
-                RuleCode::E0,
+                RuleOption::LionCounterUnconditionalNonLion,
+                RuleOption::KirinPromotionRecapture,
+                RuleOption::PromotionStandard,
+                RuleOption::LanceLastRankRescue,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionStandard,
             ],
             0x5255_4c45_4741_4d01,
         ),
         (
-            "L3+P4+R1",
+            "per-step-protection+go-between-last-rank-rescue+repetition:fourfold-draw",
             &[
-                RuleCode::L0,
-                RuleCode::L3,
-                RuleCode::P0,
-                RuleCode::P4,
-                RuleCode::R1,
-                RuleCode::E0,
+                RuleOption::LionCounterProtected,
+                RuleOption::PerStepProtection,
+                RuleOption::PromotionStandard,
+                RuleOption::GoBetweenLastRankRescue,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionStandard,
             ],
             0x5255_4c45_4741_4d02,
         ),
         (
-            "P1+R1",
-            &[RuleCode::L0, RuleCode::P1, RuleCode::R1, RuleCode::E0],
+            "promotion:one-move-recovery+repetition:fourfold-draw",
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionOneMoveRecovery,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionStandard,
+            ],
             0x5255_4c45_4741_4d03,
         ),
         (
-            "P2+R1",
-            &[RuleCode::L0, RuleCode::P2, RuleCode::R1, RuleCode::E0],
+            "promotion:zone-with-entry-delay+repetition:fourfold-draw",
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionZoneWithEntryDelay,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionStandard,
+            ],
             0x5255_4c45_4741_4d04,
         ),
         (
-            "L1+L2+L3+P1+P3+P4+R2+E1+E2",
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+per-step-protection+promotion:one-move-recovery+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:none+royal-capture-only",
             &[
-                RuleCode::L1,
-                RuleCode::L2,
-                RuleCode::L3,
-                RuleCode::P1,
-                RuleCode::P3,
-                RuleCode::P4,
-                RuleCode::R2,
-                RuleCode::E1,
-                RuleCode::E2,
+                RuleOption::LionCounterUnconditionalNonLion,
+                RuleOption::KirinPromotionRecapture,
+                RuleOption::PerStepProtection,
+                RuleOption::PromotionOneMoveRecovery,
+                RuleOption::LanceLastRankRescue,
+                RuleOption::GoBetweenLastRankRescue,
+                RuleOption::RepetitionForbidAny,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionNone,
             ],
             0x5255_4c45_4741_4d05,
         ),
         (
-            "L1+L2+L3+P1+P3+P4+R3+E1+E2",
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+per-step-protection+promotion:one-move-recovery+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-fourth+exhaustion:none+royal-capture-only",
             &[
-                RuleCode::L1,
-                RuleCode::L2,
-                RuleCode::L3,
-                RuleCode::P1,
-                RuleCode::P3,
-                RuleCode::P4,
-                RuleCode::R3,
-                RuleCode::E1,
-                RuleCode::E2,
+                RuleOption::LionCounterUnconditionalNonLion,
+                RuleOption::KirinPromotionRecapture,
+                RuleOption::PerStepProtection,
+                RuleOption::PromotionOneMoveRecovery,
+                RuleOption::LanceLastRankRescue,
+                RuleOption::GoBetweenLastRankRescue,
+                RuleOption::RepetitionForbidFourth,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionNone,
             ],
             0x5255_4c45_4741_4d06,
         ),
         (
-            "L1+L2+P3+R1+E1+E3",
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
             &[
-                RuleCode::L1,
-                RuleCode::L2,
-                RuleCode::P0,
-                RuleCode::P3,
-                RuleCode::R1,
-                RuleCode::E1,
-                RuleCode::E3,
+                RuleOption::LionCounterUnconditionalNonLion,
+                RuleOption::KirinPromotionRecapture,
+                RuleOption::PromotionStandard,
+                RuleOption::LanceLastRankRescue,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionImmediateBareKing,
             ],
             0x5255_4c45_4741_4d07,
         ),
         (
-            "L1+L3+P5+P6+R2+E1+E2",
+            "lion-counter:unconditional-non-lion+per-step-protection+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
             &[
-                RuleCode::L1,
-                RuleCode::L3,
-                RuleCode::P0,
-                RuleCode::P5,
-                RuleCode::P6,
-                RuleCode::R2,
-                RuleCode::E1,
-                RuleCode::E2,
+                RuleOption::LionCounterUnconditionalNonLion,
+                RuleOption::PerStepProtection,
+                RuleOption::PromotionStandard,
+                RuleOption::DeferredPawnLastRankOnly,
+                RuleOption::ForcedLastRankPromotion,
+                RuleOption::RepetitionForbidAny,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionNone,
             ],
             0x5255_4c45_4741_4d08,
         ),
         (
-            "L4+P2+P5+P6+R2+E1+E2",
+            "lion-counter:protected-non-lion+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
             &[
-                RuleCode::L0,
-                RuleCode::L4,
-                RuleCode::P2,
-                RuleCode::P5,
-                RuleCode::P6,
-                RuleCode::R2,
-                RuleCode::E1,
-                RuleCode::E2,
+                RuleOption::LionCounterProtectedNonLion,
+                RuleOption::PromotionZoneWithEntryDelay,
+                RuleOption::DeferredPawnLastRankOnly,
+                RuleOption::ForcedLastRankPromotion,
+                RuleOption::RepetitionForbidAny,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionNone,
             ],
             0x5255_4c45_4741_4d09,
         ),
@@ -176,7 +196,7 @@ fn representative_rule_sets_random_self_play_accepts_legal_moves_and_valid_resul
 
     for (rule_set_name, codes, seed) in RULE_SETS {
         let mut rng = XorShift64::new(NonZeroU64::new(seed).unwrap());
-        let mut game = Game::new(Rules::from_codes(codes).unwrap());
+        let mut game = Game::new(crate::rules::tests::options_for_test(codes));
 
         for _ in 0..PLY_CAP {
             // 継続中の対局には対局合法手が必ず残る(第23条により空なら終局済み)。
@@ -203,22 +223,27 @@ fn articles_27_31_deterministic_random_forbid_any_self_play_never_forbids_captur
     for (seed, codes) in [
         (
             12,
-            &[RuleCode::L0, RuleCode::P0, RuleCode::R2, RuleCode::E0][..],
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionForbidAny,
+                RuleOption::ExhaustionStandard,
+            ][..],
         ),
         (
             19,
             &[
-                RuleCode::L0,
-                RuleCode::P0,
-                RuleCode::R2,
-                RuleCode::E1,
-                RuleCode::E2,
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionForbidAny,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionNone,
             ][..],
         ),
     ] {
         let mut rng = XorShift64::new(NonZeroU64::new(seed).unwrap());
         let mut rejections = 0;
-        let mut game = Game::new(Rules::from_codes(codes).unwrap());
+        let mut game = Game::new(crate::rules::tests::options_for_test(codes));
         let generator = MoveGenerator::new(game.rules().moves);
 
         for _ in 0..PLY_CAP {
@@ -241,13 +266,16 @@ fn articles_27_31_deterministic_random_forbid_any_self_play_never_forbids_captur
                     }) => {
                         rejections += 1;
                         assert_eq!(mv, selected);
-                        assert!(!mv.promote, "R2 rejected a promotion: {mv:?}");
+                        assert!(
+                            !mv.promote,
+                            "repetition:forbid-any rejected a promotion: {mv:?}"
+                        );
                         assert!(
                             game.position()
                                 .captured_squares(mv)
                                 .into_iter()
                                 .all(|capture| capture.is_none()),
-                            "R2 rejected a capture: {mv:?}"
+                            "repetition:forbid-any rejected a capture: {mv:?}"
                         );
                     }
                     Err(error) => panic!("unexpected self-play error: {error}"),
@@ -256,13 +284,13 @@ fn articles_27_31_deterministic_random_forbid_any_self_play_never_forbids_captur
             let status =
                 played.expect("Article 23 must end the game before all moves are forbidden");
             if let GameStatus::Finished(result) = status {
-                assert_result_reason_allowed(game.rules(), result, "R2");
+                assert_result_reason_allowed(game.rules(), result, "repetition:forbid-any");
                 break;
             }
         }
         assert!(
             rejections > 0,
-            "seed={seed}, codes={codes:?}: fixture must exercise R2 rejection"
+            "seed={seed}, codes={codes:?}: fixture must exercise repetition:forbid-any rejection"
         );
     }
 }

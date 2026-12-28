@@ -5,19 +5,19 @@
 //! 全JSONはUTF-8で、各構造体のフィールド名をそのままキーにする。
 //! 任意値の欠測は`null`として書き、列挙型の名前は小文字のスネークケースとする。
 //!
-//! `manifest.json`は[`RunManifest`]を1個保存し、`format_version`は8である。
+//! `manifest.json`は[`RunManifest`]を1個保存し、`format_version`は9である。
 //! `ponder`は先読みの真偽、`candidate`と`baseline`は`identity`、`limit`、`options`を持つエンジン設定である。
 //! `options`は追加のUSIオプションを送信順の`[名前, 値]`の配列で持ち、指定がなくても空配列を必須とする。
 //! `network_sha256`はエンジンが準備時に報告した小文字の16進数64桁で、未報告では`null`とする。欄は省略できない。
 //! `identity`は[`EngineIdentity`]の`kind`つきオブジェクトである。
 //! `kind="commit"`の`args`は追加の起動引数を文字列配列で持ち、省略時は空配列となる。
-//! 版8では`commit:`の固定の起動引数が`--protocol usi`だけになり、`args`はその後に足す引数を表す。
+//! `commit:`の固定の起動引数が`--protocol usi`だけになり、`args`はその後に足す引数を表す。
 //! 固定引数の変更により`args`の意味が変わるため、版7の記録は読み込まない。
 //! `working_directory`は追加引数の有無によらず測定開始時の作業ディレクトリを記録する。
 //! `limit`は`kind="fixed"`なら`depth`と`nodes`、`kind="time"`なら
 //! `base_ms`、`increment_ms`、`byoyomi_ms`、`kind="movetime"`なら
 //! `movetime_ms`と`timemargin_ms`を持ち、時間の単位はミリ秒である。
-//! `rules_source`は対局ハーネスで指定した規則の原文、`canonical_rules`は審判用の規則コードの文字列配列である。
+//! `rules_source`は対局ハーネスで指定した規則の原文、`canonical_rules`は審判用の正準規則文字列である。
 //! `mode`は`kind="elo"`、または`kind="gsprt"`と数値の`h0_elo`、`h1_elo`、`alpha`、`beta`である。
 //! `seed`はu64の基本シード、`max_ply`はu32の手数上限、`response_timeout_secs`はu64の応答待ち秒数である。
 //! `engine_threads`と`hash_mb`はそれぞれ`candidate`と`baseline`を持ち、探索ワーカー数と置換表容量MBを表す。
@@ -52,9 +52,9 @@ use minase::harness::{
 use minase::stats::{GsprtHypotheses, GsprtHypothesesError};
 use serde::{Deserialize, Serialize};
 
-/// 再開で受け付ける実行記録形式の版8。
+/// 再開で受け付ける実行記録形式の版9。
 /// 旧版は、新しい欄を型として読み取る前に版番号で拒否する。
-pub(crate) const FORMAT_VERSION: u32 = 8;
+pub(crate) const FORMAT_VERSION: u32 = 9;
 
 const MANIFEST_FILE: &str = "manifest.json";
 const MANIFEST_TEMP_FILE: &str = ".manifest.json.tmp";
@@ -209,8 +209,8 @@ pub(super) struct RunManifest {
     pub(super) baseline: EngineRecord,
     /// エンジンへ渡した規則指定。
     pub(super) rules_source: String,
-    /// 審判層が使う正準規則コード列。
-    pub(super) canonical_rules: Vec<String>,
+    /// 審判層が使う正準規則オプション列。
+    pub(super) canonical_rules: String,
     /// 統計モードとGSPRTの仮説。
     pub(super) mode: ManifestMode,
     /// ペアシードを派生させる基本シード。
@@ -690,7 +690,7 @@ pub(super) mod tests {
                 network_sha256: None,
             },
             rules_source: "JCSA".to_owned(),
-            canonical_rules: vec!["L1".to_owned(), "P0".to_owned()],
+            canonical_rules: minase_core::Rules::JCSA.to_string(),
             mode: ManifestMode::Gsprt {
                 hypotheses: GsprtHypotheses::new(0.0, 5.0).unwrap(),
                 alpha: 0.05,
@@ -898,8 +898,33 @@ pub(super) mod tests {
 
         let (store, records) = RunStore::resume(&path, Some(2)).unwrap();
         assert_eq!(store.path(), &*path);
+        let saved: serde_json::Value = read_json(&path.join(MANIFEST_FILE)).unwrap();
+        assert_eq!(saved["format_version"], 9);
+        assert_eq!(
+            saved["canonical_rules"],
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
+        );
+        assert_eq!(store.manifest.canonical_rules, expected.canonical_rules);
         assert_eq!(records.keys().copied().collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(records[&2], pair(2));
+    }
+
+    #[test]
+    fn resume_rejects_a_different_saved_canonical_rule_set() {
+        let mut manifest = manifest();
+        manifest.canonical_rules = minase_core::Rules::HACHU.to_string();
+        let path = write_resume_fixture("canonical-mismatch", &manifest, &[]);
+        let (store, _) = RunStore::resume(&path, None).unwrap();
+        let error = super::super::resume::restore(&store.manifest)
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error
+                .get_ref()
+                .unwrap()
+                .is::<super::super::CanonicalRulesMismatch>()
+        );
     }
 
     #[test]
@@ -1096,7 +1121,7 @@ pub(super) mod tests {
     // [`FORMAT_VERSION`]に従い、新しい欄の有無を調べる前に旧版を拒否する。
     #[test]
     fn resume_rejects_old_versions_before_decoding_new_fields_without_writes() {
-        for version in [4, 7, FORMAT_VERSION + 1] {
+        for version in [4, 8, FORMAT_VERSION + 1] {
             let path = write_resume_fixture("old-version", &manifest(), &[]);
             fs::write(
                 path.join(MANIFEST_FILE),
