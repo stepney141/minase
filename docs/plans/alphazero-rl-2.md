@@ -273,7 +273,7 @@ NNUEの世代反復は、外部ファイル化とtatara化の完了の後に着�
 規則の切り替えは、生成した教師データのヘッダと、学習器が`JCSA`のファイルを拒むことで確かめる。
 
 テストでは、生成器が`lishogi`の規則セットを教師データのヘッダに書くことと、学習器が`JCSA`のファイルを拒むことを確かめる。
-学習器が受け付ける規則は、教師データの形式MNSDを学習器で読む方式を定めた[ADR](../adr/archive/read-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)が`JCSA`としていたので、規則の切り替えと同じ変更の中で、このADRを、受け付ける規則を`lishogi`とする[ADR](../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)へ置き換えた。
+学習器が受け付ける規則は、教師データの形式MNSDを学習器で読む方式を定めた[ADR](../adr/archive/read-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)が`JCSA`としていたので、規則の切り替えと同じ変更の中で、このADRを、受け付ける規則を`lishogi`とする[ADR](../adr/archive/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)へ置き換えた。
 自己対局と強さの測定の規則についての決定は、NNUEとMCTSのうち先に規則を切り替える方の作業でADRに書く（統括計画の「自己対局と測定の規則」の節）。
 
 ### 千日手で終わった対局

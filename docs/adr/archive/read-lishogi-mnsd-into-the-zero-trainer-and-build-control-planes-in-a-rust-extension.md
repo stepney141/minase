@@ -2,16 +2,17 @@
 
 ## ステータス
 
-承認済み。決定日は2026年11月16日。
-[規則`JCSA`のファイルを訓練に受け付けていたADR](archive/read-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)を置き換える。
+置き換え済み。[AlphaZero型探索の学習器は、復号した規則セットがlishogiに一致するMNSDだけを訓練に受け付け、Rustの拡張モジュールで読み、利きの面を拡張モジュールで作り、駒の面と方策のラベルはPythonでバッチごとに作る](../accept-only-lishogi-mnsd-in-the-zero-trainer-by-comparing-decoded-rules.md)によって置き換えられた。
+決定日は2026年11月16日。
+[規則`JCSA`のファイルを訓練に受け付けていたADR](read-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)を置き換える。
 
 ## コンテキスト
 
 強化学習の教師データは形式MNSDで記録され、局面の復元には中将棋の着手の適用と合法手の生成が要るので、PyTorchの学習器はMNSDを単体では読めない。
 置き換え前のADRは、PyO3の拡張モジュール`minase_mnsd_reader`で訓練局面を読み、入力の利きの面を拡張モジュールで作ると定め、訓練に受け付ける規則を日本中将棋連盟の規則に基づく`JCSA`（規則コードL0＋P0＋R1＋E0）としていた。
-2026年11月13日に、2回目の学習の自己対局を、オンライン対局サイトlishogiの実装に近い規則セット`lishogi`（L1＋L2＋P0＋P3＋R1＋E1＋E3、[競技規則](../rules/chu-shogi.md)第33条第6項）で行うと決まった（[規則のADR](play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)）。
+2026年11月13日に、2回目の学習の自己対局を、オンライン対局サイトlishogiの実装に近い規則セット`lishogi`（L1＋L2＋P0＋P3＋R1＋E1＋E3、[競技規則](../../rules/chu-shogi.md)第33条第6項）で行うと決まった（[規則のADR](../play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)）。
 2回目の学習の自己対局の生成器は、これに従って教師データのヘッダに`lishogi`の規則コードを書く。
-入力の159面だけで次の合法手が決まるのは、成り権の保留を追跡する規則P1、P2、P5と、対局の経過によって着手を禁じる反復の規則R2、R3を、どれも含まない規則セットに限られる（[入力のADR](encode-zero-network-inputs-as-159-planes-with-pseudo-control-from-the-side-to-move.md)）。
+入力の159面だけで次の合法手が決まるのは、成り権の保留を追跡する規則P1、P2、P5と、対局の経過によって着手を禁じる反復の規則R2、R3を、どれも含まない規則セットに限られる（[入力のADR](../encode-zero-network-inputs-as-159-planes-with-pseudo-control-from-the-side-to-move.md)）。
 `lishogi`はこの5つの規則をどれも含まないので、`lishogi`の教師データも同じ入力と拡張モジュールで読める。
 
 ## 決定
@@ -45,7 +46,7 @@ MNSDは、`minase::training::records::Reader`を包むPyO3の拡張モジュー�
 ## 結果
 
 1回目の学習の`JCSA`の教師データは、この学習器では訓練に読めない。
-学習器の試験が読む固定データ`tools/train/zero/fixtures/zero-selfplay-small.mnsd`も`JCSA`で作ったものだったので、`lishogi`で生成する生成器で作り直した（作り方は[ファイル形式の手引き](../guides/file-formats.md)）。
+学習器の試験が読む固定データ`tools/train/zero/fixtures/zero-selfplay-small.mnsd`も`JCSA`で作ったものだったので、`lishogi`で生成する生成器で作り直した（作り方は[ファイル形式の手引き](../../guides/file-formats.md)）。
 拡張モジュールが返す局面の列が固定局面集の入力と一致することは、Rustの試験とPythonの試験で確かめる。
 探索なしで記録した固定の検証用データを読むとき、拡張モジュールは、その局面で指された手を確率1の候補として、訓練のファイルと同じ形の局面を返す。
 成り権の保留を追跡する規則セットで学習する場合は、入力の面と拡張モジュールの受け入れの検査を変える必要がある。

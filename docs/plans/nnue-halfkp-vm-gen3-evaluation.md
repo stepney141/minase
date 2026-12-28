@@ -132,7 +132,7 @@ A型のPSQTと第1層は王駒の升と他駒の升の相対関係を入力に�
 第2に、`phase0-jcsa30-v4`と`v2.6.0`について、[第3世代との比較監査](../audits/gen3-network-against-v2-6-0-2026-12-06.md)と同じく`lishogi`、および`lion-counter:unconditional-non-lion+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:none+royal-capture-only`（`haitaka`相当）の2規則で各100ペアの対局を実施する。
 ここで`v2.6.0`は起動引数で規則を受け取る旧インタフェースのため、`--baseline-args "--rules ..."`を明示して起動する。
 プリセット`lishogi`は、`v2.6.0`も現行の版も同じ名前で受理する。
-一方、`v2.6.0`は[規則オプションの表記](english-rule-options.md)より前の版であり、`haitaka`相当の規則を移行前の規則コードの列`L1,P0,P3,R1,E1,E2`でしか受理しない。
+一方、`v2.6.0`は[規則オプションの表記](archived/english-rule-options.md)より前の版であり、`haitaka`相当の規則を移行前の規則コードの列`L1,P0,P3,R1,E1,E2`でしか受理しない。
 対局ハーネスは指定された規則の文字列をそのまま候補と基準の双方へ送るため、`v2.6.0`を相手にした`haitaka`相当の規則の対局は、ハーネスと候補側エンジンの双方を規則オプションの表記へ移行する直前のコミットに固定し、規則に`L1,P0,P3,R1,E1,E2`を与えて実行する（[測定の手引き](../guides/sprt-reference.md#コミット指定commithashと起動引数)）。
 重みファイルだけを差し替える評価なので、移行直前のコミットでも探索の結果は変わらない。
 各対局の基本シードは既存の測定と衝突しないよう1,000,000以上離した固定値である`50,000,000`、`51,000,000`、`52,000,000`を与え、同時対局数はBotの稼働に合わせて空きコアを残した10にする。

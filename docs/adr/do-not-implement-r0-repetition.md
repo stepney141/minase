@@ -3,6 +3,7 @@
 ## ステータス
 
 承認済み。決定日は2026年8月9日。
+本文中の`R0`と`R1`は2026年12月12日に廃止した規則コードであり、現在の規則オプションではそれぞれ`repetition:initiator-obligation`と`repetition:fourfold-draw`に当たる（[規則オプションのADR](express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)）。
 
 ## コンテキスト
 

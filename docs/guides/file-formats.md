@@ -107,7 +107,7 @@ ONNXのネットはONNXが形式を定めるため表に載せない。
 ### 試験用フィクスチャの生成条件
 
 試験用の小さな自己対局のファイル`tools/train/zero/fixtures/zero-selfplay-small.mnsd`は、規則セット`lishogi`で生成したMNSDである。
-2026年11月16日に、学習器が`lishogi`のファイルだけを受け付けるようにした変更（[ADR](../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)）にあわせて、コミット`46ce05ff`の生成器で作り直した。
+2026年11月16日に、学習器が`lishogi`のファイルだけを受け付けるようにした変更（[ADR](../adr/archive/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)）にあわせて、コミット`46ce05ff`の生成器で作り直した。
 
 生成に使った条件と内容は次のとおりである。
 

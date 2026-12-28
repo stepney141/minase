@@ -54,7 +54,8 @@ PVノードは、窓の幅が1より大きく、最善の応手列である主�
 
 中将棋と評価関数の用語は次のとおりである。
 じっとは、獅子などが隣接升へ進んで同じ着手の中で元の升へ戻る非捕獲の着手であり、盤面を変えないが単なる手番の放棄ではない合法な1手である（[chu-shogi.md](../rules/chu-shogi.md)第3条第13項と第6条第4項）。
-規則コードは、L、P、R、またはEで始まる、ローカルルールを選ぶ記号であり、意味はchu-shogi.md第29条から第32条が定める。たとえばE1は、詰みでは終局せず最後の王駒が実際に取られるまで対局を続ける規則である。
+規則オプションは、ローカルルールを選ぶ英語の識別子であり、意味は[chu-shogi.md](../rules/chu-shogi.md)第29条から第33条が定める。たとえば`royal-capture-only`は、詰みでは終局せず、最後の王駒が実際に取られるまで対局を続ける規則を表す。
+規則コードは、2026年12月12日まで規則オプションの代わりに使っていた、L、P、R、またはEで始まる記号である。それより前に承認したADRは規則コードで書かれたまま本文を残しているので、読むときはchu-shogi.mdの付則にある対応表で読み替える。たとえばE1は`royal-capture-only`、R1は`repetition:fourfold-draw`に当たる。
 PSTは駒の種類と升ごとの値の表による評価、FMはFactorization Machineによる2駒の関係の補正であり、2026年10月12日にNNUE（差分更新できる小型のニューラルネットワーク）へ置き換わるまで、この2つが既定の評価関数を構成した。
 A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と升の組と先獅子の対象升を入力にするNNUEの入力特徴集合である。2026年11月25日まではP型と呼んでいたが、文書の呼び名はすべてA型に書き換えた。それより前のコミットメッセージ、ブランチ名、文書のファイル名（`…-p-…`）、変換前のネットのヘッダ（`Features=P(Friend)`）、およびminase 3.0.0までのコード（`FeatureSet::P`）では、`P`がA型を指す（[改名のADR](rename-the-p-type-input-features-to-a.md)）。
 
@@ -76,7 +77,7 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年8月9日 [日本中将棋連盟式の千日手（R0）を実装せず、既定の反復規則をR1にする](do-not-implement-r0-repetition.md)
 - 2026年8月22日 [Zobristハッシュを64ビットに保つ](keep-zobrist-keys-at-64-bits.md)
 - 2026年8月22日 [`try_make_move`は全合法手との照合で検査する](check-try-make-move-against-all-legal-moves.md)
-- 2026年8月25日 [規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分ける](represent-rule-sets-as-algebraic-data-types.md)
+- 2026年8月25日 [規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分ける](archive/represent-rule-sets-as-algebraic-data-types.md)（置き換え済み）
 - 2026年9月12日 [規則コードR1の反復の前提条件を審判層でscalashogiに合わせ、USI層での吸収とGSPRTを行わない](align-r1-repetition-with-scalashogi-twelve-reversible-ply-prerequisite.md)
 - 2026年9月17日 [効果が測定の幅に収まった、または数%以下と見込まれた生成とSEEの高速化を実装しない](archive/skip-low-yield-movegen-and-see-speedups.md)（置き換え済み）
 - 2026年9月18日 [直前局面は逆向きに構成した候補を順方向の合法手生成器で検証して求める](verify-predecessor-candidates-with-forward-movegen.md)
@@ -86,6 +87,7 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年11月27日 [駒コードからの駒種、走りの方向、駒状態、および駒価値を、256要素の表で引く](decode-piece-codes-through-256-entry-tables.md)
 - 2026年12月1日 [先獅子は着手の適用で捕獲升だけを記録し、足の判定は合法手生成で行う](record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md)
 - 2026年12月3日 [獅子と成りの規則コードの差は、規則の組どうしの合法手の関係で検査する](check-rule-code-differences-as-relations-between-rule-sets.md)
+- 2026年12月12日 [規則セットを排他3択の列挙型と修飾の真偽値で表し、英語の規則オプションを`+`で連結した文字列から1段で解析する](express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)
 
 ### αβ探索
 
@@ -311,7 +313,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年11月14日 [NNUEの教師の生成では、王手の局面を除き、評価値が傾いた開始局面を捨て、大差が続いた対局を評価値で裁定する](exclude-checks-screen-openings-and-adjudicate-decided-games-in-teacher-generation.md)
 - 2026年11月15日 [NNUEの世代反復の第n世代の教師を、1億局面に相当する本数のn倍とし、世代を追って増やす](grow-each-nnue-generation-by-the-teacher-files-for-100-million-positions.md)
 - 2026年11月15日 [NNUEは、1世代の教師の量に応じて64または80 superbatchを余弦の学習率の予定で学び、学び終えた最後のネットを書き出す](archive/train-the-nnue-for-64-or-80-superbatches-by-the-generation-volume-and-export-the-last-network.md)（置き換え済み）
-- 2026年11月15日 [教師データと探索を行わない対局の記録を、対局単位の連鎖で記録するMNSDの1形式にまとめる](record-teacher-data-and-unsearched-games-as-chained-games.md)
+- 2026年11月15日 [教師データと探索を行わない対局の記録を、対局単位の連鎖で記録するMNSDの1形式にまとめる](archive/record-teacher-data-and-unsearched-games-as-chained-games.md)（置き換え済み）
 - 2026年11月17日 [探索が使う評価関数を、USIのオプションEvalFileで指定した外部のファイルのNNUEの1つにし、PSTとFMのコードは比較用に残す](archive/use-an-nnue-read-from-evalfile-as-the-only-search-evaluation.md)（置き換え済み）
 - 2026年11月17日 [NNUEのネットを、読み込んだファイル全体のSHA-256で識別する](identify-nnue-networks-by-the-sha256-of-the-whole-file.md)
 - 2026年11月17日 [NNUEの教師ファイルは、対局数で決めた塊ごとに確定させ、全塊がそろったら1つのファイルへ組み直し、再開ではネットのファイル全体のSHA-256も照合する](commit-nnue-teacher-files-in-fixed-game-chunks-and-check-the-network-file-on-resume.md)
@@ -344,6 +346,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年12月5日 [NNUEの教師の生成では、3つの処理を外した教師との比較の後も、王手の局面の除外、開始局面の選別、および評価値による打ち切りを続ける](keep-the-three-teacher-generation-filters-after-the-comparison-without-them.md)
 - 2026年12月10日 [A型のNNUEの学習では、Kullback-Leibler情報量と広い教師勝率尺度の比較の後も、勝率差の2乗損失と出力除数m＝round(8,128÷K_t)を続ける](keep-squared-win-rate-loss-and-coupled-fv-scale-for-layerstack.md)
 - 2026年12月10日 [A型のLayerStackにQuarterPairwiseと補間なしの駒数4区分を導入しない](reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)
+- 2026年12月12日 [教師データと探索を行わない対局の記録を対局単位の連鎖のMNSDにまとめ、MNSDとMNPTのヘッダには規則セットを5バイトの二進表現で記録する](record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)
 - 2026年12月13日 [NNUEの構造を読み込み時に選び、推論用にA型の直接出力を認める](select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)
 - 2026年12月13日 [通常対局と探索の性能比較に使う標準の重みをA型の補正版に替える](archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)（置き換え済み）
 - 2026年12月18日 [通常対局と探索の性能比較に、未成の龍馬の補正量を全升でそろえた重みを使う](use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)
@@ -431,7 +434,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年11月15日 [AlphaZero型探索の自己対局は3,000手に達したら引き分けとし、探索した全局面を学習に残す](draw-zero-self-play-games-at-3000-plies-and-keep-them-for-training.md)
 - 2026年11月15日 [AlphaZero型探索の自己対局は、対局数で決めた塊ごとに1つのファイルで確定させ、訓練局面数が目標に届いた最初の塊まででサイクルを締める](commit-zero-self-play-in-fixed-game-chunks-and-close-the-cycle-at-the-target-positions.md)
 - 2026年11月15日 [AlphaZero型探索の実行器は、系列の基本シードの加算値を必須の引数で受け取り、生成の区間をサイクルごとの幅10⁹に収める](take-the-zero-series-seed-offset-as-a-required-runner-argument-within-one-cycle-interval.md)
-- 2026年11月16日 [AlphaZero型探索の学習器は、規則セットlishogiのMNSDだけを訓練に受け付け、Rustの拡張モジュールで読み、利きの面を拡張モジュールで作り、駒の面と方策のラベルはPythonでバッチごとに作る](read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)
+- 2026年11月16日 [AlphaZero型探索の学習器は、規則セットlishogiのMNSDだけを訓練に受け付け、Rustの拡張モジュールで読み、利きの面を拡張モジュールで作り、駒の面と方策のラベルはPythonでバッチごとに作る](archive/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)（置き換え済み）
 - 2026年11月16日 [AlphaZero型探索のネットのTensorRTのFP16の出力は、合法手の確率と価値をどちらも許容誤差5×10⁻²で照合する](compare-fp16-zero-network-probabilities-and-values-within-five-hundredths.md)
 - 2026年11月17日 [PV-MCTSの根の候補手ごとの統計は、既定で無効のUSIオプション`VerboseMoveStats`で、探索の終わりに1回だけ出す](print-pv-mcts-root-move-statistics-once-at-the-end-of-search-through-verbosemovestats.md)
 - 2026年11月17日 [PV-MCTSの探索木の全節点の不変条件を、フィーチャ`invariants`の下で、探索の終わり、自己対局の各手の決定の前、および木の付け替えの前後に検査する](validate-the-pv-mcts-tree-under-the-invariants-feature-at-the-end-of-each-search.md)
@@ -440,6 +443,7 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年11月28日 [AlphaZero型探索の自己対局の生成器は、スレッドごとの推論器にネットの出力のキャッシュを置き、同じバッチの中の同じ入力を1回だけ推論する](reuse-network-outputs-per-thread-in-zero-self-play.md)
 - 2026年11月28日 [AlphaZero型探索の実行器は、工程の成果物を一括で受け取り、プロセスの終了を借りた機械の側で待ち、送信して照合したファイルの検査和を使い回す](receive-zero-outputs-in-batches-and-wait-for-process-ends-on-the-rented-machine.md)
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
+- 2026年12月12日 [AlphaZero型探索の学習器は、復号した規則セットがlishogiに一致するMNSDだけを訓練に受け付け、Rustの拡張モジュールで読み、利きの面を拡張モジュールで作り、駒の面と方策のラベルはPythonでバッチごとに作る](accept-only-lishogi-mnsd-in-the-zero-trainer-by-comparing-decoded-rules.md)
 - 2026年12月22日 [MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)
 - 2026年12月23日 [凍結したネットに後付けした価値誤差の推定器で対局用MCTSの葉に重みを付けない](do-not-weight-mcts-playouts-by-a-post-hoc-value-error-estimator.md)
 - 2026年12月24日 [転送記録を読めないときは回収せず、ジョブを始めた借用機と予約を残す](keep-started-rentals-and-reservations-when-the-transfer-journal-is-unreadable.md)
