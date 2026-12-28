@@ -767,9 +767,9 @@ class WeightDecayTargetsTests(unittest.TestCase):
         with torch.random.fork_rng(devices=[]):
             network = ZeroNet(1, 2)
         decay, no_decay = train.weight_decay_groups(network)
-        parameters = dict(network.named_parameters())
-        self.assertEqual(set(decay), {parameters[name] for name in DECAYED_PARAMETER_NAMES})
-        self.assertEqual(set(no_decay), {parameters[name] for name in NON_DECAYED_PARAMETER_NAMES})
+        names_by_id = {id(parameter): name for name, parameter in network.named_parameters()}
+        self.assertEqual(sorted(names_by_id[id(parameter)] for parameter in decay), sorted(DECAYED_PARAMETER_NAMES))
+        self.assertEqual(sorted(names_by_id[id(parameter)] for parameter in no_decay), sorted(NON_DECAYED_PARAMETER_NAMES))
 
     def test_unclassified_module_parameter_fails_fast(self):
         class ExtraParamNet(torch.nn.Module):

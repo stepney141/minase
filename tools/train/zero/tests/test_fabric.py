@@ -141,6 +141,7 @@ class FabricArgumentTests(unittest.TestCase):
             (16.0, 4, 1, "batch_size must be a positive integer"),
             (16, 4.0, 1, "micro_batch_size must be a positive integer"),
             (16, 4, 0, "replay-threads must be a positive integer"),
+            (16, 4, 1.0, "replay-threads must be a positive integer"),
         ):
             with self.subTest(batch=batch, micro=micro, threads=threads), self.assertRaisesRegex(ValueError, reason):
                 validate_batches({**self.config, "batch_size": batch, "micro_batch_size": micro}, 1, threads)
