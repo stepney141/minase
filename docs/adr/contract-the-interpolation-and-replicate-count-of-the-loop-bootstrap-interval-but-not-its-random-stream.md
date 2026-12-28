@@ -14,7 +14,7 @@ minaseを無人で改善するループの実行器は、学習した枝（設�
 Pythonの公式の文書（`random`モジュールの[「再現性について」](https://docs.python.org/ja/3/library/random.html#notes-on-reproducibility)）には、同じ種から同じ乱数の列が得られることを保証するのは基本の乱数の関数だけであり、ほかの関数が作る乱数の列はPythonの版によって変わり得ると書かれている。
 実装は、その保証の対象でない抽出の関数`random.Random.choices`を使っている。
 
-エンジンの開発者は2026年12月28日に、[テストが判断のある段を直接検査できるように本番コードの境界を整える設計書](../plans/test-audit-boundaries.md)の決定Aとして、何を契約とするかを決めた。
+エンジンの開発者は2026年12月28日に、[テストが判断のある段を直接検査できるように本番コードの境界を整える設計書](../plans/archived/test-audit-boundaries.md)の決定Aとして、何を契約とするかを決めた。
 
 ## 決定
 
