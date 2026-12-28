@@ -17,6 +17,16 @@ use std::{
     path::Path,
 };
 
+/// 保存を確定する前に一時ファイルの内容とメタデータを同期する。
+pub(crate) fn sync_file(path: &Path) -> io::Result<()> {
+    // WindowsのFlushFileBuffersは書き込み権限付きのハンドルを要求する。
+    OpenOptions::new()
+        .read(true)
+        .write(cfg!(windows))
+        .open(path)?
+        .sync_all()
+}
+
 /// Unixでは改名を記録したディレクトリを同期する。
 /// Windowsでは標準ライブラリでディレクトリを同期できないため、何もせず成功を返す。
 pub fn sync_directory(directory: &Path) -> io::Result<()> {

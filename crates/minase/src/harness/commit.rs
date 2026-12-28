@@ -10,7 +10,7 @@
 //! ビルド中の`.source-<キー>-<プロセス番号>.tar`は`git archive --format=tar`による
 //! ソースの一時アーカイブであり、展開後に削除する。
 
-use super::sync_directory;
+use super::{sync_directory, sync_file};
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -161,10 +161,10 @@ pub fn resolve_commit(
                 let source = source_tree.join("target/release").join(&binary_name);
                 let install_result = (|| {
                     fs::copy(&source, &temporary_binary)?;
-                    File::open(&temporary_binary)?.sync_all()?;
+                    sync_file(&temporary_binary)?;
                     let digest = sha256_file(&temporary_binary)?;
                     fs::write(&temporary_digest, format!("{digest}\n"))?;
-                    File::open(&temporary_digest)?.sync_all()?;
+                    sync_file(&temporary_digest)?;
                     fs::rename(&temporary_binary, &cache_path)?;
                     fs::rename(&temporary_digest, &digest_path)?;
                     sync_directory(cache_directory)?;

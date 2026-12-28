@@ -808,15 +808,21 @@ fn resume_rejects_recorded_commit_digest_mismatch_before_engine_start() {
     let cache = repository.join("target/match-cache").join(&hash);
     std::fs::create_dir_all(&cache).unwrap();
     // 解決器が検証するキャッシュの署名は正しく、manifestの署名だけを変える。
-    std::fs::write(cache.join("minase"), b"must never be executed").unwrap();
-    let digest = minase::harness::sha256_file(&cache.join("minase")).unwrap();
-    std::fs::write(cache.join("minase.sha256"), digest).unwrap();
+    let binary = cache.join(format!("minase{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&binary, b"must never be executed").unwrap();
+    let digest = minase::harness::sha256_file(&binary).unwrap();
+    std::fs::write(binary.with_extension("sha256"), digest).unwrap();
     let dir = repository.join("run");
     resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
     let mut manifest = json_file(&dir.join("manifest.json"));
+    // macOSの一時ディレクトリは別名を含み得るが、子プロセスのcurrent_dirは実体を返す。
+    #[cfg(unix)]
+    let working_directory = std::fs::canonicalize(&repository).unwrap();
+    #[cfg(not(unix))]
+    let working_directory = &*repository;
     manifest["candidate"]["identity"] = serde_json::json!({
         "kind": "commit", "hash": hash, "sha256": "0".repeat(64), "args": [],
-        "working_directory": *repository
+        "working_directory": working_directory
     });
     write_json(&dir.join("manifest.json"), &manifest);
     let before = std::fs::read(dir.join("invocations.json")).unwrap();
@@ -940,7 +946,7 @@ done
     for side in ["candidate", "baseline"] {
         assert_eq!(
             manifest[side]["identity"]["working_directory"],
-            serde_json::json!(*repository)
+            serde_json::json!(std::fs::canonicalize(&repository).unwrap())
         );
     }
     let history = std::fs::read(dir.join("invocations.json")).unwrap();
