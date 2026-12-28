@@ -136,6 +136,7 @@ initのsummary.jsonはblocks、channels、seed、parameters、network_sha256、p
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 import copy
+import ctypes
 from dataclasses import asdict
 from datetime import timedelta
 import hashlib
@@ -298,6 +299,13 @@ def training_fabric(device_name: str, precision: str) -> Iterator[Fabric]:
         precision="32-true",
     )
     fabric.launch()
+    if device_name != "cuda":
+        # glooの集団通信は、インタプリタの終了処理の中で破棄されると止まることがある。
+        # glooの作業スレッドは、終えた集団通信の入力のテンソルを、キューのミューテックスを持ったまま解放する。
+        # この解放はGILを要し、終了処理に入った後はGILを得られないので、スレッドはミューテックスを持ったまま止まる。
+        # 終了処理の循環参照の回収がDDPを破棄すると、集団通信のデストラクタが同じミューテックスを待ち続ける。
+        # 参照カウントを1つ増やしたままにして、プロセスの終了までデストラクタを呼ばせない。
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(torch.distributed.group.WORLD))
     # 例外時は集団通信の破棄で待たずにランクを終了させ、torchrunにほかのランクを止めさせる。
     yield fabric
     torch.distributed.destroy_process_group()
