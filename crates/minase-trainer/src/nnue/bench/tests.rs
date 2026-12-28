@@ -7,6 +7,34 @@ use minase_core::Position;
 use std::cell::Cell;
 
 #[test]
+fn cpu_bench_reports_backward_and_optimizer_intervals() {
+    let clock = Cell::new(instant_anchor());
+    let advance = |ms| clock.set(clock.get() + Duration::from_millis(ms));
+    let timing = Timing::measure_cpu(
+        &|| clock.get(),
+        &mut (),
+        |()| {
+            advance(8);
+            Ok((0.125, ()))
+        },
+        |(), ()| {
+            advance(4);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            timing.forward,
+            timing.backward,
+            timing.optimizer,
+            timing.loss
+        ),
+        (0.0, 8.0, 4.0, 0.125)
+    );
+}
+
+#[test]
 fn measure_interval_returns_only_the_work_duration() {
     let clock = Cell::new(instant_anchor() + Duration::from_millis(60));
     let ((), elapsed) = measure_interval(&|| clock.get(), || {

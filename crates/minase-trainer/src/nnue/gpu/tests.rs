@@ -11,11 +11,12 @@ fn equivalence_keeps_absolute_and_relative_maxima_independently() {
 
     let accepted = report.compare(-1024.0 + 1.0 / 128.0, -1024.0);
     assert!(accepted.is_ok(), "within relative tolerance: {accepted:?}");
-    report.compare(-1.0 + 1.0 / 131_072.0, -1.0).unwrap();
+    // This pair has a smaller absolute error but a larger relative error.
+    report.compare(-4.0 + 5.0 / 131_072.0, -4.0).unwrap();
     report.compare(2.0, 2.0).unwrap();
     assert_eq!(
         (report.comparisons, report.max_absolute, report.max_relative),
-        (4, 1.0 / 128.0, 1.0 / 131_072.0)
+        (4, 1.0 / 128.0, 5.0 / 524_288.0)
     );
 }
 

@@ -632,22 +632,26 @@ mod tests {
     }
 
     #[test]
-    fn checkpoint_rejects_metadata_with_wrong_shape() {
-        let bytes = npz::encode(&[(
-            "meta",
-            Array {
-                dtype: "|u1".into(),
-                shape: vec![],
-                data: vec![b'0'],
-            },
-        )])
-        .unwrap();
-        let result = Reader::with_metadata::<Value>(bytes.as_slice(), "test");
-        assert!(
-            matches!(result, Err(Error::CheckpointMetadataShape)),
-            "expected a metadata shape mismatch, got {:?}",
-            result.err()
-        );
+    fn checkpoint_rejects_metadata_with_wrong_dtype_or_shape() {
+        let metadata = br#"{"kind":"test","progress":null}"#;
+        let len = metadata.len();
+        for (dtype, shape) in [("|u1", vec![1, len]), ("|i1", vec![len])] {
+            let bytes = npz::encode(&[(
+                "meta",
+                Array {
+                    dtype: dtype.into(),
+                    shape: shape.clone(),
+                    data: metadata.to_vec(),
+                },
+            )])
+            .unwrap();
+            let result = Reader::with_metadata::<Value>(bytes.as_slice(), "test");
+            assert!(
+                matches!(result, Err(Error::CheckpointMetadataShape)),
+                "{dtype} {shape:?}: expected a metadata mismatch, got {:?}",
+                result.err()
+            );
+        }
     }
 
     #[test]

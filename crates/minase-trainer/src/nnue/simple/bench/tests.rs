@@ -4,7 +4,33 @@ use minase_core::{
     PieceKind::{King, Pawn},
     test_util::{position, sq},
 };
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
+
+#[test]
+fn simple_cpu_update_returns_both_measured_intervals() {
+    let batch = crate::nnue::data::synthetic::synthetic_batch(FeatureSet::HalfKpVm, 1, 1).unwrap();
+    let width = 2;
+    let mut execution = Execution::Cpu {
+        weights: Box::new(Parameters::zeros(width).unwrap()),
+        optimizer: Box::new(AdamW::new(OptimizerConfig::default(), width).unwrap()),
+        scale: Scale::new(1072.65).unwrap(),
+    };
+    let start = crate::test_support::instant_anchor();
+    let clock = Cell::new(start);
+    // Any complete interval has positive duration; no fixed read count or order.
+    let now = || {
+        let time = clock.get();
+        clock.set(time + Duration::from_millis(1));
+        time
+    };
+    let timing = execution.update(&batch, &[0.5], &now).unwrap();
+    assert!(
+        clock.get() > start,
+        "CPU update did not read the supplied clock"
+    );
+    assert!(timing.backward > 0.0, "backward: {}", timing.backward);
+    assert!(timing.optimizer > 0.0, "optimizer: {}", timing.optimizer);
+}
 
 #[test]
 fn simple_checkpoint_bench_report_excludes_diagnostic_seconds() {
