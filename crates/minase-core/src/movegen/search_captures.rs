@@ -362,11 +362,4 @@ impl CaptureCache {
     pub fn clear(&mut self) {
         self.captures.clear();
     }
-
-    /// 試験で領域の再利用を確認するため、候補を保持できる容量を返す。
-    #[cfg(feature = "test-util")]
-    #[doc(hidden)]
-    pub fn capacity(&self) -> usize {
-        self.captures.capacity()
-    }
 }
