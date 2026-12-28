@@ -244,26 +244,28 @@ mod tests {
     fn statistics_show_updated_counts_only_for_valid_gsprt_pairs() {
         use crate::match_runner::scheduler::tests::completed_pair;
         let gsprt = ManifestMode::Gsprt {
-            hypotheses: GsprtHypotheses::new(-5.0, 5.0).unwrap(),
-            alpha: 0.05,
-            beta: 0.05,
+            hypotheses: GsprtHypotheses::new(-12.5, 7.25).unwrap(),
+            alpha: 0.49,
+            beta: 0.49,
         };
-        for (mode, category, expected_prefix) in [
+        // 度数0に0.001を加え、仮説ごとの制約つき最尤分布を65桁の十進演算で解くと、
+        // LLRは2ペアで0.0305809021、3ペアで0.0461213991。第3ペアで上側境界を超える。
+        for (mode, category, expected) in [
             (
                 &gsprt,
                 Some(2),
-                "statistics: valid_pairs=1 pentanomial=[0, 0, 1, 0, 0] llr=",
+                "statistics: valid_pairs=3 pentanomial=[0, 0, 3, 0, 0] llr=0.0461213991 decision=H1\n",
             ),
             (&gsprt, None, ""),
             (&ManifestMode::Elo, Some(2), ""),
         ] {
-            let mut pair = completed_pair(1, 2);
+            let mut pair = completed_pair(3, 2);
             pair.result.category = category;
             let mut output = Vec::new();
             integrate_pair_statistics(
                 pair,
-                &mut [0; 5],
-                &mut 0,
+                &mut [0, 0, 2, 0, 0],
+                &mut 2,
                 &mut 0,
                 &mut FailureCounts::default(),
                 &mut GsprtDecision::Continue,
@@ -271,14 +273,7 @@ mod tests {
                 &AtomicBool::new(false),
                 &mut output,
             );
-            let text = String::from_utf8(output).unwrap();
-            if expected_prefix.is_empty() {
-                assert_eq!(text, "");
-            } else {
-                assert_eq!(text.lines().count(), 1, "{text}");
-                assert!(text.starts_with(expected_prefix), "{text}");
-                assert!(text.ends_with(" decision=pending\n"), "{text}");
-            }
+            assert_eq!(String::from_utf8(output).unwrap(), expected);
         }
     }
 

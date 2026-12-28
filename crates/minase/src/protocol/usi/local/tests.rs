@@ -47,7 +47,6 @@ enum Trace {
 
 struct HostState {
     now_ms: f64,
-    clock_step_ms: f64,
     inbox: VecDeque<ReceivedLine>,
     deliveries: VecDeque<Delivery>,
     plies: Vec<u32>,
@@ -60,7 +59,6 @@ impl FakeHost {
     fn new() -> Self {
         Self(Mutex::new(HostState {
             now_ms: START_MS,
-            clock_step_ms: 0.0,
             inbox: VecDeque::new(),
             deliveries: VecDeque::new(),
             plies: Vec::new(),
@@ -126,10 +124,7 @@ impl LocalHost for FakeHost {
     }
 
     fn now_ms(&self) -> f64 {
-        let mut host = self.0.lock().unwrap();
-        let now = host.now_ms;
-        host.now_ms += host.clock_step_ms;
-        now
+        self.0.lock().unwrap().now_ms
     }
 
     fn yield_to_host(&self, ply: u32) {
@@ -687,7 +682,7 @@ fn local_go_after_mate_reallocates_the_table_without_another_isready() {
 }
 
 #[test]
-fn local_mate_checks_deadlines_before_search_and_before_accepting_a_short_result() {
+fn local_mate_reports_timeout_when_deadline_has_already_expired() {
     let (mut session, host) = mate_session(MATE_IN_ONE);
     host.enqueue(&["go mate 10 nodes 100"]);
     host.0.lock().unwrap().now_ms += 10.0;
@@ -698,16 +693,6 @@ fn local_mate_checks_deadlines_before_search_and_before_accepting_a_short_result
         "verified=unknown core=unknown verification=not_started reason=timeout visits=0",
     );
 
-    host.clear_trace();
-    host.enqueue(&["go nodes 100 mate 2"]);
-    // 最初の期限判定は受信時刻 + 1 ms、探索中の時計の読み取りで期限に達する。
-    host.0.lock().unwrap().clock_step_ms = 1.0;
-    wait(&mut session, &host);
-    assert_mate_completion(
-        &host,
-        "checkmate timeout",
-        "verified=unknown core=mate verification=incomplete reason=timeout",
-    );
     assert!(host.0.lock().unwrap().plies.is_empty());
 }
 

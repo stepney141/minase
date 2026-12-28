@@ -286,6 +286,67 @@ mod tests {
     use std::error::Error;
 
     #[test]
+    fn usi_option_rejections_preserve_probe_diagnostics() {
+        use UsiOptionRejection::*;
+        // These diagnostics predate the typed errors.
+        for (reason, diagnostic) in [
+            (Undeclared, "USI option 'Engine Setting' is not declared"),
+            (
+                Duplicate,
+                "USI option 'Engine Setting' has multiple declarations",
+            ),
+            (
+                MissingType,
+                "USI option 'Engine Setting': option declaration is missing its type",
+            ),
+            (
+                UnsupportedType("button".into()),
+                "USI option 'Engine Setting': unsupported option type 'button'",
+            ),
+            (
+                InvalidSpinBound("max"),
+                "USI option 'Engine Setting': spin declaration requires an integer max",
+            ),
+            (
+                ReversedSpinBounds,
+                "USI option 'Engine Setting': spin declaration has min greater than max",
+            ),
+            (
+                NotAnInteger("1.5".into()),
+                "USI option 'Engine Setting': spin value '1.5' must be an integer",
+            ),
+            (
+                OutsideSpinRange {
+                    value: "9".into(),
+                    min: -2,
+                    max: 8,
+                },
+                "USI option 'Engine Setting': spin value '9' must be in -2..=8",
+            ),
+            (
+                UndeclaredComboChoice("cuda graph".into()),
+                "USI option 'Engine Setting': combo value 'cuda graph' is not a declared choice",
+            ),
+            (
+                NotABoolean,
+                "USI option 'Engine Setting': check value must be true or false",
+            ),
+        ] {
+            let error = InvalidUsiOptions {
+                player: "test-engine".into(),
+                error: UsiOptionError {
+                    name: "Engine Setting".into(),
+                    reason,
+                },
+            };
+            assert_eq!(
+                error.to_string(),
+                format!("invalid USI options for test-engine: {diagnostic}")
+            );
+        }
+    }
+
+    #[test]
     fn cecp_preflight_preserves_initialization_error_source() {
         let mut player = resolve_player(
             parse_player_spec("python3").unwrap(),

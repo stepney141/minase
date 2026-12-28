@@ -609,6 +609,98 @@ mod tests {
     use std::fs::File;
 
     #[test]
+    fn report_errors_preserve_calibration_diagnostics() {
+        use ReportError::*;
+        let io_error = || io::Error::other("lock failure");
+        // Pin the report's formatting, not serde_json's internal wording.
+        let json_error = || <serde_json::Error as serde::de::Error>::custom("bad record");
+        for (error, diagnostic) in [
+            (Io(io_error()), "lock failure"),
+            (
+                ActiveDirectory(io_error()),
+                "run directory is still active: lock failure",
+            ),
+            (
+                InvalidJson {
+                    path: "run/pair.json".into(),
+                    source: json_error(),
+                },
+                "invalid JSON in run/pair.json: bad record",
+            ),
+            (
+                FormatVersion(serde_json::json!(7)),
+                "match_report requires format version 8, found 7",
+            ),
+            (EmptyInvocations, "invocations must not be empty"),
+            (
+                MixedMachines,
+                "measurement machines differ across invocations",
+            ),
+            (
+                InvalidManifest(json_error()),
+                "invalid calibration manifest: bad record",
+            ),
+            (
+                MissingManifestField("/candidate/identity"),
+                "calibration manifest is missing /candidate/identity",
+            ),
+            (
+                ModeMismatch,
+                "calibration report requires fixed-pair Elo mode",
+            ),
+            (
+                TimeControlMismatch,
+                "calibration report requires equal time controls for both engines",
+            ),
+            (MissingCandidateLimit, "candidate limit is missing"),
+            (MissingBaselineLimit, "baseline limit is missing"),
+            (ManifestNotObject, "manifest must be an object"),
+            (SerializeCpu(json_error()), "bad record"),
+            (
+                IncompleteRun,
+                "an interrupted or active run cannot calibrate throughput",
+            ),
+            (ZeroWallTime, "active wall time is zero"),
+            (NonUtf8PairFilename, "pair filename is not UTF-8"),
+            (
+                UnexpectedPairEntry("other.txt".into()),
+                "unexpected entry in pair record directory: other.txt",
+            ),
+            (NoPairRecords, "run contains no pair records"),
+            (MissingPairNumber(4), "pair records are not continuous at 4"),
+            (
+                PairNumberMismatch {
+                    filename: 2,
+                    record: 3,
+                },
+                "pair filename 2 contains record 3",
+            ),
+            (
+                UnswappedCandidateColors(2),
+                "pair 2 does not swap candidate colors",
+            ),
+            (
+                PairCategoryMismatch(3),
+                "pair 3 category contradicts its game results",
+            ),
+            (PairCategoryOutOfRange, "pair category is outside 0..=4"),
+            (CpuTimeOverflow, "total CPU time overflow"),
+            (GameRssOverflow, "game peak RSS overflow"),
+            (NoValidPairs, "run has no valid pairs"),
+            (ZeroCpuTime, "total CPU time is zero"),
+            (ZeroPairVariance, "pair score variance is zero"),
+            (MissingPhysicalCores, "physical core count is missing"),
+            (MissingPhysicalMemory, "physical memory size is missing"),
+            (ConcurrencyOutOfRange, "concurrency does not fit u64"),
+            (ConcurrentRssOverflow, "concurrent RSS overflow"),
+            (ThreadCountOutOfRange, "thread count does not fit usize"),
+            (SearchCoreCountOverflow, "search core count overflow"),
+        ] {
+            assert_eq!(error.to_string(), diagnostic, "{error:?}");
+        }
+    }
+
+    #[test]
     fn percentile_and_median_follow_fixed_rank_rules() {
         let run_dir = calibration_with_pairs(&[(2, [10, 20]), (4, [35, 100])]);
         let report = report(&run_dir).unwrap();
@@ -1093,9 +1185,14 @@ mod tests {
                     .err()
                     .expect("missing required engine field");
 
-                assert!(
-                    matches!(&error, ReportError::InvalidManifest(source) if source.is_data()),
-                    "{side}.{field}: {error:?}"
+                let ReportError::InvalidManifest(source) = error else {
+                    panic!("{side}.{field}: {error:?}");
+                };
+                assert!(source.is_data(), "{side}.{field}: {source:?}");
+                assert_eq!(
+                    source.to_string(),
+                    format!("missing field `{field}`"),
+                    "{side}.{field}"
                 );
                 assert_eq!(files(), before, "{side}.{field}");
             }
