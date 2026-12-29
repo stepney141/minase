@@ -79,7 +79,7 @@ fn default_concurrency(
 pub(super) fn run_manifest(
     candidate: &PlayerConfig,
     baseline: &PlayerConfig,
-    rules: &RuleSetArgument,
+    rules: RuleSetArgument,
     mode: ManifestMode,
     seed: u64,
     max_ply: u32,
@@ -126,8 +126,8 @@ pub(super) fn run_manifest(
             options: baseline.options.clone(),
             network_sha256: baseline_defaults.network_sha256,
         },
-        rules_source: rules.source.clone(),
-        canonical_rules: rules.rules.to_string(),
+        rules_source: rules.source,
+        canonical_rules: rules.canonical,
         mode,
         seed,
         max_ply,
@@ -166,7 +166,7 @@ mod tests {
         let manifest = run_manifest(
             &random("movetime=300,timemargin=100"),
             &random("movetime=1,timemargin=0"),
-            &parse_rule_set_argument("JCSA").unwrap(),
+            parse_rule_set_argument("JCSA").unwrap(),
             ManifestMode::Elo,
             1,
             16,
@@ -283,7 +283,7 @@ mod tests {
             let manifest = run_manifest(
                 &player(candidate_hash),
                 &player(baseline_hash),
-                &parse_rule_set_argument("JCSA").unwrap(),
+                parse_rule_set_argument("JCSA").unwrap(),
                 ManifestMode::Elo,
                 1,
                 4096,

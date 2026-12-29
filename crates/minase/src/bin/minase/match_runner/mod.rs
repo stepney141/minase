@@ -14,7 +14,7 @@ use clap::error::ErrorKind;
 pub(super) use cli::Arguments;
 pub(crate) use cli::parse_usi_option;
 use cli::time_seed;
-pub(crate) use cli::{RuleSetArgument, parse_rule_set_argument};
+pub(crate) use cli::{RuleInput, RuleSetArgument};
 use manifest::run_manifest;
 use minase::harness::*;
 use minase::stats::{GSPRT_H1_ELO, GsprtDecision};
@@ -52,8 +52,18 @@ pub(super) fn checked_manifest_rules(source: &str, canonical: &str) -> std::io::
 use storage::{ManifestMode, RunStore};
 use summary::{integrate_pair_statistics, print_elo_summary, print_gsprt_summary};
 
+/// 単独のプリセットは規則コードの版とも共有できるので、入力時の綴りを保つ。
+/// それ以外は差分指定を持たない版でも読める正準文字列で送る。
+pub(super) fn rule_set_text<'a>(source: &'a str, canonical: &'a str) -> &'a str {
+    if source.contains('+') {
+        canonical
+    } else {
+        source
+    }
+}
+
 /// 引数を検証し、ワーカープールでペア対局を実行して集計を出力する。
-pub(super) fn main(arguments: Arguments) {
+pub(super) fn main(mut arguments: Arguments) {
     if let Err(error) = arguments.validate_options() {
         error.exit();
     }
@@ -95,15 +105,12 @@ pub(super) fn main(arguments: Arguments) {
             });
         (store, records, rules, candidate, baseline)
     } else {
-        let Some(rule_argument) = &arguments.rules else {
-            crate::subcommand_command(&["match", "run"])
-                .error(
-                    ErrorKind::MissingRequiredArgument,
-                    "--rules is required for a new run",
-                )
-                .exit();
-        };
+        let rule_argument = arguments.rule_input.load().unwrap_or_else(|error| {
+            eprintln!("failed to load rules: {error}");
+            process::exit(1);
+        });
         let rules = rule_argument.rules;
+        let rule_set_text = rule_set_text(&rule_argument.source, &rule_argument.canonical);
         let base_seed = match arguments.seed {
             Some(seed) => seed,
             None => match time_seed() {
@@ -129,7 +136,7 @@ pub(super) fn main(arguments: Arguments) {
             arguments.candidate.clone(),
             candidate_limit,
             arguments.candidate_hash,
-            &rule_argument.source,
+            rule_set_text,
             arguments.options.candidate_option.clone(),
             arguments
                 .candidate_args
@@ -146,7 +153,7 @@ pub(super) fn main(arguments: Arguments) {
             arguments.baseline.clone(),
             baseline_limit,
             arguments.baseline_hash,
-            &rule_argument.source,
+            rule_set_text,
             arguments.options.baseline_option.clone(),
             arguments
                 .baseline_args
@@ -380,4 +387,28 @@ pub(super) fn main(arguments: Arguments) {
 )]
 fn invocation_elapsed(start: Instant) -> std::time::Duration {
     start.elapsed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rule_set_text;
+
+    #[test]
+    fn engine_rule_set_text_keeps_only_standalone_presets_verbatim() {
+        let jcsa = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+        let no_exhaustion =
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+        for (source, canonical, expected) in [
+            ("JCSA", jcsa, "JCSA"),
+            ("jCsA", jcsa, "jCsA"),
+            ("JCSA+exhaustion:none", no_exhaustion, no_exhaustion),
+            (
+                "exhaustion:standard+repetition:fourfold-draw+lion-counter:protected+promotion:standard",
+                jcsa,
+                jcsa,
+            ),
+        ] {
+            assert_eq!(rule_set_text(source, canonical), expected, "{source}");
+        }
+    }
 }

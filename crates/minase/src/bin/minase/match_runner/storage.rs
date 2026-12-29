@@ -17,7 +17,8 @@
 //! `limit`は`kind="fixed"`なら`depth`と`nodes`、`kind="time"`なら
 //! `base_ms`、`increment_ms`、`byoyomi_ms`、`kind="movetime"`なら
 //! `movetime_ms`と`timemargin_ms`を持ち、時間の単位はミリ秒である。
-//! `rules_source`は対局ハーネスで指定した規則の原文、`canonical_rules`は審判用の正準規則文字列である。
+//! `rules_source`は対局ハーネスで指定した規則の原文（ファイルなら有効な行を`+`でつないだ文字列）、
+//! `canonical_rules`は規則の正準文字列である。
 //! `mode`は`kind="elo"`、または`kind="gsprt"`と数値の`h0_elo`、`h1_elo`、`alpha`、`beta`である。
 //! `seed`はu64の基本シード、`max_ply`はu32の手数上限、`response_timeout_secs`はu64の応答待ち秒数である。
 //! `engine_threads`と`hash_mb`はそれぞれ`candidate`と`baseline`を持ち、探索ワーカー数と置換表容量MBを表す。
@@ -651,7 +652,7 @@ pub(super) mod tests {
             }
         }
     }
-    fn temporary_directory(test: &str) -> Directory {
+    pub(in crate::match_runner) fn temporary_directory(test: &str) -> Directory {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Directory(std::env::temp_dir().join(format!(

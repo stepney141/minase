@@ -2,10 +2,11 @@
 
 use clap::{ArgGroup, Parser, Subcommand};
 use minase::harness::*;
+use minase::rules_file::{self, RulesFileError};
 use minase::stats::{GSPRT_H1_ELO, GsprtHypotheses, GsprtHypothesesError};
 use minase_core::{RuleSetParseError, Rules};
-use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{error::Error, fmt, path::PathBuf};
 
 /// 1局を打ち切る手数上限の既定値。
 const DEFAULT_MAX_PLY: u32 = 4096;
@@ -33,7 +34,7 @@ pub(crate) struct Arguments {
     #[arg(long)]
     pub(super) run_dir: Option<PathBuf>,
     /// 保存済み実験を再開するディレクトリ。新規作成との排他指定は[`Self::run_dir`]に従う。
-    #[arg(long, conflicts_with_all = ["seed", "rules", "max_ply", "candidate", "baseline", "candidate_args", "baseline_args", "candidate_option", "baseline_option", "each", "candidate_limit", "baseline_limit", "candidate_hash", "baseline_hash", "response_timeout", "concurrency", "ponder"])]
+    #[arg(long, conflicts_with_all = ["seed", "max_ply", "candidate", "baseline", "candidate_args", "baseline_args", "candidate_option", "baseline_option", "each", "candidate_limit", "baseline_limit", "candidate_hash", "baseline_hash", "response_timeout", "concurrency", "ponder"])]
     pub(super) resume: Option<PathBuf>,
     /// 再開時の目標ペア数。直前の目標より大きい値を指定する。
     #[arg(long, requires = "resume", conflicts_with = "run_dir", value_parser = parse_positive_u64)]
@@ -41,14 +42,8 @@ pub(crate) struct Arguments {
     /// 全ペアの乱数列を派生させる基本シード。
     #[arg(long)]
     pub(super) seed: Option<u64>,
-    /// 採用する規則オプション列または規則セット名。
-    #[arg(
-        long,
-        required_unless_present = "resume",
-        conflicts_with = "resume",
-        value_parser = parse_rule_set_argument
-    )]
-    pub(super) rules: Option<RuleSetArgument>,
+    #[command(flatten)]
+    pub(super) rule_input: RuleInput,
     /// 1局を打ち切る手数上限。
     #[arg(long, default_value_t = DEFAULT_MAX_PLY, value_parser = parse_positive_u32)]
     pub(super) max_ply: u32,
@@ -201,9 +196,16 @@ pub(crate) fn parse_usi_option(input: &str) -> Result<(String, String), String> 
     if name.trim().is_empty() {
         return Err("USI option name must not be empty".to_owned());
     }
-    if ["RuleSet", "USI_Hash", "ResignValue", "Seed", "Threads"]
-        .iter()
-        .any(|reserved| name.eq_ignore_ascii_case(reserved))
+    if [
+        "RuleSet",
+        "RulesFile",
+        "USI_Hash",
+        "ResignValue",
+        "Seed",
+        "Threads",
+    ]
+    .iter()
+    .any(|reserved| name.eq_ignore_ascii_case(reserved))
     {
         return Err(format!(
             "USI option '{name}' is reserved by the match harness"
@@ -274,21 +276,83 @@ fn parse_finite_elo(text: &str) -> Result<f64, String> {
     Ok(value)
 }
 
-/// `--rules`の入力原文と解析済み規則。
+/// 対局ハーネスとSPSAの新規実行が受け付ける規則の指定。
+#[derive(clap::Args)]
+pub(crate) struct RuleInput {
+    /// 採用する規則オプション列または規則セット名。--rules-fileとは同時に指定できない。
+    #[arg(
+        long,
+        required_unless_present_any = ["resume", "rules_file"],
+        conflicts_with_all = ["resume", "rules_file"],
+        value_parser = parse_rule_set_argument
+    )]
+    rules: Option<RuleSetArgument>,
+    /// 採用する規則を1行1要素で書いたファイル。--rulesとは同時に指定できない。
+    #[arg(long, value_name = "PATH", conflicts_with = "resume")]
+    rules_file: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+pub(crate) enum RuleSetArgumentError {
+    Selection,
+    File(RulesFileError),
+}
+
+impl fmt::Display for RuleSetArgumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Selection => f.write_str("specify exactly one of --rules and --rules-file"),
+            Self::File(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for RuleSetArgumentError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Selection => None,
+            Self::File(error) => Some(error),
+        }
+    }
+}
+
+impl RuleInput {
+    /// 新規実行の規則を確定する。ファイル指定はこの時点で一度だけ読み込む。
+    pub(crate) fn load(&mut self) -> Result<RuleSetArgument, RuleSetArgumentError> {
+        match (self.rules.take(), self.rules_file.take()) {
+            (Some(argument), None) => Ok(argument),
+            (None, Some(path)) => {
+                let (source, rules) =
+                    rules_file::read(&path).map_err(RuleSetArgumentError::File)?;
+                Ok(RuleSetArgument::new(source, rules))
+            }
+            _ => Err(RuleSetArgumentError::Selection),
+        }
+    }
+}
+
+/// 入力原文と、審判や測定記録に使う解析済み規則および正準文字列。
 #[derive(Clone)]
 pub(crate) struct RuleSetArgument {
-    /// 両エンジンへ渡す入力原文。
     pub(crate) source: String,
-    /// 審判層と測定記録に使う解析済み規則。
     pub(crate) rules: Rules,
+    pub(crate) canonical: String,
+}
+
+impl RuleSetArgument {
+    fn new(source: String, rules: Rules) -> Self {
+        Self {
+            source,
+            rules,
+            canonical: rules.to_string(),
+        }
+    }
 }
 
 /// `--rules`の値を規則セット名または規則オプション列として解析する。
-pub(crate) fn parse_rule_set_argument(input: &str) -> Result<RuleSetArgument, RuleSetParseError> {
-    Ok(RuleSetArgument {
-        source: input.to_owned(),
-        rules: input.parse()?,
-    })
+pub(super) fn parse_rule_set_argument(input: &str) -> Result<RuleSetArgument, RuleSetParseError> {
+    let rules = input.parse()?;
+    Ok(RuleSetArgument::new(input.to_owned(), rules))
 }
 
 /// 0より大きい`usize`を解析する。
@@ -355,6 +419,8 @@ mod tests {
         let invalid = [
             "RuleSet=JCSA",
             "rUlEsEt=JCSA",
+            "RulesFile=rules.txt",
+            "rUlEsFiLe=rules.txt",
             "USI_Hash=64",
             "usi_hash=64",
             "ResignValue=0",
@@ -375,7 +441,10 @@ mod tests {
         for (flag, input) in invalid
             .into_iter()
             .map(|input| ("--candidate-option", input))
-            .chain([("--baseline-option", "RuleSet=JCSA")])
+            .chain([
+                ("--baseline-option", "RuleSet=JCSA"),
+                ("--baseline-option", "RulesFile=rules.txt"),
+            ])
         {
             let error = Arguments::try_parse_from([
                 "match_runner",
@@ -671,6 +740,7 @@ mod tests {
             vec!["--baseline", "random"],
             vec!["--each", "depth=1"],
             vec!["--rules", "JCSA"],
+            vec!["--rules-file", "rules.txt"],
             vec!["--max-ply", "16"],
             vec!["--response-timeout", "120"],
             vec!["--concurrency", "1"],
@@ -806,10 +876,54 @@ mod tests {
         assert!(missing.to_string().contains("--rules"));
     }
 
+    #[test]
+    fn inline_and_file_rules_conflict_for_new_runs() {
+        let error = Arguments::try_parse_from([
+            "match_runner",
+            "--run-dir",
+            "run",
+            "--rules",
+            "JCSA",
+            "--rules-file",
+            "rules.txt",
+            "elo",
+            "--pairs",
+            "1",
+        ])
+        .err()
+        .unwrap();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn rules_file_argument_preserves_the_typed_read_error() {
+        use minase::rules_file::RulesFileErrorKind;
+
+        let dir = minase::test_util::create_temp_dir("minase-match-rules-error");
+        let path = dir.join("missing.txt");
+        let mut arguments = Arguments::try_parse_from([
+            std::ffi::OsStr::new("match_runner"),
+            std::ffi::OsStr::new("--run-dir"),
+            std::ffi::OsStr::new("run"),
+            std::ffi::OsStr::new("--rules-file"),
+            path.as_os_str(),
+        ])
+        .unwrap();
+        std::fs::remove_dir(dir).unwrap();
+
+        let Err(RuleSetArgumentError::File(error)) = arguments.rule_input.load() else {
+            panic!("expected a typed rules file error");
+        };
+        assert_eq!(error.path, path);
+        assert!(
+            matches!(error.kind, RulesFileErrorKind::Io(cause) if cause.kind() == std::io::ErrorKind::NotFound)
+        );
+    }
+
     // chu-shogi.md第33条: 共通parserへの接続と指定原文の保持を検査する。
     #[test]
     fn article_33_rules_presets_preserve_the_source() {
-        let default = Arguments::try_parse_from([
+        let mut default = Arguments::try_parse_from([
             "match_runner",
             "--run-dir",
             "run",
@@ -818,8 +932,9 @@ mod tests {
             "gsprt",
         ])
         .expect("explicit JCSA must be accepted");
-        assert_eq!(default.rules.as_ref().unwrap().source, "JCSA");
-        assert_eq!(default.rules.unwrap().rules, Rules::JCSA);
+        let default = default.rule_input.load().unwrap();
+        assert_eq!(default.source, "JCSA");
+        assert_eq!(default.rules, Rules::JCSA);
 
         let explicit = "exhaustion:standard+repetition:fourfold-draw+promotion:standard+lion-counter:protected";
         let parsed = Arguments::try_parse_from([
@@ -831,7 +946,8 @@ mod tests {
             "gsprt",
         ])
         .unwrap()
-        .rules
+        .rule_input
+        .load()
         .unwrap();
         assert_eq!(parsed.source, explicit);
         assert_eq!(parsed.rules, Rules::JCSA);

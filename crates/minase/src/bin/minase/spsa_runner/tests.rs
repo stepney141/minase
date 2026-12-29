@@ -1611,6 +1611,109 @@ fn resume_rejects_manifest_missing_commit_startup_args() {
 }
 
 #[test]
+fn spsa_rules_file_run_saves_source_and_restores_engine_without_the_file() {
+    let jcsa =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+    let no_exhaustion =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+    for (contents, source, canonical, engine_text) in [
+        (
+            "# comment\n jCsA \n\n  exhaustion:none # change\n",
+            "jCsA+exhaustion:none",
+            no_exhaustion,
+            no_exhaustion,
+        ),
+        ("# comment\n jCsA \n", "jCsA", jcsa, "jCsA"),
+    ] {
+        let directory = Directory::new();
+        fs::create_dir(&directory.0).unwrap();
+        let engine = directory.0.join("tuning-engine");
+        let path = directory.0.join("rules.txt");
+        let run = directory.0.join("run");
+        fs::write(&engine, b"engine identity only").unwrap();
+        fs::write(&path, contents).unwrap();
+        let mut arguments = Arguments::try_parse_from([
+            "spsa",
+            "--run-dir",
+            run.to_str().unwrap(),
+            "--seed",
+            "42",
+            "--engine",
+            engine.to_str().unwrap(),
+            "--params",
+            "params.txt",
+            "--rules-file",
+            path.to_str().unwrap(),
+            "--each",
+            "nodes=1",
+            "--concurrency",
+            "1",
+            "--iterations",
+            "1",
+            "--pairs-per-iteration",
+            "1",
+        ])
+        .unwrap();
+        let rules = arguments.rule_input.load().unwrap();
+        let player = resolve_new_engine(&arguments, &[], &rules).unwrap();
+        assert_eq!(player.rule_set_text, engine_text);
+        let manifest = session_manifest(&arguments, &player, rules, settings(1, 1, 1)).unwrap();
+        drop(Store::create(&run, &manifest).unwrap());
+        let json: serde_json::Value =
+            serde_json::from_slice(&fs::read(run.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(json["rules_source"], source);
+        assert_eq!(json["canonical_rules"], canonical);
+
+        fs::remove_file(path).unwrap();
+        let (saved, _) = Store::resume(&run).unwrap();
+        let player = restore_engine(&saved.manifest).unwrap();
+        assert_eq!(player.rule_set_text, engine_text);
+    }
+}
+
+#[test]
+fn spsa_pair_record_uses_canonical_rules_even_for_a_standalone_preset() {
+    let mut saved = manifest(settings(1, 1, 1));
+    saved.max_ply = 1; // 開始手順だけで打ち切り、エンジンを起動しない。
+    let player = resolve_player(
+        parse_player_spec("random").unwrap(),
+        parse_search_limit("nodes=1").unwrap(),
+        None,
+        "JCSA",
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    let values = PairValues {
+        number: 1,
+        plus: vec![251],
+        minus: vec![249],
+    };
+    let pair = play_tuning_pair(
+        &saved,
+        &player,
+        Rules::JCSA,
+        &values,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+    .unwrap();
+    let rules = pair
+        .output
+        .lines()
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("rules="));
+    assert_eq!(
+        rules,
+        Some(
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
+        )
+    );
+}
+
+#[test]
 fn spsa_manifest_persists_rule_text_and_rejects_a_mismatch_before_engine_start() {
     let directory = Directory::new();
     let mut m = manifest(settings(1, 1, 1));

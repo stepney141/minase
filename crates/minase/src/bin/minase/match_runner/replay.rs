@@ -486,7 +486,7 @@ mod tests {
             is_random: true,
             limit: parse_search_limit("depth=1").unwrap(),
             hash_mb: None,
-            rules_source: "JCSA".into(),
+            rule_set_text: "JCSA".into(),
             options: vec![],
             network_sha256: None,
         };
@@ -584,7 +584,7 @@ mod tests {
             is_random: true,
             limit,
             hash_mb: None,
-            rules_source: "JCSA".into(),
+            rule_set_text: "JCSA".into(),
             options: vec![],
             network_sha256: None,
         };

@@ -67,7 +67,7 @@ fn script_config(protocol: Protocol, limit: &str) -> PlayerConfig {
         is_random: false,
         limit: parse_search_limit(limit).unwrap(),
         hash_mb: None,
-        rules_source: "JCSA".to_owned(),
+        rule_set_text: "JCSA".to_owned(),
         options: Vec::new(),
         network_sha256: None,
     }
@@ -779,7 +779,7 @@ fn cecp_initialization_sends_ruleset_only_when_declared() {
         ),
     ] {
         let mut config = script_config(Protocol::Cecp, "depth=1");
-        config.rules_source = "lIsHoGi".to_owned();
+        config.rule_set_text = "lIsHoGi".to_owned();
         let mut process = scripted(
             config.protocol,
             cecp_initialization_steps(

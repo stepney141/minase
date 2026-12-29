@@ -105,7 +105,7 @@ pub(super) fn resolve_engine(
     spec: PlayerSpec,
     extra_args: &[String],
     each: SearchLimit,
-    rules: &str,
+    rule_set_text: &str,
 ) -> io::Result<PlayerConfig> {
     let (path, args, identity) = resolve_command(&spec, extra_args)?;
     Ok(PlayerConfig {
@@ -117,7 +117,7 @@ pub(super) fn resolve_engine(
         is_random: false,
         limit: each,
         hash_mb: None,
-        rules_source: rules.to_owned(),
+        rule_set_text: rule_set_text.to_owned(),
         options: Vec::new(),
         network_sha256: None,
     })
@@ -138,7 +138,9 @@ pub(super) fn restore_engine(manifest: &super::storage::Manifest) -> io::Result<
     let (spec, extra_args) = restore_startup(&manifest.engine)?;
     let each = parse_search_limit(&manifest.each)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let player = resolve_engine(spec, extra_args, each, &manifest.rules_source)?;
+    let rule_set_text =
+        crate::match_runner::rule_set_text(&manifest.rules_source, &manifest.canonical_rules);
+    let player = resolve_engine(spec, extra_args, each, rule_set_text)?;
     let sha256 = sha256_file(&player.path)?;
     if check_restored_engine(manifest, &player.identity, &sha256)? {
         eprintln!(

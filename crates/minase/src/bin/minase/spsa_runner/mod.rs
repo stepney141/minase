@@ -9,22 +9,27 @@ mod runner;
 mod storage;
 mod summary;
 
+use crate::match_runner::{RuleSetArgument, rule_set_text};
 pub(super) use cli::Arguments;
 use cli::Command;
 use engine::{resolve_engine, restore_engine};
 use minase::harness::*;
 use minase_core::Rules;
-use model::{ALPHA, GAMMA, Settings, validate_settings};
+use model::{ALPHA, GAMMA, PairValues, Settings, validate_settings};
 use params::{declarations, parse_parameters};
 use std::{
     collections::BTreeMap,
     fs, io,
+    sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
 use storage::{Manifest, Store};
 use summary::{failure_text, parameter_line, print_theta};
 
-fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+fn execute(
+    mut arguments: Arguments,
+    engine_args: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(Command::Apply { run_dir, source }) = &arguments.command {
         let report = apply::apply(run_dir, source)?;
         use std::io::Write;
@@ -43,7 +48,8 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
     }
     let (store, saved, player, rules) = match (&arguments.run_dir, &arguments.resume) {
         (Some(path), None) => {
-            let (manifest, player, rules) = new_session(&arguments, engine_args)?;
+            let rule_argument = arguments.rule_input.load()?;
+            let (manifest, player, rules) = new_session(&arguments, engine_args, rule_argument)?;
             (
                 Store::create(path, &manifest)?,
                 BTreeMap::new(),
@@ -77,7 +83,6 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
         _ => unreachable!("clap requires exactly one operation"),
     };
     let manifest = &store.manifest;
-    let timeout = Duration::from_secs(manifest.response_timeout_secs);
     if (saved.len() as u64) < manifest.settings.iterations {
         store.begin_invocation()?;
     }
@@ -88,34 +93,7 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
     let summary = runner::run(
         settings,
         &saved,
-        |values, stop| {
-            let configure = |integers: &[i32]| {
-                let mut configured = player.clone();
-                configured.options = manifest.options.clone();
-                configured.options.extend(
-                    settings
-                        .parameters
-                        .iter()
-                        .zip(integers)
-                        .map(|(p, value)| (format!("Tune_{}", p.name), value.to_string())),
-                );
-                configured.network_sha256 = manifest.network_sha256.clone();
-                configured
-            };
-            run_pair(
-                rules,
-                &manifest.rules_source,
-                settings.seed,
-                values.number,
-                manifest.max_ply,
-                &configure(&values.plus),
-                &configure(&values.minus),
-                timeout,
-                false,
-                stop,
-            )
-            .map_err(io::Error::other)
-        },
+        |values, stop| play_tuning_pair(manifest, &player, rules, values, stop),
         |record| {
             store.save(record)?;
             println!(
@@ -156,23 +134,65 @@ fn execute(arguments: Arguments, engine_args: &[String]) -> Result<(), Box<dyn s
     Ok(())
 }
 
-fn new_session(
+fn play_tuning_pair(
+    manifest: &Manifest,
+    player: &PlayerConfig,
+    rules: Rules,
+    values: &PairValues,
+    stop: &AtomicBool,
+) -> io::Result<Option<CompletedPair>> {
+    let configure = |integers: &[i32]| {
+        let mut configured = player.clone();
+        configured.options.extend(
+            manifest
+                .settings
+                .parameters
+                .iter()
+                .zip(integers)
+                .map(|(p, value)| (format!("Tune_{}", p.name), value.to_string())),
+        );
+        configured
+    };
+    run_pair(
+        rules,
+        &manifest.canonical_rules,
+        manifest.settings.seed,
+        values.number,
+        manifest.max_ply,
+        &configure(&values.plus),
+        &configure(&values.minus),
+        Duration::from_secs(manifest.response_timeout_secs),
+        false,
+        stop,
+    )
+    .map_err(io::Error::other)
+}
+
+fn resolve_new_engine(
     arguments: &Arguments,
     engine_args: &[String],
-) -> Result<(Manifest, PlayerConfig, Rules), Box<dyn std::error::Error>> {
+    rule_argument: &RuleSetArgument,
+) -> io::Result<PlayerConfig> {
     // 必須引数の存在はclapが検査済み。
-    let argument = arguments.rules.as_ref().expect("required rules");
-    let rules_source = argument.source.clone();
-    let rules = argument.rules;
-    let each = arguments.each.expect("required each");
+    let rule_set_text = rule_set_text(&rule_argument.source, &rule_argument.canonical);
     let mut player = resolve_engine(
         arguments.engine.clone().expect("required engine"),
         engine_args,
-        each,
-        &rules_source,
+        arguments.each.expect("required each"),
+        rule_set_text,
     )?;
-    let timeout = Duration::from_secs(arguments.response_timeout);
     player.options = arguments.options.clone();
+    Ok(player)
+}
+
+fn new_session(
+    arguments: &Arguments,
+    engine_args: &[String],
+    rule_argument: RuleSetArgument,
+) -> Result<(Manifest, PlayerConfig, Rules), Box<dyn std::error::Error>> {
+    let rules = rule_argument.rules;
+    let mut player = resolve_new_engine(arguments, engine_args, &rule_argument)?;
+    let timeout = Duration::from_secs(arguments.response_timeout);
     player.network_sha256 = probe_engine_defaults(&player, true, timeout)?.network_sha256;
     let parameters = parse_parameters(
         &fs::read_to_string(arguments.params.as_ref().expect("required params"))?,
@@ -190,19 +210,28 @@ fn new_session(
         concurrency: arguments.concurrency.expect("required concurrency").get(),
     };
     validate_settings(&settings)?;
-    let manifest = Manifest {
+    let manifest = session_manifest(arguments, &player, rule_argument, settings)?;
+    Ok((manifest, player, rules))
+}
+
+fn session_manifest(
+    arguments: &Arguments,
+    player: &PlayerConfig,
+    rule_argument: RuleSetArgument,
+    settings: Settings,
+) -> io::Result<Manifest> {
+    Ok(Manifest {
         options: player.options.clone(),
         network_sha256: player.network_sha256.clone(),
         engine: player.identity.clone(),
         engine_sha256: sha256_file(&player.path)?,
         settings,
-        each: each.cli_text(),
-        rules_source,
-        canonical_rules: rules.to_string(),
+        each: player.limit.cli_text(),
+        rules_source: rule_argument.source,
+        canonical_rules: rule_argument.canonical,
         max_ply: arguments.max_ply,
         response_timeout_secs: arguments.response_timeout,
-    };
-    Ok((manifest, player, rules))
+    })
 }
 
 pub(super) fn main(arguments: Arguments) {
