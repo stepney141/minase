@@ -2,8 +2,9 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月12日。
-[規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分けるADR](archive/represent-rule-sets-as-algebraic-data-types.md)を置き換える。
+置き換え済み。[規則セットを、規則オプションの列、プリセットからの差分、または規則ファイルで受け取り、1つの解析器で検証する](../accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)によって置き換えられた。
+決定日は2026年12月12日。
+[規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分けるADR](represent-rule-sets-as-algebraic-data-types.md)を置き換える。
 
 ## コンテキスト
 
@@ -19,7 +20,7 @@
 
 規則セットの文字列は、USIの`setoption name RuleSet value <値>`、CECPの`option RuleSet=<値>`、コマンドラインの`--rules <値>`、および対局ハーネスの`--candidate-option NAME=VALUE`を通る。
 エンジン、対局ツール、およびGUIの先行実装として調べたFairy-Stockfish、やねうら王、cutechess-cli、fastchess、Lishogi-Bot、Ayane、およびShogiHomeでは、`:`、`+`、および`-`がエスケープなしでエンジンへ届く。
-参照した版は[英語オプション表記の設計書](../plans/archived/english-rule-options.md)の「参考資料」節にある。
+参照した版は[英語オプション表記の設計書](../../plans/archived/english-rule-options.md)の「参考資料」節にある。
 
 ## 決定
 
@@ -31,7 +32,7 @@
 ## 検討した代案
 
 USIとCECPのオプションを、群ごとの`combo`型4個と修飾ごとの`check`型7個に分ける案は採らなかった。
-USIの`combo`と`check`は既定値の宣言を必須とするので、[規則セットの既定値を持たない決定](require-the-rule-set-through-the-protocol-and-keep-no-default.md)と衝突する。
+USIの`combo`と`check`は既定値の宣言を必須とするので、[規則セットの既定値を持たない決定](../require-the-rule-set-through-the-protocol-and-keep-no-default.md)と衝突する。
 さらに、複数のコマンドを送る途中の不完全な状態を扱う状態機械と、コマンドライン用の文字列の文法も別に必要になる。
 
 4つの排他群の各3択と7つの修飾規則を合わせた19個の要素を、キーで区分けしない英語の名前の列にする案は、排他群のキーと選択の対応が読み取りにくいので採らなかった。
@@ -64,19 +65,19 @@ USIの仕様の原案はオプションの名前と値で大文字と小文字�
 競合のエラーはすべて「同じ排他群から複数を指定した」の1種類になり、群をまたぐ検査はなくなった。
 着手規則`MoveRules`には獅子と成りの2つの排他群と、`royal-capture-only`を除く6つの修飾規則が属するので、規則セットは`3^4 × 2^7 = 10,368`通り、着手規則は`3 × 3 × 2^6 = 576`通りである。
 `Rules`の`Display`は、プリセットに一致する規則セットもプリセットの名前へ縮めず、小文字の規則オプションを正準順に並べた列を返す。
-この列は79バイトから295バイトの長さを持つので、32バイトの文字列の欄に規則を書いていた保存形式は、[規則を二進で記録する決定](record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)で改めた。
+この列は79バイトから295バイトの長さを持つので、32バイトの文字列の欄に規則を書いていた保存形式は、[規則を二進で記録する決定](../record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)で改めた。
 
 `Engine::new`は検証済みの`Rules`を受け取るので失敗しない。
 USIの`setoption`は、`name RuleSet`の直後が`value`で、その後に値がちょうど1語続く形だけを受理する。
 CECPの`option RuleSet=<値>`は、行末の改行だけを除き、末尾の空白を残したまま解析して拒否する。
 実行ファイルが標準入力から読む行も、改行だけを除いてプロトコルの層へ渡す。
 
-XBoard 4.9.1とWinBoard 4.9.1は、文字列型のオプションの値を、確保した領域を越えて書き込む（[調査メモ](../research/xboard-4-9-1.md)第3章）。
+XBoard 4.9.1とWinBoard 4.9.1は、文字列型のオプションの値を、確保した領域を越えて書き込む（[調査メモ](../../research/xboard-4-9-1.md)第3章）。
 このため、これらのGUIでは`RuleSet`を`-firstOptions`とEngine Settingsダイアログで指定せず、`-firstInitString`で`new`の前に`option RuleSet=<規則>`を送る。
 CECPの宣言`feature option="RuleSet -string "`は、GUIの不具合に合わせて変えない。
 
 規則オプションの表記より前のコミットは規則コードの列とプリセットだけを受理し、以後のコミットは規則コードを拒否する。
-対局ハーネスは`--rules`の入力原文を両方のエンジンへ渡すので、表記を変える前のコミットと後のコミットを対戦させる測定には、両方にあるプリセットしか使えない（[SPRTの拡張測定条件と運用リファレンス](../guides/sprt-reference.md#コミット指定commithashと起動引数)）。
+対局ハーネスは`--rules`の入力原文を両方のエンジンへ渡すので、表記を変える前のコミットと後のコミットを対戦させる測定には、両方にあるプリセットしか使えない（[SPRTの拡張測定条件と運用リファレンス](../../guides/sprt-reference.md#コミット指定commithashと起動引数)）。
 対局ハーネスの`manifest.json`は版9とし、`canonical_rules`に正準の文字列を1つ記録して、再開のときに`--rules`の原文を解析し直した結果と照合する。
-規則コードと規則オプションの対応は、[chu-shogi.md](../rules/chu-shogi.md)の付則にある。
+規則コードと規則オプションの対応は、[chu-shogi.md](../../rules/chu-shogi.md)の付則にある。
 規則の型と規則オプションの仕様は`crates/minase-core/src/rules/`のrustdocにある。

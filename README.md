@@ -161,13 +161,28 @@ Connecting through the UCI2WB protocol adapter is not supported because it trunc
 
 In both protocols, Minase reports an error and exits if either setting is missing or the network cannot be loaded.
 
-`RuleSet` accepts a preset or a `+`-separated list of rule options. Preset and option names are ASCII case-insensitive.
+`RuleSet` accepts a preset, a preset with `+`-separated changes, or a complete `+`-separated list of rule options. Preset and option names are ASCII case-insensitive.
 
 - `JCSA`: the rules of the Japan Chu Shogi Association, with its repetition rule replaced by fourfold-repetition adjudication (`repetition:fourfold-draw`).
 - `lishogi`: the rules used on lishogi.
 - `hachu`: HaChu's default settings.
 
-An explicit list must contain exactly one option from each of the `lion-counter:`, `promotion:`, `repetition:`, and `exhaustion:` groups. It may also include modifier flags. For example, `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard` is equivalent to `JCSA`. See Article 33 of the [rulebook](docs/rules/chu-shogi.md) (Japanese) for the full list of options and modifier flags.
+Every rule set selects one option from each of four groups (`lion-counter:`, `promotion:`, `repetition:`, and `exhaustion:`) and may add modifier flags.
+To change part of a preset, start with its name and append only the changes, separated by `+`.
+An option from one of the four groups replaces the preset's choice in that group, a modifier flag enables that modifier, and a modifier flag prefixed with `no-` removes it.
+For example, `lishogi+exhaustion:none` is lishogi without the bare-king adjudication, and `lishogi+no-kirin-promotion-recapture` drops one modifier.
+A change that leaves the preset unchanged is rejected (for example, `lishogi+royal-capture-only`, because `lishogi` already enables that modifier).
+
+A complete list has no preset and must contain exactly one option from each of the four groups. It may also include modifier flags. For example, `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard` is equivalent to `JCSA`. See Article 33 of the [rulebook](docs/rules/chu-shogi.md) (Japanese) for the full list of options and modifier flags.
+
+You can also write a rule set in a text file with one item (a preset, option, or modifier) per line instead of joining them with `+`, using `#` to start a comment.
+Pass its path with `setoption name RulesFile value /path/to/rules.txt` in USI or `option RulesFile=/path/to/rules.txt` in CECP instead of setting `RuleSet`.
+
+```text
+# lishogi without the bare-king adjudication
+lishogi
+exhaustion:none
+```
 
 ### Byoyomi clocks
 

@@ -95,6 +95,7 @@ printf 'setoption name RuleSet value JCSA\nrandom-play seed 1 game 4213 verify-a
 
 `verify-all`を付けると、ランダムに選んだ1手だけでなく、各手番の全合法手を1手ずつ対局の複製へ適用し、生成した合法手が着手として拒否されないことを確かめる。
 `random-play`は最後に受け付けた`RuleSet`の規則で対局するので、規則による差を疑うときは、該当する規則オプションを含む規則セットを`RuleSet`へ指定する。
+プリセットから一部の規則だけを変える場合は、`JCSA+repetition:forbid-any`のように、プリセット名の後ろに変える点を`+`で続けて書ける（[規則セットの書き方](usi-extensions.md#規則セットの書き方)）。
 
 `--features invariants`を付けてビルドすると、着手の実行と取消しの内部でも毎回局面を検査する。
 この場合は、不変条件が壊れた最初の着手の直後に、理由、手、差分更新と全再計算の両方のZobristキー、および升ごとの駒コードの生データを出して止まる。
@@ -105,18 +106,18 @@ printf 'setoption name RuleSet value JCSA\nrandom-play seed 1 games 1000\nquit\n
 ```
 
 規則セットを横断して確かめるときは、[ランダム対局の設計書](../plans/archived/random-play.md)が完了の検証に使った代表9規則セットで各300局を走らせる。
-反復規則の3系統には`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`、`lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard`、および`lion-counter:protected+promotion:standard+repetition:forbid-fourth+exhaustion:standard`を使い、獅子、成り、および終局の規則の裁定処理を通すには`lishogi`、`lion-counter:protected+per-step-protection+promotion:standard+repetition:fourfold-draw+exhaustion:standard`、`lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard`、`lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard`、`lion-counter:protected+promotion:standard+go-between-last-rank-rescue+repetition:fourfold-draw+exhaustion:standard`、および`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none`を使う。
+反復規則の3系統には`JCSA`、`JCSA+repetition:forbid-any`、および`JCSA+repetition:forbid-fourth`を使い、獅子、成り、および終局の規則の裁定処理を通すには`lishogi`、`JCSA+per-step-protection`、`JCSA+promotion:one-move-recovery`、`JCSA+promotion:zone-with-entry-delay`、`JCSA+go-between-last-rank-rescue`、および`JCSA+exhaustion:none`を使う。
 
 ```console
-for rules in lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard lion-counter:protected+promotion:standard+repetition:forbid-fourth+exhaustion:standard lishogi lion-counter:protected+per-step-protection+promotion:standard+repetition:fourfold-draw+exhaustion:standard \
-    lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard lion-counter:protected+promotion:standard+go-between-last-rank-rescue+repetition:fourfold-draw+exhaustion:standard lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none; do
+for rules in JCSA JCSA+repetition:forbid-any JCSA+repetition:forbid-fourth lishogi JCSA+per-step-protection \
+    JCSA+promotion:one-move-recovery JCSA+promotion:zone-with-entry-delay JCSA+go-between-last-rank-rescue JCSA+exhaustion:none; do
   printf 'setoption name RuleSet value %s\nrandom-play seed 1 games 300\nquit\n' "$rules" \
     | target/release/minase --protocol usi || break
 done
 ```
 
 この9セットは、設計書の完了後に`chu-shogi.md`第13版で追加された3つの規則（`lion-counter:protected-non-lion`、`deferred-pawn-last-rank-only`、および`forced-last-rank-promotion`）を含まない。
-これらの規則に関わる不具合を疑うときは、`lion-counter:protected-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:standard`と、残りの2つの規則を含むプリセット`hachu`（HaChuの既定設定に対応する）も加える。
+これらの規則に関わる不具合を疑うときは、`JCSA+lion-counter:protected-non-lion`と、残りの2つの規則を含むプリセット`hachu`（HaChuの既定設定に対応する）も加える。
 
 ### 自己対局の測定
 
@@ -382,6 +383,9 @@ XBoard 4.9.1とWinBoard 4.9.1では、`RuleSet`を`-firstOptions`、`-secondOpti
 これらの経路では、GUIが文字列型のオプションの値を確保した領域を越えて書き込むため、長い規則オプションの列を指定するとGUIのメモリが壊れるからである（[調査メモ](../research/xboard-4-9-1.md)）。
 プリセットの名前のような短い値でも同じ経路を通るので、やはり`-firstInitString`と`-secondInitString`を使う。
 ファイル名型のオプションである`EvalFile`は、この経路を通らない。
+これとは別の理由で、規則ファイル（`RulesFile`）を使うときも`-firstInitString`と`-secondInitString`（例：`$'option RulesFile=<絶対パス>\nnew\n'`）で渡し、`-firstOptions`と`-secondOptions`には書かない。
+`-firstOptions`や`-secondOptions`に書いた`RulesFile`は、局ごとにエンジンを再起動する設定（`-xreuse`と`-xreuse2`）では、再起動したエンジンへ届かず、エンジンが規則の未設定で終了するからである。
+同じ理由で、局ごとにエンジンを再起動する設定を使うときは、`EvalFile`も`-firstOptions`や`-secondOptions`ではなく、`-firstInitString $'option RuleSet=JCSA\noption EvalFile=<絶対パス>\nnew\n'`のように`-firstInitString`と`-secondInitString`で渡す（[実機確認の記録](../measurements/rule-set-input-forms/rule-set-input-forms-engine-and-xboard.md)）。
 UCIやUSIのエンジンをCECPへ仲介するUCI2WBは、受け取る行を254バイトで切り詰めるので、minaseとの接続には使わない。
 
 上の設定で起動すると、XBoardは対局開始を告げる最初の`new`より前に、エンジンへ規則セットを`option RuleSet=JCSA`、重みファイルを`option EvalFile=<絶対パス>`として送る。

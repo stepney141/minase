@@ -1,0 +1,3 @@
+# lishogiから駒枯れの裁定を除く
+lishogi
+exhaustion:none   # 駒枯れの裁定をしない

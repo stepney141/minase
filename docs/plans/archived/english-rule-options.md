@@ -20,7 +20,7 @@
 番号つきの規則コードを廃止して英語の規則オプションへ移行し、獅子規則を排他3択にまとめ、プリセット`hachu`を加え、MNSDとMNPTを、規則セットを二進表現で記録する版4へ改めた。
 [移行の前後を比べた記録](../../measurements/english-rule-options/english-rule-options-behaviour-unchanged.md)により、固定の局面集の探索結果と、12の規則セットについて固定シードでランダムに合法手を選ぶ対局3,600局の結果が移行の前後で一致すること、およびXBoard 4.9.1で最長295バイトの規則セットが対局の開始を告げる最初のコマンド`new`より前にエンジンへ届くことを確かめた。
 既存の教師データを本マイルストーンの中で変換することは2026年12月29日に利用者が決め、そのうち後続の計画が入力に使う2組（2,095本）を版4へ変換して別のディレクトリへ書き出した（[変換の記録](../../measurements/english-rule-options/english-rule-options-mnsd-conversion.md)）。
-設計判断は、[規則オプションのADR（設計判断の記録）](../../adr/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)、[二進表現のADR](../../adr/record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)、および[学習器の受け入れ検査のADR](../../adr/accept-only-lishogi-mnsd-in-the-zero-trainer-by-comparing-decoded-rules.md)へ移した。規則オプションの定義は[競技規則書](../../rules/chu-shogi.md)第20版へ、公開APIの契約は`crates/minase-core/src/rules/`の英語のrustdocへ、32バイトの規則欄の配置は`crates/minase/src/binary_rules.rs`のコメントへ移した。
+設計判断は、[規則オプションのADR（設計判断の記録）](../../adr/archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)、[二進表現のADR](../../adr/record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)、および[学習器の受け入れ検査のADR](../../adr/accept-only-lishogi-mnsd-in-the-zero-trainer-by-comparing-decoded-rules.md)へ移した。規則オプションの定義は[競技規則書](../../rules/chu-shogi.md)第20版へ、公開APIの契約は`crates/minase-core/src/rules/`の英語のrustdocへ、32バイトの規則欄の配置は`crates/minase/src/binary_rules.rs`のコメントへ移した。
 完了の時点で、`master`へのマージ、他の計画との実施順序の確定、および「関連リポジトリの追従計画」節の作業は行っておらず、その扱いは[ROADMAP](../../ROADMAP.md)の「現在地」に記した。
 
 ## 目的

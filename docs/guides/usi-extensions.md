@@ -88,8 +88,8 @@ USI原典は解釈できないコマンドを無視するよう定めるが、mi
 ### 規則セットの指定
 
 minaseは規則セットの既定値を持たない（[ADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)）。
-そのため、GUIや対局用のプログラムは、`isready`より前に`setoption name RuleSet value <規則>`を送る必要がある。
-規則セットは対局に採用する規則オプションの組であり、値の書き方は「[オプション](#オプション)」の表にある。
+そのため、GUIや対局用のプログラムは、`isready`より前に`setoption name RuleSet value <規則>`か、`setoption name RulesFile value <パス>`を送る必要がある。
+規則セットは対局に採用する規則オプションの組であり、`RuleSet`の値の書き方は次の「[規則セットの書き方](#規則セットの書き方)」に、`RulesFile`で渡すファイルの形式は「[規則ファイル](#規則ファイル)」にある。
 
 規則セットの未設定、再指定、および不正な値は、次のとおり扱う。
 
@@ -99,6 +99,72 @@ minaseは規則セットの既定値を持たない（[ADR](../adr/require-the-r
 - **反映のタイミング**：最初に受け付けた`RuleSet`は直ちに現在の対局の規則になり、以降の対局にも引き継がれる。2回目以降の`RuleSet`は次の対局の規則だけを変え、進行中の対局には影響しない。
 - **空値の拒否**：値のない`RuleSet`と、空の文字列を表す`<empty>`の指定は、`info string error: RuleSet requires a value`で拒否する。
 - **余分な語の拒否**：`name RuleSet`と`value`の間に語がある指定と、`value`の後に2語以上が続く指定は、`info string error: RuleSet requires exactly one value immediately after 'value'`で拒否し、それまでの規則セットを保つ。規則セットの値は空白を含まない1語である。
+- **`RuleSet`と`RulesFile`の併用**：どちらも1回の指定で規則セットの全体を設定するので、先の指定に重ねるのではなく、後から受け付けた指定が次の対局の規則になる。後の指定が拒否された場合は、先の指定を保つ。未設定のエラーの文言は、どちらも受け付けていない場合に出る。
+
+#### 規則セットの書き方
+
+`RuleSet`の値は、次の3通りのどれかで書く。
+値はASCIIの大文字と小文字を区別せず、空白を含まない。
+規則オプションの一覧と各規則の内容は、[chu-shogi.md](../rules/chu-shogi.md)第29条から第33条にある。
+
+| 書き方 | 例 | 意味 |
+|---|---|---|
+| プリセット | `lishogi` | 名前のついた規則セットをそのまま使う。プリセットは`JCSA`、`lishogi`、`hachu`の3つである。 |
+| 差分指定 | `lishogi+exhaustion:none` | 先頭にプリセットを置き、変える点だけを`+`で続ける。 |
+| 完全指定 | `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard` | プリセットを使わず、4つの群（`lion-counter`、`promotion`、`repetition`、`exhaustion`）から1つずつを選び、必要な修飾規則を加える。 |
+
+差分指定で先頭のプリセットに続ける要素は、次の3種類である。
+要素の順序は問わない。
+
+- `exhaustion:none`のような`キー:値`の形の規則オプションは、プリセットにある同じ群（`キー`）の選択を置き換える。
+- `royal-capture-only`のようなコロンのない名前は、その修飾規則をプリセットに加える。
+- `no-kirin-promotion-recapture`のように`no-`を付けた名前は、その修飾規則をプリセットから外す。
+
+差分指定は変える点だけを指定する書き方なので、プリセットを変えない要素は拒否する。
+たとえば`lishogi+royal-capture-only`は、`lishogi`がすでにこの修飾規則を含むので、`rule preset lishogi already includes royal-capture-only`で拒否される。
+`JCSA+no-royal-capture-only`は、`JCSA`がこの修飾規則を含まないので、`rule preset JCSA does not include royal-capture-only`で拒否される。
+このほか、プリセットを2番目以降に置いた値、同じ規則オプションを2回書いた値、同じ群から2つを選んだ値、および先頭にプリセットを置かずに`no-`を使った値も拒否する。
+
+入力でどの書き方を使った場合でも、`state`などでminaseが出力する規則セットは、規則オプションを決まった順に並べた完全指定の文字列になる。
+
+#### 規則ファイル
+
+規則ファイルは、1つの規則セットを書いたUTF-8のテキストファイルであり、`setoption name RulesFile value <パス>`で渡す。
+1行に1つの要素を書き、1行に`+`でつないだ複数の要素を書くことはできない。
+要素は、`RuleSet`の値を`+`で区切ったときの各部分と同じであり、ファイルの中でも差分指定が使える。
+`#`から行末まではコメントとして読み飛ばし、行の両端の空白とタブ、および空行は無視する。
+
+```text
+# lishogiから修飾規則を1つ外し、駒枯れの裁定をやめる
+lishogi
+no-kirin-promotion-recapture   # 麒麟が成った獅子への取り返しを認めない
+exhaustion:none
+```
+
+minaseは`setoption`の行を処理するときにファイルを読み込むので、その後にファイルを書き換えても、設定済みの規則は変わらない。
+書き換えた内容を使うには、`setoption name RulesFile value <パス>`を送り直す。
+ファイルの大きさの上限は65,536バイトである。
+先頭にバイト順マーク（BOM）があるファイルは、最初の要素が未知の規則オプションとして拒否されるので、BOMなしで保存する。
+
+パスは、`value`より後の語を半角空白1個でつないだ文字列として読む。
+このため、連続する空白やタブを含むパスは指定できない。
+相対パスは、`EvalFile`と同じくエンジンの作業ディレクトリから解決する。
+エンジンの作業ディレクトリは起動するGUIによって違うので、絶対パスで指定するのが確実である。
+
+`RulesFile`の指定が拒否されたときは、次の文言の`info string error:`の行が出て、それまでの規則セットが保たれる。
+
+| 状況 | エラーの文言 |
+|---|---|
+| 値がない、または`<empty>` | `RulesFile requires a value` |
+| `name RulesFile value`の並びになっていない | `expected 'name RulesFile value <path>'` |
+| ファイルを開けない、読めない、またはUTF-8でない | `could not read rules file "<パス>": <原因>` |
+| 65,536バイトを超える | `rules file "<パス>" exceeds 65536 bytes` |
+| コメントと空行しかない | `rules file "<パス>" has no rule options` |
+| 規則セットとして正しくない | `invalid rules file "<パス>": <原因>` |
+
+`RulesFile`は、ファイルシステムを使う通常のビルドのUSIとCECP（Chess Engine Communication Protocol）で使える。
+CECPでは`option RulesFile=<パス>`で渡し、最初の`=`より後の文字列を、空白を含めてそのままパスとして読む。
+CECPで拒否されたときの応答は、原因によらず`Error (invalid option value): <受信した行>`だけなので、原因を調べるには、同じパスをUSIで渡して上の表のエラーを見る。
 
 ### isready
 
@@ -489,7 +555,8 @@ minaseは`usi`への応答で次のオプションを宣言する。
 
 | 名前 | 型と範囲 | 既定値 | 意味 |
 |---|---|---|---|
-| `RuleSet` | string | `<empty>`（未設定） | 規則セット（`chu-shogi.md`第33条）。プリセット名（`JCSA`、`lishogi`、または`hachu`）を単独で指定するか、規則オプションを`+`で連結した列（例：`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）で指定する。値ではASCIIの大文字と小文字を区別しない。指定は必須であり、最初の指定は直ちに、2回目以降の指定は次の対局から反映される（「[規則セットの指定](#規則セットの指定)」の節）。 |
+| `RuleSet` | string | `<empty>`（未設定） | 規則セット（`chu-shogi.md`第33条）。プリセット名（`JCSA`、`lishogi`、または`hachu`）、プリセット名に変える点を`+`で続けた差分指定（例：`lishogi+exhaustion:none`）、または規則オプションを`+`で連結した完全指定（例：`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）で指定する。値ではASCIIの大文字と小文字を区別しない。`RuleSet`と`RulesFile`のどちらかの指定が必須であり、最初の指定は直ちに、2回目以降の指定は次の対局から反映される（「[規則セットの指定](#規則セットの指定)」の節）。 |
+| `RulesFile` | string | `<empty>`（未設定） | 規則セットを1行に1要素で書いたテキストファイルのパス（「[規則ファイル](#規則ファイル)」の節）。`setoption`を処理する時点でファイルを読み、`RuleSet`と同じく規則を設定する。 |
 | `USI_Variant` | string | `chushogi` | 変種名。`chushogi`だけを受け付け、それ以外の値はエラーにする。Lishogi-Botが対局ごとに変種名として送る値を受けるための宣言である。 |
 | `USI_Hash` | spin、1〜65,536 | 256 | αβ探索では置換表、MCTSでは探索木、`go mate`では詰み探索用の置換表の大きさ（MiB）。 |
 | `Threads` | spin、αβ探索は1〜256、MCTSは1だけ | 1 | 探索スレッドの数。 |

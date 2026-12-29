@@ -14,7 +14,7 @@
 
 置き換え前のADRは、規則の照合を「ヘッダの規則の文字列を解釈した規則コードの組」で行い、規則の名前`lishogi`と規則コードの列のどちらで書いたファイルも受け付けると定めていた。
 MNSDの版4は、ヘッダに規則の文字列を持たず、検証済みの規則セットを5バイトの二進表現で記録する（[規則を二進で記録する決定](record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)）。
-規則コードも廃止した（[規則セットを英語の規則オプションで表す決定](express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)）。
+規則コードも廃止した（[規則セットを英語の規則オプションで表す決定](archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)）。
 このため、照合の方法を定め直す必要があった。
 
 なお、ネットへの入力である159面だけで次の合法手が決まるのは、成り権の保留を追跡する規則（`promotion:one-move-recovery`、`promotion:zone-with-entry-delay`、`deferred-pawn-last-rank-only`）と、対局の経過によって着手を禁じる反復の規則（`repetition:forbid-any`、`repetition:forbid-fourth`）を、どれも含まない規則セットに限られる（[入力のADR](encode-zero-network-inputs-as-159-planes-with-pseudo-control-from-the-side-to-move.md)）。

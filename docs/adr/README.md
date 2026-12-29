@@ -87,7 +87,8 @@ ADRを分野ごとの節（`###`）に分け、各節の中を決定日の古い
 - 2026年11月27日 [駒コードからの駒種、走りの方向、駒状態、および駒価値を、256要素の表で引く](decode-piece-codes-through-256-entry-tables.md)
 - 2026年12月1日 [先獅子は着手の適用で捕獲升だけを記録し、足の判定は合法手生成で行う](record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md)
 - 2026年12月3日 [獅子と成りの規則コードの差は、規則の組どうしの合法手の関係で検査する](check-rule-code-differences-as-relations-between-rule-sets.md)
-- 2026年12月12日 [規則セットを排他3択の列挙型と修飾の真偽値で表し、英語の規則オプションを`+`で連結した文字列から1段で解析する](express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)
+- 2026年12月12日 [規則セットを排他3択の列挙型と修飾の真偽値で表し、英語の規則オプションを`+`で連結した文字列から1段で解析する](archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)（置き換え済み）
+- 2026年12月29日 [規則セットを、規則オプションの列、プリセットからの差分、または規則ファイルで受け取り、1つの解析器で検証する](accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)
 
 ### αβ探索
 

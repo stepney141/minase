@@ -95,6 +95,7 @@ target/release/minase spsa \
 - **αβ探索の調整**：NNUEのネットを `--option EvalFile=<ネット>` で渡す。`<ネット>` は測定機、調整機、または共有ストレージに置いた重みファイルの絶対パスであり、特に理由がなければ [NNUEの評価関数の手引き](evaluation-nnue.md#探索の測定に使う標準のネット) にある標準のネットを使う。
 - **PV-MCTSの調整**：`--engine-args "--search mcts"` でエンジンをPV-MCTSとして起動し、`--option NnModel=<ONNXのネット>` と `--option NnCpPerLogit=<勝率尺度>` を渡す。
 - **送信順と禁止名**：固定のオプションは各対局で調整する係数の `Tune_<名前>` の列より前に送られる。`Tune_` で始まる名前の指定と、大文字と小文字を区別せずに比べて同じ名前を重ねた指定は引数のエラーになる。
+- **規則の指定**：対局の規則は `--rules <規則セット>` か `--rules-file <規則ファイル>` のどちらか一方で指定し、`--option` に `RuleSet` と `RulesFile` は書けない。書き方、規則ファイルの扱い、およびエンジンへ送る文字列の決め方は対局ハーネスと同じであり、[SPRTの拡張測定条件と運用リファレンス](sprt-reference.md#エンジンの指定方法)にある。
 
 開始時には、固定のオプションを付けたエンジンを1回起動して `isready` まで進め、オプションの名前と値をエンジンの宣言と照合する。
 このときエンジンが返したネットのファイル全体のSHA-256は、`manifest.json` の `network_sha256` に記録される（[チェックサムの記録のADR](../adr/record-and-verify-the-network-checksum-reported-by-match-and-spsa-engines.md)）。
@@ -260,6 +261,9 @@ game_rss_bytes = 630000000
 
 `local_nps` は `scripts/vast/spsa/bench.py` で測れ、`bench.py` は規則に `JCSA` を送る。
 調整機の `remote.py` も同じ関数を使い、`session.toml` の `rules` を送って負荷時の速度を測る。
+この速度の計測では、`minase spsa` を通さずに `rules` の文字列をそのまま調整対象のエンジンへ送る。
+`minase spsa` は、プリセットの後に変える点を続けた差分指定（`lishogi+exhaustion:none` の形）を完全指定の文字列（[SPRTの拡張測定条件と運用リファレンス](sprt-reference.md#エンジンの指定方法)）に直してから送るが、この計測では直さずに送る。
+そのため、差分指定の実装より前のコミットを調整する場合は、`rules` にプリセットか完全指定の文字列を書く。
 
 ```console
 python3 scripts/vast/spsa/bench.py target/match-cache/<コミット>-tuning/minase 16 <ログのディレクトリ> <ネット>

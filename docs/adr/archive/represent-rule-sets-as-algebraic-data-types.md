@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[規則セットを排他3択の列挙型と修飾の真偽値で表し、英語の規則オプションを`+`で連結した文字列から1段で解析する](../express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)によって置き換えられた。
+置き換え済み。[規則セットを排他3択の列挙型と修飾の真偽値で表し、英語の規則オプションを`+`で連結した文字列から1段で解析する](express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)によって置き換えられた。
 決定日は2026年8月25日。
 
 ## コンテキスト

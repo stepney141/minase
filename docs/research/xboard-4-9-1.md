@@ -136,11 +136,15 @@ GTK版の入力欄の上限は、ファイル名型では150文字である（`g
 したがって、起動引数として直接渡した`-firstInitString`には、オプションの値の保存にかかる512バイト（`MSG_SIZ`）のような上限はかからない。
 512バイトの領域を通るのは、エンジンを起動するコマンドの文字列の中に、目印の語`WBopt`に続けて埋め込んだXBoardの引数であり（`args.h`1,453〜1,465行）、この書き方で`-firstInitString`を渡すと512バイトで切り詰められる。
 
-局ごとにエンジンを再起動する設定（`-xreuse`）では、2局目以降に再起動したエンジンに対して`-firstOptions`は解釈し直されず、保存してあるオプションの値が送り直される。
+局ごとにエンジンを再起動する設定（`-xreuse`）では、再起動したエンジンに対して`-firstOptions`は解釈し直されず、保存してあるオプションの値が送り直される。
 再起動したエンジンが送る`feature option=`は読み飛ばされ（17,355行）、`ParseOption`が呼ばれないからである。
 代わりに`ResendOptions`（10,926〜10,949行）が、保存してあるオプションの値を`option 名前=値`として送り直す。
 文字列型とファイル名型のオプションでは、送り直す値は`opt->textValue`である。
 `-firstOptions`の経路はファイル名型の`opt->textValue`を更新しないので、送り直される値は、エンジンが宣言した既定値のままになる。
+2026年12月29日に、minaseをXBoard 4.9.1の実機で動かしてこの挙動を確かめた（[実機確認の記録](../measurements/rule-set-input-forms/rule-set-input-forms-engine-and-xboard.md)）。
+続けて対局させる設定（`-mg 2`）に`-xreuse`と`-xreuse2`を付けて`-firstOptions "EvalFile=<パス>,RulesFile=<パス>"`を指定すると、XBoardは起動時に始めたエンジンを1局目の前にも起動し直し、再起動したエンジンには`option EvalFile=`と`option RulesFile=`が値のないまま届き、`-firstOptions`に書いたパスは届かなかった。
+同じ`-xreuse`と`-xreuse2`を付けた設定で`-firstInitString`に`option`の行を書いたときは、再起動のたびに、値のない`option`の後にその行が届いた。
+局ごとの再起動をしない既定の設定では、`-firstOptions`の値は最初の対局の前に1回だけ届き、2局目には`new`だけが届いた。
 
 GUIが送った行を受け取る側にも、行の長さの制限を持つものがある。
 UCI（Universal Chess Interface）またはUSIのエンジンをCECPへ仲介するアダプターUCI2WB 4.1［W1］は、GUIから受け取る行を254バイトで切り詰める。

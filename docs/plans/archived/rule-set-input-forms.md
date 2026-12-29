@@ -15,15 +15,21 @@
 
 ## 状態
 
-状態は進行中であり、2026年12月29日に起案し、同日に利用者の指示で着手した。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了（採用）であり、2026年12月29日に起案し、同日に利用者の指示で着手して、フェーズ0からフェーズ4までを完了した。
+規則セットの入力に、プリセットの後ろに変える点だけを続ける差分指定と、1行に1要素を書く規則ファイルを加え、エンジンが出力し保存する表記は変えなかった。
+[実機確認の記録](../../measurements/rule-set-input-forms/rule-set-input-forms-engine-and-xboard.md)にまとめた実機確認で、対局ハーネスが差分指定と規則ファイルのどちらでも両方のエンジンへ正準文字列（規則オプションを決まった順に並べた完全指定の文字列）を送り、差分指定を持たない版を相手に対局でき、中断した実行を再開できること、ならびにXBoard 4.9.1で差分指定を`-firstInitString`から渡して対局を進められることを確かめた。
+XBoardの起動引数`-firstOptions`に`RulesFile`を書く経路は、局ごとにエンジンを再起動する設定で再起動したエンジンに規則が届かなかったので、手引きに加えなかった。
+本書では、この設定で届かないのは2局目からと見込んでいたが、実機では、続けて対局させる設定で1局目の前にもXBoardがエンジンを起動し直し、1局目から届かなかった。
+設計判断は[入力形式のADR（設計判断の記録）](../../adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)へ移し、「プリセットは単独でのみ指定できる」と定めていた[規則オプションのADR](../../adr/archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)を置き換えた。
+規則セットの書き方と規則ファイルの形式は[USIの独自拡張](../../guides/usi-extensions.md#規則セットの書き方)へ、対局ハーネスが送る文字列の決め方は[SPRTの拡張測定条件と運用リファレンス](../../guides/sprt-reference.md#エンジンの指定方法)へ、文法と検証の順序は`crates/minase-core/src/rules/`の英語のrustdocへ、規則ファイルの読み込みの仕様は`crates/minase/src/rules_file.rs`のコメントへ移した。
 次の5点は、2026年12月29日に利用者が決定した。
 第1に、差分指定と規則ファイルの両方を加える。
 第2に、プリセットがすでに含む内容を重ねて書いた差分は拒否する。
-第3に、新しい短い記号は加えない。
-第4に、規則オプションの導入より前の版との対局手順を保つ。
-第5に、[規則コードの英語オプション表記への移行](archived/english-rule-options.md)のブランチ`english-rule-options`を`master`へマージする前に、同じブランチで実施する。
-いま詰まっている点はない。
-次の一手は、「実装フェーズ」節のフェーズ0（競技規則書とXBoard調査メモの改訂）とフェーズ1（解析器への差分指定の追加）を進めることである。
+第3に、規則セットを表す新しい短い記号は加えない。
+第4に、規則オプションの導入より前の版を相手に対局するための手順を保つ。
+第5に、[規則コードの英語オプション表記への移行](english-rule-options.md)のブランチ`english-rule-options`を`master`へマージする前に、同じブランチで実施する。
+完了の時点で、`master`へのマージと「関連リポジトリの追従」節の作業は行っておらず、その扱いは[ROADMAP](../../ROADMAP.md)の「現在地」に記した。
 
 ## 目的
 
@@ -43,13 +49,13 @@
 - エンジン`minase`に、規則ファイルを読む処理を加える。ファイルシステムを使うので、ブラウザ向けのビルドでは外れる機能フラグ`native`の下に置く。
 - 将棋用の通信プロトコルUSI（Universal Shogi Interface）と、チェス系GUI用の通信プロトコルCECP（Chess Engine Communication Protocol）に、オプション`RulesFile`を加える。
 - 対局ハーネスと、自己対局の結果から探索の係数を調整するサブコマンド`spsa`（調整の手法である同時摂動確率近似、Simultaneous Perturbation Stochastic Approximationの略）に、引数`--rules-file`を加え、エンジンへ送る規則の文字列の決め方を改める。
-- [競技規則書](../rules/chu-shogi.md)第33条のうち、minaseが受理する書式を述べた第4項と第5項を改める。
-- `README.md`、`crates/minase/README.md`、`crates/minase-core/README.md`、`docs/guides/`の手引き、および[XBoard 4.9.1の調査メモ](../research/xboard-4-9-1.md)を改め、完了時に設計判断を[ADR](../adr/README.md)（設計判断の記録）へ移す。
+- [競技規則書](../../rules/chu-shogi.md)第33条のうち、minaseが受理する書式を述べた第4項と第5項を改める。
+- `README.md`、`crates/minase/README.md`、`crates/minase-core/README.md`、`docs/guides/`の手引き、および[XBoard 4.9.1の調査メモ](../../research/xboard-4-9-1.md)を改め、完了時に設計判断を[ADR](../../adr/README.md)（設計判断の記録）へ移す。
 
 次の項目は対象外とする。
 
 - 新しい短い記号（規則コードの振り直しや短縮形）は加えない。差分指定と規則ファイルで入力の長さの問題が解けるうえ、記号だけでは規則の中身が読み取れない弱点が残るからである（2026年12月29日の利用者の決定）。
-- 規則の群ごとに別のプロトコルのオプションを設ける方式は採らない。[移行の設計書](archived/english-rule-options.md)が退けた理由（規則の既定値を持たない契約との衝突と、設定の途中の不完全な状態）が変わっていない。先行の中将棋エンジンHaChuはこの方式を採っており、3つの規則をそれぞれ既定値つきのチェックボックス型のオプションとして持つ。
+- 規則の群ごとに別のプロトコルのオプションを設ける方式は採らない。[移行の設計書](english-rule-options.md)が退けた理由（規則の既定値を持たない契約との衝突と、設定の途中の不完全な状態）が変わっていない。先行の中将棋エンジンHaChuはこの方式を採っており、3つの規則をそれぞれ既定値つきのチェックボックス型のオプションとして持つ。
 - 規則ファイルに、名前つきの複数の定義、他の定義からの継承、および他のファイルの取り込みは持たせない。
 - エンジンの起動引数、評価関数の重みを調整する学習器`minase-trainer`の引数、ブラウザ向けのビルド、および棋力測定の統計の校正に使う、ランダムな合法手を指すエンジン`minase dev usi-random`には、規則ファイルの指定を加えない。差分指定は解析器に入るので、これらでも`RuleSet`や`--rules`の値としてそのまま使える。
 - 差分指定を持たない版の対局ハーネスで始めた実行を、本マイルストーンの実装以降の対局ハーネスで再開する場合に、保存済みの追加オプションへ予約名の検査をかけ直すことはしない。保存済みの追加オプションに`RulesFile`が入るのは、古い対局ハーネスに新しいエンジンを組み合わせて`RulesFile`を追加オプションで渡した実行に限られる。起案の時点で`RulesFile`を受理するエンジンは存在しないので、そのような実行は生じていない。
@@ -58,7 +64,7 @@
 
 ## 依存関係
 
-本マイルストーンは、[規則コードの英語オプション表記への移行](archived/english-rule-options.md)が導入した規則オプションの文法、型、および保存形式の上に作る。
+本マイルストーンは、[規則コードの英語オプション表記への移行](english-rule-options.md)が導入した規則オプションの文法、型、および保存形式の上に作る。
 同移行はブランチ`english-rule-options`で完了しているが、`master`へは未マージである。
 同移行は公開APIの互換性を壊すので、次に公開する版を`minase-core 0.7.0`と`minase 4.0.0`と定めているが、どちらもまだ公開していない。
 本マイルストーンも解析器の公開エラー型を変えて互換性を壊すので、公開の前に同じブランチへ入れれば、互換性を壊す版上げが1回で済む。
@@ -66,15 +72,15 @@
 この例外は利用者が決めた。
 
 既存の設計判断のうち、次の3つは変えない。
-規則の既定値を持たず、プロトコルでの指定を必須とする契約は[規則必須指定のADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)にある。
-受け取った規則を受信の時点で検証し、次の対局の規則を最初の局面設定で確定する状態遷移は[規則確定時期のADR](../adr/commit-pending-rules-on-first-position.md)にある。
-保存する各形式の版を1つに保つ原則は[単一形式版のADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)にある。
-一方、[規則オプションのADR](../adr/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)が定める「プリセットは単独でのみ指定できる」という決定は、本マイルストーンで改める。
+規則の既定値を持たず、プロトコルでの指定を必須とする契約は[規則必須指定のADR](../../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)にある。
+受け取った規則を受信の時点で検証し、次の対局の規則を最初の局面設定で確定する状態遷移は[規則確定時期のADR](../../adr/commit-pending-rules-on-first-position.md)にある。
+保存する各形式の版を1つに保つ原則は[単一形式版のADR](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)にある。
+一方、[規則オプションのADR](../../adr/archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)が定める「プリセットは単独でのみ指定できる」という決定は、本マイルストーンで改める。
 
-テストの層と、判断のある段での検査は[テストの手引き](../guides/testing-minase-rules.md)に、マージ前の検査は[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)に従う。
-従う教訓は、[外部入力でパニックしない](../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../lessons/typed-errors-over-strings.md)、[テストは判断のある段で、その段の入力で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[回帰テストは修正を外して失敗を確認する](../lessons/confirm-regression-test-fails-without-fix.md)、および[文書の引用には版を固定した出所と元のライセンスを書く](../lessons/cite-quotes-with-pinned-source-and-license.md)である。
+テストの層と、判断のある段での検査は[テストの手引き](../../guides/testing-minase-rules.md)に、マージ前の検査は[テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)に従う。
+従う教訓は、[外部入力でパニックしない](../../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../../lessons/typed-errors-over-strings.md)、[テストは判断のある段で、その段の入力で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[回帰テストは修正を外して失敗を確認する](../../lessons/confirm-regression-test-fails-without-fix.md)、および[文書の引用には版を固定した出所と元のライセンスを書く](../../lessons/cite-quotes-with-pinned-source-and-license.md)である。
 
-起案中の[XBoardでの人間対局に向けたCECP機能追加](cecp-xboard-human-play.md)は、`RuleSet`の書式を「完全な列または単独のプリセット」と説明し、デスクトップ対局GUIのXBoardでの規則の指定に起動引数`-firstInitString`を使うと定めている。
+起案中の[XBoardでの人間対局に向けたCECP機能追加](../cecp-xboard-human-play.md)は、`RuleSet`の書式を「完全な列または単独のプリセット」と説明し、デスクトップ対局GUIのXBoardでの規則の指定に起動引数`-firstInitString`を使うと定めている。
 本マイルストーンは、完了時に同計画の書式の説明を差分指定に合わせて改める。
 `-firstInitString`の案内は変えず、XBoardで規則ファイルを使う経路の案内を加えるかどうかだけを、フェーズ4の実機確認の結果で決める。
 
@@ -86,7 +92,7 @@
 
 | 項目 | 採る方式と理由 | 退けた代案と理由 |
 |---|---|---|
-| 入力形式の追加（利用者の決定、2026年12月29日） | 差分指定と規則ファイルの2つを加え、出力と保存の表記は変えない。リポジトリの手引きと測定で使っている指定は、プリセット、プリセットから1〜2点を変えたもの、および繰り返し使う独自の構成の3通りに収まる。たとえば[デバッグの手引き](../guides/debugging.md)が挙げる代表の9規則セットは、`lishogi`を除く8つが`JCSA`そのものか、`JCSA`から1点だけを変えた構成である。 | 英語の規則オプションより前に使っていた英字1文字と番号の記号（規則コード。`L0,P0,R1,E0`の形）を別名として戻す案と、新しい短い記号を振る案は採らない。記号だけでは規則の中身が読み取れない。規則コードと同じ字面を別の意味で振り直す案は、過去の文書に残る旧表記が、エラーにならずに別の規則として受理される場合があるので採らない。 |
+| 入力形式の追加（利用者の決定、2026年12月29日） | 差分指定と規則ファイルの2つを加え、出力と保存の表記は変えない。リポジトリの手引きと測定で使っている指定は、プリセット、プリセットから1〜2点を変えたもの、および繰り返し使う独自の構成の3通りに収まる。たとえば[デバッグの手引き](../../guides/debugging.md)が挙げる代表の9規則セットは、`lishogi`を除く8つが`JCSA`そのものか、`JCSA`から1点だけを変えた構成である。 | 英語の規則オプションより前に使っていた英字1文字と番号の記号（規則コード。`L0,P0,R1,E0`の形）を別名として戻す案と、新しい短い記号を振る案は採らない。記号だけでは規則の中身が読み取れない。規則コードと同じ字面を別の意味で振り直す案は、過去の文書に残る旧表記が、エラーにならずに別の規則として受理される場合があるので採らない。 |
 | 差分指定の文法 | 先頭の要素をプリセットにし、差分要素を`+`で続ける。プリセットは先頭に1回だけ置ける。差分要素は、排他群の選択（土台の同じ群の選択を置き換える）、修飾規則の名前（加える）、または`no-`を付けた修飾規則の名前（外す）である。受理されるかどうかと、受理されたときの規則セットは、差分要素の順序によらない。 | プリセットを任意の位置に置ける案は、土台を先頭で決められなくなるだけで利点がない。完全な規則セットを土台にする差分は、どこまでが土台かを示す区切りが別に要り、同じ群を2回書いた誤りの検出も失うので採らない。後に書いた要素が前の要素を上書きする案は、書き間違いと意図した上書きを区別できないので採らない。 |
 | 修飾規則を外す記法 | `no-<修飾規則の名前>`と書く。英字とハイフンだけからなり、現行の規則セットに使う文字のほかに新しい記号を持ち込まないので、規則セットが1語として届く経路（POSIXのシェル、USI、CECP）ではそのまま届く。Leela Chess Zeroの`--no-<flag>`やGCCの`-fno-`と同じ読み方ができる。現行の19個の規則オプションに`no-`で始まる名前はない。 | `!`はbashとzshの対話シェルで履歴展開に当たり、`^`はWindowsのコマンドプロンプトで消える。`lishogi-royal-capture-only`のようにハイフンでつなぐ案は、名前の中のハイフンと区別できない。`royal-capture-only:false`の形は、コロンの有無で排他群と修飾規則を見分ける現行の原則を崩す。 |
 | 土台を変えない差分要素の拒否（利用者の決定、2026年12月29日） | プリセットがすでに持つ選択や修飾規則を重ねて書いた要素と、プリセットが持たない修飾規則を外す要素は、エラーで拒否する。差分指定は人が変更点だけを書く記法であり、効果のない要素は書き間違いか、プリセットの中身の誤解を示すからである。エラーの文言は、プリセットがその内容を含むかどうかを伝える。 | 効果のない要素を黙って受理する案は、たとえば別の修飾規則を外すつもりで書いた誤りに気づけないので採らない。この決定の結果、土台を問わずに特定の項目をそろえる書き方（`<任意のプリセット>+exhaustion:none`）は、土台がすでにその値を持つ場合に失敗する。 |
@@ -109,7 +115,7 @@
 このうち12種は、4つの排他群（先獅子、成り、反復、駒枯れ）の中の選択を`キー:値`の形で表す。
 排他群は、3つの選択肢から必ず1つを選ぶ群である。
 残りの7種は、採否を選べる修飾規則であり、コロンのない名前で表す。
-各規則の内容は[競技規則書](../rules/chu-shogi.md)の第29条から第33条が定めており、本書の理解には、表の「要点」より詳しい知識は要らない。
+各規則の内容は[競技規則書](../../rules/chu-shogi.md)の第29条から第33条が定めており、本書の理解には、表の「要点」より詳しい知識は要らない。
 
 | 正準順 | 規則オプション | 区分 | 要点 |
 |---|---|---|---|
@@ -352,15 +358,15 @@ CECPでは、`feature option="RulesFile -file "`を宣言し、`option RulesFile
 
 差分指定を持たない版のエンジンと対局できるのは、対局ハーネスと`spsa`が規則を送る経路に限られる。
 借りた計算機で`spsa`を動かす補助スクリプト`scripts/vast/spsa/remote.py`は、係数の調整の前の速度計測で、設定ファイル`session.toml`の`rules`を、対局ハーネスを通さずに調整対象のエンジンへ直接送る。
-差分指定を持たない版を調整する場合は、`session.toml`にプリセットか正準文字列を書く必要があり、[SPSAの手引き](../guides/spsa.md)にこの制約を記す。
+差分指定を持たない版を調整する場合は、`session.toml`にプリセットか正準文字列を書く必要があり、[SPSAの手引き](../../guides/spsa.md)にこの制約を記す。
 
 ### 競技規則書と文書
 
-[競技規則書](../rules/chu-shogi.md)第33条は、第4項でminaseが受理する規則オプションの列の書式を、第5項でプリセットを定めている。
+[競技規則書](../../rules/chu-shogi.md)第33条は、第4項でminaseが受理する規則オプションの列の書式を、第5項でプリセットを定めている。
 第4項に差分指定の書式と意味を加え、第5項のプリセットの説明を「単独で、または列の先頭に置いて指定できる」に改める。
 各規則の内容は変えない。
 
-[XBoard 4.9.1の調査メモ](../research/xboard-4-9-1.md)には、起案の前の準備調査によって、誤りと記述の不足が見つかった。
+[XBoard 4.9.1の調査メモ](../../research/xboard-4-9-1.md)には、起案の前の準備調査によって、誤りと記述の不足が見つかった。
 次の点を、メモが典拠にしているDebian収録版のソースを読んで確かめたうえで、訂正し、加える。
 確かめられなかった点は、未確認と明記する。
 
@@ -372,18 +378,18 @@ CECPでは、`feature option="RulesFile -file "`を宣言し、`option RulesFile
 - 局ごとにエンジンを再起動する設定（`-xreuse`）で、XBoardがオプションの既定値を送り直すと準備調査が報告している。この点は、フェーズ4の実機確認の結果とあわせて書く。
 
 手引きと`README`は、差分指定の書き方、規則ファイルの形式、`RulesFile`と`--rules-file`の使い方、および対局ハーネスが送る文字列の決め方に合わせて改める。
-対象は、`README.md`、`crates/minase/README.md`、`crates/minase-core/README.md`、[USIの独自拡張](../guides/usi-extensions.md)、[USIのコマンド一覧](../guides/usi-commands.md)、[デバッグの手引き](../guides/debugging.md)、[棋力測定の手引き](../guides/sprt.md)、[SPRTの拡張測定条件と運用リファレンス](../guides/sprt-reference.md)、[SPSAの手引き](../guides/spsa.md)、および配布物に同梱する説明`scripts/release/dist/README-BINARY.txt`である。
+対象は、`README.md`、`crates/minase/README.md`、`crates/minase-core/README.md`、[USIの独自拡張](../../guides/usi-extensions.md)、[USIのコマンド一覧](../../guides/usi-commands.md)、[デバッグの手引き](../../guides/debugging.md)、[棋力測定の手引き](../../guides/sprt.md)、[SPRTの拡張測定条件と運用リファレンス](../../guides/sprt-reference.md)、[SPSAの手引き](../../guides/spsa.md)、および配布物に同梱する説明`scripts/release/dist/README-BINARY.txt`である。
 このうち`usi-commands.md`、`sprt.md`、および`README-BINARY.txt`は、`RuleSet`と`--rules`だけを案内している箇所を読み、記述が誤りになる箇所だけを直す。
-規則ファイルは版番号を持たない利用者作成の入力であり、エンジンが保存する形式ではないので、[ファイル形式の一覧](../guides/file-formats.md)には載せず、[USIの独自拡張](../guides/usi-extensions.md)に形式を書く。
+規則ファイルは版番号を持たない利用者作成の入力であり、エンジンが保存する形式ではないので、[ファイル形式の一覧](../../guides/file-formats.md)には載せず、[USIの独自拡張](../../guides/usi-extensions.md)に形式を書く。
 
 ### 関連リポジトリの追従
 
-[移行の設計書](archived/english-rule-options.md)の「関連リポジトリの追従計画」節の作業は、`master`へのマージの後に行う。
+[移行の設計書](english-rule-options.md)の「関連リポジトリの追従計画」節の作業は、`master`へのマージの後に行う。
 本マイルストーンは、その作業に次の1点を加える。
 `minase-chushogi-ui`の`src/rules.ts`にある関数`parseRuleSet`は、Rustとは別に規則セットの文法を持ち、画面の入力欄の値を解釈している。
 追従のときに、`parseRuleSet`が受理する入力と拒否する入力を、差分指定を含めてRustの解析器と一致させる。
 画面が出力する文字列（関数`serializeRuleSet`の出力）は正準文字列のままとする。
-この追加は、[ROADMAP](../ROADMAP.md)の「現在地」に記して引き継ぐ。
+この追加は、[ROADMAP](../../ROADMAP.md)の「現在地」に記して引き継ぐ。
 
 ## 実装フェーズ
 
@@ -416,13 +422,13 @@ CECPでは、`feature option="RulesFile -file "`を宣言し、`option RulesFile
 - 手引きと`README`を改める。
 - 「検証」節の実機確認を行い、測定記録に残す。
 - XBoardで`-firstOptions`に`RulesFile`を書く経路を手引きに加えるかどうかを、実機確認の結果で決める。「検証」節に定める3つの場合のすべてで、対局の開始より前に規則が正しく届く場合に限って加える。1つでも届かない場合は、`-firstInitString`の案内だけを保ち、届かなかった場合を調査メモに書く。
-- 設計判断をADRへ移す。規則セットの表記と解析を定める[規則オプションのADR](../adr/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)を、差分指定と規則ファイルを含む新しいADRで置き換え、置き換えたADRを参照しているソースコメント（`crates/minase-core/src/rules/set.rs`）、ADRの索引、およびほかの文書の参照を新しいADRへ改める。
-- 起案中の[XBoard人間対局の計画](cecp-xboard-human-play.md)の、`RuleSet`の書式の説明を改める。
+- 設計判断をADRへ移す。規則セットの表記と解析を定める[規則オプションのADR](../../adr/archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)を、差分指定と規則ファイルを含む新しいADRで置き換え、置き換えたADRを参照しているソースコメント（`crates/minase-core/src/rules/set.rs`）、ADRの索引、およびほかの文書の参照を新しいADRへ改める。
+- 起案中の[XBoard人間対局の計画](../cecp-xboard-human-play.md)の、`RuleSet`の書式の説明を改める。
 - 本書を`docs/plans/archived/`へ移して以後は書き換えない記録とし（凍結）、ROADMAPを更新する。
 
 ## 検証
 
-[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」に従い、各判断を、その判断がある最小の段で検査する。
+[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」に従い、各判断を、その判断がある最小の段で検査する。
 次の表に、検査の対象と、その検査が使う資源をまとめる。
 評価関数の重みファイル、探索の表、および子プロセスを使うのは、最後の実機確認だけである。
 
@@ -484,7 +490,7 @@ CECPでは、`feature option="RulesFile -file "`を宣言し、`option RulesFile
 - XBoard 4.9.1で、`-firstOptions "EvalFile=<重み>,RulesFile=<規則ファイル>"`を指定し、次の3つの場合のそれぞれで、`option RulesFile=…`の行がいつ、どの値で届くかを記録する。第1は最初の対局、第2は同じエンジンのプロセスを使い続ける2局目、第3は局ごとにエンジンを再起動する設定（`-xreuse`）での2局目である。この確認は、手引きに経路を加えるかどうかを決めるためのものであり、届かない場合があっても完了条件は満たせる。
 - XBoard 4.9.1で、差分指定を`-firstInitString`で渡して対局が進むことを確かめる。この確認は成功しなければならない。
 
-最後に、[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)のマージ前の検査をすべて実行する。
+最後に、[テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)のマージ前の検査をすべて実行する。
 
 ## 完了条件
 
