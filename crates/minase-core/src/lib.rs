@@ -36,7 +36,7 @@
 //! | [`mv`] | Canonical representation of single-stage and two-stage moves ([`Move`]). |
 //! | [`position`] | Board state, incremental move application and undo, check queries, and builders ([`Position`], [`PositionBuilder`]). |
 //! | [`promotion`] | Promotion zones, eligibility, and deferred promotion choices ([`PromotionChoice`]). |
-//! | [`rules`] | Rule options, presets ([`Rules::JCSA`], [`Rules::LISHOGI`], [`Rules::HACHU`]), and two-layer rule sets ([`MoveRules`], [`Rules`]). |
+//! | [`rules`] | Rule options, presets ([`RulePreset`]), two-layer rule sets ([`MoveRules`], [`Rules`]), and parsing of complete or preset-based specifications. |
 //! | [`movegen`] | Legal-move generation under a [`MoveRules`] configuration ([`MoveGenerator`]). |
 //! | [`game`] | Move history, repetition tracking, and game adjudication ([`Game`], [`GameStatus`], [`GameResult`]). |
 //! | [`predecessor`] | Reverse generation of positions that reach a target position in one legal move ([`PredecessorGenerator`]). |
@@ -103,6 +103,6 @@ pub use crate::predecessor::{PredecessorError, PredecessorGenerator};
 pub use crate::promotion::PromotionChoice;
 pub use crate::rules::{
     ExhaustionRule, LionRule, MoveRules, PromotionRule, RepetitionRule, RuleGroup, RuleOption,
-    RuleSetParseError, Rules,
+    RulePreset, RuleSetParseError, Rules,
 };
 pub use notation::sfen::{SfenError, parse_sfen, to_sfen};

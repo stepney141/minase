@@ -1,4 +1,4 @@
-//! 対局で採用する規則セットの型と標準規則。
+//! Rule-set types and built-in presets.
 
 use core::fmt;
 
@@ -125,16 +125,60 @@ impl MoveRules {
     }
 }
 
+/// A named chu shogi rule set.
+///
+/// Formatting a preset produces its canonical input name, not its full rule-set text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RulePreset {
+    /// Japan Chu Shogi Association preset (`JCSA`).
+    Jcsa,
+    /// Lishogi-compatible preset (`lishogi`).
+    Lishogi,
+    /// HaChu-compatible preset (`hachu`).
+    Hachu,
+}
+
+impl RulePreset {
+    /// Returns the rule set represented by this preset.
+    pub const fn rules(self) -> Rules {
+        match self {
+            Self::Jcsa => Rules::JCSA,
+            Self::Lishogi => Rules::LISHOGI,
+            Self::Hachu => Rules::HACHU,
+        }
+    }
+
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Jcsa => "JCSA",
+            Self::Lishogi => "lishogi",
+            Self::Hachu => "hachu",
+        }
+    }
+}
+
+impl fmt::Display for RulePreset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 // 対局で採用する規則の集合（第29条〜第33条）。
 // 代数的データ型で表現する理由は `docs/adr/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md` にある。
 /// Complete set of chu shogi rules governing a game.
 ///
-/// Parse a rule-set string or construct rules using a preset or a struct literal.
+/// Parse a [complete or preset-based rule-set string](crate::rules#input-syntax), or construct
+/// rules using a preset or struct literal. Formatting a rule set always writes the full
+/// list of adopted options in canonical order.
 ///
 /// ```
-/// use minase_core::Rules;
+/// use minase_core::{ExhaustionRule, RulePreset, Rules};
 ///
-/// assert_eq!("LiShOgI".parse(), Ok(Rules::LISHOGI));
+/// assert_eq!("LiShOgI".parse(), Ok(RulePreset::Lishogi.rules()));
+/// assert_eq!("lishogi+exhaustion:none".parse(), Ok(Rules {
+///     exhaustion: ExhaustionRule::None,
+///     ..Rules::LISHOGI
+/// }));
 /// assert_eq!(Rules::JCSA.to_string(),
 ///     "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard");
 /// ```

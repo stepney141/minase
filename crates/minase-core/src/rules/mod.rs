@@ -5,13 +5,33 @@
 //! position updates) and game-level adjudication rules ([`RepetitionRule`], [`ExhaustionRule`],
 //! and `royal-capture-only`).
 //!
-//! Parse a preset (`JCSA`, `lishogi`, or `hachu`) or a `+`-separated list with
-//! `str::parse::<Rules>()`. A list selects one option from each [`RuleGroup`] and
-//! may include additional modifiers. Whitespace and non-ASCII text are not allowed.
-//! Formatting a rule set produces its lowercase option list in canonical order.
+//! # Input syntax
 //!
-//! For the full chu shogi rulebook and historical references, see the
-//! [Minase chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
+//! `str::parse::<Rules>()` accepts a `+`-separated list in either of these forms:
+//!
+//! - A complete specification selects exactly one option from each [`RuleGroup`] and lists
+//!   any modifiers to enable. Elements can appear in any order.
+//! - A preset specification starts with `JCSA`, `lishogi`, or `hachu`, followed by zero or
+//!   more changes. A group option replaces the preset's choice for that group, a modifier
+//!   enables it, and `no-<modifier>` disables it. Each change must differ from the original
+//!   preset. The changes can appear in any order.
+//!
+//! Names and the `no-` prefix are ASCII case-insensitive. Empty elements, whitespace, and
+//! non-ASCII text are not allowed. Formatting a rule set always produces its full lowercase
+//! option list in canonical order.
+//!
+//! # Validation order
+//!
+//! 1. From left to right, reject an unknown element, a preset outside the first position,
+//!    or a negated modifier without a leading preset. Negating anything besides a modifier
+//!    is an unknown element.
+//! 2. Reject the earliest second occurrence of an option, regardless of negation.
+//! 3. Reject conflicts between explicit group choices. Report the first conflicting group
+//!    (lion counter, promotion, repetition, then exhaustion) and its first two choices
+//!    in canonical order.
+//! 4. For a complete specification, report the first missing group in that same order.
+//!    For a preset specification, report the leftmost change that leaves the original
+//!    preset unchanged.
 
 mod option;
 mod parse;
@@ -23,5 +43,6 @@ pub(crate) mod tests;
 pub use option::RuleOption;
 pub use parse::RuleSetParseError;
 pub use set::{
-    ExhaustionRule, LionRule, MoveRules, PromotionRule, RepetitionRule, RuleGroup, Rules,
+    ExhaustionRule, LionRule, MoveRules, PromotionRule, RepetitionRule, RuleGroup, RulePreset,
+    Rules,
 };

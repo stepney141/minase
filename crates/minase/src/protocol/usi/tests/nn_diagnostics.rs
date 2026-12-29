@@ -412,7 +412,7 @@ fn random_play_uses_last_accepted_rules_without_changing_the_current_game() {
     assert!(
         run(
             &mut protocol,
-            "setoption name RuleSet value lishogi+promotion:one-move-recovery\n"
+            "setoption name RuleSet value JCSA+promotion:standard\n"
         )
         .contains("error:")
     );
