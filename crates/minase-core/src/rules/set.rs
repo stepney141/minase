@@ -82,7 +82,7 @@ impl fmt::Display for RuleGroup {
 }
 
 // 着手生成と局面更新に用いる規則（第29条・第30条）。
-// 2層に分ける理由は `docs/adr/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md` にある。
+// 2層に分ける理由は `docs/adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md` にある。
 /// Subset of chu shogi rules affecting move generation and position updates.
 ///
 /// [`Position`](crate::Position), [`MoveGenerator`](crate::MoveGenerator), and
@@ -164,7 +164,7 @@ impl fmt::Display for RulePreset {
 }
 
 // 対局で採用する規則の集合（第29条〜第33条）。
-// 代数的データ型で表現する理由は `docs/adr/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md` にある。
+// 代数的データ型で表現する理由は `docs/adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md` にある。
 /// Complete set of chu shogi rules governing a game.
 ///
 /// Parse a [complete or preset-based rule-set string](crate::rules#input-syntax), or construct
