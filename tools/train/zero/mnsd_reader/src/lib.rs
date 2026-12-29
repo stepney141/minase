@@ -7,7 +7,8 @@
 //! `teacher_kind`（αβ0、MCTS1、探索なし2）、`teacher_search_budget`、`seed`、`game_count`、
 //! `entry_count`はint、`rule_set`と`generation_commit`はstr、`lishogi`はbool、
 //! `network_checksum`は32バイトのbytesである。
-//! `lishogi`は解釈した規則が規則セット`lishogi`と一致するかを表す。
+//! `rule_set`は二進ヘッダの規則を正準順の`+`区切りで表した文字列である。
+//! `lishogi`はその規則がプリセット`lishogi`と一致するかを表す。
 //! `read_validation(path)`は探索なしのファイルだけを受け付け、指した手を持つ全項目を返す。
 //! 価値と訪問回数は0、方策は指した手1つで確率65,535とする。
 //! `read`は探索なしのファイルから局面を返さない。

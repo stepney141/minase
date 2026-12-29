@@ -12,7 +12,7 @@ from . import match_exec
 
 OVERALL_LTC_ESTIMATED_HOURS = 26.0
 HACHU_AUDIT_ESTIMATED_HOURS = 2.0
-HACHU_RULES = "L1,L3,P0,P5,P6,R2,E1,E2"
+HACHU_RULES = "hachu"
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,7 @@ def time_limit(base_ms, increment_ms):
 
 
 def check_audit_conditions(manifest, *, seed, rules, mode, candidate_limit, baseline_limit):
-    if (type(manifest["format_version"]) is not int or manifest["format_version"] != 8
+    if (type(manifest["format_version"]) is not int or manifest["format_version"] != 9
             or manifest["ponder"] is not False
             or type(manifest["seed"]) is not int or manifest["seed"] != seed
             or manifest["rules_source"] != rules or manifest["mode"] != mode

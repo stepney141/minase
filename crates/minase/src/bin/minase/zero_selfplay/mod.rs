@@ -1,4 +1,4 @@
-//! Gumbel AlphaZeroによる自己対局を生成し、教師データ形式MNSDの版3で保存する。
+//! Gumbel AlphaZeroによる自己対局を生成し、教師データ形式MNSDの版4で保存する。
 //! 規則は`lishogi`を使い、規則上の終局、王手限定の3手以内の勝ち、3,000手上限の順に判定する。
 //! 上限に達した対局は引き分けとして、投了した対局も含めて学習に残す。
 //! `docs/adr/draw-zero-self-play-games-at-3000-plies-and-keep-them-for-training.md`を参照。

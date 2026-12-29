@@ -1,4 +1,4 @@
-//! chu-shogi.md第31条R1の攻撃側の負けと、R2・R3および第23条の禁止手しかない負けを保護する。
+//! chu-shogi.md第31条repetition:fourfold-drawの攻撃側の負けと、repetition:forbid-any・repetition:forbid-fourthおよび第23条の禁止手しかない負けを保護する。
 //! 専用の帯は対局履歴と探索経路に依存する。経路に依存する値を置換表や補正履歴へ保存せず、枝刈りから保護する。
 
 use super::negamax::with_budgeted_root_searcher;
@@ -10,7 +10,7 @@ use crate::search::alphabeta::pruning::see_margin;
 use crate::search::{REPETITION_BAND_START, REPETITION_WIN, in_repetition_band};
 
 #[test]
-fn r1_repetition_band_boundaries_exclude_normal_evaluation_and_mates() {
+fn fourfold_repetition_band_boundaries_exclude_normal_evaluation_and_mates() {
     // 設計書の勝ち29,743、最大256手、通常評価の上限28,999から定まる境界。
     // eval::nnue::testsのfinal_sum_is_clamped_once_and_linear_division_truncates_toward_zero
     // も、Nnueが返す最大・最小値を±28,999として検査する。
@@ -51,7 +51,7 @@ fn negamax_wide_window_rejects_repetition_band_tt_cutoff() {
 }
 
 #[test]
-fn r1_repetition_band_negamax_searches_tt_move_first() {
+fn fourfold_repetition_band_negamax_searches_tt_move_first() {
     let board = staged_picker_fixture();
     let tt_move = step(fs(7, 12), fs(8, 12));
     let capture = step(fs(6, 8), fs(6, 5));
@@ -98,7 +98,7 @@ fn capture_board() -> (Position, Move) {
 }
 
 #[test]
-fn article_31_r1_repetition_band_quiesce_searches_the_exact_tt_capture_first() {
+fn article_31_fourfold_repetition_band_quiesce_searches_the_exact_tt_capture_first() {
     let (board, tt_move) = capture_board();
     let unpromoted = Move {
         promote: false,
@@ -147,7 +147,7 @@ fn article_31_r1_repetition_band_quiesce_searches_the_exact_tt_capture_first() {
 }
 
 #[test]
-fn r1_repetition_band_protection_keeps_mate_tt_cutoffs() {
+fn fourfold_repetition_band_protection_keeps_mate_tt_cutoffs() {
     let (board, tt_move) = capture_board();
     for (score, bound, alpha, beta) in [
         (29_990, Bound::Exact, -INFINITY, INFINITY),
@@ -187,7 +187,7 @@ fn r1_repetition_band_protection_keeps_mate_tt_cutoffs() {
 }
 
 #[test]
-fn r1_repetition_band_deep_mate_corrected_into_band_is_not_a_tt_cutoff() {
+fn fourfold_repetition_band_deep_mate_corrected_into_band_is_not_a_tt_cutoff() {
     let board = bare_kings();
     for sign in [-1, 1] {
         let table = small_tt();
@@ -221,14 +221,14 @@ static EMPTY_REPETITION_HISTORY: std::sync::LazyLock<RepetitionHistory> =
     std::sync::LazyLock::new(|| RepetitionHistory::new(&[]));
 
 #[test]
-fn r1_repetition_band_is_not_reused_after_only_game_history_changes() {
+fn fourfold_repetition_band_is_not_reused_after_only_game_history_changes() {
     let board = repetition_fixture();
     let mut repeated_child = board.clone();
     repeated_child.make_move_unchecked(repetition_move(), engine_rules());
     let history = [search_key(&repeated_child), search_key(&board)];
     let (expected, _) = run_negamax(&board, 2, -INFINITY, INFINITY, 0, &small_tt());
     assert!(expected <= -29_744, "履歴なしでは王駒を失う");
-    // R1の勝敗と、R2・R3で全手禁止だった負けのいずれも同じ保護を受ける。
+    // repetition:fourfold-drawの勝敗と、repetition:forbid-any・repetition:forbid-fourthで全手禁止だった負けのいずれも同じ保護を受ける。
     for score in [29_740, -29_740, -29_487] {
         with_root_searcher(&board, &history, |searcher| {
             assert_eq!(
@@ -258,7 +258,7 @@ fn r1_repetition_band_is_not_reused_after_only_game_history_changes() {
 }
 
 #[test]
-fn r1_repetition_band_protection_leaves_draw_reuse_as_a_known_approximation() {
+fn fourfold_repetition_band_protection_leaves_draw_reuse_as_a_known_approximation() {
     let board = repetition_fixture();
     let mut child = board.clone();
     child.make_move_unchecked(repetition_move(), engine_rules());
@@ -271,7 +271,7 @@ fn r1_repetition_band_protection_leaves_draw_reuse_as_a_known_approximation() {
         searcher.repetition_history = &EMPTY_REPETITION_HISTORY;
         searcher.nodes = 0;
         // DRAW_SCOREの0は通常評価と区別できない。履歴を変えても祖先に保存された0を
-        // 再利用し得ることは、chu-shogi.md第31条R1を探索で近似する際の既知の制約である。
+        // 再利用し得ることは、chu-shogi.md第31条repetition:fourfold-drawを探索で近似する際の既知の制約である。
         assert_eq!(
             searcher.negamax(&mut board.clone(), 2, -INFINITY, INFINITY, 0, false),
             Some(DRAW_SCORE)
@@ -281,7 +281,7 @@ fn r1_repetition_band_protection_leaves_draw_reuse_as_a_known_approximation() {
 }
 
 #[test]
-fn r1_repetition_band_windows_disable_reverse_futility_and_razoring() {
+fn fourfold_repetition_band_windows_disable_reverse_futility_and_razoring() {
     let board = bare_kings();
     for depth in [1, 2] {
         for (alpha, beta) in [
@@ -297,7 +297,7 @@ fn r1_repetition_band_windows_disable_reverse_futility_and_razoring() {
 }
 
 #[test]
-fn r1_repetition_band_windows_disable_futility_and_late_move_pruning() {
+fn fourfold_repetition_band_windows_disable_futility_and_late_move_pruning() {
     let board = super::late_move::quiet_board();
     let moves = legal_moves(&board);
     assert!(moves.len() > 1);
@@ -330,7 +330,7 @@ fn r1_repetition_band_windows_disable_futility_and_late_move_pruning() {
 }
 
 #[cfg(feature = "tuning")]
-pub(super) fn r1_repetition_band_windows_disable_see_pruning() {
+pub(super) fn fourfold_repetition_band_windows_disable_see_pruning() {
     let board = position(
         Color::Black,
         &[
@@ -384,7 +384,7 @@ pub(super) fn r1_repetition_band_windows_disable_see_pruning() {
 }
 
 #[test]
-fn r1_repetition_band_loss_keeps_later_quiets_and_captures_eligible() {
+fn fourfold_repetition_band_loss_keeps_later_quiets_and_captures_eligible() {
     // 反復による勝敗の値を、静かな手と捕獲手が共有する枝刈り判定へ渡す。
     for score in [-30_000, -29_744, -29_743, -29_740, -29_487] {
         assert!(!can_prune_moves(score), "score={score}");
@@ -395,7 +395,7 @@ fn r1_repetition_band_loss_keeps_later_quiets_and_captures_eligible() {
 }
 
 #[test]
-fn r1_repetition_band_beta_disables_null_move() {
+fn fourfold_repetition_band_beta_disables_null_move() {
     let board = position(
         Color::Black,
         &[
@@ -443,7 +443,7 @@ fn r1_repetition_band_beta_disables_null_move() {
 }
 
 #[test]
-fn r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win() {
+fn fourfold_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win() {
     // 反復判定の実装前でも、null moveの結果に適用する制限は帯の境界で固定する。
     for score in [29_487, 29_740, 29_743, 29_744, 29_999] {
         assert_eq!(null_move_cutoff_score(score, 123), 123);
@@ -454,7 +454,7 @@ fn r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win() {
 }
 
 #[test]
-fn r1_repetition_band_normalizes_initial_and_moved_aspiration_edges() {
+fn fourfold_repetition_band_normalizes_initial_and_moved_aspiration_edges() {
     let edge = REPETITION_BAND_START;
     let initial_high = AspirationWindow::initial(Some((edge - 1, 1)));
     assert_eq!(initial_high.beta, INFINITY);
@@ -475,7 +475,7 @@ fn r1_repetition_band_normalizes_initial_and_moved_aspiration_edges() {
 }
 
 #[test]
-fn r1_repetition_band_scores_do_not_update_correction_history() {
+fn fourfold_repetition_band_scores_do_not_update_correction_history() {
     let board = bare_kings();
     for score in [29_487, 29_740, 29_743, -29_487, -29_740, -29_743] {
         for bound in [Bound::Exact, Bound::Lower, Bound::Upper] {

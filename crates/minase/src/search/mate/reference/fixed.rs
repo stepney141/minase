@@ -10,7 +10,7 @@ fn candidates(line: &super::Line, check: super::super::MateCheck) -> Vec<super::
     line.condition = check;
     attack_candidates(&line)
 }
-use super::{BOUNDARY, Black, CAPTURE_END, E2, White, game, mv};
+use super::{BOUNDARY, Black, CAPTURE_END, WITHOUT_EXHAUSTION, White, game, mv};
 
 const FIVE: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1";
 
@@ -104,9 +104,9 @@ fn article_35_1_single_royal_has_the_same_candidate_sets() {
 }
 
 #[test]
-fn article_32_e1_all_final_replies_are_edges_when_capture_is_required() {
+fn article_32_royal_capture_only_all_final_replies_are_edges_when_capture_is_required() {
     // After 2c1c, 1b is covered by the rook, 2a by the two black pieces
-    // on rank b, and 2b by the king. E1 requires taking the king anyway.
+    // on rank b, and 2b by the king. royal-capture-only requires taking the king anyway.
     let root = game(BOUNDARY, CAPTURE_END);
     let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
@@ -137,7 +137,7 @@ fn article_32_e1_all_final_replies_are_edges_when_capture_is_required() {
 fn article_8_4_final_non_escapes_are_counted_but_not_edges() {
     // After 2d1c the queen can take 1b and 2b. Only 2a escapes, and
     // then 3d3a mates, so the other two responses are only counted.
-    let root = game(FIVE, E2);
+    let root = game(FIVE, WITHOUT_EXHAUSTION);
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
     let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 3);
@@ -161,7 +161,7 @@ fn article_22_7_defender_move_can_be_the_last_edge() {
     // exhaustion and 1l1k uses up the king's grace move without taking it.
     let root = game(
         "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
     assert_eq!(result.plies, 2);
@@ -173,7 +173,7 @@ fn article_22_7_defender_move_can_be_the_last_edge() {
 fn article_21_extended_cook_needs_two_extra_plies() {
     // 2d1d leaves 2a and 2b safe, so a second check is needed; against
     // 1a2a, 1d2c supplies that check and enables mate on ply 5.
-    let root = game(FIVE, E2);
+    let root = game(FIVE, WITHOUT_EXHAUSTION);
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
     let branch = mv(&root, "2d1d");
     let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
@@ -207,7 +207,7 @@ fn article_21_nonroot_long_cook_respects_the_remaining_extension() {
     // 3d3a is the only finish. At the root only 2d1c forces mate
     // in three, out of eight checks (including 2d1e). Thus there
     // are seven failures at the root and eight on the last turn.
-    let root = game(FIVE, E2);
+    let root = game(FIVE, WITHOUT_EXHAUSTION);
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
     let branch = mv(&root, "1c2c");
     let rules = root.game.rules().into();
@@ -227,15 +227,15 @@ fn article_21_nonroot_long_cook_respects_the_remaining_extension() {
 }
 
 #[test]
-fn article_32_e1_final_replies_include_short_terminal_wins_and_non_escapes() {
-    // After 2i1j, 3k3l makes the pawn immobile: E3 ends the game
+fn article_32_royal_capture_only_final_replies_include_short_terminal_wins_and_non_escapes() {
+    // After 2i1j, 3k3l makes the pawn immobile: exhaustion:immediate-bare-king ends the game
     // immediately. 1l1k, 1l2k, and 3k3l+ (Article 19) leave
     // the queen a royal capture.
     // Only 1l2l escapes that capture; 3i3k then takes the pawn and
-    // also gives check diagonally with the dragon king, winning by E3.
+    // also gives check diagonally with the dragon king, winning by exhaustion:immediate-bare-king.
     let root = game(
         "K11/12/12/12/12/12/12/12/9+RQ1/12/9p2/11k b - 1",
-        "L0,P0,R1,E1,E3",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
     );
     let main = ["2i1j", "1l2l", "3i3k"].map(|text| mv(&root, text));
     let rules = root.game.rules().into();
@@ -328,7 +328,7 @@ fn finishing_values_use_base_kind_and_the_attackers_color() {
     // (pawn), not 42 (king) and 16 (gold). White's deferred pawn is 2.
     let line = game(
         "+E1+P9/12/12/12/12/12/12/12/12/2p9/12/12 w - 1 10j",
-        "L0,P1,R1,E2",
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none",
     );
     assert_eq!(
         finish_score(line.position(), White),
@@ -345,7 +345,7 @@ fn finishing_rectangle_includes_both_ends_on_each_board_edge() {
         "12/12/12/12/12/12/12/12/12/K11/12/1k10",
         "12/12/12/12/12/12/12/12/12/10K1/12/11k",
     ] {
-        let line = game(&format!("{board} b - 1"), E2);
+        let line = game(&format!("{board} b - 1"), WITHOUT_EXHAUSTION);
         assert_eq!(
             finish_score(line.position(), Black),
             (2, 6, Reverse(42), 42),
@@ -355,7 +355,7 @@ fn finishing_rectangle_includes_both_ends_on_each_board_edge() {
 }
 
 #[test]
-fn article_32_e1_defender_variations_can_merge_on_the_final_move() {
+fn article_32_royal_capture_only_defender_variations_can_merge_on_the_final_move() {
     // 4b2b exposes all adjacent replies to capture. The eagle takes either
     // diagonal with igui and returns to 2b; taking it on 2b instead leaves
     // only the bishop to recapture, so that reply cannot merge.
@@ -489,7 +489,7 @@ fn article_24_1_promotion_branch_does_not_merge_if_the_piece_remains() {
 
 #[test]
 fn article_8_4_non_escapes_before_the_final_reply_are_short() {
-    // Under E1 the same escape to 2a lasts four further plies after
+    // Under royal-capture-only the same escape to 2a lasts four further plies after
     // 2d1c; 1b and 2b can be captured right away and are short variations.
     let root = game(FIVE, CAPTURE_END);
     let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
@@ -520,12 +520,12 @@ fn article_8_4_non_escapes_before_the_final_reply_are_short() {
 }
 
 #[test]
-fn article_32_e3_reply_losing_one_ply_early_is_not_an_edge() {
-    // Moving 4k4l makes White bare (the pawn is immobile), so E3 awards
+fn article_32_immediate_bare_king_reply_losing_one_ply_early_is_not_an_edge() {
+    // Moving 4k4l makes White bare (the pawn is immobile), so exhaustion:immediate-bare-king awards
     // Black the win on White's move. 1a2a instead survives one more ply.
     let root = game(
         "K10k/12/12/9RQ1/12/12/12/12/12/12/8p3/12 b - 1",
-        "L0,P0,R1,E3",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king",
     );
     let main = ["2d1c", "1a2a", "3d3a"].map(|text| mv(&root, text));
     let result = examine(root.position(), root.game.rules().into(), 3, 0).unwrap();
@@ -547,7 +547,7 @@ fn article_24_1_merge_uses_complete_positions_and_includes_the_first_child() {
     // A tiny hand-assembled path set tests the merge decision, not the
     // move generator. Only the second step of the branch is identical
     // to the main line if its earlier node differs by either right.
-    let codes = "L0,P1,R1,E2";
+    let codes = "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none";
     let board = "11k/11P/12/12/12/12/12/12/12/12/12/K11";
     let root = game(&format!("{board} b - 1"), codes);
     let child = |suffix| {
@@ -582,8 +582,8 @@ fn article_24_1_merge_uses_complete_positions_and_includes_the_first_child() {
 }
 
 #[test]
-fn article_32_e1_equal_length_does_not_make_a_detour_optimal() {
-    // E1: 2d1d permits a real escape to 2a, but if White cooperates
+fn article_32_royal_capture_only_equal_length_does_not_make_a_detour_optimal() {
+    // royal-capture-only: 2d1d permits a real escape to 2a, but if White cooperates
     // with 1a1b and 1b2b, Black can capture on ply 5, the diagram's
     // mate length. That sequence must not pass the optimal-edge test.
     let root = game(FIVE, CAPTURE_END);
@@ -599,7 +599,7 @@ fn article_32_e1_equal_length_does_not_make_a_detour_optimal() {
 }
 
 #[test]
-fn article_32_e1_cooperative_short_reply_does_not_turn_a_cook_into_a_merge() {
+fn article_32_royal_capture_only_cooperative_short_reply_does_not_turn_a_cook_into_a_merge() {
     // Neither first check can force a capture in three: R4a lets the
     // king go to 1b, and Q1d lets it go to 2a. The other checking piece
     // can then move, covering all replies. 2a is the only escape from
@@ -646,7 +646,7 @@ fn article_24_1_branch_witness_follows_main_after_merge() {
     // version of a checking piece. From that shared node a later defender
     // variation can lead to a different finish; the note follows the
     // main path anyway, even if the variation was enumerated first.
-    let root = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1", E2);
+    let root = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1", WITHOUT_EXHAUSTION);
     let [a, b, c, d, e, f, g] =
         ["4e1b", "4e1b+", "1a1b", "3d1d", "1b2a", "1b2b", "1d2d"].map(|text| mv(&root, text));
     let pos = |board| finish(board).positions.pop().unwrap();
@@ -711,7 +711,7 @@ fn article_24_1_queen_routes_merge_before_a_later_defender_variation() {
     // After either queen check, White can go to 1b and the queen can
     // reach 3b with the same board. 1a and 1c both escape capture there;
     // the witness returns to the main line and follows 1a.
-    let root = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let root = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", WITHOUT_EXHAUSTION);
     let main = ["3d3a", "1a1b", "3a3b", "1b1a", "5d1d"].map(|text| mv(&root, text));
     let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
     assert_eq!(result.plies, 5);
@@ -748,7 +748,7 @@ fn article_24_1_selection_compares_finishes_beyond_a_merge_and_split() {
     // finish is 3 by 3 versus 3 by 4 for 1a, with three pieces in
     // both. The earlier-generated queen destination is 3c, not 3a
     // (lower dense rank on the same file).
-    let root = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let root = game("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", WITHOUT_EXHAUSTION);
     let result = examine(root.position(), root.game.rules().into(), 5, 0).unwrap();
     let expected = ["3d3c", "1a1b", "3c3b", "1b1c", "5d1d"].map(|text| mv(&root, text));
     let four = [
@@ -782,7 +782,7 @@ fn article_22_escape_exactly_one_ply_shorter_is_not_an_edge() {
     // capture, Article 18), 5k–12k, 4j, or 4l.
     let root = game(
         "K11/12/12/12/12/12/12/9Q2/12/12/8m2L/10pk b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let rules = root.game.rules().into();
     let check = mv(&root, "3h3j");
@@ -812,7 +812,7 @@ fn article_22_7_early_defender_variation_can_merge_before_a_defender_finish() {
     // erasing the promotion difference before the last reply.
     let root = game(
         "12/12/12/12/12/12/12/12/10B1/10pK/11L/10pk b - 1",
-        "L0,P2,R1,E0,E1",
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let check = mv(&root, "2i3j");
     let block = mv(&root, "2j2k");
@@ -845,7 +845,7 @@ fn article_24_1_earliest_merge_can_be_in_a_later_enumerated_route() {
     // Abstract paths isolate the selection across routes. The first
     // alternative does not share a board until ply 3; the second
     // arrives at P_2, then the witness follows the principal last move.
-    let root = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1", E2);
+    let root = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1", WITHOUT_EXHAUSTION);
     let [a, b, c, d, e, f, g] = [
         "12l11l", "12l12k", "1a2a", "1a2b", "11l10l", "12k11k", "12k11l",
     ]
@@ -874,7 +874,7 @@ fn article_24_1_earliest_merge_can_be_in_a_later_enumerated_route() {
 }
 
 fn finish(board: &str) -> BestLine {
-    let line = game(&format!("{board} b - 1"), E2);
+    let line = game(&format!("{board} b - 1"), WITHOUT_EXHAUSTION);
     BestLine {
         moves: Vec::new(),
         positions: vec![line.position().clone()],
@@ -906,7 +906,7 @@ fn principal_line_selection_uses_all_four_priorities_then_generation_order() {
 fn principal_examination_reports_final_cooks_on_the_selected_line() {
     // Both 2c1c and 4d1d close file 1; 1b and 2a/2b have no safe
     // response. The alternative to the selected finish is a final cook.
-    let root = game("11k/9G2/10R1/8R3/12/12/12/12/12/12/12/12 b - 1", E2);
+    let root = game("11k/9G2/10R1/8R3/12/12/12/12/12/12/12/12 b - 1", WITHOUT_EXHAUSTION);
     let result = examine(root.position(), root.game.rules().into(), 1, 0).unwrap();
     let alternatives = [mv(&root, "2c1c"), mv(&root, "4d1d")];
     let principal = result.lines[result.principal].moves[0];

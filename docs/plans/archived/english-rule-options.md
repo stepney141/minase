@@ -15,11 +15,13 @@
 
 ## 状態
 
-状態は起案であり、2026年12月12日に起案した。
-着手していない。
-規則オプションの文法（コロン区切りの`キー:値`とプラス区切りの連結）、旧`L4`の排他3択への統合、全19要素の英語名、`hachu`プリセットの追加、ならびにRust公開API、競技規則書、MNSD二進形式の版4化と既存教師データの変換手段、および関連3リポジトリと本リポジトリ内のBot配備一式の追従計画を対象に含める方針は、2026年12月12日に利用者が決定した。
-いま詰まっている点はない。
-次の一手は、利用者の着手指示とあわせて、起案中の他計画（過去の版`v2.6.0`との非プリセット規則での対局診断を含む評価関数HalfKP_vmの評価計画、第2回強化学習の教師データを参照する第3回強化学習計画、およびXBoard人間対局計画）との実施順序、ならびに作業機とNAS（ネットワーク接続ストレージ）上の既存教師データの変換実施時期を確定することである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了（採用）であり、2026年12月12日に起案し、2026年12月29日に利用者の指示で着手して、同日にフェーズ0からフェーズ4までを完了した。
+番号つきの規則コードを廃止して英語の規則オプションへ移行し、獅子規則を排他3択にまとめ、プリセット`hachu`を加え、MNSDとMNPTを、規則セットを二進表現で記録する版4へ改めた。
+[移行の前後を比べた記録](../../measurements/english-rule-options/english-rule-options-behaviour-unchanged.md)により、固定の局面集の探索結果と、12の規則セットについて固定シードでランダムに合法手を選ぶ対局3,600局の結果が移行の前後で一致すること、およびXBoard 4.9.1で最長295バイトの規則セットが対局の開始を告げる最初のコマンド`new`より前にエンジンへ届くことを確かめた。
+既存の教師データを本マイルストーンの中で変換することは2026年12月29日に利用者が決め、そのうち後続の計画が入力に使う2組（2,095本）を版4へ変換して別のディレクトリへ書き出した（[変換の記録](../../measurements/english-rule-options/english-rule-options-mnsd-conversion.md)）。
+設計判断は、[規則オプションのADR（設計判断の記録）](../../adr/archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)、[二進表現のADR](../../adr/record-rule-sets-as-five-binary-bytes-in-chained-game-mnsd-and-mnpt.md)、および[学習器の受け入れ検査のADR](../../adr/accept-only-lishogi-mnsd-in-the-zero-trainer-by-comparing-decoded-rules.md)へ移した。規則オプションの定義は[競技規則書](../../rules/chu-shogi.md)第20版へ、公開APIの契約は`crates/minase-core/src/rules/`の英語のrustdocへ、32バイトの規則欄の配置は`crates/minase/src/binary_rules.rs`のコメントへ移した。
+完了の時点で、`master`へのマージ、他の計画との実施順序の確定、および「関連リポジトリの追従計画」節の作業は行っておらず、その扱いは[ROADMAP](../../ROADMAP.md)の「現在地」に記した。
 
 ## 目的
 
@@ -37,7 +39,7 @@
 
 `minase`リポジトリ内では、次の作業を行う。
 
-- [競技規則書](../rules/chu-shogi.md)を第17版から第18版へ改訂する。第29条から第33条までの規則識別子と組み合わせ表記を新しい英語オプション表記へ書き換え、第33条第7項にプリセット`hachu`の定義を加え、本文各条（第8条、第15条、第19条、第21条、第22条、第25条、第27条第4項、および第11章）の旧記号を更新し、付則に第17版以前と第18版の対応表を新設する。
+- [競技規則書](../../rules/chu-shogi.md)を第19版から第20版へ改訂する。第29条から第33条までの規則識別子と組み合わせ表記を新しい英語オプション表記へ書き換え、第33条第7項にプリセット`hachu`の定義を加え、本文各条（第8条、第15条、第19条、第21条、第22条、第25条、第27条第4項、および第11章）の旧記号を更新し、付則に第19版以前と第20版の対応表を新設する。
 - `crates/minase-core/src/rules/`を再編する。`LionRule`、`PromotionRule`、`RepetitionRule`、`ExhaustionRule`、`MoveRules`、`Rules`、`RuleGroup`、および`RuleOption`（旧`RuleCode`）を新名称へ改め、文字列からの解析入口を`FromStr for Rules`と単一のエラー型`RuleSetParseError`に統合し、`Rules::HACHU`を追加する。
 - `minase-core`内の全参照箇所（合法手生成、成り判定、局面更新、与えられた局面の1手前にあり得た局面を逆算する直前局面生成、局面の文字列表記である拡張SFEN（Shogi Forsyth-Edwards Notation）のエラー文言、審判層`Game`、内部モジュール名と型名、および576通りの規則関係テストを含む全テスト）を新APIと新名称へ移行する。
 - `minase`クレートのプロトコル層（`Engine`、`UsiProtocol`、`CecpProtocol`）、公開型`SearchRepetition`、探索部と詰み探索、ランダム対局診断、対局ハーネス（自己対局管理サブコマンド`match run`と集計`match report`、実行条件ファイル`manifest.json`の版8から版9への更新）、および探索係数の同時摂動確率近似調整（`spsa`）を更新する。
@@ -46,7 +48,7 @@
 - `minase-trainer`クレートの全モジュール（入力識別`identity.rs`、MNSD読み込みと較正、駒位置評価PSTと2駒関係補正FMおよび同時学習の規則一致検査と書き出し、差分更新型ニューラルネットワーク評価関数NNUE（Efficiently Updatable Neural Network）の学習引数とチェックポイント検証、各種診断）を更新する。
 - `tools/train/zero/`（独立CargoワークスペースのRust拡張`mnsd_reader`、AlphaZero型モンテカルロ木探索（MCTS）用のPython学習器`minase_zero`、テスト、および同梱フィクスチャ`fixtures/zero-selfplay-small.mnsd`）と`scripts/`配下の補助スクリプト（クラウドGPUサービスvast.aiでの生成と調整用の`vast/`、外部の中将棋エンジンhaitaka接続用の`haitaka/`、`hachu/`、`match/`、`bench/`）を新表記とMNSD版4へ更新する。
 - 作業機およびNAS上の既存MNSD版3ファイルを別パスへ非破壊で版4へ変換して検証する一時スクリプト`scripts/migrate_mnsd_v3_to_v4.py`（および単体テスト`scripts/test_migrate_mnsd_v3_to_v4.py`）を作成し、対象資産の変換と台帳記録を終えてからマージ前までに削除する（資産変換を別時期に行う場合は、合成データでの検証までを本ブランチで終えて削除する）。
-- 現行の規範文書および開発文書（`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/guides/`配下の各手引き、`docs/research/usi-lishogi.md`、`docs/research/xboard-4-9-1.md`、起案中または進行中の`docs/plans/*.md`、未凍結の`docs/proposals/*.md`、および[開発ロードマップ](../ROADMAP.md)）を更新し、完了時に本書の判断事項を設計判断記録（Architecture Decision Record、以下ADR）として[docs/adr/](../adr/README.md)へ移す。
+- 現行の規範文書および開発文書（`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/guides/`配下の各手引き、`docs/research/usi-lishogi.md`、`docs/research/xboard-4-9-1.md`、起案中または進行中の`docs/plans/*.md`、未凍結の`docs/proposals/*.md`、および[開発ロードマップ](../../ROADMAP.md)）を更新し、完了時に本書の判断事項を設計判断記録（Architecture Decision Record、以下ADR）として[docs/adr/](../../adr/README.md)へ移す。
 
 次の項目は対象外とする。
 
@@ -59,20 +61,20 @@
 
 ## 依存関係
 
-競技規則の定義は[中将棋統合競技規則案](../rules/chu-shogi.md)（現行第17版、本マイルストーンで第18版へ改訂）にある。
-規則を排他群ごとの列挙型で表し着手規則`MoveRules`と対局規則`Rules`の2層に分ける構造は[規則型のADR](../adr/represent-rule-sets-as-algebraic-data-types.md)に、規則の既定値を持たず起動後のプロトコルで`RuleSet`の指定を必須とする契約は[規則必須指定のADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)に、次局の規則を最初の局面設定で確定する状態遷移は[規則確定時期のADR](../adr/commit-pending-rules-on-first-position.md)にある。
-保存する各ファイル形式の版を常に1つだけに保ち常設の変換コマンドを作らない原則は[単一形式版のADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)が定める。
-獅子規則と成り規則の差を576通りの着手規則どうしの関係として検査する枠組みは[規則関係テストのADR](../adr/check-rule-code-differences-as-relations-between-rule-sets.md)が定める。
-テストの層と判断のある段での検査は[テストの手引き](../guides/testing-minase-rules.md)に、マージ前の検査一覧は[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)に、リリース候補による外部リポジトリ追従確認と版数規則は[リリースの手引き](../guides/release.md)に従い、公開クレートの英語rustdocは[英語rustdocのADR](../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)に従う。
-従う教訓は、[外部入力でパニックしない](../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../lessons/typed-errors-over-strings.md)、[テストは判断のある段で、その段の入力で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[移動だけの再編は出力と試験名の一致で確かめる](../lessons/verify-move-only-reorganization.md)、[参照実装の手元の複製は未コミットの改変を確認してから引用する](../lessons/verify-reference-checkout-is-pristine.md)、および[文書の引用には版を固定した出所と元のライセンスを書く](../lessons/cite-quotes-with-pinned-source-and-license.md)である。
+競技規則の定義は[中将棋統合競技規則案](../../rules/chu-shogi.md)（現行第19版、本マイルストーンで第20版へ改訂）にある。
+規則を排他群ごとの列挙型で表し着手規則`MoveRules`と対局規則`Rules`の2層に分ける構造は[規則型のADR](../../adr/archive/represent-rule-sets-as-algebraic-data-types.md)に、規則の既定値を持たず起動後のプロトコルで`RuleSet`の指定を必須とする契約は[規則必須指定のADR](../../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)に、次局の規則を最初の局面設定で確定する状態遷移は[規則確定時期のADR](../../adr/commit-pending-rules-on-first-position.md)にある。
+保存する各ファイル形式の版を常に1つだけに保ち常設の変換コマンドを作らない原則は[単一形式版のADR](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)が定める。
+獅子規則と成り規則の差を576通りの着手規則どうしの関係として検査する枠組みは[規則関係テストのADR](../../adr/check-rule-code-differences-as-relations-between-rule-sets.md)が定める。
+テストの層と判断のある段での検査は[テストの手引き](../../guides/testing-minase-rules.md)に、マージ前の検査一覧は[テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)に、リリース候補による外部リポジトリ追従確認と版数規則は[リリースの手引き](../../guides/release.md)に従い、公開クレートの英語rustdocは[英語rustdocのADR](../../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)に従う。
+従う教訓は、[外部入力でパニックしない](../../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../../lessons/typed-errors-over-strings.md)、[テストは判断のある段で、その段の入力で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[移動だけの再編は出力と試験名の一致で確かめる](../../lessons/verify-move-only-reorganization.md)、[参照実装の手元の複製は未コミットの改変を確認してから引用する](../../lessons/verify-reference-checkout-is-pristine.md)、および[文書の引用には版を固定した出所と元のライセンスを書く](../../lessons/cite-quotes-with-pinned-source-and-license.md)である。
 
 起案中、進行中、または待機中の他のマイルストーンおよび提案とは、次の順序と整合を守る。
 
-- [旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価](nnue-halfkp-vm-gen3-evaluation.md)は、フェーズ0とフェーズ2の双方で過去のタグ`v2.6.0`を相手に旧表記`L1,P0,P3,R1,E1,E2`（外部の中将棋エンジンhaitakaに近い規則組）で100ペアずつの固定対局診断を行う。対局ハーネスは同じ`--rules`原文を候補と基準の両エンジンへ送るため、旧表記しか知らない`v2.6.0`と新表記しか受理しない移行後エンジンは、両者が共通に持つプリセット`lishogi`（`v2.6.0`のもう1つのプリセット名は`engine-default`であり`JCSA`を持たない）以外の規則では直接対戦できない。したがって、当該`v2.6.0`対局診断は本マイルストーンのマージ前に完了するか、またはハーネスと候補側エンジンの双方を移行直前の同一コミットに固定して実行する（重みファイルだけを差し替える評価なので移行直前バイナリでも探索結果は同一である）。またNNUEチェックポイント`latest.npz`は保存時の規則文字列を読み込み時（`--resume`および`diag nnue-removal --float`）に解析するため、同計画の学習から実数診断までは移行前か移行後のどちらかに統一して通して実行し、移行後に学習する場合は版4へ変換した第3世代の教師データ129本（35.55 GiB）を入力に使う。
-- [学習済みネットを拡張して行う3回目の強化学習](alphazero-rl-3.md)は、第2回の強化学習データ（`cycles-rl2-az`）の教師ファイルと集計JSONを書き換えずにハードリンクとファイル全体のSHA-256ハッシュ値で不変性を照合する。本マイルストーンの資産変換は元の`cycles-rl2-az`に一切触れず別ディレクトリへ版4の`.mnsd`ファイルを出力する。同計画が本マイルストーンより先に開始された場合はその完了まで本マイルストーンの`master`マージを待ち、本マイルストーンを先に完了した場合は変換後の版4ファイル群と変換台帳のSHA-256および元の集計JSONを参照元`cycles-rl3-base`の基礎とするよう同計画を更新する。
-- [XBoardでの人間対局に向けたCECP機能追加と文書整備](cecp-xboard-human-play.md)は、コンマ区切りの旧`RuleSet`、XBoardの`-firstOptions`とEngine Settingsダイアログによる規則変更、ならびに本マイルストーンが廃止する`Engine::active_rule_codes()`と`pending_rule_codes()`を前提に書かれている。本マイルストーンを先に実施する場合は、同計画の手戻し設計を`Engine::active_rules()`と`pending_rules()`（`Rules`型）へ、XBoardでの`RuleSet`指定と完了条件を`-firstInitString`へ合わせて書き直す。逆にもし同計画に先着手する場合は、XBoard 4.9.1のヒープ領域外への書き込みを踏まえて`RuleSet`に`-firstOptions`とEngine Settingsを使わない修正を先に反映する。
-- [早期投了の導入判定](match-early-resignation.md)は記録量の蓄積を待つ待機中の計画であり、`scripts/match/resign_diagnosis.py`が`data/matches/`内の`manifest.json`から`canonical_rules`を照合して集計する。本マイルストーンでは後方互換禁止規約に従い`resign_diagnosis.py`を版9の正準文字列だけに更新するため、移行前に蓄積した版8の実行ディレクトリを含めて診断する場合は移行前のスクリプトを使い、移行後は版9の記録を蓄積して集計対象とする。
-- [規則書の読みの提案](../proposals/rulebook-readings.md)が本マイルストーンより先に採用された場合は、その改訂版数を第18版とし、本マイルストーンの規則書改訂を第19版へ繰り上げる。また将来[R0千日手裁定の提案](../proposals/r0-repetition-adjudication.md)が採用されて反復規則の列挙子が4種に増える場合は、その時点でMNSDとMNPTの版を5へ上げて二進値4を割り当てる。
+- [旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価](../nnue-halfkp-vm-gen3-evaluation.md)は、フェーズ0とフェーズ2の双方で過去のタグ`v2.6.0`を相手に旧表記`L1,P0,P3,R1,E1,E2`（外部の中将棋エンジンhaitakaに近い規則組）で100ペアずつの固定対局診断を行う。対局ハーネスは同じ`--rules`原文を候補と基準の両エンジンへ送るため、旧表記しか知らない`v2.6.0`と新表記しか受理しない移行後エンジンは、両者が共通に持つプリセット`lishogi`（`v2.6.0`のもう1つのプリセット名は`engine-default`であり`JCSA`を持たない）以外の規則では直接対戦できない。したがって、当該`v2.6.0`対局診断は本マイルストーンのマージ前に完了するか、またはハーネスと候補側エンジンの双方を移行直前の同一コミットに固定して実行する（重みファイルだけを差し替える評価なので移行直前バイナリでも探索結果は同一である）。またNNUEチェックポイント`latest.npz`は保存時の規則文字列を読み込み時（`--resume`および`diag nnue-removal --float`）に解析するため、同計画の学習から実数診断までは移行前か移行後のどちらかに統一して通して実行し、移行後に学習する場合は版4へ変換した第3世代の教師データ129本（35.55 GiB）を入力に使う。
+- [学習済みネットを拡張して行う3回目の強化学習](../alphazero-rl-3.md)は、第2回の強化学習データ（`cycles-rl2-az`）の教師ファイルと集計JSONを書き換えずにハードリンクとファイル全体のSHA-256ハッシュ値で不変性を照合する。本マイルストーンの資産変換は元の`cycles-rl2-az`に一切触れず別ディレクトリへ版4の`.mnsd`ファイルを出力する。同計画が本マイルストーンより先に開始された場合はその完了まで本マイルストーンの`master`マージを待ち、本マイルストーンを先に完了した場合は変換後の版4ファイル群と変換台帳のSHA-256および元の集計JSONを参照元`cycles-rl3-base`の基礎とするよう同計画を更新する。
+- [XBoardでの人間対局に向けたCECP機能追加と文書整備](../cecp-xboard-human-play.md)は、コンマ区切りの旧`RuleSet`、XBoardの`-firstOptions`とEngine Settingsダイアログによる規則変更、ならびに本マイルストーンが廃止する`Engine::active_rule_codes()`と`pending_rule_codes()`を前提に書かれている。本マイルストーンを先に実施する場合は、同計画の手戻し設計を`Engine::active_rules()`と`pending_rules()`（`Rules`型）へ、XBoardでの`RuleSet`指定と完了条件を`-firstInitString`へ合わせて書き直す。逆にもし同計画に先着手する場合は、XBoard 4.9.1のヒープ領域外への書き込みを踏まえて`RuleSet`に`-firstOptions`とEngine Settingsを使わない修正を先に反映する。
+- [早期投了の導入判定](../match-early-resignation.md)は記録量の蓄積を待つ待機中の計画であり、`scripts/match/resign_diagnosis.py`が`data/matches/`内の`manifest.json`から`canonical_rules`を照合して集計する。本マイルストーンでは後方互換禁止規約に従い`resign_diagnosis.py`を版9の正準文字列だけに更新するため、移行前に蓄積した版8の実行ディレクトリを含めて診断する場合は移行前のスクリプトを使い、移行後は版9の記録を蓄積して集計対象とする。
+- [規則書の読みの提案](../../proposals/rulebook-readings.md)が本マイルストーンより先に採用された場合は、その改訂版数を第20版とし、本マイルストーンの規則書改訂を第21版へ繰り上げる。また将来[R0千日手裁定の提案](../../proposals/r0-repetition-adjudication.md)が採用されて反復規則の列挙子が4種に増える場合は、その時点でMNSDとMNPTの版を5へ上げて二進値4を割り当てる。
 
 ## 設計判断
 
@@ -85,10 +87,10 @@
 | 区切り文字`:`と`+`の採用（利用者の決定、2026年12月12日） | キーと値の区切りにコロン`:`、要素どうしの連結にプラス`+`を使う（例として`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）。CECPの`option RuleSet=<値>`や対局ハーネスの`--candidate-option NAME=VALUE`で`=`が二重に現れず、POSIXシェルのメタ文字や空白を含まないためクォート不要の1語として扱える。先行実装のFairy-Stockfish、やねうら王、cutechess-cli、fastchess、Lishogi-Bot（PyYAML 6.0.2）、Ayane、およびShogiHomeのいずれでも`:`、`+`、`-`はエスケープなしでそのまま届く（やねうら王の`engine_options.txt`は行内の`=`を空白へ置換するため、`:`のほうが安全でもある）。また、`:`の有無だけで必須の排他群（4種）と任意の修飾フラグ（7種）を視覚的に区別でき、競技規則書第33条の`＋`表記とも一致する。 | `key=value`をコンマ`,`で区切る案は、CECPの`option RuleSet=lion-counter=protected,...`で`=`が重なって読みにくく、XBoardの`-firstOptions`が`,`で値を切り詰める制約にも引っかかるため採らない。空白区切りやセミコロン`;`区切りは、USIの空白分割、`state rules <\S+>`の1語契約、およびシェルのコマンド区切りと衝突するため採らない。 |
 | 旧`L4`の排他3択への統合と`hachu`プリセットの追加（利用者の決定、2026年12月12日） | 旧`L4`（足条件つき先獅子の禁止を非獅子による捕獲だけに限定する修飾）を独立フラグから外し、`LionRule`を`Protected`（`lion-counter:protected`）、`ProtectedNonLion`（`lion-counter:protected-non-lion`）、`UnconditionalNonLion`（`lion-counter:unconditional-non-lion`）の排他3択にする。あわせて既存の`JCSA`と`lishogi`に加え、競技規則書第33条第7項のHaChu既定構成を表すプリセット`hachu`（`Rules::HACHU`）を追加する。これにより旧`L1`と旧`L4`の併用だけを特別に弾いていた排他検査が消え、すべての競合が同一排他群内の複数指定に統一される。また外部エンジンHaChuとの対局測定を`--rules hachu`で簡潔に指定できる。 | 旧`L4`を修飾フラグのまま残す案は、`lion-counter:unconditional-non-lion`との組み合わせ禁止という群をまたぐ特例検査が残り、共通画面部品`minase-chushogi-ui`がすでに画面内部の選択値として`"L0"`、`"L0+L4"`（送出時に`"L0,L4"`へ変換していた内部表現）、`"L1"`の3択ラジオボタンで扱っている構造とも揃わないため採らない。 |
 | 対象4領域の同時移行と旧表記の完全廃止（利用者の決定、2026年12月12日） | `minase-core`におけるRustの公開型、列挙子、および構造体フィールド名、競技規則書、ヘッダ全長152バイトを保つMNSD版4二進形式と既存教師変換手段、ならびに関連4リポジトリの追従計画をすべて対象に含め、旧規則コード`L0`〜`E3`の別名受理やフォールバックは一切残さない。 | 外部文字列だけを英語化してRustの列挙子（`ExhaustionRule::E0`）やフィールド（`Rules::e1`）に旧記号を残す案、および旧規則コードを別名として受理し続ける案は、新旧2系統の語彙をコードベースに永続させ開発規約（後方互換と別名の禁止）に反するため採らない。また対局ハーネスに候補側と基準側で別々の`RuleSet`原文を送るスイッチを新設する案も、旧コミット対戦用の互換経路をハーネスに恒久追加することになるため採らない。 |
-| `minase-core::rules`の文字列解析入口の単一化 | 文字列からの解析を`impl FromStr for Rules`（エラー型`RuleSetParseError`）の1段階に統合し、従来の2段階関数`parse_rule_set`と`Rules::from_codes`および`From<Rules> for Vec<_>`を廃止する。`RuleOption`（19列挙子）は`ALL`、`Display`、`Rules::options()`、およびエラーの要素型として公開し、`FromStr for RuleOption`は公開しない。これに合わせ`Engine::new(Rules)`を失敗しない構築関数に、`EngineCommand::SetRules(Rules)`を検証済み型を受ける形に簡素化する（規則未設定状態は現行どおり`UsiProtocol`と`CecpProtocol`が持つ`Option<Engine>`の`None`で表す）。本番の全呼び出し元が字句解析の直後に意味検証を呼んでおり、未検証の中間ベクタを公開する実需がないためである。 | 未検証の`Vec<RuleOption>`を返す関数と`Rules::from_options`の2段公開を残す案は、呼び出し元に不要な2段階呼び出しと重複したエラー変換を強いるうえ、[不正状態を作れる公開型を避ける教訓](../lessons/checked-constructors-for-public-types.md)の趣旨からも検証済み`Rules`を直接返すほうが優れるため採らない。逆に`RuleOption`列挙型自体を非公開にする案は、正準順の定義と重複や競合エラーの構造化表示が失われるため採らない。 |
+| `minase-core::rules`の文字列解析入口の単一化 | 文字列からの解析を`impl FromStr for Rules`（エラー型`RuleSetParseError`）の1段階に統合し、従来の2段階関数`parse_rule_set`と`Rules::from_codes`および`From<Rules> for Vec<_>`を廃止する。`RuleOption`（19列挙子）は`ALL`、`Display`、`Rules::options()`、およびエラーの要素型として公開し、`FromStr for RuleOption`は公開しない。これに合わせ`Engine::new(Rules)`を失敗しない構築関数に、`EngineCommand::SetRules(Rules)`を検証済み型を受ける形に簡素化する（規則未設定状態は現行どおり`UsiProtocol`と`CecpProtocol`が持つ`Option<Engine>`の`None`で表す）。本番の全呼び出し元が字句解析の直後に意味検証を呼んでおり、未検証の中間ベクタを公開する実需がないためである。 | 未検証の`Vec<RuleOption>`を返す関数と`Rules::from_options`の2段公開を残す案は、呼び出し元に不要な2段階呼び出しと重複したエラー変換を強いるうえ、[不正状態を作れる公開型を避ける教訓](../../lessons/checked-constructors-for-public-types.md)の趣旨からも検証済み`Rules`を直接返すほうが優れるため採らない。逆に`RuleOption`列挙型自体を非公開にする案は、正準順の定義と重複や競合エラーの構造化表示が失われるため採らない。 |
 | 大小文字規則、空白拒否、およびプロトコル入力の厳格化 | プリセット名（`JCSA`、`lishogi`、`hachu`）と個別オプションのどちらも現行どおりASCIIの大小文字を区別せずに受理し、前後の空白、途中の空白、および非ASCII文字は`trim`せず`RuleSetParseError::UnknownOption`で拒否する。正準出力（`Display for Rules`）は常に小文字の正準順（各排他群の直後にその修飾を並べ、`royal-capture-only`を末尾に置く順）で出力し、プリセット名へは短縮しない。さらに`UsiProtocol`の`setoption`では`name RuleSet`の直後が`value`でありその後に値がちょうど1語だけ続く形を要求し、`CecpProtocol`の`option RuleSet=<値>`でも行末の`\r`と`\n`だけを除いて末尾空白をそのまま拒否する。 | 現行の空白区切り読取関数`token_after`のまま直後の1語だけを読む案やCECP受信行の`trim_end()`で末尾空白まで削る案は、誤って空白を入れた`setoption name RuleSet value JCSA + royal-capture-only`や`option RuleSet=JCSA `が黙って`JCSA`として受理され、フォールバック禁止方針に反するため採らない。個別オプションを小文字厳密一致に変える案も、USI仕様原案（第5.3節）がオプション名と値で大小文字を区別しない仕様を掲げており、プリセットだけ区別しない非対称な規則を増やすため採らない。 |
 | MNSD版4に加えてMNPTも版4の共通5バイト二進符号化へ更新 | MNSD（ヘッダ152バイト中`8..40`の32バイト区画）に加え、同じ32バイト規則欄を持つMNPT（ヘッダ80バイト中`16..48`の32バイト区画）も版3から版4へ上げ、区画の先頭5バイトに`Rules`を直接符号化し（0〜3バイト目に4排他群の1〜3、4バイト目の下位7ビットに修飾7種）、残り27バイトを0埋め必須とする。`records::Header`、`Pst`、および`minase-trainer`の`pst::Base`は文字列ではなく検証済みの`Rules`を保持し、学習器の規則照合も`Rules`の等値比較で行う。ヘッダ全長が変わらないためMNSDの対局データ開始位置（152）もMNPTの本体検査和（`48..80`、オフセット80以降のSHA-256）も変わらない。 | ヘッダに可変長または長尺のUTF-8文字列欄を新設する案（正準文字列は最短79バイト、最長295バイト）は、ヘッダ長が変わってオフセット計算とMNPTのサイズ式が崩れるため採らない。19ビット集合に詰める案は排他群の未選択や複数選択の検証が別途要り、27バイトの余白がある中で節約の利益がないため採らない。MNPTを版3の32バイト文字列のまま残す案は、`pst train`等が新しい正準文字列（79〜295バイト）を書き出す際に32バイト上限で失敗するため採らない。 |
-| 既存MNSD版3資産の別パス非破壊変換と一時スクリプトの撤去 | 作業機とNASにある既存のMNSD版3ファイルは、元ファイルを直接書き換えず（in-place禁止）、一時スクリプト`scripts/migrate_mnsd_v3_to_v4.py`で152バイトヘッダ全体を事前検証したうえで別ディレクトリへ版4ファイルを書き出し、オフセット40以降のバイト完全一致、`inspect`が出力する`rule_set`行と対応表期待値の一致および全対局再生、ならびに入出力SHA-256台帳で検証する。変換スクリプトは旧規則コードの有限対応表を持つため、対象資産の変換（または合成データ検証）完了後にマージ前に削除し、[単一形式版のADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)の「常設の変換コマンドを作らず版を1つに保つ」原則を守る。 | 元ファイルをin-placeで先頭152バイトだけ書き換える案は、[第3回強化学習計画](alphazero-rl-3.md)が前提とするハードリンク共有元の不変性とSHA-256照合、および過去の学習記録に残る入力ファイルSHA-256との対応を壊すため採らない。[P型からA型への改名ADR](../adr/rename-the-p-type-input-features-to-a.md)でも変換前のファイルをNASに残して別ファイルへ変換している。また変換機能を`minase`の常設サブコマンドにする案は、[単一形式版のADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)に反し本番バイナリに旧規則コード表が残り続けるため採らない。 |
+| 既存MNSD版3資産の別パス非破壊変換と一時スクリプトの撤去 | 作業機とNASにある既存のMNSD版3ファイルは、元ファイルを直接書き換えず（in-place禁止）、一時スクリプト`scripts/migrate_mnsd_v3_to_v4.py`で152バイトヘッダ全体を事前検証したうえで別ディレクトリへ版4ファイルを書き出し、オフセット40以降のバイト完全一致、`inspect`が出力する`rule_set`行と対応表期待値の一致および全対局再生、ならびに入出力SHA-256台帳で検証する。変換スクリプトは旧規則コードの有限対応表を持つため、対象資産の変換（または合成データ検証）完了後にマージ前に削除し、[単一形式版のADR](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)の「常設の変換コマンドを作らず版を1つに保つ」原則を守る。 | 元ファイルをin-placeで先頭152バイトだけ書き換える案は、[第3回強化学習計画](../alphazero-rl-3.md)が前提とするハードリンク共有元の不変性とSHA-256照合、および過去の学習記録に残る入力ファイルSHA-256との対応を壊すため採らない。[P型からA型への改名ADR](../../adr/rename-the-p-type-input-features-to-a.md)でも変換前のファイルをNASに残して別ファイルへ変換している。また変換機能を`minase`の常設サブコマンドにする案は、[単一形式版のADR](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)に反し本番バイナリに旧規則コード表が残り続けるため採らない。 |
 | 対局ハーネス`manifest.json`の版9更新と正準性検査 | `minase match run`の`manifest.json`の`format_version`を8から9へ上げ、`canonical_rules`欄を従来の入力順`Vec<String>`から、`Rules::to_string()`が返す正準順の単一`String`へ改める。再開（`--resume`）時には`rules_source.parse::<Rules>()?.to_string() == canonical_rules`の整合も検査する。SPSAの`manifest.json`も同じく`canonical_rules: String`とし、再開時に同じ整合検査を行う（`spsa apply`は係数設定だけを読む既存契約を維持する）。 | `format_version`を8のままにする案は、版番号で旧実行ディレクトリを明示的に拒否する`match_runner/storage.rs`の契約に反するため採らない。また従来の`Vec<String>`は明示指定時に入力順のまま保存されており正準形になっていなかったため、`Rules`の正準文字列1本に統一して`rules_source`との一致を検査するほうが堅牢である。 |
 | XBoard 4.9.1のヒープ領域外への書き込みに対する案内変更 | XBoard 4.9.1（およびWinBoard 4.9.1）では、`RuleSet`の指定に`-firstOptions`とEngine Settingsダイアログを案内せず、プリセット名を含め`-firstInitString`で`new`より前に`option RuleSet=<規則>`を送る手順へ`README.md`、`docs/guides/debugging.md`、および`docs/plans/cecp-xboard-human-play.md`を統一する。`EvalFile`は`-file`型でありXBoardの複写不具合を通らないため、引き続き`-firstOptions "EvalFile=<パス>"`で指定できる。 | `feature option="RuleSet -string "`の行末に300個以上の空白やダミー要素を付けてXBoard内部の`strdup`確保長を水増しする案は、外部GUI側のメモリ破壊バグに合わせてエンジンの標準CECP出力を歪める場当たり的な対処にあたるため採らない。 |
 
@@ -112,12 +114,12 @@
 1. プリセット名単独：`JCSA`、`lishogi`、または`hachu`（ASCIIの大小文字を区別しない）。プリセット名と`+`による他要素の連結（例として`JCSA+royal-capture-only`）は認めない。
 2. `+`で連結した規則オプション列：4つの排他群（`lion-counter`、`promotion`、`repetition`、`exhaustion`）からそれぞれちょうど1つを含み、任意の修飾規則（7種）を各0回または1回含む列である。入力時の要素の並び順は自由とし、ASCIIの大小文字を区別しない。空文字列、先頭や末尾の`+`、連続する`++`、空白文字、および非ASCII文字はすべて拒否する。
 
-全19個の規則オプションと競技規則書記録専用の1識別子、対応するRustの型とフィールド、および第17版までの旧規則コードの対応を次の表に定める。
+全19個の規則オプションと競技規則書記録専用の1識別子、対応するRustの型とフィールド、および第19版までの旧規則コードの対応を次の表に定める。
 表の並び順を`RuleOption::ALL`および`Display for Rules`の**正準順**とする。
 正準順では、各排他群の選択の直後にその群に属する修飾規則を並べ、勝敗条件全体に関わる`royal-capture-only`を末尾に置く。
 `Display for Rules`はプリセットに一致する規則セットであってもプリセット名へ短縮せず、常に小文字の正準順オプション列を`+`区切りで出力する。
 
-| 正準順 | 区分 | 規則オプション表記 | `minase-core`の表現 | 第17版の旧表記 | 規則の要点（競技規則書の条文） |
+| 正準順 | 区分 | 規則オプション表記 | `minase-core`の表現 | 第19版の旧表記 | 規則の要点（競技規則書の条文） |
 |---|---|---|---|---|---|
 | 1 | 獅子（排他） | `lion-counter:protected` | `LionRule::Protected` | `L0` | 非獅子による獅子捕獲の直後1手は、付け喰いを除き、足のある相手獅子をどの駒でも取れない（第15条、第16条、第29条） |
 | 2 | 獅子（排他） | `lion-counter:protected-non-lion` | `LionRule::ProtectedNonLion` | `L0,L4` | 足条件つき先獅子の禁止を非獅子による捕獲だけに限定し、獅子による捕獲は第14条と第16条に従う（第29条） |
@@ -131,7 +133,7 @@
 | 10 | 成り（修飾） | `go-between-last-rank-rescue` | `MoveRules::go_between_last_rank_rescue` | `P4` | 仲人にも最奥段での非捕獲による成りの機会を与える（第30条） |
 | 11 | 成り（修飾） | `deferred-pawn-last-rank-only` | `MoveRules::deferred_pawn_last_rank_only` | `P5` | 歩兵の最奥段非捕獲救済を廃し、入陣不成の歩兵は最奥段への成れる着手でのみ強制的に成る（第30条） |
 | 12 | 成り（修飾） | `forced-last-rank-promotion` | `MoveRules::forced_last_rank_promotion` | `P6` | 歩兵と香車が成れる着手で最奥段へ到達するときは不成を認めず強制成りとする（第30条） |
-| 対象外 | 反復（記録専用） | `repetition:initiator-obligation` | （提供しない） | `R0` | 日本中将棋連盟式千日手の仕掛け側変更義務。仕掛け側判定の条文上の曖昧さをコードで補わない方針（[R0不実装のADR](../adr/do-not-implement-r0-repetition.md)）により規則書第31条の記録専用とし、`minase`は受理しない |
+| 対象外 | 反復（記録専用） | `repetition:initiator-obligation` | （提供しない） | `R0` | 日本中将棋連盟式千日手の仕掛け側変更義務。仕掛け側判定の条文上の曖昧さをコードで補わない方針（[R0不実装のADR](../../adr/do-not-implement-r0-repetition.md)）により規則書第31条の記録専用とし、`minase`は受理しない |
 | 13 | 反復（排他） | `repetition:fourfold-draw` | `RepetitionRule::FourfoldDraw` | `R1` | 可逆手（成り、不成の歩香移動、および捕獲以外の着手）12手以上を前提に同一局面4回目で原則引き分け、片方のみ継続攻撃なら負けと裁定する（第31条） |
 | 14 | 反復（排他） | `repetition:forbid-any` | `RepetitionRule::ForbidAny` | `R2` | 同じ手番の既出局面を再現する着手を不合法とする（第31条） |
 | 15 | 反復（排他） | `repetition:forbid-fourth` | `RepetitionRule::ForbidFourth` | `R3` | 同じ手番の既出局面の4回目の出現を生じさせる着手だけを不合法とする（第31条） |
@@ -281,13 +283,13 @@ MNSD（`crates/minase/src/training/records.rs`、ヘッダ全長152バイト中�
 
 ### 文書とADRの更新方針
 
-1. **競技規則書`docs/rules/chu-shogi.md`（第18版）**
-   - 表題を第18版に更新する（前述のとおり規則書の読みの提案が先に採用された場合は第19版とする）。
+1. **競技規則書`docs/rules/chu-shogi.md`（第20版）**
+   - 表題を第20版に更新する（前述のとおり規則書の読みの提案が先に採用された場合は第21版とする）。
    - 第29条の表を排他3択（`lion-counter:protected`、`lion-counter:protected-non-lion`、`lion-counter:unconditional-non-lion`）と修飾2種（`kirin-promotion-recapture`、`per-step-protection`）に再構成し、表見出しの「コード」を「規則オプション」へ改める。第29条末尾にある参照資料記号「E1およびE2の原文」は第11章の英語文献`［E1］`と`［E2］`を指す書誌記号であり旧規則コード`E1`や`E2`とは無関係なため、角括弧付きの`［E1］および［E2］`に表記を揃えて区別を明確にする。
    - 第30条、第31条（記録専用の`repetition:initiator-obligation`を含む）、および第32条の表と本文を新しい規則オプション名へ改める。
    - 第33条の見出しを「規則オプションとプリセットの表示」へ改め、`キー:値`とフラグを`+`で連結する文法、排他4群の必須明示、正準順、大小文字を区別しないこと、3つのプリセット（第5項`JCSA`、第6項`lishogi`、第7項`hachu`）、第3項の文章中略記（ハイフンを含むオプション名と紛れないよう`－`記号の略記を廃止して「標準規則で千日手を`repetition:fourfold-draw`に置き換え`lance-last-rank-rescue`を加えた構成」のように言葉または`＋`追加だけで書く形へ整理する）、および第8項の岡崎規則例を更新する。
-   - 第8条、第15条、第19条、第21条、第22条、第25条、第27条第4項、および第11章にある旧規則コードの言及を新名称へ更新する。
-   - 末尾の付則として「第17版までの規則コードと第18版の規則オプションの対応表」を加え、凍結済みの過去文書を読む手がかりを残す（`L1`は第7版まで駒種無限定の禁止であり第8版で非獅子限定へ訂正されたこと、および`R2`は第8版まで4回目出現禁止の緩和方式を含み第9版で`R3`へ分離されたことの版数注記を添える）。
+   - 第8条、第15条、第19条、第21条、第22条、第25条、第27条第4項、第11章（詰み探索）、および第12章（参考文献）にある旧規則コードの言及を新名称へ更新する。
+   - 末尾の付則として「第19版までの規則コードと第20版の規則オプションの対応表」を加え、凍結済みの過去文書を読む手がかりを残す（`L1`は第7版まで駒種無限定の禁止であり第8版で非獅子限定へ訂正されたこと、および`R2`は第8版まで4回目出現禁止の緩和方式を含み第9版で`R3`へ分離されたことの版数注記を添える）。
 
 2. **規範文書、手引き、設計書、および提案**
    - ルートの`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`を更新する。
@@ -295,14 +297,14 @@ MNSD（`crates/minase/src/training/records.rs`、ヘッダ全長152バイト中�
    - 起案中、進行中、または待機中の設計書（`docs/plans/`直下の全ファイル）および未凍結の提案（`docs/proposals/`直下の該当ファイル）に現れる現行仕様としての規則表記と依存記述を更新する。
 
 3. **ADRの整理（マイルストーン完了時、1決定1ファイル）**
-   - 置き換え1：既存の[規則型のADR](../adr/represent-rule-sets-as-algebraic-data-types.md)を`docs/adr/archive/`へ移し、着手規則`MoveRules`と対局規則`Rules`の2層代数的データ型構造を引き継ぎつつ、`LionRule`の排他3択統合、英語`key:value`＋`+`文法、`hachu`を含む3プリセット、および`FromStr for Rules`への解析入口単一化を定める新ADRを作成する。
-   - 置き換え2：既存の[MNSD連鎖形式のADR](../adr/record-teacher-data-and-unsearched-games-as-chained-games.md)（版3の文字列規則欄を規定）を`docs/adr/archive/`へ移し、対局単位の連鎖構造を引き継ぎつつMNSD版4とMNPT版4の共通5バイト二進`Rules`符号化および既存版3資産の別パス一度限り変換を定める新ADRを作成する。
-   - 置き換え3：既存の[Zero学習器のlishogi限定ADR](../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)（MNSDから名前と旧コード列の双方を受理すると規定）を`docs/adr/archive/`へ移し、MNSD版4の二進復号後の`Rules::LISHOGI`一致検査へ改めた新ADRを作成する。
-   - ステータス行注記：[R0不実装のADR](../adr/do-not-implement-r0-repetition.md)（旧記号表記の注記）および[規則必須指定のADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)（XBoard起動案内を`-firstOptions`から`-firstInitString`へ変更した注記）のステータス行に参照注記を追記し、`docs/adr/README.md`の「用語」節と索引を更新する。
+   - 置き換え1：既存の[規則型のADR](../../adr/archive/represent-rule-sets-as-algebraic-data-types.md)を`docs/adr/archive/`へ移し、着手規則`MoveRules`と対局規則`Rules`の2層代数的データ型構造を引き継ぎつつ、`LionRule`の排他3択統合、英語`key:value`＋`+`文法、`hachu`を含む3プリセット、および`FromStr for Rules`への解析入口単一化を定める新ADRを作成する。
+   - 置き換え2：既存の[MNSD連鎖形式のADR](../../adr/archive/record-teacher-data-and-unsearched-games-as-chained-games.md)（版3の文字列規則欄を規定）を`docs/adr/archive/`へ移し、対局単位の連鎖構造を引き継ぎつつMNSD版4とMNPT版4の共通5バイト二進`Rules`符号化および既存版3資産の別パス一度限り変換を定める新ADRを作成する。
+   - 置き換え3：既存の[Zero学習器のlishogi限定ADR](../../adr/archive/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)（MNSDから名前と旧コード列の双方を受理すると規定）を`docs/adr/archive/`へ移し、MNSD版4の二進復号後の`Rules::LISHOGI`一致検査へ改めた新ADRを作成する。
+   - ステータス行注記：[R0不実装のADR](../../adr/do-not-implement-r0-repetition.md)（旧記号表記の注記）および[規則必須指定のADR](../../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)（XBoard起動案内を`-firstOptions`から`-firstInitString`へ変更した注記）のステータス行に参照注記を追記し、`docs/adr/README.md`の「用語」節と索引を更新する。
 
 ### 関連リポジトリの追従計画
 
-現在公開済みの版は`minase-core 0.4.0`と`minase 3.3.0`であるため、[リリースの手引き](../guides/release.md)の版数規則（0.x系のライブラリは互換性を壊す変更でマイナー版上げ、1.x以降のエンジンはメジャー版上げ）に従い、次期公開版は`minase-core 0.5.0`および`minase 4.0.0`となる。
+現在公開済みの版は`minase-core 0.6.1`と`minase 3.9.0`であるため、[リリースの手引き](../../guides/release.md)の版数規則（0.x系のライブラリは互換性を壊す変更でマイナー版上げ、1.x以降のエンジンはメジャー版上げ）に従い、次期公開版は`minase-core 0.7.0`および`minase 4.0.0`となる。
 crates.ioへの公開は取り消せないため、公開前の疎通確認と公開後の依存版確定を次の2段階に分けて進める。
 
 1. **正式公開前の追従実装とリリース候補確認**
@@ -310,16 +312,16 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
    - **`minase-gui`と`tools/lishogi-bot/`での公開前手動確認**：`minase`の`master`マージ後にリリース候補またはローカルの`[patch.crates-io]`と対象バイナリを用意し、`minase-gui`（`src/main.rs`の`parse::<Rules>()`化、`minase-chushogi-ui`の新SHA取り込み、Webテストと`web/e2e/launcher.test.ts`の更新）から候補バイナリをUSIで起動して、`state rules`の照合と1局以上の対局進行を確認する。あわせて、`tools/lishogi-bot/`の統合テストおよびコンテナ内の`--self-check`でも、`RuleSet`に`lishogi`を指定した握手（接続直後の初期通信）と`EvalFile`の読み込みが通ることを確認する。
 
 2. **crates.io正式公開後の依存版固定と配備反映**
-   - `minase-core 0.5.0`と`minase 4.0.0`をcrates.ioへ公開した後、`minase-chushogi-wasm`（`Cargo.toml`の`minase = "=4.0.0"`と`minase-core = "=0.5.0"`、`package.json`の`minase-chushogi-ui`新SHA、`crates/rules/src/queries.rs`の`rules.parse::<Rules>()`化、`site/`と`site/public/deep/*.usi`更新、およびRustの`Display for Rules`とTypeScriptの`serializeRuleSet`の全組み合わせ一致テスト追加）、`minase-gui`（`Cargo.toml`の`minase-core = "0.5"`と`Dockerfile`の`ARG MINASE_VERSION=v4.0.0`更新）、および本リポジトリの`tools/lishogi-bot/`（`Dockerfile`で取得するエンジン版数の更新）への変更を順次コミットする。
+   - `minase-core 0.7.0`と`minase 4.0.0`をcrates.ioへ公開した後、`minase-chushogi-wasm`（`Cargo.toml`の`minase = "=4.0.0"`と`minase-core = "=0.7.0"`、`package.json`の`minase-chushogi-ui`新SHA、`crates/rules/src/queries.rs`の`rules.parse::<Rules>()`化、`site/`と`site/public/deep/*.usi`更新、およびRustの`Display for Rules`とTypeScriptの`serializeRuleSet`の全組み合わせ一致テスト追加）、`minase-gui`（`Cargo.toml`の`minase-core = "0.7"`と`Dockerfile`の`ARG MINASE_VERSION=v4.0.0`更新）、および本リポジトリの`tools/lishogi-bot/`（`Dockerfile`で取得するエンジン版数の更新）への変更を順次コミットする。
 
 ## 実装フェーズ
 
 各フェーズの完了時点でワークスペース全体および独立Rust拡張`mnsd_reader`のビルドとテストが通る状態を保つ。
 `minase-core`の`Display for Rules`出力を先に英語化すると、MNSD版3とMNPT版3の32バイト制限に引っかかって下流クレートが失敗するため、二進形式の版4化を文字列切替より先に行う。
 
-### フェーズ0：競技規則書第18版とXBoard調査メモの改訂
+### フェーズ0：競技規則書第20版とXBoard調査メモの改訂
 
-- `docs/rules/chu-shogi.md`を第18版へ改訂し、第29〜33条の規則オプション定義、`hachu`プリセット、本文各条の参照、および付則の新旧対応表を整備する。
+- `docs/rules/chu-shogi.md`を第20版へ改訂し、第29〜33条の規則オプション定義、`hachu`プリセット、本文各条の参照、および付則の新旧対応表を整備する。
 - `docs/research/xboard-4-9-1.md`へXBoard 4.9.1の文字列型オプション越境、GTK版205文字上限、およびUCI2WB 254バイト制限の調査事実を追記する。
 - **完了条件**：`python3 scripts/ci/check_doc_links.py`が通り、両文書の推敲を終えていること。
 
@@ -352,12 +354,12 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 
 ## 検証
 
-[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」原則に従い、各判断をその判断が存在する最小の段で検査し、評価ネットワーク、256 MiBの置換表、履歴表、子プロセス起動、または実学習ステップを不要な段に持ち込まない。
+[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」原則に従い、各判断をその判断が存在する最小の段で検査し、評価ネットワーク、256 MiBの置換表、履歴表、子プロセス起動、または実学習ステップを不要な段に持ち込まない。
 層2（統合テスト）へテストを置くのは、実ファイルへの永続化と再開の境界、外部拡張ワークスペースとの結合、およびファイル上書き防止の検査に限る。
 
 - **`Rules::from_str`と`Rules::Display`（層1：ユニットテスト、局面および探索資源なし）**：
   - 全10,368通り（`3^4 × 2^7`）の`rules.to_string().parse::<Rules>() == Ok(rules)`往復一致、最短79バイトと最長295バイトの長さ確認、3プリセット（`JCSA`、`lishogi`、`hachu`）の大小文字混在入力と正準出力（86バイト、178バイト、187バイト）の一致、および入力要素の順序入れ替え正規化を検査する。
-  - 符号化と復号の対称な取り違えを防ぐため、競技規則書第18版の表から導いた全19個のオプション文字列それぞれについて、対応する`Rules`の列挙子または真偽フィールドだけが変化することを個別に検査する。
+  - 符号化と復号の対称な取り違えを防ぐため、競技規則書第20版の表から導いた全19個のオプション文字列それぞれについて、対応する`Rules`の列挙子または真偽フィールドだけが変化することを個別に検査する。
   - 拒否入力として、空文字列、先頭`+`、末尾`+`、`a++b`、前後または途中の空白、非ASCII文字（全角`＋`や`：`、Unicodeの`K`や`ſ`）、旧規則コード（`L0`、`E0`、`L0,P0,R1,E0`、`L0+P0+R1+E0`）、未提供の`repetition:initiator-obligation`、未知キー、既知キーの未知値、修飾フラグへの`:true`付与、プリセットと他要素の`+`連結、重複指定（`a+b+b+a`で`Duplicate(b)`になる順序を含む）、同一排他群の2要素および3要素競合（正準順で最初の2要素が返ること）、必須排他群の欠落、ならびに複数エラー混在時の優先順位を網羅する。
 - **合法手生成の規則関係テスト（層1：ユニットテスト、探索資源なし）**：
   - `MoveRules`全576通り（`3 × 3 × 2^6`）に対する既存の関係テスト一式（`F2`の1,152対および`relations/lion.rs`の3択条件を含む）を実行し、固定した証人（各関係が実際に発火する具体局面）の件数が一致し、関係不変条件がすべて成り立つことを確かめる。
@@ -374,29 +376,29 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
     2. 日本語文字に隣接する箇所も取りこぼさないASCII前後否定パターン`(?<![A-Za-z0-9_])(L[0-4]|P[0-6]|R[0-3]|E[0-3])(?![A-Za-z0-9_])`で走査し、旧表記拒否テストの入力リテラル、SFEN盤面文字列、NNUE層名（`L1`、`L2`）、GPU型番（`L4`）、書誌記号（`［E1］`〜`［E6］`）、および過去版`v2.6.0`等への明示的な歴史言及として列挙した許容箇所を除き、一致が0件であること。
     3. `crates/`内のモジュール名、型名、フィールドアクセス、および条文テスト名について`(?<![a-z0-9])(r1_history|mod r1|\.(l[2-4]|p[3-6]|e1)\b|article_[0-9_]+_[lpre][0-6]\b)`の一致が0件であること。
 - **マージ前の全自動検査、探索と乱数対局の不変確認、およびXBoard疎通**：
-  - [テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)の「マージ前の検査」に定められた全コマンド（`cargo fmt --all --check`、`check_clock_exceptions.py`、`cargo nextest run --workspace`、`run_feature_only_tests.sh`、全フィーチャ組み合わせの`cargo doc`と`cargo test --doc`、`check_msrv.sh minase-core`、`check_msrv.sh minase`、`check_workflow_tests.py`、`check_engine_launches.py`、`check_cfg_test.py`、`check_doc_links.py`）、直前局面生成の完全性とオラクル照合（`predecessor_completeness`と`predecessor_oracle`）、`mnsd_reader`単体テスト、`tools/train/zero`の`tests.strict_run`、および`scripts/`配下のPython単体テストをすべて通す。
+  - [テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)の「マージ前の検査」に定められた全コマンド（`cargo fmt --all --check`、`check_clock_exceptions.py`、`cargo nextest run --workspace`、`run_feature_only_tests.sh`、全フィーチャ組み合わせの`cargo doc`と`cargo test --doc`、`check_msrv.sh minase-core`、`check_msrv.sh minase`、`check_workflow_tests.py`、`check_engine_launches.py`、`check_cfg_test.py`、`check_doc_links.py`）、直前局面生成の完全性とオラクル照合（`predecessor_completeness`と`predecessor_oracle`）、`mnsd_reader`単体テスト、`tools/train/zero`の`tests.strict_run`、および`scripts/`配下のPython単体テストをすべて通す。
   - `python3 scripts/bench/check_bench_unchanged.py --direct <移行前コミット> <移行後コミット>`を固定NNUEネット（`crates/minase/nets/test-layer-stack.bin`）およびMCTS固定ネットの両条件で実行し、αβ探索とPV-MCTSの探索深さ、ノード数、最善手、および評価値が変更前と完全一致することを確かめる。あわせて`debugging.md`の代表規則セット群（`JCSA`、`lishogi`、`hachu`、`lion-counter:protected-non-lion`、各成りと反復および駒枯れの分岐を含む組）で固定シードのUSI `random-play`を実行し、移行前後で終局手数と勝敗集計が完全一致することを確かめる。
   - XBoard 4.9.1で`-firstOptions "EvalFile=crates/minase/nets/test-layer-stack.bin"`と`-firstInitString`による最長295バイトの明示規則オプション列を渡して対局を開始し、`--io-log`で`EvalFile`と`RuleSet`の両方が最初の`new`より前に受理され1手以上の着手が異常終了なく進むことを確認する。
 
 ## 完了条件
 
-1. [競技規則書](../rules/chu-shogi.md)が改訂され、全19個の規則オプション、記録専用の`repetition:initiator-obligation`、3つのプリセット（`JCSA`、`lishogi`、`hachu`）、および付則の旧規則コードとの対応表が定義されていること。
+1. [競技規則書](../../rules/chu-shogi.md)が改訂され、全19個の規則オプション、記録専用の`repetition:initiator-obligation`、3つのプリセット（`JCSA`、`lishogi`、`hachu`）、および付則の旧規則コードとの対応表が定義されていること。
 2. `minase-core`の規則APIが新名称と`FromStr for Rules`に統一され、全10,368通りの文字列と二進の往復テスト、全19要素および各二進値の個別対応テスト、ならびに`MoveRules`全576通りの規則関係テスト（`F2`の1,152対を含む）が通ること。
 3. 旧規則コード（`L0`〜`E3`）およびコンマ区切り規則列が`Rules::from_str`、USI、CECP、CLIの`--rules`、および`haitaka_usi.py`で拒否され、「検証」節に定めた3系統の残存検査で許容対象外の旧規則コードと旧識別子が0件であること。
 4. MNSD版4、MNPT版4（同梱3ファイルを含む）、Rust製Python拡張`mnsd_reader`（Pythonモジュール名`minase_mnsd_reader`、同梱フィクスチャを含む）、および対局ハーネス`manifest.json`版9とSPSA再開検査への移行が完了し、一時変換スクリプト2ファイルが削除された最終ツリーでワークスペース、`mnsd_reader`、およびPythonの全テストを通過すること（実データ変換を実施した場合は変換台帳と全件`inspect`照合記録が測定記録に保存されていること）。
 5. `check_bench_unchanged.py --direct`による移行前後比較でαβ探索およびPV-MCTSの全条件の出力が一致し、代表規則セット群での固定シード`random-play`集計も移行前後で一致すること。
-6. [テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)のマージ前検査の全項目、リンク検査、XBoard 4.9.1での最長295バイト規則列を用いた`-firstInitString`疎通確認、設計判断のADR（置き換え3本、注記2本、索引更新）への移し替え、および更新した全文書の推敲が完了していること。
+6. [テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)のマージ前検査の全項目、リンク検査、XBoard 4.9.1での最長295バイト規則列を用いた`-firstInitString`疎通確認、設計判断のADR（置き換え3本、注記2本、索引更新）への移し替え、および更新した全文書の推敲が完了していること。
 
 ## 参考資料
 
-- [中将棋統合競技規則案](../rules/chu-shogi.md)
-- [規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分ける](../adr/represent-rule-sets-as-algebraic-data-types.md)
-- [規則セットは起動後のプロトコルで必ず指定させ、エンジンは既定値を持たない](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)
-- [標準規則の千日手をR1に置き換えた規則セットをJCSAと名づける](../adr/name-the-standard-rule-set-jcsa.md)
-- [保存するファイル形式の版は1つにし、実行専用の一時ファイルだけは独自の配置を認める](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)
-- [教師データと探索を行わない対局の記録を、対局単位の連鎖で記録するMNSDの1形式にまとめる](../adr/record-teacher-data-and-unsearched-games-as-chained-games.md)
-- [王の位置で条件付けない入力特徴集合の名前をP型からA型へ改め、重みファイルの構造記述の名前も`A`にする](../adr/rename-the-p-type-input-features-to-a.md)
-- [XBoard 4.9.1およびWinBoard 4.9.1のCECP実装調査](../research/xboard-4-9-1.md)（Debian `https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`、`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、GPL-3.0-or-later、2026年12月12日参照）
+- [中将棋統合競技規則案](../../rules/chu-shogi.md)
+- [規則セットを排他群ごとの列挙型で表し、着手規則と対局規則の2層に分ける](../../adr/archive/represent-rule-sets-as-algebraic-data-types.md)
+- [規則セットは起動後のプロトコルで必ず指定させ、エンジンは既定値を持たない](../../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)
+- [標準規則の千日手をR1に置き換えた規則セットをJCSAと名づける](../../adr/name-the-standard-rule-set-jcsa.md)
+- [保存するファイル形式の版は1つにし、実行専用の一時ファイルだけは独自の配置を認める](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)
+- [教師データと探索を行わない対局の記録を、対局単位の連鎖で記録するMNSDの1形式にまとめる](../../adr/archive/record-teacher-data-and-unsearched-games-as-chained-games.md)
+- [王の位置で条件付けない入力特徴集合の名前をP型からA型へ改め、重みファイルの構造記述の名前も`A`にする](../../adr/rename-the-p-type-input-features-to-a.md)
+- [XBoard 4.9.1およびWinBoard 4.9.1のCECP実装調査](../../research/xboard-4-9-1.md)（Debian `https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`、`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、GPL-3.0-or-later、2026年12月12日参照）
 - UCI2WB（Debian `https://sources.debian.org/src/uci2wb/4.1%2Bgit200714-1/`、版`4.1+git200714`、GPL-3.0-or-later、2026年12月12日参照）
 - Tord Romstad「The Universal Shogi Interface, draft 1 (2007-01-24)」（`http://web.archive.org/web/20150525174702/http://www.glaurungchess.com/shogi/usi.html`、第2節および第5.1〜5.3節、2026年12月12日参照）
 - Fairy-Stockfish（`https://github.com/fairy-stockfish/Fairy-Stockfish`、コミット`4779441312a5ddfbee5e340ce46a6b95d23cd421`、`src/uci.cpp`、`src/ucioption.cpp`、`src/xboard.cpp`、GPL-3.0、2026年12月12日参照）

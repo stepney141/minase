@@ -144,13 +144,14 @@ fn constructor_round_trips_fm_values_and_non_ascii_rule_names_and_validates_inpu
         signs: &signs,
         exponent: 30,
     };
-    let pst = Pst::from_weights_with_fm(&weights, values, 1000.25, "規則", fm).unwrap();
+    let pst = Pst::from_weights_with_fm(&weights, values, 1000.25, minase_core::Rules::LISHOGI, fm)
+        .unwrap();
     let bytes = pst.encode();
     let decoded = Pst::decode(&bytes).unwrap();
     assert_eq!(decoded.weights().as_slice(), weights);
     assert_eq!(decoded.fm_weights(), Some(fm));
     assert_eq!(decoded.cp_per_logit().to_bits(), 1000.25_f32.to_bits());
-    assert_eq!(decoded.rule_set(), "規則");
+    assert_eq!(decoded.rules(), minase_core::Rules::LISHOGI);
     assert_eq!(
         std::array::from_fn::<_, 47, _>(|i| decoded.piece_value_of_state(i)),
         values
@@ -166,12 +167,22 @@ fn constructor_round_trips_fm_values_and_non_ascii_rule_names_and_validates_inpu
             ..fm
         },
     ] {
-        assert!(Pst::from_weights_with_fm(&weights, values, 1.0, "test", invalid).is_err());
+        assert!(
+            Pst::from_weights_with_fm(&weights, values, 1.0, minase_core::Rules::JCSA, invalid)
+                .is_err()
+        );
     }
-    assert!(Pst::from_weights_with_fm(&weights, values, f32::NAN, "test", fm).is_err());
-    assert!(Pst::from_weights_with_fm(&weights[..1], values, 1.0, "test", fm).is_err());
-    assert!(Pst::from_weights_with_fm(&weights, [0; 47], 1.0, "test", fm).is_err());
-    assert!(Pst::from_weights_with_fm(&weights, values, 1.0, "a\0b", fm).is_err());
+    assert!(
+        Pst::from_weights_with_fm(&weights, values, f32::NAN, minase_core::Rules::JCSA, fm)
+            .is_err()
+    );
+    assert!(
+        Pst::from_weights_with_fm(&weights[..1], values, 1.0, minase_core::Rules::JCSA, fm)
+            .is_err()
+    );
+    assert!(
+        Pst::from_weights_with_fm(&weights, [0; 47], 1.0, minase_core::Rules::JCSA, fm).is_err()
+    );
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -203,7 +214,14 @@ impl Fixture {
             signs: &[1; FM_RANK],
             exponent,
         };
-        let pst = Pst::from_weights_with_fm(&weights, v0_piece_values(), 1.0, "test", fm).unwrap();
+        let pst = Pst::from_weights_with_fm(
+            &weights,
+            v0_piece_values(),
+            1.0,
+            minase_core::Rules::JCSA,
+            fm,
+        )
+        .unwrap();
         fs::write(self.path("input.bin"), pst.encode()).unwrap();
         self.write_npz(&v_with(&[1.0; 3]), false);
     }
@@ -337,8 +355,13 @@ fn conversions_reject_existing_paths_exponent_limit_and_pst_only_inputs() {
         assert_eq!(fs::read(f.path(name)).unwrap(), b"preserve");
         fs::remove_file(f.path(name)).unwrap();
     }
-    let pst_only =
-        Pst::from_weights(&vec![[0; 2]; FEATURE_COUNT], v0_piece_values(), 1.0, "test").unwrap();
+    let pst_only = Pst::from_weights(
+        &vec![[0; 2]; FEATURE_COUNT],
+        v0_piece_values(),
+        1.0,
+        minase_core::Rules::JCSA,
+    )
+    .unwrap();
     fs::write(f.path("input.bin"), pst_only.encode()).unwrap();
     assert!(fm::quarter(&f.quarter()).is_err());
     assert!(fm::scale(&f.scale(1024)).is_err());
@@ -383,12 +406,12 @@ fn scale_identity_zero_and_mismatch_rejections() {
     fs::remove_file(f.path("output.scale.json")).unwrap();
     let report = fm::scale(&f.scale(0)).unwrap();
     let bytes = fs::read(f.path("output.bin")).unwrap();
-    assert_eq!(&bytes[4..8], &3_u32.to_le_bytes());
+    assert_eq!(&bytes[4..8], &4_u32.to_le_bytes());
     assert_eq!(&bytes[80 + 13_680 * 4 + 47 * 4..], &[0; 8]);
     let output = Pst::decode(&bytes).unwrap();
     assert!(output.fm_weights().is_none());
-    assert_eq!(output.rule_set(), "test");
-    assert_eq!(report.format_version, 3);
+    assert_eq!(output.rules(), minase_core::Rules::JCSA);
+    assert_eq!(report.format_version, 4);
     assert_eq!(report.exponent_after, None);
     assert_eq!(report.max_absolute_embedding, None);
     assert!(report.validation.is_none());
@@ -444,7 +467,7 @@ impl Fixture {
         use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
         let path = self.path("data.mnsd");
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             "1".repeat(40),
             [2; 32],
             minase::training::records::TeacherKind::AlphaBeta,
@@ -487,7 +510,7 @@ impl Fixture {
             &vec![[0; 2]; FEATURE_COUNT],
             v0_piece_values(),
             1.0,
-            "test",
+            minase_core::Rules::JCSA,
             FmWeights {
                 embeddings: &u,
                 signs: &[1; FM_RANK],

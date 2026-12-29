@@ -261,7 +261,7 @@ fn ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration() {
     let snapshot = SearchSnapshot::from_parts(
         position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         Vec::new(),
@@ -433,7 +433,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                     nnue.into(),
                     &position,
                     engine_rules(),
-                    SearchRepetition::R1 {
+                    SearchRepetition::FourfoldDraw {
                         consecutive_attacking_moves: [0; 2],
                     },
                     DRAW_SCORE,
@@ -462,7 +462,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 nnue.into(),
                 &position,
                 engine_rules(),
-                SearchRepetition::R1 {
+                SearchRepetition::FourfoldDraw {
                     consecutive_attacking_moves: [0; 2],
                 },
                 DRAW_SCORE,

@@ -9,7 +9,6 @@ use crate::movegen::CaptureCandidate;
 use crate::mv::Move;
 use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::{Position, PositionBuilder};
-use crate::rules::{Rules, parse_rule_set};
 use crate::test_util::{
     bench_positions, position, position_from_codes, sampled_random_positions, sq,
 };
@@ -289,18 +288,32 @@ fn article_15_sente_lion_blocks_pawn_capture_but_not_pseudo_control() {
     }
 }
 
-/// 第18・19条とP5・P6。保留した歩兵の最奥段での選択肢は規則と捕獲で変わる。
+/// 第18・19条とdeferred-pawn-last-rank-only・forced-last-rank-promotion。保留した歩兵の最奥段での選択肢は規則と捕獲で変わる。
 #[test]
 fn articles_18_19_and_30_pawn_last_rank_promotion_options() {
     for (text, capture, promotes) in [
-        ("L0,P0,R1,E0", false, &[false, true][..]),
-        ("L0,P0,P5,R1,E0", false, &[false]),
-        ("L0,P0,P5,R1,E0", true, &[true]),
-        ("L0,P2,P5,P6,R1,E0", false, &[true]),
+        (
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
+            false,
+            &[false, true][..],
+        ),
+        (
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
+            false,
+            &[false],
+        ),
+        (
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
+            true,
+            &[true],
+        ),
+        (
+            "lion-counter:protected+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:fourfold-draw+exhaustion:standard",
+            false,
+            &[true],
+        ),
     ] {
-        let rules = Rules::from_codes(&parse_rule_set(text).unwrap())
-            .unwrap()
-            .moves;
+        let rules = text.parse::<crate::Rules>().unwrap().moves;
         let generator = MoveGenerator::new(rules);
         for color in Color::ALL {
             let (from, to) = if color == Color::Black {

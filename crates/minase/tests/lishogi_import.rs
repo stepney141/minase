@@ -120,7 +120,7 @@ fn games_filter_in_specified_order_and_preserve_details_and_records() {
     // 入力1、MNSD2、報告2の5ファイルだけを作る。
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 5);
     let mut reader = Reader::new(File::open(dir.path("one.mnsd")).unwrap()).unwrap();
-    assert_eq!(reader.header().rule_set(), "L0,P0,R1,E0");
+    assert_eq!(reader.header().rules(), minase_core::Rules::JCSA);
     assert_eq!(reader.header().teacher_kind(), TeacherKind::AlphaBeta);
     assert_eq!(reader.header().seed(), 290501);
     assert_eq!(reader.header().teacher_search_budget(), 200);
@@ -436,7 +436,7 @@ fn inspect_dump_reports_entry_fields_and_summarizes_all_games() {
     let path = dir.path("dump.mnsd");
     let kind = TeacherKind::AlphaBeta;
     let header = Header::new(
-        "L0,P0,R1,E0".into(),
+        minase_core::Rules::JCSA,
         "1".repeat(40),
         [0xab; 32],
         kind,
@@ -532,8 +532,8 @@ fn inspect_dump_reports_entry_fields_and_summarizes_all_games() {
     let header = fields(header);
     for (key, expected) in [
         ("magic", "MNSD".to_owned()),
-        ("format_version", "3".to_owned()),
-        ("rule_set", "L0,P0,R1,E0".to_owned()),
+        ("format_version", "4".to_owned()),
+        ("rule_set", "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard".to_owned()),
         ("generation_commit", "1".repeat(40)),
         ("network_checksum", "ab".repeat(32)),
         ("teacher_kind", format!("{kind:?}")),

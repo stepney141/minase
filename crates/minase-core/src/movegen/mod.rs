@@ -65,7 +65,7 @@ const ORDINARY_KINDS: [PieceKind; 26] = [
 /// remaining in check (royal safety is not a legality condition; see the
 /// [chu shogi rules](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md)),
 /// no post-move royal-safety filter is applied. History-dependent prohibitions under repetition
-/// rules R2 and R3 are handled separately by [`Game::legal_moves`](crate::Game::legal_moves).
+/// rules repetition:forbid-any and repetition:forbid-fourth are handled separately by [`Game::legal_moves`](crate::Game::legal_moves).
 ///
 /// Holds only a `'static` reference to precomputed attack tables and a `Copy` [`MoveRules`]
 /// value, so it is `Send + Sync` and cheap to clone.

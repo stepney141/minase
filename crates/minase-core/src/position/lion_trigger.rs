@@ -19,7 +19,7 @@ impl Position {
         self.lion_taken_by_non_lion
     }
 
-    // 麒麟成獅子の同一升例外（第15条第7項・第29条L2）の対象を盤面から導く。
+    // 麒麟成獅子の同一升例外（第15条第7項・第29条kirin-promotion-recapture）の対象を盤面から導く。
     /// Returns whether the non-lion piece that captured a lion on the previous move promoted to a
     /// lion on that same move.
     ///
@@ -40,7 +40,7 @@ impl Position {
         })
     }
 
-    // 先獅子および麒麟成獅子の同一升例外（第15条・第29条L2）。
+    // 先獅子および麒麟成獅子の同一升例外（第15条・第29条kirin-promotion-recapture）。
     /// Sets the lion capture restriction trigger (*sakijishi*) from an extended SFEN lion-capture
     /// square.
     ///

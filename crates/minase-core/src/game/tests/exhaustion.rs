@@ -15,7 +15,7 @@ fn article_22_1_bare_side_without_a_capture_loses_immediately() {
                 (sq(11, 11), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
 
     // 黒金の着手完了で条件が成立し、白(裸側)は金を取れないため黒の勝ち。
@@ -39,7 +39,7 @@ fn article_22_1_extra_side_to_move_wins_without_grace() {
                 (sq(11, 11), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
 
     // 白飛が黒歩を取っても非王駒は2枚残り、条件は未成立。
@@ -86,7 +86,7 @@ fn article_22_2_and_3_extra_piece_waits_until_promotion() {
                     (king_from, piece(Color::White, PieceKind::King)),
                 ],
             ),
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
         );
         let waiting = step(king_from, king_to);
         assert_eq!(
@@ -128,7 +128,7 @@ fn article_22_2_repetition_still_adjudicates_during_the_wait() {
                 (sq(3, 7), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
     let cycle = [
         step(sq(0, 0), sq(0, 1)),
@@ -160,7 +160,7 @@ fn article_22_2_and_3_uncapturable_non_capturing_promotion_wins_immediately() {
                     (sq(11, 11), piece(Color::White, PieceKind::King)),
                 ],
             ),
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
         );
 
         assert_eq!(
@@ -195,7 +195,7 @@ fn article_22_4_immobile_pieces_on_either_side_do_not_prevent_exhaustion() {
                                 (sq(0, last_rank), piece(dead_color, kind)),
                             ],
                         ),
-                        &[RuleCode::R1],
+                        &[RuleOption::RepetitionFourfoldDraw],
                     );
                     assert_eq!(
                         game.play(mv),
@@ -224,7 +224,7 @@ fn article_22_4_immobile_pieces_do_not_prevent_royal_pair_exhaustion() {
                             (sq(0, last_rank), piece(dead_color, kind)),
                         ],
                     ),
-                    &[RuleCode::R1],
+                    &[RuleOption::RepetitionFourfoldDraw],
                 );
                 assert_eq!(
                     game.play(step(sq(2, 2), sq(2, 3))),
@@ -254,7 +254,7 @@ fn article_22_4_dead_piece_capture_does_not_start_grace() {
                         ),
                     ],
                 ),
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
             );
             assert_eq!(
                 game.play(step(sq(0, 5), sq(0, 6))),
@@ -287,7 +287,7 @@ fn article_22_4_capturing_dead_piece_does_not_satisfy_grace() {
                         (sq(8, opposite_rank), piece(bare_color, kind)),
                     ],
                 ),
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
             );
             assert_eq!(game.play(step(sq(0, 5), sq(0, 6))), Ok(GameStatus::Ongoing));
             let mut captures_dead_piece = game.clone();
@@ -319,7 +319,7 @@ fn article_22_4_pawn_becoming_immobile_allows_royal_capture_grace() {
                     (sq(8, pawn_rank), piece(extra_color, PieceKind::Pawn)),
                 ],
             ),
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
         );
         assert_eq!(
             game.play(step(sq(8, pawn_rank), sq(8, last_rank))),
@@ -354,7 +354,7 @@ fn article_22_5_capturing_the_last_royal_wins_during_grace() {
                         (sq(4, 5), piece(bare_color, PieceKind::Pawn)),
                     ],
                 ),
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
             );
 
             assert_eq!(game.play(step(sq(4, 4), sq(4, 5))), Ok(GameStatus::Ongoing));
@@ -387,7 +387,10 @@ fn article_22_8_adjacent_royals_continue_until_capture_or_separation() {
                         pieces.push((sq(0, last_rank), piece(mover, kind)));
                         pieces.push((sq(0, opposite_rank), piece(mover.opposite(), kind)));
                     }
-                    let mut game = game_with_codes(position(mover, &pieces), &[RuleCode::R1]);
+                    let mut game = game_with_codes(
+                        position(mover, &pieces),
+                        &[RuleOption::RepetitionFourfoldDraw],
+                    );
                     assert_eq!(game.play(step(sq(4, 4), sq(4, 5))), Ok(GameStatus::Ongoing));
                     let mut captures_royal = game.clone();
                     assert_eq!(
@@ -424,7 +427,7 @@ fn article_22_9_capturing_either_royal_during_grace_draws() {
                         (sq(5, 6), piece(bare_color, PieceKind::Pawn)),
                     ],
                 ),
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
             );
 
             assert_eq!(game.play(step(sq(5, 5), sq(5, 6))), Ok(GameStatus::Ongoing));
@@ -454,7 +457,7 @@ fn article_22_8_defended_royal_capture_during_grace_does_not_draw() {
                 (sq(0, 0), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::R1],
+        &[RuleOption::RepetitionFourfoldDraw],
     );
     assert_eq!(game.play(step(sq(2, 0), sq(1, 0))), Ok(GameStatus::Ongoing));
     for (captured, remaining) in [(sq(1, 0), sq(1, 1)), (sq(1, 1), sq(1, 0))] {
@@ -489,7 +492,7 @@ fn article_22_2_capturing_promotion_that_creates_the_condition_takes_the_grace_p
                     (sq(4, 11), piece(Color::White, PieceKind::King)),
                 ],
             ),
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
         );
         assert_eq!(game.play(capturing_promotion), Ok(GameStatus::Ongoing));
         game.play(first_reply)
@@ -667,7 +670,10 @@ fn article_22_8_and_9_material_determines_exhaustion_at_move_completion() {
     ));
 
     for (name, mover, pieces, mv, expected) in cases {
-        let mut game = game_with_codes(position(mover, &pieces), &[RuleCode::R1]);
+        let mut game = game_with_codes(
+            position(mover, &pieces),
+            &[RuleOption::RepetitionFourfoldDraw],
+        );
         assert_eq!(
             game.play(mv),
             expected,

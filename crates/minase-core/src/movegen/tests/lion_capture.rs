@@ -7,7 +7,7 @@ use crate::movegen::MoveGenerator;
 use crate::mv::Move;
 use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::Position;
-use crate::rules::{MoveRules, RuleCode, Rules};
+use crate::rules::{MoveRules, RuleOption, Rules};
 use crate::test_util::{position_from_codes, sq};
 
 // ---------- 共通の補助 ----------
@@ -36,13 +36,13 @@ fn fixture(side_to_move: Color, pieces: &[(Square, PieceCode)]) -> Position {
     position_from_codes(side_to_move, &all)
 }
 
-/// 基準規則として標準規則＋R1を用いる。
+/// 基準規則として標準規則＋repetition:fourfold-drawを用いる。
 fn base() -> MoveRules {
     Rules::JCSA.moves
 }
 
-fn rules_of(codes: &[RuleCode]) -> MoveRules {
-    Rules::from_codes(codes).unwrap().moves
+fn rules_of(codes: &[RuleOption]) -> MoveRules {
+    crate::rules::tests::options_for_test(codes).moves
 }
 
 fn mv(from: Square, to: Square) -> Move {
@@ -889,107 +889,189 @@ fn articles_16_1_and_16_11_a_lion_captured_in_the_mid_square_is_a_valuable_piece
 // ---------- 第29条 獅子に関するローカルルール ----------
 
 #[test]
-fn article_29_l1_forbids_non_lion_recapture_regardless_of_foot() {
-    // 第29条L1に従い、足のないF9aでも、L1では非獅子による直後の
-    // 取り返しが禁止される。標準規則とL1を弁別する最小局面。
-    let l1 = rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
+fn article_29_unconditional_non_lion_forbids_non_lion_recapture_regardless_of_foot() {
+    // 第29条lion-counter:unconditional-non-lionに従い、足のないF9aでも、lion-counter:unconditional-non-lionでは非獅子による直後の
+    // 取り返しが禁止される。標準規則とlion-counter:unconditional-non-lionを弁別する最小局面。
+    let unconditional_non_lion = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
+    ]);
     let mut position = f9(false);
-    play(l1, &mut position, mv(msq(9, 'a'), msq(9, 'f')));
-    assert_legality_and_generation(l1, &position, mv(msq(6, 'i'), msq(6, 'c')), false);
+    play(
+        unconditional_non_lion,
+        &mut position,
+        mv(msq(9, 'a'), msq(9, 'f')),
+    );
+    assert_legality_and_generation(
+        unconditional_non_lion,
+        &position,
+        mv(msq(6, 'i'), msq(6, 'c')),
+        false,
+    );
 
     // 禁止は直後の1手だけであり、第15条4・5項と同じ時系列で失効する(境界)。
-    play(l1, &mut position, mv(msq(12, 'l'), msq(12, 'k')));
-    play(l1, &mut position, mv(msq(1, 'a'), msq(1, 'b')));
-    assert!(is_legal(l1, &position, mv(msq(6, 'i'), msq(6, 'c'))));
+    play(
+        unconditional_non_lion,
+        &mut position,
+        mv(msq(12, 'l'), msq(12, 'k')),
+    );
+    play(
+        unconditional_non_lion,
+        &mut position,
+        mv(msq(1, 'a'), msq(1, 'b')),
+    );
+    assert!(is_legal(
+        unconditional_non_lion,
+        &position,
+        mv(msq(6, 'i'), msq(6, 'c'))
+    ));
 }
 
 #[test]
-fn article_29_l1_restricts_only_non_lion_pieces() {
-    // 第29条L1・第14条3項に従い、同一局面・同一手番で、L1は非獅子
+fn article_29_unconditional_non_lion_restricts_only_non_lion_pieces() {
+    // 第29条lion-counter:unconditional-non-lion・第14条3項に従い、同一局面・同一手番で、lion-counter:unconditional-non-lionは非獅子
     // (横行)の取り返しだけを禁じ、獅子による捕獲は第14条だけに従う
     // (非隣接だが足なしなので合法)。
-    let l1 = rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
+    let unconditional_non_lion = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
+    ]);
     let mut restricted = f19();
-    play(l1, &mut restricted, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_legal(l1, &restricted, mv(msq(2, 'c'), msq(6, 'c'))));
+    play(
+        unconditional_non_lion,
+        &mut restricted,
+        mv(msq(9, 'a'), msq(9, 'f')),
+    );
+    assert!(!is_legal(
+        unconditional_non_lion,
+        &restricted,
+        mv(msq(2, 'c'), msq(6, 'c'))
+    ));
     // 空升経由の2段階は跳びへ正準化されるため、獅子の捕獲は跳び形で観測する。
-    assert!(is_legal(l1, &restricted, mv(msq(6, 'e'), msq(6, 'c'))));
+    assert!(is_legal(
+        unconditional_non_lion,
+        &restricted,
+        mv(msq(6, 'e'), msq(6, 'c'))
+    ));
 }
 
 #[test]
-fn article_29_l1_plus_l2_reproduces_the_english_source_rule() {
-    // 第29条L1・L2および同条注記に従い、英語文献の原文規則はL1とL2の
-    // 併用で再現される。L1単独では麒麟(捕獲時点で非獅子)による捕獲として
-    // 足の有無によらず取り返しが禁止され、L1＋L2では例外が働く。
-    let l1 = rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
-    let mut l1_footed = f11(true);
-    play(l1, &mut l1_footed, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(!is_legal(l1, &l1_footed, mv(msq(5, 'b'), msq(6, 'c'))));
+fn article_29_unconditional_non_lion_plus_kirin_promotion_recapture_reproduces_the_english_source_rule()
+ {
+    // 第29条lion-counter:unconditional-non-lion・kirin-promotion-recaptureおよび同条注記に従い、英語文献の原文規則はlion-counter:unconditional-non-lionとkirin-promotion-recaptureの
+    // 併用で再現される。lion-counter:unconditional-non-lion単独では麒麟(捕獲時点で非獅子)による捕獲として
+    // 足の有無によらず取り返しが禁止され、lion-counter:unconditional-non-lion＋kirin-promotion-recaptureでは例外が働く。
+    let unconditional_non_lion = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
+    ]);
+    let mut unconditional_non_lion_footed = f11(true);
+    play(
+        unconditional_non_lion,
+        &mut unconditional_non_lion_footed,
+        mvp(msq(6, 'e'), msq(6, 'c')),
+    );
+    assert!(!is_legal(
+        unconditional_non_lion,
+        &unconditional_non_lion_footed,
+        mv(msq(5, 'b'), msq(6, 'c'))
+    ));
 
-    let l1_l2 = rules_of(&[
-        RuleCode::L1,
-        RuleCode::L2,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+    let unconditional_non_lion_kirin_promotion_recapture = rules_of(&[
+        RuleOption::LionCounterUnconditionalNonLion,
+        RuleOption::KirinPromotionRecapture,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
     let mut exempted = f11(true);
-    play(l1_l2, &mut exempted, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert_legality_and_generation(l1_l2, &exempted, mv(msq(5, 'b'), msq(6, 'c')), true);
+    play(
+        unconditional_non_lion_kirin_promotion_recapture,
+        &mut exempted,
+        mvp(msq(6, 'e'), msq(6, 'c')),
+    );
+    assert_legality_and_generation(
+        unconditional_non_lion_kirin_promotion_recapture,
+        &exempted,
+        mv(msq(5, 'b'), msq(6, 'c')),
+        true,
+    );
 }
 
 #[test]
-fn article_29_l2_exempts_only_the_new_promoted_lion() {
-    // 第29条L2・第15条1項に従い、L2の例外は「その新しい獅子」だけに
+fn article_29_kirin_promotion_recapture_exempts_only_the_new_promoted_lion() {
+    // 第29条kirin-promotion-recapture・第15条1項に従い、kirin-promotion-recaptureの例外は「その新しい獅子」だけに
     // 及び、既存の獅子9fへの先獅子の保護(足=銀9g)は残る。既存の獅子が
     // 麒麟由来の成獅子でも同じである。成獅子が同じ側に2枚並ぶ局面は初期配置
     // からは生じないが、例外の対象は駒の種類でなく、その着手で生じた獅子で決まる。
-    let l0_l2 = rules_of(&[
-        RuleCode::L0,
-        RuleCode::L2,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+    let protected_kirin_promotion_recapture = rules_of(&[
+        RuleOption::LionCounterProtected,
+        RuleOption::KirinPromotionRecapture,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
     for existing_lion in [
         piece(Color::Black, PieceKind::Lion),
         promoted_lion(Color::Black),
     ] {
         let mut position = f11a(existing_lion, true);
-        play(l0_l2, &mut position, mvp(msq(6, 'e'), msq(6, 'c')));
+        play(
+            protected_kirin_promotion_recapture,
+            &mut position,
+            mvp(msq(6, 'e'), msq(6, 'c')),
+        );
 
         assert!(
-            is_legal(l0_l2, &position, mv(msq(5, 'b'), msq(6, 'c'))),
+            is_legal(
+                protected_kirin_promotion_recapture,
+                &position,
+                mv(msq(5, 'b'), msq(6, 'c'))
+            ),
             "{existing_lion:?}"
         );
         assert!(
-            !is_legal(l0_l2, &position, mv(msq(9, 'a'), msq(9, 'f'))),
+            !is_legal(
+                protected_kirin_promotion_recapture,
+                &position,
+                mv(msq(9, 'a'), msq(9, 'f'))
+            ),
             "{existing_lion:?}"
         );
     }
 }
 
 #[test]
-fn article_29_l3_adopts_stage_wise_foot_judgement() {
-    // 第29条L3に従い、唯一の足である仲人を第1段階で取った直後に
+fn article_29_per_step_protection_adopts_stage_wise_foot_judgement() {
+    // 第29条per-step-protectionに従い、唯一の足である仲人を第1段階で取った直後に
     // 足が消滅したと判定し、喰い進みを認める(第16条8〜10項の不適用)。
-    // 跳びでは足の駒が盤上に残るため、L3でも含まれない。
-    let l3 = rules_of(&[
-        RuleCode::L0,
-        RuleCode::L3,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+    // 跳びでは足の駒が盤上に残るため、per-step-protectionでも含まれない。
+    let per_step_protection = rules_of(&[
+        RuleOption::LionCounterProtected,
+        RuleOption::PerStepProtection,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
     let go_between = f12(Some(PieceKind::GoBetween), false);
     assert!(is_legal(
-        l3,
+        per_step_protection,
         &go_between,
         mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'))
     ));
-    assert!(!is_legal(l3, &go_between, mv(msq(6, 'h'), msq(6, 'f'))));
+    assert!(!is_legal(
+        per_step_protection,
+        &go_between,
+        mv(msq(6, 'h'), msq(6, 'f'))
+    ));
 
-    // 足でない歩の除去で開通する走りの足は、L3でも有効である(第13条4項)。
+    // 足でない歩の除去で開通する走りの足は、per-step-protectionでも有効である(第13条4項)。
     let opened_slider = fixture(
         Color::Black,
         &[
@@ -1000,30 +1082,50 @@ fn article_29_l3_adopts_stage_wise_foot_judgement() {
         ],
     );
     assert!(!is_legal(
-        l3,
+        per_step_protection,
         &opened_slider,
         mv2(msq(6, 'h'), msq(5, 'g'), msq(6, 'f'))
     ));
-    assert!(is_legal(l3, &opened_slider, mv(msq(6, 'h'), msq(6, 'f'))));
+    assert!(is_legal(
+        per_step_protection,
+        &opened_slider,
+        mv(msq(6, 'h'), msq(6, 'f'))
+    ));
 }
 
 #[test]
-fn article_29_l4_limits_senjishi_to_non_lion_recaptures() {
-    // 第29条L4: 非獅子が獅子を取った直後、足のある残存獅子を獅子で
+fn article_29_protected_non_lion_limits_senjishi_to_non_lion_recaptures() {
+    // 第29条lion-counter:protected-non-lion: 非獅子が獅子を取った直後、足のある残存獅子を獅子で
     // 取り返す着手は認めるが、非獅子による取り返しは禁止したままとする。
-    let l4 = rules_of(&[
-        RuleCode::L0,
-        RuleCode::L4,
-        RuleCode::P0,
-        RuleCode::R1,
-        RuleCode::E0,
+    let protected_non_lion = rules_of(&[
+        RuleOption::LionCounterProtectedNonLion,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionStandard,
     ]);
 
-    let mut adjacent_l4 = f17();
-    play(l4, &mut adjacent_l4, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(is_legal(l4, &adjacent_l4, mv(msq(6, 'd'), msq(6, 'c'))));
+    let mut adjacent_protected_non_lion = f17();
+    play(
+        protected_non_lion,
+        &mut adjacent_protected_non_lion,
+        mv(msq(9, 'a'), msq(9, 'f')),
+    );
+    assert!(is_legal(
+        protected_non_lion,
+        &adjacent_protected_non_lion,
+        mv(msq(6, 'd'), msq(6, 'c'))
+    ));
 
     let mut non_lion = f16();
-    play(l4, &mut non_lion, mv(msq(9, 'a'), msq(9, 'f')));
-    assert_legality_and_generation(l4, &non_lion, mv(msq(2, 'c'), msq(6, 'c')), false);
+    play(
+        protected_non_lion,
+        &mut non_lion,
+        mv(msq(9, 'a'), msq(9, 'f')),
+    );
+    assert_legality_and_generation(
+        protected_non_lion,
+        &non_lion,
+        mv(msq(2, 'c'), msq(6, 'c')),
+        false,
+    );
 }

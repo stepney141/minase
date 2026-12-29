@@ -74,11 +74,12 @@ impl Drop for TempDir {
     }
 }
 
-pub(crate) const JCSA_CODES: &str = "L0,P0,R1,E0";
+pub(crate) const JCSA_RULE_TEXT: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 
 pub(crate) fn write_teacher(path: &Path, rules: &str, seed: u64, positions: &[(u32, &Position)]) {
     let header = Header::new(
-        rules.into(),
+        rules.parse::<minase_core::Rules>().unwrap(),
         "1".repeat(40),
         [2; 32],
         TeacherKind::AlphaBeta,
@@ -120,7 +121,7 @@ pub(crate) fn dataset(paths: &[PathBuf], lambda: f64) -> Dataset {
 // Seed 11 sends game 0 to training and game 4 to validation.
 pub(crate) fn two_games(path: &Path) {
     let position = Position::initial();
-    write_teacher(path, JCSA_CODES, 11, &[(0, &position), (4, &position)]);
+    write_teacher(path, JCSA_RULE_TEXT, 11, &[(0, &position), (4, &position)]);
 }
 
 pub(crate) fn nnue_args() -> crate::nnue::train::Args {

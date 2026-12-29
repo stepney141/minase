@@ -11,7 +11,7 @@ pub enum IllegalMoveCause {
     /// The move violates piece movement, promotion rules, or lion capture restrictions.
     Movement,
     // 根拠: chu-shogi.md 第31条。
-    /// The move is forbidden by repetition rule R2 or R3.
+    /// The move is forbidden by repetition rule repetition:forbid-any or repetition:forbid-fourth.
     Repetition,
 }
 

@@ -55,7 +55,10 @@ fn perft_matches_moves_and_divide_sums_and_preserves_state() {
 
 #[test]
 fn perft_zero_counts_the_root_and_emits_no_depth_lines() {
-    let output = session(&[RuleCode::R1], "position startpos\nperft 0\n");
+    let output = session(
+        &[RuleOption::RepetitionFourfoldDraw],
+        "position startpos\nperft 0\n",
+    );
     assert_ended(&output);
     assert!(output.contains("info string total nodes: 1\n"));
     assert!(!output.contains("perft("));
@@ -206,13 +209,21 @@ fn perft_requires_an_active_or_finished_game() {
     assert_ended(&run(&mut protocol, "perft 1\n"));
 }
 
-/// chu-shogi.md第30条P0/P2で、敵陣内の歩兵の成りの機会が変わる。
+/// chu-shogi.md第30条promotion:standard/promotion:zone-with-entry-delayで、敵陣内の歩兵の成りの機会が変わる。
 #[test]
 fn article_30_perft_uses_active_move_rules_until_the_next_game() {
     let sfen = "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41";
     for (rules, next, initial_can_promote) in [
-        ("L1,P0,R1,E2", "L1,P2,R1,E2", false),
-        ("L1,P2,R1,E2", "L1,P0,R1,E2", true),
+        (
+            "lion-counter:unconditional-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+            "lion-counter:unconditional-non-lion+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:none",
+            false,
+        ),
+        (
+            "lion-counter:unconditional-non-lion+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:none",
+            "lion-counter:unconditional-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+            true,
+        ),
     ] {
         let mut protocol = test_protocol();
         assert_eq!(
@@ -248,7 +259,7 @@ fn article_30_perft_uses_active_move_rules_until_the_next_game() {
 }
 
 #[test]
-fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
+fn article_31_fourfold_perft_counts_a_finished_game_without_adjudication() {
     let mut protocol = test_protocol();
     use minase_core::PieceKind::King;
     use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
@@ -267,7 +278,7 @@ fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
         run(
             &mut protocol,
             &format!(
-                "setoption name RuleSet value L0,P0,R1,E2\nposition sfen {} moves{}\n",
+                "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none\nposition sfen {} moves{}\n",
                 to_extended_sfen(&setup),
                 cycle.repeat(3)
             )
@@ -277,8 +288,10 @@ fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
     let before = run(&mut protocol, "state\n");
     assert!(before.ends_with(" status draw repetition\n"), "{before}");
     let mut legal = Vec::new();
-    let rules =
-        Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+    let rules = Rules {
+        exhaustion: minase_core::ExhaustionRule::None,
+        ..Rules::JCSA
+    };
     MoveGenerator::new(rules.moves).generate_moves(setup.position(), &mut legal);
     assert!(!legal.is_empty());
     let output = run(&mut protocol, "perft 1\n");
@@ -289,7 +302,8 @@ fn article_31_r1_perft_counts_a_finished_game_without_adjudication() {
 
 /// positionの4欄以上の形式で拡張状態を受け取り、拒否した状態では計数を始めない。
 #[test]
-fn article_30_p1_parse_position_accepts_deferred_state_only_with_an_admitting_rule() {
+fn article_30_one_move_recovery_parse_position_accepts_deferred_state_only_with_an_admitting_rule()
+{
     let mut protocol = test_protocol();
     run(&mut protocol, "setoption name RuleSet value JCSA\n");
     let initial = format!("{INITIAL_BOARD} - 1");
@@ -305,7 +319,7 @@ fn article_30_p1_parse_position_accepts_deferred_state_only_with_an_admitting_ru
         ),
         (
             DEFERRED.to_owned(),
-            "extended SFEN promotion-deferred squares require rule P1, P2, or P5",
+            "extended SFEN promotion-deferred squares require promotion:one-move-recovery, promotion:zone-with-entry-delay, or deferred-pawn-last-rank-only",
         ),
     ] {
         let output = run(&mut protocol, &format!("position sfen {sfen}\nperft 1\n"));
@@ -329,7 +343,7 @@ fn article_30_p1_parse_position_accepts_deferred_state_only_with_an_admitting_ru
         run(
             &mut protocol,
             &format!(
-                "setoption name RuleSet value L0,P1,R1,E0\nusinewgame\nposition sfen {DEFERRED}\n"
+                "setoption name RuleSet value lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard\nusinewgame\nposition sfen {DEFERRED}\n"
             )
         ),
         ""
@@ -410,7 +424,7 @@ fn diagnostics_preserve_game_settings_and_search_state() {
             concat!(
                 "setoption name USI_Hash value 1\nsetoption name Threads value 2\n",
                 "setoption name ResignValue value 10000\nsetoption name DrawValueBlack value 12\n",
-                "setoption name RuleSet value L1,P0,R2,E2\nposition startpos moves 6i6h 6d6e\n",
+                "setoption name RuleSet value lion-counter:unconditional-non-lion+promotion:standard+repetition:forbid-any+exhaustion:none\nposition startpos moves 6i6h 6d6e\n",
                 "setoption name RuleSet value JCSA\n"
             ),
         );
@@ -467,7 +481,7 @@ fn diagnostics_preserve_game_settings_and_search_state() {
             );
         }
         let next = run(&mut protocol, "usinewgame\nposition startpos\nstate\n");
-        assert!(next.starts_with("state rules L0,P0,R1,E0 "), "{next}");
+        assert!(next.starts_with("state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard "), "{next}");
     }
 }
 
@@ -648,7 +662,7 @@ fn mcts_bench_preserves_session_and_ignores_policy_temperature() {
     let mut protocol = mcts_bench_protocol();
     run(
         &mut protocol,
-        "setoption name RuleSet value L1,P0,R2,E2\nusinewgame\nposition startpos moves 6i6h\n",
+        "setoption name RuleSet value lion-counter:unconditional-non-lion+promotion:standard+repetition:forbid-any+exhaustion:none\nusinewgame\nposition startpos moves 6i6h\n",
     );
     let before = run(&mut protocol, "state\n");
     assert!(!before.contains("error:"));

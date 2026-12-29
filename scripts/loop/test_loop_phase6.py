@@ -42,13 +42,13 @@ def make_real_hachu_manifest(
     threads: int = 1,
     hash_mb: int = 256,
 ) -> dict:
-    """Rustのmatch_runnerが実際に出力するElo+CECPのRunManifest(format_version=8)を返す。"""
+    """Rustのmatch_runnerが実際に出力するElo+CECPのRunManifest(format_version=9)を返す。"""
     return {
-        "format_version": 8,
+        "format_version": 9,
         "ponder": False,
         "seed": seed,
-        "rules_source": "L1,L3,P0,P5,P6,R2,E1,E2",
-        "canonical_rules": ["L1", "L3", "P0", "P5", "P6", "R2", "E1", "E2"],
+        "rules_source": "hachu",
+        "canonical_rules": "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
         "max_ply": 4096,
         "response_timeout_secs": 120,
         "mode": {"kind": "elo"},
@@ -394,7 +394,7 @@ class HaChuCommandAndInspectionTests(unittest.TestCase):
                 "--baseline-limit",
                 "time=60000+1000",
                 "--rules",
-                "L1,L3,P0,P5,P6,R2,E1,E2",
+                "hachu",
                 "--candidate-hash",
                 "256",
                 "--baseline-hash",
@@ -781,7 +781,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "        cand_opts = [args[i + 1].split('=', 1) for i, a in enumerate(args) if a == '--candidate-option']\n"
             "        base_opts = [args[i + 1].split('=', 1) for i, a in enumerate(args) if a == '--baseline-option']\n"
             "        (run_dir / 'manifest.json').write_text(json.dumps({\n"
-            "            'format_version': 8, 'ponder': False, 'seed': seed, 'rules_source': 'JCSA', 'canonical_rules': ['L1'],\n"
+            "            'format_version': 9, 'ponder': False, 'seed': seed, 'rules_source': 'JCSA', 'canonical_rules': 'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard',\n"
             "            'max_ply': 4096, 'response_timeout_secs': 120,\n"
             "            'mode': {'kind': 'gsprt', 'h0_elo': 0.0, 'h1_elo': 10.0, 'alpha': 0.05, 'beta': 0.05},\n"
             "            'candidate': {'identity': {'kind': 'commit', 'hash': cand, 'sha256': 'c'*64, 'args': [], 'working_directory': os.getcwd()},\n"
@@ -824,7 +824,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
             "        pairs = int(args[args.index('--pairs') + 1])\n"
             "        cand_opts = [args[i + 1].split('=', 1) for i, a in enumerate(args) if a == '--candidate-option']\n"
             "        (run_dir / 'manifest.json').write_text(json.dumps({\n"
-            "            'format_version': 8, 'ponder': False, 'seed': seed, 'rules_source': 'L1,L3,P0,P5,P6,R2,E1,E2', 'canonical_rules': ['L1'],\n"
+            "            'format_version': 9, 'ponder': False, 'seed': seed, 'rules_source': 'hachu', 'canonical_rules': 'lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only',\n"
             "            'max_ply': 4096, 'response_timeout_secs': 120,\n"
             "            'mode': {'kind': 'elo'},\n"
             "            'candidate': {'identity': {'kind': 'commit', 'hash': cand, 'sha256': 'c'*64, 'args': [], 'working_directory': os.getcwd()},\n"
@@ -1013,7 +1013,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         hachu_head_md = (loop_runner.directory / "measurements/audit-hachu-head.md").read_text(encoding="utf-8")
         self.assertIn("3 件", hachu_head_md)
         self.assertIn("1 ペア", hachu_head_md)
-        self.assertIn("L1,L3,P0,P5,P6,R2,E1,E2", hachu_head_md)
+        self.assertIn("hachu", hachu_head_md)
 
         retro_text = (loop_runner.directory / "retrospective.md").read_text(encoding="utf-8")
         t1_block = retro_text[
@@ -1233,7 +1233,7 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         # Simulate a prior crash during directory init (manifest.json written, summary.json missing, 0 pairs)
         crashed_dir = lr_stop.directory / "matches/audit-overall-ltc"
         (crashed_dir / "pairs").mkdir(parents=True)
-        (crashed_dir / "manifest.json").write_text('{"format_version": 8}\n', encoding="utf-8")
+        (crashed_dir / "manifest.json").write_text('{"format_version": 9}\n', encoding="utf-8")
 
         data = json.loads(st_file.read_text(encoding="utf-8"))
         data["create_stop_on_first_ltc"] = True
@@ -1363,11 +1363,11 @@ class RetrospectiveTablesAndEndOfRunIntegrationTests(unittest.TestCase):
         (ltc_dir_rep / "manifest.json").write_text(
             json.dumps(
                 {
-                    "format_version": 8,
+                    "format_version": 9,
                     "ponder": False,
                     "seed": ltc_seed_rep,
                     "rules_source": "JCSA",
-                    "canonical_rules": ["L1"],
+                    "canonical_rules": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
                     "max_ply": 4096,
                     "response_timeout_secs": 120,
                     "mode": {"kind": "gsprt", "h0_elo": 0.0, "h1_elo": 10.0, "alpha": 0.05, "beta": 0.05},

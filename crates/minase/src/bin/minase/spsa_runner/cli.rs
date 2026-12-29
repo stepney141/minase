@@ -35,9 +35,8 @@ pub(crate) struct Arguments {
     /// 6欄の係数ファイル。
     #[arg(long, required_unless_present = "resume", conflicts_with = "resume")]
     pub(super) params: Option<PathBuf>,
-    /// 両エンジンと審判に適用する規則。
-    #[arg(long, required_unless_present = "resume", conflicts_with = "resume")]
-    pub(super) rules: Option<String>,
+    #[command(flatten)]
+    pub(super) rule_input: crate::match_runner::RuleInput,
     /// 両エンジンの思考制限。
     #[arg(long, required_unless_present = "resume", conflicts_with = "resume", value_parser = parse_search_limit)]
     pub(super) each: Option<SearchLimit>,
@@ -121,32 +120,91 @@ impl Arguments {
 mod tests {
     use super::*;
 
+    const NEW_RUN: [&str; 17] = [
+        "spsa",
+        "--run-dir",
+        "run",
+        "--seed",
+        "1",
+        "--engine",
+        "engine",
+        "--params",
+        "params.txt",
+        "--each",
+        "nodes=1",
+        "--concurrency",
+        "1",
+        "--iterations",
+        "1",
+        "--pairs-per-iteration",
+        "1",
+    ];
     #[test]
-    fn fixed_options_reject_duplicate_and_tuning_names_regardless_of_case() {
-        let base = [
-            "spsa",
-            "--run-dir",
-            "run",
-            "--seed",
-            "1",
-            "--engine",
-            "engine",
-            "--params",
-            "params.txt",
+    fn explicit_rules_are_parsed_before_engine_resolution() {
+        let explicit = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+        let parse = |text| Arguments::try_parse_from(NEW_RUN.into_iter().chain(["--rules", text]));
+        assert_eq!(
+            parse(explicit).unwrap().rule_input.load().unwrap().rules,
+            minase_core::Rules::JCSA,
+        );
+        let error = parse("L0,P0,R1,E0").err().unwrap();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
+    }
+
+    #[test]
+    fn new_runs_require_exactly_one_rules_argument() {
+        use clap::error::ErrorKind;
+
+        let missing = Arguments::try_parse_from(NEW_RUN).err().unwrap();
+        assert_eq!(missing.kind(), ErrorKind::MissingRequiredArgument);
+        assert!(missing.to_string().contains("--rules"));
+
+        let conflict = Arguments::try_parse_from(NEW_RUN.into_iter().chain([
             "--rules",
             "JCSA",
-            "--each",
-            "nodes=1",
-            "--concurrency",
-            "1",
-            "--iterations",
-            "1",
-            "--pairs-per-iteration",
-            "1",
-        ];
+            "--rules-file",
+            "rules.txt",
+        ]))
+        .err()
+        .unwrap();
+        assert_eq!(conflict.kind(), ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn resumed_runs_reject_each_rules_argument() {
+        for (flag, value) in [("--rules", "JCSA"), ("--rules-file", "rules.txt")] {
+            let error = Arguments::try_parse_from(["spsa", "--resume", "old", flag, value])
+                .err()
+                .unwrap();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "{flag}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_options_reject_reserved_rules_file_name() {
+        for value in ["RulesFile=rules.txt", "rUlEsFiLe=rules.txt"] {
+            let error = Arguments::try_parse_from(
+                NEW_RUN
+                    .into_iter()
+                    .chain(["--rules", "JCSA", "--option", value]),
+            )
+            .err()
+            .unwrap();
+            assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
+        }
+    }
+
+    #[test]
+    fn fixed_options_reject_duplicate_and_tuning_names_regardless_of_case() {
         let parse = |options: &[&str]| {
             Arguments::try_parse_from(
-                base.into_iter()
+                NEW_RUN
+                    .into_iter()
+                    .chain(["--rules", "JCSA"])
                     .chain(options.iter().flat_map(|&value| ["--option", value])),
             )
             .unwrap()

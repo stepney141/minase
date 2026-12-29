@@ -1,18 +1,25 @@
 use super::*;
 use witnesses::{COLORS, L_G, L_H, WL1, WL1_DEST, WL1_FAR, WL2, WL3_WITH_RECORD};
 
-fn check_la(sample: &PositionMoves, clear: bool, [l0, l4, l1]: [usize; 3]) -> u32 {
-    let position = sample.position(l0);
+fn check_la(
+    sample: &PositionMoves,
+    clear: bool,
+    [protected, protected_non_lion, unconditional_non_lion]: [usize; 3],
+) -> u32 {
+    let position = sample.position(protected);
     // 獅子/非獅子のそれぞれの等式と包含が成立すれば、和の等式も成立する。
     let mut changed = 0;
-    for (base, equal_for_lion) in [(l0, false), (l1, true)] {
-        for diff in differences(sample.moves_at(base, clear), sample.moves_at(l4, clear)) {
+    for (base, equal_for_lion) in [(protected, false), (unconditional_non_lion, true)] {
+        for diff in differences(
+            sample.moves_at(base, clear),
+            sample.moves_at(protected_non_lion, clear),
+        ) {
             if diff.shape.is_lion_move(position) == equal_for_lion
                 || diff.left.difference(diff.right) != Versions::NONE
             {
-                let (a, b) = pair_codes(all_rules(), (base, l4));
+                let (a, b) = pair_codes(all_rules(), (base, protected_non_lion));
                 sample.fail_at(
-                    "L-A: L4 did not combine L0 non-lion and L1 lion moves",
+                    "L-A: lion-counter:protected-non-lion did not combine protected non-lion moves and unconditional-non-lion lion moves",
                     base,
                     clear,
                     &[a, b],
@@ -26,33 +33,36 @@ fn check_la(sample: &PositionMoves, clear: bool, [l0, l4, l1]: [usize; 3]) -> u3
 }
 
 fn lion_triples(rules: &[RuleCase]) -> impl Iterator<Item = [usize; 3]> + '_ {
-    rule_pairs(Change::LionBase(L0, L4), rules).map(|(l0, l4)| {
-        let l1 = rule_indices()[&MoveRules {
-            lion: L1,
-            ..rules[l0].rules
-        }];
-        [l0, l4, l1]
-    })
+    rule_pairs(Change::LionBase(Protected, ProtectedNonLion), rules).map(
+        |(protected, protected_non_lion)| {
+            let unconditional_non_lion = rule_indices()[&MoveRules {
+                lion: UnconditionalNonLion,
+                ..rules[protected].rules
+            }];
+            [protected, protected_non_lion, unconditional_non_lion]
+        },
+    )
 }
 
 fn declared_lion_triples() -> BTreeSet<[Codes; 3]> {
-    let base = bit(RuleCode::L0);
-    let modifier = bit(RuleCode::L4);
+    let base = bit(RuleOption::LionCounterProtected);
+    let modifier = bit(RuleOption::LionCounterProtectedNonLion);
     declared_codes(false)
         .into_iter()
         .filter(|code| code.0 & (base | modifier) == base)
         .map(|code| {
             [
                 code,
-                Codes(code.0 | modifier),
-                Codes((code.0 & !base) | bit(RuleCode::L1)),
+                Codes((code.0 & !base) | modifier),
+                Codes((code.0 & !base) | bit(RuleOption::LionCounterUnconditionalNonLion)),
             ]
         })
         .collect()
 }
 
 #[test]
-fn article_15_29_l4_combines_l0_non_lion_and_l1_lion_moves() {
+fn article_15_29_protected_non_lion_combines_protected_non_lion_and_unconditional_non_lion_lion_moves()
+ {
     // D0/D2 の標本と WL1、および名指しの対照 p⁻。
     let controls = [&WL1_DEST, &WL1_FAR];
     let positions: Vec<_> = samples()
@@ -143,7 +153,7 @@ fn new_lion(position: &Position) -> Option<Square> {
 }
 
 #[test]
-fn article_29_l1_filters_all_non_lion_recaptures() {
+fn article_29_unconditional_non_lion_filters_all_non_lion_recaptures() {
     // WL1/WL2 は準備手で先獅子の記録を作った D2。
     let positions: Vec<_> = witnesses::positions(WL1.iter().chain(WL2)).collect();
     assert!(!positions.is_empty(), "L-B has no positions");
@@ -152,7 +162,7 @@ fn article_29_l1_filters_all_non_lion_recaptures() {
     for (index, case) in all_rules()
         .iter()
         .enumerate()
-        .filter(|(_, case)| case.rules.lion == L1)
+        .filter(|(_, case)| case.rules.lion == UnconditionalNonLion)
     {
         for &sample in &positions {
             let position = sample.position(index);
@@ -162,9 +172,9 @@ fn article_29_l1_filters_all_non_lion_recaptures() {
             for entry in cleared {
                 let shape = entry.shape;
                 let allowed = shape.is_lion_move(position)
-                    || shape
-                        .lion_captures(position)
-                        .all(|square| case.rules.l2 && Some(square) == new_lion);
+                    || shape.lion_captures(position).all(|square| {
+                        case.rules.kirin_promotion_recapture && Some(square) == new_lion
+                    });
                 let expected = if allowed {
                     entry.versions
                 } else {
@@ -195,7 +205,7 @@ fn article_29_l1_filters_all_non_lion_recaptures() {
     }
     let expected = declared_codes(false)
         .into_iter()
-        .filter(|code| code.0 & bit(RuleCode::L1) != 0)
+        .filter(|code| code.0 & bit(RuleOption::LionCounterUnconditionalNonLion) != 0)
         .collect();
     assert_coverage("L-B", &checked, &expected);
     assert_eq!(checked.len(), 192);
@@ -219,18 +229,21 @@ fn article_14_15_lion_recaptures_added_by_senjishi_rules_are_adjacent() {
     let rules = all_rules();
     let mut checked = BTreeSet::new();
     let mut changed = 0;
-    for [l0, l4, l1] in lion_triples(rules) {
+    for [protected, protected_non_lion, unconditional_non_lion] in lion_triples(rules) {
         for &(sample, clear) in &positions {
-            let position = sample.position(l0);
-            for other in [l4, l1] {
-                for diff in differences(sample.moves_at(l0, clear), sample.moves_at(other, clear)) {
+            let position = sample.position(protected);
+            for other in [protected_non_lion, unconditional_non_lion] {
+                for diff in differences(
+                    sample.moves_at(protected, clear),
+                    sample.moves_at(other, clear),
+                ) {
                     let added = diff.right.difference(diff.left);
                     if added == Versions::NONE {
                         continue;
                     }
                     let shape = diff.shape;
                     let lion_move = shape.is_lion_move(position);
-                    if other == l1 && !lion_move {
+                    if other == unconditional_non_lion && !lion_move {
                         continue;
                     }
                     if !lion_move
@@ -245,9 +258,9 @@ fn article_14_15_lion_recaptures_added_by_senjishi_rules_are_adjacent() {
                     {
                         sample.fail_at(
                             "L-C: added move does not take an adjacent lion with a lion",
-                            l0,
+                            protected,
                             clear,
-                            &[rules[l0].codes, rules[other].codes],
+                            &[rules[protected].codes, rules[other].codes],
                             diff,
                         );
                     }
@@ -255,7 +268,9 @@ fn article_14_15_lion_recaptures_added_by_senjishi_rules_are_adjacent() {
                 }
             }
         }
-        checked.insert([l0, l4, l1].map(|index| rules[index].codes));
+        checked.insert(
+            [protected, protected_non_lion, unconditional_non_lion].map(|index| rules[index].codes),
+        );
     }
     assert_coverage("L-C", &checked, &declared_lion_triples());
     assert_eq!(checked.len(), 192);
@@ -268,21 +283,24 @@ fn article_14_15_lion_recaptures_added_by_senjishi_rules_are_adjacent() {
 }
 
 #[test]
-fn article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi() {
-    // WL1/WL2 は D2。p⁻ は L2 なしで比較し、第14条が残ることを確かめる。
+fn article_14_15_29_kirin_promotion_recapture_exempts_only_the_new_lion_from_senjishi() {
+    // WL1/WL2 は D2。p⁻ は kirin-promotion-recapture なしで比較し、第14条が残ることを確かめる。
     let positions: Vec<_> = witnesses::positions(WL2.iter().chain(WL1)).collect();
     compare_position_pairs(
         "L-E",
-        &[Change::L2],
+        &[Change::KirinPromotionRecapture],
         288,
         positions,
-        |sample, (base, l2)| {
+        |sample, (base, kirin_promotion_recapture)| {
             let position = sample.position(base);
             let new_lion = new_lion(position);
-            let with_l2 = sample.moves(l2);
-            let codes = [all_rules()[base].codes, all_rules()[l2].codes];
+            let with_kirin_promotion_recapture = sample.moves(kirin_promotion_recapture);
+            let codes = [
+                all_rules()[base].codes,
+                all_rules()[kirin_promotion_recapture].codes,
+            ];
             let mut changed = 0;
-            for diff in differences(sample.moves(base), with_l2) {
+            for diff in differences(sample.moves(base), with_kirin_promotion_recapture) {
                 if diff.left.difference(diff.right) != Versions::NONE
                     || !diff
                         .shape
@@ -290,7 +308,7 @@ fn article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi() {
                         .any(|square| Some(square) == new_lion)
                 {
                     move_failure(
-                        "L-E: L2 changed a move other than adding a capture of the new lion",
+                        "L-E: kirin-promotion-recapture changed a move other than adding a capture of the new lion",
                         position,
                         &codes,
                         diff,
@@ -299,14 +317,25 @@ fn article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi() {
                 changed += diff.left.changed_count(diff.right);
             }
             let cleared = sample.moves_without_record(base);
-            if let Some(diff) = differences(cleared, sample.moves_without_record(l2)).next() {
-                sample.fail_at("L-E: L2 changed a move in p⁻", base, true, &codes, diff);
+            if let Some(diff) = differences(
+                cleared,
+                sample.moves_without_record(kirin_promotion_recapture),
+            )
+            .next()
+            {
+                sample.fail_at(
+                    "L-E: kirin-promotion-recapture changed a move in p⁻",
+                    base,
+                    true,
+                    &codes,
+                    diff,
+                );
             }
             if let Some(square) = new_lion {
-                for diff in differences(cleared, with_l2) {
+                for diff in differences(cleared, with_kirin_promotion_recapture) {
                     if diff.shape.lion_captures(position).eq([square]) {
                         move_failure(
-                            "L-E: taking only the new lion differs from p⁻ without L2",
+                            "L-E: taking only the new lion differs from p⁻ without kirin-promotion-recapture",
                             position,
                             &codes,
                             diff,
@@ -321,7 +350,7 @@ fn article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi() {
 }
 
 #[test]
-fn article_16_29_l3_only_adds_two_stage_pawn_or_go_between_recaptures() {
+fn article_16_29_per_step_protection_only_adds_two_stage_pawn_or_go_between_recaptures() {
     // WL1/WL3 (D0/D2)。U2 は足の断定だけを除き、この集合の包含は除かない。
     // witnesses.md 28/30/32/34/36/38: 記録ありを含め、増分と対照を名指しする。
     for side in COLORS {
@@ -335,7 +364,11 @@ fn article_16_29_l3_only_adds_two_stage_pawn_or_go_between_recaptures() {
                     sample.position(index),
                     case.codes,
                     take,
-                    if case.rules.l3 { row.on } else { row.off },
+                    if case.rules.per_step_protection {
+                        row.on
+                    } else {
+                        row.off
+                    },
                     versions_at(sample.moves(index), take.into()),
                 );
             }
@@ -351,13 +384,13 @@ fn article_16_29_l3_only_adds_two_stage_pawn_or_go_between_recaptures() {
         .collect();
     compare_position_pairs(
         "L-F",
-        &[Change::L3],
+        &[Change::PerStepProtection],
         288,
         witnesses::positions(&fixtures),
-        |sample, (base, l3)| {
+        |sample, (base, per_step_protection)| {
             let position = sample.position(base);
             let mut changed = 0;
-            for diff in differences(sample.moves(base), sample.moves(l3)) {
+            for diff in differences(sample.moves(base), sample.moves(per_step_protection)) {
                 let [first, second] =
                     position
                         .captured_squares(diff.shape.candidate())
@@ -371,9 +404,12 @@ fn article_16_29_l3_only_adds_two_stage_pawn_or_go_between_recaptures() {
                     || second != Some(PieceKind::Lion)
                 {
                     move_failure(
-                        "L-F: L3 did not only add two-stage captures of pawn/go-between then lion",
+                        "L-F: per-step-protection did not only add two-stage captures of pawn/go-between then lion",
                         position,
-                        &[all_rules()[base].codes, all_rules()[l3].codes],
+                        &[
+                            all_rules()[base].codes,
+                            all_rules()[per_step_protection].codes,
+                        ],
                         diff,
                     );
                 }
@@ -430,7 +466,7 @@ fn assert_named(
 }
 
 #[test]
-fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
+fn article_13_16_29_per_step_protection_matches_jump_after_removing_the_intermediate_piece() {
     // D0/D2。U2 に当たる非獅子と始点に隣接する標的はこの表に入れない。
     let mut checked = BTreeSet::new();
     let mut changed = 0;
@@ -447,7 +483,7 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
                 let generator = MoveGenerator::new(case.rules);
                 let with_middle = legal.versions(&generator, position, take);
                 let without_middle = legal.versions(&generator, &transformed, jump);
-                let expected = if case.rules.l3 || !row.supports {
+                let expected = if case.rules.per_step_protection || !row.supports {
                     without_middle
                 } else {
                     Versions::NONE
@@ -465,7 +501,11 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
                     position,
                     case.codes,
                     take,
-                    if case.rules.l3 { row.on } else { row.off },
+                    if case.rules.per_step_protection {
+                        row.on
+                    } else {
+                        row.off
+                    },
                     with_middle,
                 );
                 assert_named(
@@ -508,7 +548,7 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
 
 #[test]
 fn article_16_tsukegui_overrides_protection_and_senjishi() {
-    // D0/D2。U1 は第1段階の獅子自体が L0 で先獅子に守られる付け喰いだけを除く。
+    // D0/D2。U1 は第1段階の獅子自体が lion-counter:protected で先獅子に守られる付け喰いだけを除く。
     let mut checked = BTreeSet::new();
     let mut changed = 0;
     let mut named_checks = 0;

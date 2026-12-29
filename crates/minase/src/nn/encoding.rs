@@ -55,8 +55,8 @@ pub(crate) fn encode_batch<'a>(
 
 // 規則参照:
 // - 先獅子（chu-shogi.md 第15条）は面94で符号化する。
-// - 成り権の保留を追跡する規則（chu-shogi.md 第30条のP1、P2、P5）および既出局面の再現を禁じる
-//   反復の規則（第31条のR2、R3）は159面へ符号化しない。
+// - 成り権の保留を追跡する規則（chu-shogi.md 第30条のpromotion:one-move-recovery、promotion:zone-with-entry-delay、deferred-pawn-last-rank-only）および既出局面の再現を禁じる
+//   反復の規則（第31条のrepetition:forbid-any、repetition:forbid-fourth）は159面へ符号化しない。
 // 設計根拠: `docs/adr/search-all-rule-codes-in-mcts-without-encoding-deferred-promotion.md`
 
 /// Encodes `position` from the side-to-move perspective into 159 binary planes, overwriting `out`.
@@ -160,7 +160,7 @@ mod tests {
     use super::*;
     use crate::nn::test_support::{random_positions, rotate};
     use minase_core::test_util::{position, sq};
-    use minase_core::{Color, Move, MoveGenerator, PieceCode, PieceKind, PositionBuilder, Rules};
+    use minase_core::{Color, Move, MoveGenerator, PieceCode, PieceKind, PositionBuilder};
 
     // [`encode`]の契約: バッファを消去し、後手番では両座標を反転し、先獅子を面94へ置く。
     #[test]
@@ -239,16 +239,19 @@ mod tests {
         assert!(checked_positions >= 100);
     }
 
-    // [`encode`]の契約: 第30条P1・P2・P5の保留だけが違う局面は同じ159面になる。
+    // [`encode`]の契約: 第30条promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-onlyの保留だけが違う局面は同じ159面になる。
     #[test]
     fn deferred_promotion_is_not_encoded() {
         let without_deferred = position(Color::White, &[(sq(4, 8), Color::Black, PieceKind::Pawn)]);
         assert!(without_deferred.promotion_deferred().is_empty());
         let mut expected = vec![0; INPUT_SIZE];
         encode(&without_deferred, &mut expected);
-        for codes in ["L0,P1,R1,E0", "L0,P2,R1,E0", "L0,P0,P5,R1,E0"] {
-            let rules =
-                Rules::from_codes(&minase_core::rules::parse_rule_set(codes).unwrap()).unwrap();
+        for codes in [
+            "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+            "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:standard",
+            "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:standard",
+        ] {
+            let rules = codes.parse::<minase_core::Rules>().unwrap();
             let generator = MoveGenerator::new(rules.moves);
             let mut position = position(Color::Black, &[(sq(4, 7), Color::Black, PieceKind::Pawn)]);
             position

@@ -3,7 +3,7 @@ use crate::eval::pst::tests::{alternative_piece_values, reachable_piece_states};
 
 #[test]
 fn piece_value_array_distinguishes_range_nonpositive_and_royal_errors() {
-    // MNPT v3: highest non-royal value (610) + pawn value (101) = 711.
+    // MNPT v4: highest non-royal value (610) + pawn value (101) = 711.
     let base = alternative_piece_values();
     assert_eq!(validate_piece_values(&base), Ok(()));
 

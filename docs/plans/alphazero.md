@@ -164,7 +164,7 @@ dlshogiは、資源不足を理由にゼロからの学習を行わず、αβエ
 仮に100サイクル（1億局面）を回しても、1局を現行のNNUEの教師データの平均と同じ約460手とすると約22万局で、AlphaZeroの将棋の約110分の1にとどまる。
 このため本計画は、サイクル数と期間を固定せず、MCTSがαβ探索と同等以上に届くまで学習を続ける。
 学習の初めの自己対局は、ネットが駒の価値を覚えるまで、ほぼでたらめな手の対局になる。
-一様ランダムな手の対局は、[ランダム対局検証ハーネス](archived/random-play.md)の実測（代表9規則セットの2,700局とR1の1,000局、計3,700局）で手数の中央値が242手、99パーセンタイルが928手であり、大半が王駒の捕獲か詰みで終わった。
+一様ランダムな手の対局は、[ランダム対局検証ハーネス](archived/random-play.md)の実測（代表9規則セットの2,700局と`repetition:fourfold-draw`の1,000局、計3,700局）で手数の中央値が242手、99パーセンタイルが928手であり、大半が王駒の捕獲か詰みで終わった。
 このため、自己対局生成器の当初の手数の上限1,000手（[自己対局生成器](archived/alphazero-selfplay.md)の「対局の進め方と手数の上限」の節）の下でも、初めのサイクルから学習データが得られる見込みであった。
 上限は、1回目の学習の途中で3,000手に上げた（[手数の上限のADR](../adr/archive/discard-zero-self-play-games-that-reach-3000-plies.md)）。
 ただし、この分布は`JCSA`だけのものではなく、探索を伴う自己対局の長さは一様ランダムな対局と異なり得るので、初回の生成の前に試走で測る（[強化学習の実行](archived/alphazero-rl.md)の「試走」の節）。
@@ -187,8 +187,8 @@ dlshogiは特定の開始局面集への偏りで戦型の弱点を作ってお�
 ### 自己対局と測定の規則
 
 2回目の学習の自己対局と、ネットの強さを測る対局は、minaseのlishogi Botも対局に使っている規則セット`lishogi`で行う（2026年11月13日の利用者の決定）。
-`lishogi`は、オンライン対局サイトlishogiの実装に近い規則コードの組L1＋L2＋P0＋P3＋R1＋E1＋E3であり、定義は[競技規則](../rules/chu-shogi.md)第33条第6項にある。
-1回目の学習と、それまでのMCTSの測定は、日本中将棋連盟の規則に基づく`JCSA`（L0＋P0＋R1＋E0）で行った。
+`lishogi`は、オンライン対局サイトlishogiの実装に近い規則オプションの組`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`であり、定義は[競技規則](../rules/chu-shogi.md)第33条第6項にある。
+1回目の学習と、それまでのMCTSの測定は、日本中将棋連盟の規則に基づく`JCSA`（`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）で行った。
 規則の違いと、ネットの入出力をそのまま使える理由は、[2回目の実行の設計書](alphazero-rl-2.md)の「規則セット」の節にある。
 
 強さを測る対局には、10サイクルごとのαβ探索との対局、到達の判定、および対局用MCTSの係数の調整（[PUCTの係数の調整の計画](mcts-puct-spsa.md)）が含まれる。
@@ -202,9 +202,9 @@ dlshogiは特定の開始局面集への偏りで戦型の弱点を作ってお�
 自己対局と強さの測定の規則を`lishogi`とする決定は、NNUEとMCTSのうち先に規則を切り替える方の作業でADRに書く。
 
 10サイクルごとに行うHaChuとの対局は、この決定の例外とする。
-HaChuは既出の局面を再現する着手を禁じる規則で指し、オプションを変えても`lishogi`の反復の規則にはならないので、HaChuの既定の設定に対応する規則コードの組L1＋L3＋P0＋P5＋P6＋R2＋E1＋E2（競技規則第33条第7項）で対局する。
+HaChuは既出の局面を再現する着手を禁じる規則で指し、オプションを変えても`lishogi`の反復の規則にはならないので、HaChuの既定の設定に対応するプリセット`hachu`（競技規則第33条第7項）で対局する。
 この対局は、ネットが学んだ規則とは反復、成り、および終局の扱いが異なる規則での強さを測る。
-対局用MCTSは成りの保留を追跡する規則P5を拒否していたので、[対局用MCTSの規則コードへの対応の設計書](archived/mcts-rule-codes.md)で、MCTSがこの規則でも探索できるように改めた。
+対局用MCTSは成りの保留を追跡する規則`deferred-pawn-last-rank-only`を拒否していたので、[対局用MCTSの規則コードへの対応の設計書](archived/mcts-rule-codes.md)で、MCTSがこの規則でも探索できるように改めた。
 強さの比較にHaChuを使うことは、2026年11月13日の利用者の決定である。
 2026年11月14日に、HaChuの探索の深さの選定の結果を受けた利用者の決定で、強さの主な指標をコミットを固定したαβ探索との対局とし、探索の深さを3に固定したHaChuとの対局を副次の指標とした（[ADR](../adr/measure-zero-networks-against-a-pinned-alphabeta-search-first-and-depth-3-hachu-second.md)）。
 2つの相手との対局の条件は、[強さを測る固定の相手の設計書](archived/mcts-fixed-opponents.md)が定めた。

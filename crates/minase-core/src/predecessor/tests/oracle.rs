@@ -1,7 +1,7 @@
 //! 有限集合内の全順方向辺から直前局面表を作り、逆生成の結果を同じ有限集合に制限して完全一致を検査する。
 
 use super::*;
-use crate::{RuleCode::*, Rules};
+use crate::RuleOption::*;
 use std::collections::HashMap;
 
 /// この有限集合に対する集合Aの独立判定。
@@ -11,8 +11,11 @@ fn admissible(rules: MoveRules, p: &Position) -> bool {
     }
     // 第4・5・9条: 王各1枚、先手歩兵由来高々1枚、後手獅子高々1枚。
     // 構成時点でこの枚数に限るため在庫超過はなく、両側の麒麟在庫は必ず欠ける。
-    // 第30条: 保留候補は敵陣内の不成歩兵1枚だけ。P2の高々1個も満たす。
-    if rules.promotion == PromotionRule::P0 && !rules.p5 && !p.promotion_deferred().is_empty() {
+    // 第30条: 保留候補は敵陣内の不成歩兵1枚だけ。promotion:zone-with-entry-delayの高々1個も満たす。
+    if rules.promotion == PromotionRule::Standard
+        && !rules.deferred_pawn_last_rank_only
+        && !p.promotion_deferred().is_empty()
+    {
         return false;
     }
     // [`predecessor`](crate::predecessor)の集合Aの先獅子条件により、角鷹と飛鷲がないこの有限集合では空升記録を認めない。
@@ -145,23 +148,48 @@ fn predecessor_oracle_standard() {
     compare_oracle(MoveRules::standard());
 }
 
-/// P1の保留状態も全列挙し、有限集合上で直前局面表との完全一致を検査する。
+/// promotion:one-move-recoveryの保留状態も全列挙し、有限集合上で直前局面表との完全一致を検査する。
 #[test]
 #[ignore = "ローカルルールの有限状態全列挙(標準規則版と同程度以上)"]
-fn predecessor_oracle_p1() {
-    compare_oracle(Rules::from_codes(&[L0, P1, R1, E0]).unwrap().moves);
+fn predecessor_oracle_one_move_recovery() {
+    compare_oracle(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionOneMoveRecovery,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }
 
-/// P2の待機状態も全列挙し、有限集合上で直前局面表との完全一致を検査する。
+/// promotion:zone-with-entry-delayの待機状態も全列挙し、有限集合上で直前局面表との完全一致を検査する。
 #[test]
 #[ignore = "ローカルルールの有限状態全列挙(標準規則版と同程度以上)"]
-fn predecessor_oracle_p2() {
-    compare_oracle(Rules::from_codes(&[L0, P2, R1, E0]).unwrap().moves);
+fn predecessor_oracle_zone_with_entry_delay() {
+    compare_oracle(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionZoneWithEntryDelay,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }
 
-/// P5の歩兵保留も全列挙し、有限集合上で直前局面表との完全一致を検査する。
+/// deferred-pawn-last-rank-onlyの歩兵保留も全列挙し、有限集合上で直前局面表との完全一致を検査する。
 #[test]
 #[ignore = "ローカルルールの有限状態全列挙(標準規則版と同程度以上)"]
-fn predecessor_oracle_p0_p5() {
-    compare_oracle(Rules::from_codes(&[L0, P0, P5, R1, E0]).unwrap().moves);
+fn predecessor_oracle_standard_deferred_pawn_last_rank_only() {
+    compare_oracle(
+        crate::rules::tests::options_for_test(&[
+            LionCounterProtected,
+            PromotionStandard,
+            DeferredPawnLastRankOnly,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ])
+        .moves,
+    );
 }

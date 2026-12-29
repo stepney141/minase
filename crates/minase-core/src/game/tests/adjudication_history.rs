@@ -5,7 +5,7 @@ use super::*;
 // 白飛(0,5)が黒王(0,0)と逃げ先(0,1)に利き、白金(2,1)が(1,0)と(1,1)を押さえる。
 // 黒飛が(1,2)にいれば(0,2)への合駒で逃れられるが、(1,8)では間に合わない。
 // 遠方の獅子はじっとで手番だけを進めるために置き、黒王の受けには使えない。
-fn r1_pass_mate_pieces() -> Vec<(Square, PieceCode)> {
+fn fourfold_pass_mate_pieces() -> Vec<(Square, PieceCode)> {
     vec![
         (sq(0, 0), piece(Color::Black, PieceKind::King)),
         (sq(1, 2), piece(Color::Black, PieceKind::Rook)),
@@ -22,7 +22,7 @@ fn r1_pass_mate_pieces() -> Vec<(Square, PieceCode)> {
 // 黒飛を(1,8)へ戻した白手番の局面を、この9手の1・5・9手目に作る。
 // 白飛は毎回(2,5)へ退いて黒王への王手を解き、その間に黒飛が(1,2)へ出る。
 // 白飛が(0,5)へ戻るときには合駒が残るので、途中では詰まない。
-fn r1_pass_mate_sequence() -> [Move; 9] {
+fn fourfold_pass_mate_sequence() -> [Move; 9] {
     [
         step(sq(1, 2), sq(1, 8)),
         step(sq(0, 5), sq(2, 5)),
@@ -36,10 +36,10 @@ fn r1_pass_mate_sequence() -> [Move; 9] {
     ]
 }
 
-/// 第31条R1、第21条第3項c。4回目を作る候補手を含めて11手なら反復裁定はなく詰みとなる。
+/// 第31条repetition:fourfold-draw、第21条第3項c。4回目を作る候補手を含めて11手なら反復裁定はなく詰みとなる。
 /// 12手なら白の継続攻撃による黒の即時勝利が成立し、その候補手は詰みの逃れになる。
 #[test]
-fn article_21_3_r1_eleven_and_twelve_reversible_plies_change_mate() {
+fn article_21_3_fourfold_eleven_and_twelve_reversible_plies_change_mate() {
     let white_pass = step(sq(8, 3), sq(8, 3));
     let black_pass = step(sq(10, 10), sq(10, 10));
     for prefix_pass in [false, true] {
@@ -50,15 +50,20 @@ fn article_21_3_r1_eleven_and_twelve_reversible_plies_change_mate() {
                 } else {
                     Color::Black
                 },
-                &r1_pass_mate_pieces(),
+                &fourfold_pass_mate_pieces(),
             ),
-            &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
         );
         if prefix_pass {
             // 黒飛がまだ(1,2)にいるので、最初の白じっとでは詰まない。
             assert_eq!(game.play(white_pass), Ok(GameStatus::Ongoing));
         }
-        for mv in r1_pass_mate_sequence() {
+        for mv in fourfold_pass_mate_sequence() {
             assert_eq!(game.play(mv), Ok(GameStatus::Ongoing), "{mv:?}");
         }
 
@@ -85,12 +90,17 @@ fn article_21_3_r1_eleven_and_twelve_reversible_plies_change_mate() {
     }
 }
 
-/// 第31条R1、第21条第3項c・d。可逆手が12手に達しても、3回目の再現は詰みの逃れにならない。
+/// 第31条repetition:fourfold-draw、第21条第3項c・d。可逆手が12手に達しても、3回目の再現は詰みの逃れにならない。
 #[test]
-fn article_21_3_r1_third_occurrence_at_twelve_plies_does_not_rescue_mate() {
+fn article_21_3_fourfold_third_occurrence_at_twelve_plies_does_not_rescue_mate() {
     let mut game = game_with_codes(
-        position(Color::White, &r1_pass_mate_pieces()),
-        &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2],
+        position(Color::White, &fourfold_pass_mate_pieces()),
+        &[
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ],
     );
     let white_pass = step(sq(8, 3), sq(8, 3));
     // 白飛と黒飛が途中で1段ずつ遠回りするため、黒飛が(1,8)に戻る白手番の局面は
@@ -114,10 +124,10 @@ fn article_21_3_r1_third_occurrence_at_twelve_plies_does_not_rescue_mate() {
     assert_eq!(game.play(white_pass), win(Color::White, WinReason::Mate));
 }
 
-/// 第31条R1、第21条第3項c・d。不可逆手より前の可逆手は、反復による詰み回避に数えない。
+/// 第31条repetition:fourfold-draw、第21条第3項c・d。不可逆手より前の可逆手は、反復による詰み回避に数えない。
 /// 捕獲、成り、成らない歩兵の移動、成らない香車の移動のいずれも、12手の前提を解除する。
 #[test]
-fn article_21_3_r1_irreversible_move_resets_the_mate_escape_prerequisite() {
+fn article_21_3_fourfold_irreversible_move_resets_the_mate_escape_prerequisite() {
     for (name, kind, irreversible, captured) in [
         ("pawn", PieceKind::Pawn, step(sq(6, 8), sq(6, 7)), None),
         ("lance", PieceKind::Lance, step(sq(6, 8), sq(6, 6)), None),
@@ -134,14 +144,19 @@ fn article_21_3_r1_irreversible_move_resets_the_mate_escape_prerequisite() {
             Some(piece(Color::Black, PieceKind::Pawn)),
         ),
     ] {
-        let mut pieces = r1_pass_mate_pieces();
+        let mut pieces = fourfold_pass_mate_pieces();
         pieces.push((irreversible.from, piece(Color::White, kind)));
         if let Some(captured) = captured {
             pieces.push((irreversible.to, captured));
         }
         let mut game = game_with_codes(
             position(Color::Black, &pieces),
-            &[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::LionCounterProtected,
+                RuleOption::PromotionStandard,
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
         );
         let black_pass = step(sq(10, 10), sq(10, 10));
         let white_pass = step(sq(8, 3), sq(8, 3));
@@ -152,7 +167,7 @@ fn article_21_3_r1_irreversible_move_resets_the_mate_escape_prerequisite() {
         }
         // 12手目の白の不可逆手は王周辺の配置を変えないが、ここから可逆手数を数え直す。
         assert_eq!(game.play(irreversible), Ok(GameStatus::Ongoing), "{name}");
-        for mv in r1_pass_mate_sequence() {
+        for mv in fourfold_pass_mate_sequence() {
             assert_eq!(game.play(mv), Ok(GameStatus::Ongoing), "{name}: {mv:?}");
         }
         assert_eq!(game.ply_count(), 21);
@@ -166,28 +181,37 @@ fn article_21_3_r1_irreversible_move_resets_the_mate_escape_prerequisite() {
     }
 }
 
-/// 第21条第3項c・d、第31条R1。受けの側の反復負けは、詰みの逃れに数えない。
-/// 第32条E1を併用すると詰みでは終わらず、同じ候補手を実際に指した時点で反復負けとなる。
+/// 第21条第3項c・d、第31条repetition:fourfold-draw。受けの側の反復負けは、詰みの逃れに数えない。
+/// 第32条royal-capture-onlyを併用すると詰みでは終わらず、同じ候補手を実際に指した時点で反復負けとなる。
 #[test]
-fn article_21_3_r1_repetition_loss_is_not_an_escape_through_play() {
-    let mut pieces = r1_pass_mate_pieces();
+fn article_21_3_fourfold_repetition_loss_is_not_an_escape_through_play() {
+    let mut pieces = fourfold_pass_mate_pieces();
     // 黒歩(2,9)を除いて白飛の退避を非攻撃的にし、白歩(9,10)を足して黒獅子のじっとを
     // 攻撃的にする。黒飛の全往復も白歩(1,11)を狙うので、黒だけが攻撃を継続する。
     pieces.retain(|&(square, _)| square != sq(2, 9));
     pieces.push((sq(9, 10), piece(Color::White, PieceKind::Pawn)));
-    for e1 in [false, true] {
-        let mut codes = vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2];
-        if e1 {
-            codes.push(RuleCode::E1);
+    for royal_capture_only in [false, true] {
+        let mut codes = vec![
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ];
+        if royal_capture_only {
+            codes.push(RuleOption::RoyalCaptureOnly);
         }
         let mut game = game_with_codes(position(Color::White, &pieces), &codes);
         let white_pass = step(sq(8, 3), sq(8, 3));
         assert_eq!(game.play(white_pass), Ok(GameStatus::Ongoing));
-        for mv in r1_pass_mate_sequence() {
-            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing), "e1={e1}: {mv:?}");
+        for mv in fourfold_pass_mate_sequence() {
+            assert_eq!(
+                game.play(mv),
+                Ok(GameStatus::Ongoing),
+                "royal_capture_only={royal_capture_only}: {mv:?}"
+            );
         }
         // 黒じっとは2・6・10手目の局面の4回目を12手目に作るが、その裁定は黒の負けである。
-        if e1 {
+        if royal_capture_only {
             assert_eq!(game.play(white_pass), Ok(GameStatus::Ongoing));
             assert_eq!(game.result(), None);
             assert_eq!(
@@ -200,10 +224,10 @@ fn article_21_3_r1_repetition_loss_is_not_an_escape_through_play() {
     }
 }
 
-/// 第21条第3項a、第31条R3、第27条第4項。3回目までは唯一の逃げを指せるが、4回目は禁止される。
+/// 第21条第3項a、第31条repetition:forbid-fourth、第27条第4項。3回目までは唯一の逃げを指せるが、4回目は禁止される。
 /// 王駒を取られる着手は残っているので、禁止後の終局理由は合法手なしではなく詰みである。
 #[test]
-fn articles_21_3_and_31_r3_fourth_occurrence_removes_the_only_escape() {
+fn articles_21_3_and_31_forbid_fourth_fourth_occurrence_removes_the_only_escape() {
     let pieces = [
         (sq(0, 1), piece(Color::Black, PieceKind::King)),
         (sq(11, 0), piece(Color::White, PieceKind::Rook)),
@@ -216,10 +240,15 @@ fn articles_21_3_and_31_r3_fourth_occurrence_removes_the_only_escape() {
         step(sq(10, 8), sq(10, 9)),
         step(sq(0, 0), sq(0, 1)),
     ];
-    for e1 in [false, true] {
-        let mut codes = vec![RuleCode::L0, RuleCode::P0, RuleCode::R3, RuleCode::E2];
-        if e1 {
-            codes.push(RuleCode::E1);
+    for royal_capture_only in [false, true] {
+        let mut codes = vec![
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionForbidFourth,
+            RuleOption::ExhaustionNone,
+        ];
+        if royal_capture_only {
+            codes.push(RuleOption::RoyalCaptureOnly);
         }
         let mut game = game_with_codes(position(Color::White, &pieces), &codes);
         // 白王が往復する間に、黒王は飛車の利く(0,0)と安全な(0,1)を往復する。
@@ -235,7 +264,7 @@ fn articles_21_3_and_31_r3_fourth_occurrence_removes_the_only_escape() {
         assert_eq!(game.play(cycle[1]), Ok(GameStatus::Ongoing));
         // 11手目の後、(0,1)への帰還だけが初期局面の4回目を生じさせる。
         // 残る(1,0)は白飛、(1,1)は白角に取られるので、第21条第3項の逃れにはならない。
-        if e1 {
+        if royal_capture_only {
             assert_eq!(game.play(cycle[2]), Ok(GameStatus::Ongoing));
             let legal = game.legal_moves();
             assert_eq!(legal.len(), 2);
@@ -255,10 +284,10 @@ fn articles_21_3_and_31_r3_fourth_occurrence_removes_the_only_escape() {
     }
 }
 
-/// 第23条第1項・第3項、第31条R3、第27条第4項。4回目を作る唯一の合法手が禁止されると負ける。
-/// 第32条E1は詰みだけを省くので、この合法手なしによる敗北はE1でも成立する。
+/// 第23条第1項・第3項、第31条repetition:forbid-fourth、第27条第4項。4回目を作る唯一の合法手が禁止されると負ける。
+/// 第32条royal-capture-onlyは詰みだけを省くので、この合法手なしによる敗北はroyal-capture-onlyでも成立する。
 #[test]
-fn articles_23_and_31_r3_fourth_occurrence_removes_the_last_legal_move() {
+fn articles_23_and_31_forbid_fourth_fourth_occurrence_removes_the_last_legal_move() {
     let mut pieces = vec![
         (sq(0, 0), piece(Color::Black, PieceKind::GoBetween)),
         (sq(11, 11), piece(Color::Black, PieceKind::King)),
@@ -276,10 +305,15 @@ fn articles_23_and_31_r3_fourth_occurrence_removes_the_last_legal_move() {
         step(sq(5, 4), sq(5, 5)),
         step(sq(0, 1), sq(0, 0)),
     ];
-    for e1 in [false, true] {
-        let mut codes = vec![RuleCode::L0, RuleCode::P0, RuleCode::R3, RuleCode::E2];
-        if e1 {
-            codes.push(RuleCode::E1);
+    for royal_capture_only in [false, true] {
+        let mut codes = vec![
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            RuleOption::RepetitionForbidFourth,
+            RuleOption::ExhaustionNone,
+        ];
+        if royal_capture_only {
+            codes.push(RuleOption::RoyalCaptureOnly);
         }
         let mut game = game_with_codes(position(Color::White, &pieces), &codes);
         for _ in 0..2 {

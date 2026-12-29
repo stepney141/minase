@@ -54,13 +54,13 @@ fn article_21_3_b_and_21_4_checked_side_may_capture_the_last_royal_first() {
 
 /// 白飛の照準往復(全手が攻撃的着手)で反復履歴を
 /// 蓄積すると、黒の非攻撃的な候補手(3,10)→(3,9)だけが4回目の同一局面を
-/// 生じさせ、R1裁定(片側継続攻撃側=白の負け)を直ちに成立させる。この
+/// 生じさせ、repetition:fourfold-draw裁定(片側継続攻撃側=白の負け)を直ちに成立させる。この
 /// 候補手は3項cの回避手段に数えられるため詰みと判定されず、実際に指すと
-/// R1裁定で黒の勝ちになる。黒の攻撃連続数(1〜10手目のうち黒の5手は全て
+/// repetition:fourfold-draw裁定で黒の勝ちになる。黒の攻撃連続数(1〜10手目のうち黒の5手は全て
 /// 攻撃的)は候補手の評価で0へ戻る必要があり、実着手と仮想着手の遷移の
-/// 一致を[`updated_attacking_counters`](crate::game::repetition::r1::updated_attacking_counters)の契約に従って検査する。
+/// 一致を[`updated_attacking_counters`](crate::game::repetition::fourfold::updated_attacking_counters)の契約に従って検査する。
 #[test]
-fn article_21_3_c_and_31_r1_repetition_win_rescues_mate() {
+fn article_21_3_c_and_31_fourfold_repetition_win_rescues_mate() {
     let start = position(
         Color::White,
         &[
@@ -82,7 +82,7 @@ fn article_21_3_c_and_31_r1_repetition_win_rescues_mate() {
     let y_out = step(sq(3, 9), sq(3, 10));
     let candidate = step(sq(3, 10), sq(3, 9));
 
-    let mut game = game_with_codes(start, &[RuleCode::R1]);
+    let mut game = game_with_codes(start, &[RuleOption::RepetitionFourfoldDraw]);
     let plies = [
         w_out, z_out, w_back, z_back, w_out, z_out, w_back, z_back, w_out, y_out, w_back,
     ];
@@ -111,14 +111,14 @@ fn article_21_3_c_and_31_r1_repetition_win_rescues_mate() {
             (sq(11, 0), piece(Color::White, PieceKind::King)),
         ],
     );
-    let mut fresh_game = game_with_codes(fresh, &[RuleCode::R1]);
+    let mut fresh_game = game_with_codes(fresh, &[RuleOption::RepetitionFourfoldDraw]);
     assert_eq!(fresh_game.play(w_back), win(Color::White, WinReason::Mate));
 }
 
 /// 王駒の捕獲を回避できなくても、4回目の同一局面で直ちに引き分けとなる手は
-/// 詰みの逃れとなる（第21条第3項d、第31条R1）。E1でも同じ着手で引き分ける。
+/// 詰みの逃れとなる（第21条第3項d、第31条repetition:fourfold-draw）。royal-capture-onlyでも同じ着手で引き分ける。
 #[test]
-fn article_21_3_d_r1_repetition_draw_rescues_mate() {
+fn article_21_3_d_fourfold_repetition_draw_rescues_mate() {
     let start = position(
         Color::White,
         &[
@@ -141,23 +141,23 @@ fn article_21_3_d_r1_repetition_draw_rescues_mate() {
     let y_out = step(sq(3, 9), sq(3, 10));
     let candidate = step(sq(3, 10), sq(3, 9));
 
-    for e1 in [false, true] {
+    for royal_capture_only in [false, true] {
         let mut rules = Rules::JCSA;
-        rules.e1 = e1;
+        rules.royal_capture_only = royal_capture_only;
         let mut game = Game::from_position(rules, start.clone());
         // 初期局面・4手目・8手目と同じ局面へ12手目で戻る。
-        // 双方の全着手が攻撃的なので、R1は一方の負けではなく引き分けとする。
+        // 双方の全着手が攻撃的なので、repetition:fourfold-drawは一方の負けではなく引き分けとする。
         for mv in [
             w_out, z_out, w_back, z_back, w_out, z_out, w_back, z_back, w_out, y_out,
         ] {
             assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
         }
 
-        // 履歴がなければ同じ王手で詰む。E1は詰みによる終局を行わない。
+        // 履歴がなければ同じ王手で詰む。royal-capture-onlyは詰みによる終局を行わない。
         let mut fresh = Game::from_position(rules, game.position().clone());
         assert_eq!(
             fresh.play(w_back),
-            if e1 {
+            if royal_capture_only {
                 Ok(GameStatus::Ongoing)
             } else {
                 win(Color::White, WinReason::Mate)
@@ -210,11 +210,11 @@ fn article_21_6_resignation_ends_the_game() {
     assert_eq!(game.ply_count(), 0);
 }
 
-/// 詰み判定の1手目(手番側の受け)にはR2禁止フィルタ後の
+/// 詰み判定の1手目(手番側の受け)にはrepetition:forbid-any禁止フィルタ後の
 /// 対局合法手を用いる。唯一の非捕獲の受けが既出局面の再現となる局面は、
-/// R1では継続だがR2では詰みになる（chu-shogi.md第31条R2、[`stalemate_or_mate`](crate::game::adjudication::mate::stalemate_or_mate)の契約）。
+/// repetition:fourfold-drawでは継続だがrepetition:forbid-anyでは詰みになる（chu-shogi.md第31条repetition:forbid-any、[`stalemate_or_mate`](crate::game::adjudication::mate::stalemate_or_mate)の契約）。
 #[test]
-fn articles_21_3_and_31_r2_mate_judgement_uses_the_filtered_move_set() {
+fn articles_21_3_and_31_forbid_any_mate_judgement_uses_the_filtered_move_set() {
     let pieces = [
         (sq(0, 1), piece(Color::Black, PieceKind::King)),
         (sq(11, 0), piece(Color::White, PieceKind::Rook)),
@@ -227,21 +227,27 @@ fn articles_21_3_and_31_r2_mate_judgement_uses_the_filtered_move_set() {
         step(sq(10, 8), sq(10, 9)),
     ];
 
-    let mut r1 = game_with_codes(
+    let mut fourfold = game_with_codes(
         position(Color::White, &pieces),
-        &[RuleCode::R1, RuleCode::E2],
+        &[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ],
     );
     for mv in sequence {
-        assert_eq!(r1.play(mv), Ok(GameStatus::Ongoing));
+        assert_eq!(fourfold.play(mv), Ok(GameStatus::Ongoing));
     }
 
-    let mut r2 = game_with_codes(
+    let mut forbid_any = game_with_codes(
         position(Color::White, &pieces),
-        &[RuleCode::R2, RuleCode::E2],
+        &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
     );
-    assert_eq!(r2.play(sequence[0]), Ok(GameStatus::Ongoing));
-    assert_eq!(r2.play(sequence[1]), Ok(GameStatus::Ongoing));
-    assert_eq!(r2.play(sequence[2]), win(Color::White, WinReason::Mate));
+    assert_eq!(forbid_any.play(sequence[0]), Ok(GameStatus::Ongoing));
+    assert_eq!(forbid_any.play(sequence[1]), Ok(GameStatus::Ongoing));
+    assert_eq!(
+        forbid_any.play(sequence[2]),
+        win(Color::White, WinReason::Mate)
+    );
 }
 
 /// 第21条第3項c、第22条第2項・第5項。王手した飛車を成って取れば駒枯れ勝ちとなり、詰みを免れる。

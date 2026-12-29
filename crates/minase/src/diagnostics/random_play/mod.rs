@@ -5,7 +5,7 @@ mod seed;
 mod summary;
 mod text;
 
-use minase_core::{RuleCode, Rules, RulesError};
+use minase_core::Rules;
 use std::{
     fmt, io,
     num::{NonZeroU32, NonZeroU64},
@@ -16,11 +16,10 @@ pub use game::InvariantFailure;
 use game::run_game;
 use seed::time_seed;
 use summary::{Summary, report_game};
-use text::rules_text;
 
 /// 1局を打ち切る手数上限の既定値。
 ///
-/// 2026年8月10日の実測で、代表9規則セット各300局とR1の追加1,000局は打ち切り0局で、
+/// 2026年8月10日の実測で、代表9規則セット各300局とrepetition:fourfold-drawの追加1,000局は打ち切り0局で、
 /// 最大手数は1,363手だった。その約3倍を4,096手とする。
 /// 上限への到達は異常にせず、終局とは別に打ち切りとして数える。
 pub const DEFAULT_MAX_PLY: NonZeroU32 = const { NonZeroU32::new(4096).unwrap() };
@@ -78,8 +77,6 @@ impl Arguments {
 /// ランダム対局を継続できない原因。
 #[derive(Debug)]
 pub enum Error {
-    /// 規則コードの組合せが不正。
-    Rules(RulesError),
     /// 現在時刻からシードを作れない。
     Seed(std::time::SystemTimeError),
     /// 対局の不変条件が破られた。
@@ -93,7 +90,6 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Rules(error) => error.fmt(f),
             Self::Seed(error) => write!(
                 f,
                 "failed to generate a seed from the current time: {error}"
@@ -107,7 +103,6 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Rules(error) => Some(error),
             Self::Seed(error) => Some(error),
             Self::Invariant(failure) => Some(failure.as_ref()),
             Self::Output(error) => Some(error),
@@ -120,15 +115,14 @@ impl std::error::Error for Error {
 /// 局番号は1起算で、同じ規則、シード、局番号、および手数上限なら全手順を再現する。
 pub fn run(
     arguments: Arguments,
-    codes: &[RuleCode],
+    rules: Rules,
     output: &mut dyn FnMut(&str) -> io::Result<()>,
 ) -> Result<(), Error> {
-    let rules = Rules::from_codes(codes).map_err(Error::Rules)?;
     let base_seed = match arguments.seed {
         Some(seed) => seed,
         None => time_seed().map_err(Error::Seed)?,
     };
-    let rules_text = rules_text(codes);
+    let rules_text = rules.to_string();
     output(&format!("rules: {rules_text}")).map_err(Error::Output)?;
     output(&format!("seed: {base_seed}")).map_err(Error::Output)?;
 

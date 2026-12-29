@@ -29,7 +29,7 @@ fn round_trip(playing: PlayingGame) -> CompletedGame {
     use minase::training::records::{Header, Reader, TeacherKind, Writer};
     use std::io::Cursor;
     let header = Header::new(
-        playing.settings.rules.to_string(),
+        playing.settings.rules,
         "0".repeat(40),
         [0; 32],
         TeacherKind::Mcts,
@@ -129,7 +129,7 @@ fn two_royals_do_not_cut_off_a_game_after_a_searched_move() {
         builder.finish().unwrap(),
         Settings {
             rules: Rules {
-                exhaustion: ExhaustionRule::E2,
+                exhaustion: ExhaustionRule::None,
                 ..Rules::JCSA
             },
             simulations: 4,
@@ -202,7 +202,7 @@ fn approximate_repetition_loss_keeps_root_unproven_and_suppresses_resignation() 
 
 #[test]
 fn unvisited_final_action_is_chosen_only_for_exact_proven_losses_not_approximate_ones() {
-    // 厳密な負け（詰み・厳密R1）の訪問済み辺は除外され、未訪問辺が混合価値つきで選ばれる。
+    // 厳密な負け（詰み・厳密repetition:fourfold-draw）の訪問済み辺は除外され、未訪問辺が混合価値つきで選ばれる。
     for repetition in [false, true] {
         let mut tree = small_tree(3);
         let gumbel = Gumbel::new(vec![100.0, 10.0, 0.0], 2, 1.0).unwrap();
@@ -366,7 +366,7 @@ fn selfplay_driver_keeps_repetition_draw_at_half_despite_nonzero_draw_option() {
         step(sq(8, 7), sq(8, 8)),
     ];
     let rules = Rules {
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let mut game = Game::from_position(rules, start);
@@ -434,7 +434,7 @@ fn proven_root_stops_before_budget_and_terminal_move_has_an_unsearched_last_entr
         start,
         Settings {
             rules: Rules {
-                exhaustion: ExhaustionRule::E2,
+                exhaustion: ExhaustionRule::None,
                 ..Rules::JCSA
             },
             simulations: budget,
@@ -642,7 +642,7 @@ fn selfplay_search_consumes_full_budget_even_with_direct_approximate_repetition_
         step(sq(8, 7), sq(8, 8)),
     ];
     let rules = Rules {
-        exhaustion: ExhaustionRule::E2,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let mut game = Game::from_position(rules, start);
@@ -819,8 +819,8 @@ fn decision_keeps_final_selection_value_and_policy_when_exploration_plays_anothe
 #[test]
 fn proven_loss_records_zero_and_mate_takes_precedence_over_the_ply_limit() {
     let rules = Rules {
-        e1: true,
-        exhaustion: ExhaustionRule::E2,
+        royal_capture_only: true,
+        exhaustion: ExhaustionRule::None,
         ..Rules::JCSA
     };
     let start = position(

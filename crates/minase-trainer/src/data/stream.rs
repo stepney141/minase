@@ -155,7 +155,7 @@ mod tests {
 
         fn write(&self, games: &[GameRecord]) -> PathBuf {
             let header = Header::new(
-                "L0,P0,R1,E0".into(),
+                minase_core::Rules::JCSA,
                 "1".repeat(40),
                 [1; 32],
                 TeacherKind::AlphaBeta,

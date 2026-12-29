@@ -165,7 +165,7 @@ def main() -> int:
         "--rules",
         action="append",
         required=True,
-        help="照合する規則セット。複数回指定できる。",
+        help="照合する規則セット。HaChuの既定規則は hachu。複数回指定できる。",
     )
     parser.add_argument("--out", help="照合結果NDJSONの出力先")
     parser.add_argument("--log", help="CECP送受信ログの出力先")

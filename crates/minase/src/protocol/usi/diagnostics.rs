@@ -263,11 +263,9 @@ impl UsiProtocol {
             Ok(arguments) => arguments,
             Err(error) => return write_error(output, &error.to_string()),
         };
-        let result = random_play::run(
-            arguments,
-            self.engine()?.pending_rule_codes(),
-            &mut |line| write_line(output, line),
-        );
+        let result = random_play::run(arguments, self.engine()?.pending_rules(), &mut |line| {
+            write_line(output, line)
+        });
         if let Err(error @ random_play::Error::Invariant(_)) = result {
             write_error(output, &error.to_string())?;
             output.flush()?;

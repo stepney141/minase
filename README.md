@@ -25,7 +25,7 @@ These facts are documented in Japanese by the [Japanese Wikipedia article on Kan
 
 ## Benchmarks
 
-Minase v3.2.0 with its standard NNUE network (published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)) was benchmarked against [HaChu](https://salsa.debian.org/debian/hachu) 0.21 on the same machine under HaChu's default rule set (`L1,L3,P0,P5,P6,R2,E1,E2`).
+Minase v3.2.0 with its standard NNUE network (published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)) was benchmarked against [HaChu](https://salsa.debian.org/debian/hachu) 0.21 on the same machine under HaChu's default rule set (Minase's `hachu` preset).
 
 ### Strength under time odds
 
@@ -68,7 +68,7 @@ Search speed in nodes per second (NPS) was measured on 15 canonical positions (t
 - Hardware and OS: Intel Core Ultra 7 265KF (20 physical cores, 20 logical cores), Linux, measured on 2026-12-08.
 - Minase: v3.2.0 (commit `0a45cadc7b82d733400e6a656753440018515bac`) with `nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue` (SHA-256 `415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9`).
 - HaChu: Debian package version `0.21-29-gdf26f4a-4` (upstream commit `df26f4a`), built with `gcc -O2`, connected via CECP with default rule options.
-- Rules and transposition table: `L1,L3,P0,P5,P6,R2,E1,E2`, 256 MB transposition table for both engines.
+- Rules and transposition table: HaChu's default rule set (the `hachu` preset), with a 256 MB transposition table for each engine.
 - Match protocol: 100 paired openings (200 games) per time-odds condition, running 16 games in parallel with 1 thread per engine and a maximum game length of 4096 plies (half-moves). Minase had 0 illegal moves, crashes, timeouts, or time forfeits in all 800 games; HaChu had 3 illegal moves in the 1/64 condition (re-scoring all 3 as HaChu wins still leaves Minase at 113-0-87, 56.5%).
 - Node-count definitions: Minase counts moves applied to the board during search (matching Stockfish and YaneuraOu), which agrees closely with HaChu's search-entry counter; see [node-count-definition-2026-09-19.md](docs/audits/node-count-definition-2026-09-19.md) (Japanese).
 - Full record and scripts: [hachu-v320-benchmark.md](docs/measurements/adhoc/hachu-v320-benchmark.md) (Japanese).
@@ -155,15 +155,34 @@ isready
 In response to `isready`, Minase prints the file's SHA-256 digest on the `info string network_sha256` line, then sends `readyok`.
 
 A CECP client sends `option RuleSet=JCSA` and `option EvalFile=/path/to/network.nnue` before `new`.
-In XBoard, use `-firstOptions "RuleSet=JCSA,EvalFile=/path/to/network.nnue"` for the first engine.
+In XBoard, pass the network with `-firstOptions "EvalFile=/path/to/network.nnue"` and the rule set with `-firstInitString $'option RuleSet=JCSA\nnew\n'`.
+Do not set `RuleSet` through `-firstOptions` or the Engine Settings dialog: XBoard 4.9.1 and WinBoard 4.9.1 can write string option values past the end of their buffer.
+Connecting through the UCI2WB protocol adapter is not supported because it truncates lines at 254 bytes.
 
 In both protocols, Minase reports an error and exits if either setting is missing or the network cannot be loaded.
 
-`RuleSet` accepts one of the following.
+`RuleSet` accepts a preset, a preset with `+`-separated changes, or a complete `+`-separated list of rule options. Preset and option names are ASCII case-insensitive.
 
-- `JCSA`: the rules of the Japan Chu Shogi Association, with its repetition rule (R0) replaced by R1 (L0,P0,R1,E0)
-- `lishogi`: the rules used on lishogi (L1,L2,P0,P3,R1,E1,E3)
-- A comma-separated list of rule codes. The list must contain exactly one code from each of the groups L, P, R, and E (chu-shogi.md, Article 33).
+- `JCSA`: the rules of the Japan Chu Shogi Association, with its repetition rule replaced by fourfold-repetition adjudication (`repetition:fourfold-draw`).
+- `lishogi`: the rules used on lishogi.
+- `hachu`: HaChu's default settings.
+
+Every rule set selects one option from each of four groups (`lion-counter:`, `promotion:`, `repetition:`, and `exhaustion:`) and may add modifier flags.
+To change part of a preset, start with its name and append only the changes, separated by `+`.
+An option from one of the four groups replaces the preset's choice in that group, a modifier flag enables that modifier, and a modifier flag prefixed with `no-` removes it.
+For example, `lishogi+exhaustion:none` is lishogi without the bare-king adjudication, and `lishogi+no-kirin-promotion-recapture` drops one modifier.
+A change that leaves the preset unchanged is rejected (for example, `lishogi+royal-capture-only`, because `lishogi` already enables that modifier).
+
+A complete list has no preset and must contain exactly one option from each of the four groups. It may also include modifier flags. For example, `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard` is equivalent to `JCSA`. See Article 33 of the [rulebook](docs/rules/chu-shogi.md) (Japanese) for the full list of options and modifier flags.
+
+You can also write a rule set in a text file with one item (a preset, option, or modifier) per line instead of joining them with `+`, using `#` to start a comment.
+Pass its path with `setoption name RulesFile value /path/to/rules.txt` in USI or `option RulesFile=/path/to/rules.txt` in CECP instead of setting `RuleSet`.
+
+```text
+# lishogi without the bare-king adjudication
+lishogi
+exhaustion:none
+```
 
 ### Byoyomi clocks
 
@@ -177,7 +196,7 @@ setoption name ByoyomiMargin value 3000
 
 ### Draw value
 
-Under the repetition rule R1, the search scores a repetition draw with the USI options `DrawValueBlack` and `DrawValueWhite` (centipawns, default 0, range -28999 to 28999).
+Under the repetition rule `repetition:fourfold-draw`, the search scores a repetition draw with the USI options `DrawValueBlack` and `DrawValueWhite` (centipawns, default 0, range -28999 to 28999).
 The option for the side to move at the root is selected when a search starts, and the value applies with a positive sign to that side and a negative sign to the opponent, as in YaneuraOu.
 A negative value makes the engine prefer any move scored above it over a repetition draw; the lishogi bot uses -1 so that only ties are broken against the draw.
 The default leaves the search unchanged.

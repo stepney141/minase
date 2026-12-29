@@ -210,7 +210,7 @@ impl Dataset {
                             .to_ascii_lowercase(),
                         network_checksum: *file.summary.header.network_checksum(),
                         search_budget: file.summary.header.teacher_search_budget(),
-                        rule_set: file.summary.header.rule_set().to_owned(),
+                        rule_set: file.summary.header.rules().to_string(),
                         origin,
                         lookahead,
                         lambda: None,

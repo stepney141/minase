@@ -19,20 +19,20 @@ haitaka-variants（https://github.com/na2hiro/haitaka-variants）の中将棋は
 `cargo build --release -p haitaka_cli --features chushogi`を実行して作る。
 
 haitakaは将棋ったーの中将棋（ルール48）だけを実装し、規則を切り替えられない。
-minaseの規則コード（docs/rules/chu-shogi.md 第10章）では`L1,P0,P3,R1,E1,E2`が
+minaseの規則オプション（docs/rules/chu-shogi.md 第10章）では下記の`RULES`が
 最も近いので、アダプタは`RuleSet`にこの組だけを受け付ける。haitakaのソース
 （haitaka/src/extended/chu.rs）とこの組の間には、次の差が残る。`dac35b84`での
 chu.rsの変更は探索とNNUEの追加に限られ、次の差に関わる判定は変わっていない。
 
 - 反復の裁定では、haitakaは同一局面の4回目で必ず裁定し、連続して王手をかけ
-  続けた側を負け、それ以外を引き分けとする。R1は可逆手が12手以上続いている
+  続けた側を負け、それ以外を引き分けとする。`repetition:fourfold-draw`は可逆手が12手以上続いている
   ことを裁定の前提とし、負けとする攻撃的着手を王手に限らない。このため、
   haitakaが引き分けと読んで繰り返した着手を、審判層がhaitakaの負けと裁定する
   ことがある。1手1秒の40局では5局がこの裁定で終わった
   （docs/measurements/adhoc/haitaka-movetime1000-elo.md）。
 - 先獅子の判定では、haitakaは2段階移動の段階ごとに先獅子の状態を更新する。
   角鷹または飛鷲が第1段階で獅子を取り、第2段階で獅子以外を取るか空升へ進むと、
-  haitakaでは先獅子が成立せず、minaseのL1では成立する。この直後にhaitakaが
+  haitakaでは先獅子が成立せず、`lion-counter:unconditional-non-lion`では成立する。この直後にhaitakaが
   獅子以外の駒で獅子を取り返すと、審判層はhaitakaの不正着手と判定する。
 - 隣接する獅子の捕獲では、獅子が第1段階で歩兵または仲人を取り、第2段階で
   移動元に隣接する相手の獅子を取る着手を、haitakaは相手の獅子に足があれば
@@ -58,7 +58,11 @@ import subprocess
 import sys
 import time
 
-RULES = "L1,P0,P3,R1,E1,E2"
+RULES = (
+    "lion-counter:unconditional-non-lion+promotion:standard+lance-last-rank-rescue"
+    "+repetition:fourfold-draw+exhaustion:none+royal-capture-only"
+)
+RULE_OPTIONS = set(RULES.split("+"))
 
 # haitakaの`search`が受け付ける深さの上限と、打ち切り時間（u32のミリ秒）の上限。
 MAX_DEPTH = 100
@@ -148,7 +152,7 @@ class Engine:
             print("option name Threads type spin default 1 min 1 max 1")
             print("usiok")
         elif command == "setoption":
-            self.setoption(args)
+            self.setoption(line.rstrip("\r\n").split(maxsplit=4)[1:])
         elif command == "isready":
             if not self.rules_set:
                 raise AdapterError("required option RuleSet is not set")
@@ -169,9 +173,12 @@ class Engine:
         """`RuleSet`を検査する。宣言していない名前は、USIの慣例どおり無視する。"""
         if args[:2] != ["name", "RuleSet"]:
             return
-        value = " ".join(args[3:])
-        if args[2:3] != ["value"] or frozenset(value.split(",")) != frozenset(RULES.split(",")):
-            raise AdapterError(f"RuleSet must be {RULES}: '{value}'")
+        if len(args) != 4 or args[2] != "value":
+            raise AdapterError("expected setoption name RuleSet value <rules>")
+        value = args[3]
+        options = value.lower().split("+") if value.isascii() else []
+        if len(options) != len(RULE_OPTIONS) or set(options) != RULE_OPTIONS:
+            raise AdapterError(f"RuleSet must be {RULES}: {value!r}")
         self.rules_set = True
 
     def position(self, args):

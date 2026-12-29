@@ -8,14 +8,14 @@ pub enum WinReason {
     // 根拠: chu-shogi.md 第21条第1項。
     /// Capturing the opponent's last royal piece.
     RoyalCapture,
-    // 根拠: chu-shogi.md 第31条R1。
-    /// Adjudicated win under repetition rule R1.
+    // 根拠: chu-shogi.md 第31条repetition:fourfold-draw。
+    /// Adjudicated win under repetition rule repetition:fourfold-draw.
     Repetition,
     // 根拠: chu-shogi.md 第22条。
     /// Win by piece-exhaustion adjudication.
     PieceExhaustion,
-    // 根拠: chu-shogi.md 第32条E3。
-    /// Win by bare-king adjudication (rule E3).
+    // 根拠: chu-shogi.md 第32条exhaustion:immediate-bare-king。
+    /// Win by bare-king adjudication (rule exhaustion:immediate-bare-king).
     BareKing,
     // 根拠: chu-shogi.md 第23条。
     /// Win because the opponent has no legal moves.
@@ -31,14 +31,14 @@ pub enum WinReason {
 /// Reason why the game ended in a draw.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DrawReason {
-    // 根拠: chu-shogi.md 第31条R1。
-    /// Adjudicated draw under repetition rule R1.
+    // 根拠: chu-shogi.md 第31条repetition:fourfold-draw。
+    /// Adjudicated draw under repetition rule repetition:fourfold-draw.
     Repetition,
     // 根拠: chu-shogi.md 第22条第8項。
     /// Draw by mutual piece exhaustion.
     PieceExhaustion,
-    // 根拠: chu-shogi.md 第32条E3。
-    /// Draw by mutual bare-king adjudication (rule E3).
+    // 根拠: chu-shogi.md 第32条exhaustion:immediate-bare-king。
+    /// Draw by mutual bare-king adjudication (rule exhaustion:immediate-bare-king).
     BareKing,
     // 根拠: chu-shogi.md 第21条第7項。
     /// Draw by mutual agreement.

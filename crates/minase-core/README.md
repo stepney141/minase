@@ -7,8 +7,9 @@ The library contains no search or evaluation, and it is the rules layer of the [
 ## Rules
 
 The rules follow the Japan Chu Shogi Association by default.
-Local rules used by lishogi, HaChu, and other sources are selected through rule codes from four groups (lion rules L, promotion rules P, repetition rules R, and bare-king rules E), or through the presets `JCSA` and `lishogi`.
-The rule book that defines each code and cites its sources is [chu-shogi.md](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md) (Japanese) in the repository.
+A rule set can be parsed from a string with `str::parse::<Rules>()`. The string is either a preset (`JCSA`, `lishogi`, or `hachu`, for the Japan Chu Shogi Association, lishogi, and HaChu rules) or a `+`-separated list containing one option each for `lion-counter`, `promotion`, `repetition`, and `exhaustion`, plus optional modifiers (for example, `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`).
+A preset may also be followed by `+`-separated changes, as in `lishogi+exhaustion:none` (replacing the preset's choice in that group) or `lishogi+no-kirin-promotion-recapture` (removing a modifier).
+The rule book that defines each option and cites its sources is [chu-shogi.md](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md) (Japanese) in the repository.
 
 ## Example
 

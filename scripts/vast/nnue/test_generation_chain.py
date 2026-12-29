@@ -5,7 +5,7 @@
 本ファイルはgeneration_chain.py、generation_worker.pyと同じディレクトリに置く。
 引数と出品の拒否、教師の受理、学習の再開、学習後のネットの保管、
 停止と削除、作業者の公開順序と自己停止を検証する。
-期待値は指示書の式とコマンド、およびtraining/records.rsのMNSD版3の形式に基づく。
+期待値は指示書の式とコマンド、およびtraining/records.rsのMNSD版4の形式に基づく。
 外部コマンドは注入した実行関数で置き換え、時計も進めるだけにする。
 """
 
@@ -61,16 +61,19 @@ def network(generation: int) -> bytes:
 
 def header_fields(generation: int, number: int, entries: int) -> dict:
     """指示書のシードと、1本10局の試験条件を与える。"""
-    return {'rule_set': 'L1,L2,P0,P3,R1,E1,E3', 'generation_commit': '0' * 40,
+    return {'rule_set': 'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only', 'generation_commit': '0' * 40,
             'network_checksum': hashlib.sha256(network(generation - 1)).hexdigest(),
             'teacher_search_budget': 20000, 'seed': 9000000000 + 10000000 * generation + 100000 * number,
             'game_count': 9, 'entry_count': entries}
 
 
 def write_book(path: Path, fields: dict) -> None:
-    """公開されたMNSD版3のヘッダを組み立てる。本文の復号は偽inspectの担当とする。"""
+    """公開されたMNSD版4のヘッダを組み立てる。本文の復号は偽inspectの担当とする。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(struct.pack('<4sI32s40s32sB7sQQQQ', b'MNSD', 3, fields['rule_set'].encode(),
+    rules = {'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only': bytes((3, 1, 1, 3, 0x45)),
+             'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard': bytes((1, 1, 1, 1, 0)),
+             'lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard': bytes((1, 1, 2, 1, 0))}
+    path.write_bytes(struct.pack('<4sI32s40s32sB7sQQQQ', b'MNSD', 4, rules[fields['rule_set']],
                                  fields['generation_commit'].encode(), bytes.fromhex(fields['network_checksum']),
                                  0, bytes(7), fields['teacher_search_budget'], fields['seed'],
                                  fields['game_count'], fields['entry_count']))
@@ -79,7 +82,10 @@ def write_book(path: Path, fields: dict) -> None:
 def inspect_book(path: Path) -> dict:
     """偽のinspectが本の固定ヘッダから表示する値を読む。"""
     data = path.read_bytes()
-    return {'rule_set': data[8:40].rstrip(b'\0').decode(), 'generation_commit': data[40:80].decode(),
+    rules = {bytes((3, 1, 1, 3, 0x45)): 'lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only',
+             bytes((1, 1, 1, 1, 0)): 'lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard',
+             bytes((1, 1, 2, 1, 0)): 'lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard'}
+    return {'rule_set': rules[data[8:13]], 'generation_commit': data[40:80].decode(),
             'network_checksum': data[80:112].hex(), 'teacher_search_budget': int.from_bytes(data[120:128], 'little'),
             'seed': int.from_bytes(data[128:136], 'little'), 'game_count': int.from_bytes(data[136:144], 'little'),
             'entry_count': int.from_bytes(data[144:152], 'little'),
@@ -1002,16 +1008,16 @@ class ChainTests(ChainTestCase):
         self.assertEqual(self.record(1)['network_path'], str(destination))
         self.assertEqual(len(self.commands.bench_inputs), 1)
 
-    def test_books_reject_jcsa_and_version_two(self) -> None:
+    def test_books_reject_jcsa_and_version_three(self) -> None:
         self.save_book(1, 0, 100)
         path = self.root / 'run/gen-1/teacher/book-0.mnsd'
         runner = chain.Chain(chain.arguments(argv(self.values)))
         original = path.read_bytes()
-        for rules, version in [('L0,P0,R1,E0', 3), ('L1,L2,P0,P3,R1,E1,E3', 2)]:
+        for rules, version in [(bytes((1, 1, 1, 1, 0)), 4), (bytes((3, 1, 1, 3, 0x45)), 3)]:
             with self.subTest(rules=rules, version=version):
                 data = bytearray(original)
                 data[4:8] = struct.pack('<I', version)
-                data[8:40] = rules.encode().ljust(32, b'\0')
+                data[8:40] = rules.ljust(32, b'\0')
                 path.write_bytes(data)
                 with self.assertRaises(chain.ChainStop):
                     runner.books(1, '0' * 40, hashlib.sha256(network(0)).hexdigest())
@@ -1025,7 +1031,7 @@ class ChainTests(ChainTestCase):
         log.write_text('games_completed: 10\nnodes: 20000\nmax_ply: 4000\nhash_mb: 16\n'
                        'random_moves_max: 0\ngames_discarded_max_ply: 1\nrecorded_positions: 120\n')
         header = header_fields(1, 0, 120)
-        for field, value in (('rule_set', 'L0,P0,R2,E0'), ('network_checksum', 'ff' * 32),
+        for field, value in (('rule_set', 'lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:standard'), ('network_checksum', 'ff' * 32),
                              ('teacher_search_budget', 19999), ('seed', 9010000001)):
             with self.subTest(field=field):
                 write_book(received, header | {field: value})

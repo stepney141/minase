@@ -218,7 +218,7 @@ impl<L: Link> EngineProcess<L> {
                 self.send("protover 2")?;
                 let declarations = self.read_cecp_features()?;
                 if declarations.contains("RuleSet") {
-                    self.send(&format!("option RuleSet={}", config.rules_source))?;
+                    self.send(&format!("option RuleSet={}", config.rule_set_text))?;
                 }
                 for (name, value) in &config.options {
                     if !declarations.contains(name) {
@@ -268,7 +268,7 @@ impl<L: Link> EngineProcess<L> {
     ) -> Result<Option<NetworkSha256>, InitializationError> {
         self.send(&format!(
             "setoption name RuleSet value {}",
-            config.rules_source
+            config.rule_set_text
         ))?;
         if !config.is_random
             && let Some(hash_mb) = config.hash_mb

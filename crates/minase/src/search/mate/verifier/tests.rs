@@ -1,13 +1,15 @@
 use minase_core::Rules;
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
-use minase_core::rules::parse_rule_set;
 
 use super::*;
 use crate::search::mate::{ZeroClock, reference::Line};
 
 #[test]
 fn article_20_2_and_21_5_dual_capture_mate_contradicts_disproof() {
-    let mut game = referee("K9R1/12/12/12/12/12/12/11e/12/11k/12/9N2 b - 1", "L0,P0,E2");
+    let mut game = referee(
+        "K9R1/12/12/12/12/12/12/11e/12/11k/12/9N2 b - 1",
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let rules = game.rules();
     let checking = mv(&game, "3l2j");
     assert_eq!(
@@ -18,9 +20,15 @@ fn article_20_2_and_21_5_dual_capture_mate_contradicts_disproof() {
         }))
     );
 
-    // Under E1 the defender can play on. The lion can take the new prince and
+    // Under royal-capture-only the defender can play on. The lion can take the new prince and
     // the existing king in a single move, so promotion did not escape the mate.
-    let mut replay = MateReferee::new(game.position(), MateRules { e1: true, ..rules });
+    let mut replay = MateReferee::new(
+        game.position(),
+        MateRules {
+            royal_capture_only: true,
+            ..rules
+        },
+    );
     let promotion = usi::parse(replay.position(), "1h1i+").unwrap();
     assert_eq!(replay.play_status(promotion), Ok(Status::Ongoing));
     assert_eq!(replay.position().royal_pieces(Color::White).popcount(), 2);
@@ -62,7 +70,10 @@ const TWO_CAPTURE_MOVES: &str = "9K1+R/11k/12/11+R/12/12/12/12/12/12/12/12 b - 1
 
 #[test]
 fn article_21_immediate_proof_uses_the_first_legal_royal_capture() {
-    let mut root = referee(TWO_CAPTURE_MOVES, "L0,P0,E2");
+    let mut root = referee(
+        TWO_CAPTURE_MOVES,
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let captures: Vec<_> = root
         .legal_moves()
         .into_iter()
@@ -91,7 +102,7 @@ fn article_21_immediate_proof_uses_the_first_legal_royal_capture() {
 fn articles_20_and_21_immediate_proof_requires_capturing_both_royals() {
     let mut root = referee(
         "K9R1/12/12/12/12/12/12/12/11+e/10Nk/12/12 b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let legal = root.legal_moves();
     let (first_royal_capture, expected_win) = {
@@ -128,7 +139,10 @@ fn articles_20_and_21_immediate_proof_requires_capturing_both_royals() {
 
 #[test]
 fn articles_8_and_21_equal_height_escape_outranks_immediate_capture() {
-    let mut root = referee(ESCAPE_REPLIES, "L0,P0,E0");
+    let mut root = referee(
+        ESCAPE_REPLIES,
+        "lion-counter:protected+promotion:standard+exhaustion:standard",
+    );
     assert_reply_order(&root, &["1b1c", "1b2a"]);
     let exposed = played(root.snapshot(), &["1b1c"]);
     let capture_result = Ok(Status::Finished(GameResult::Win {
@@ -180,7 +194,10 @@ fn articles_8_and_21_equal_height_escape_outranks_immediate_capture() {
 
 #[test]
 fn immediate_capture_spends_the_last_visit_of_the_budget() {
-    let mut root = referee(TWO_CAPTURE_MOVES, "L0,P0,E2");
+    let mut root = referee(
+        TWO_CAPTURE_MOVES,
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let stop = AtomicBool::new(false);
     let mut work = ledger(&stop, 2);
     work.visit(0).unwrap();
@@ -208,7 +225,9 @@ fn immediate_capture_spends_the_last_visit_of_the_budget() {
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
 
 fn referee(sfen: &str, codes: &str) -> MateReferee {
-    let rules = Rules::from_codes(&parse_rule_set(&format!("{codes},R1")).unwrap()).unwrap();
+    let rules = format!("{codes}+repetition:fourfold-draw")
+        .parse::<Rules>()
+        .unwrap();
     let position = parse_extended_sfen(sfen, rules.moves)
         .unwrap()
         .restore_position()
@@ -313,7 +332,10 @@ impl Advice for Known<'_> {
 
 #[test]
 fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a_longer_one() {
-    let mut game = referee(BOUNDARY, "L0,P0,E2");
+    let mut game = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let bad_check = mv(&game, "3b2a");
     let mate = mv(&game, "2c1c");
     let legal = game.legal_moves();
@@ -345,7 +367,10 @@ fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a
 
 #[test]
 fn bounded_proof_uses_advised_checks_at_their_remaining_plies() {
-    let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
+    let mut root = referee(
+        &format!("{CONVERGENCE} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let opening = mv(&root, "3d1d");
     let after_reply = played(root.snapshot(), &["3d1d", "1a2b"]);
     let finish = mv(&after_reply, "5d3b");
@@ -376,7 +401,10 @@ fn bounded_proof_uses_advised_checks_at_their_remaining_plies() {
 
 #[test]
 fn a_shorter_known_mate_is_replayed_before_an_earlier_generated_mate() {
-    let mut game = referee("11k/9K2/10R1/9B2/12/12/12/12/12/12/12/12 b - 1", "L0,P0,E2");
+    let mut game = referee(
+        "11k/9K2/10R1/9B2/12/12/12/12/12/12/12/12 b - 1",
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let moves = [mv(&game, "2c1c"), mv(&game, "2c2a")];
     let ordered: Vec<_> = game
         .legal_moves()
@@ -417,7 +445,10 @@ fn a_shorter_known_mate_is_replayed_before_an_earlier_generated_mate() {
 #[test]
 fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passes() {
     let stop = AtomicBool::new(false);
-    let mut capture_end = referee(BOUNDARY, "L0,P0,E1,E2");
+    let mut capture_end = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let witness = mv(&capture_end, "2c1c");
     let mut work = ledger(&stop, 32);
     assert!(matches!(
@@ -425,7 +456,10 @@ fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passe
         Verification::Passed(Verified { upper_bound_line, height: 3, .. })
             if upper_bound_line.len() == 3 && upper_bound_line[0] == witness
     ));
-    let mut early = referee(BOUNDARY, "L0,P0,E2");
+    let mut early = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let mut work = ledger(&stop, 32);
     assert_eq!(
         verify(
@@ -445,7 +479,10 @@ fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passe
 
 #[test]
 fn the_last_unadvised_continuation_uses_the_budget_reason_if_it_spends_the_last_visit() {
-    let mut game = referee(BOUNDARY, "L0,P0,E1,E2");
+    let mut game = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let mut context = minase_core::movegen::CheckContext::default();
     let generator = MoveGenerator::new(game.rules().moves);
     let candidates = game
@@ -514,7 +551,10 @@ fn disproof_research_runs_at_the_defending_node_and_only_replays_matching_legal_
     use crate::search::clock::test_support::ManualClock;
     use std::time::Duration;
 
-    let mut root = referee("K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1", "L0,P0,E0");
+    let mut root = referee(
+        "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
+        "lion-counter:protected+promotion:standard+exhaustion:standard",
+    );
     let check = mv(&root, "3l2k");
     let mut checked = root.snapshot();
     assert_eq!(checked.play_status(check), Ok(Status::Ongoing));
@@ -575,7 +615,7 @@ fn disproof_research_runs_at_the_defending_node_and_only_replays_matching_legal_
 fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
     let mut root = referee(
         "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let mut child = root.snapshot();
     let check = mv(&child, "3l2k");
@@ -607,7 +647,7 @@ fn article_35_bounded_disproof_checks_every_any_royal_candidate_at_the_root() {
 
     let base = referee(
         "11k/+e11/10G1/11R/12/12/12/12/12/12/12/K11 b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let rules = MateRules {
         check: MateCheck::AnyRoyal,
@@ -645,7 +685,7 @@ fn article_35_defending_reply_with_any_royal_checks_needs_a_disproof_witness() {
 
     let diagram = referee(
         "12/12/12/12/12/12/6p5/12/12/2O9/pp8pp/+ep7Opk w - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let reply = mv(&diagram, "6g6h");
     assert_eq!(diagram.legal_moves(), [reply]);
@@ -716,7 +756,10 @@ fn research_sub_budget_exhaustion_does_not_become_global_budget_exhaustion() {
         }
     }
 
-    let mut root = referee(BOUNDARY, "L0,P0,E1,E2");
+    let mut root = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let mut checked = root.snapshot();
     assert_eq!(checked.play_status(mv(&root, "2c1c")), Ok(Status::Ongoing));
     let stop = AtomicBool::new(false);
@@ -737,7 +780,10 @@ fn research_sub_budget_exhaustion_does_not_become_global_budget_exhaustion() {
 
 #[test]
 fn untried_root_witness_is_used_after_a_rejected_known_move() {
-    let mut game = referee(BOUNDARY, "L0,P0,E1,E2");
+    let mut game = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let bad = mv(&game, "3b2a");
     let mate = mv(&game, "2c1c");
     let stop = AtomicBool::new(false);
@@ -775,7 +821,7 @@ fn article_34_known_return_outranks_unasserted_cutoff_rejections() {
     let mut root = played(
         referee(
             "11k/12/12/11R/12/12/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
         ),
         &["1a2a", "1d2d", "2a1a"],
     );
@@ -808,7 +854,7 @@ fn article_34_an_unadvised_check_that_returns_rejects_proof() {
     let mut root = played(
         referee(
             "12/12/12/11k/10p1/11R/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
         ),
         &["1d2d", "1f2f", "2d1d"],
     );
@@ -841,7 +887,10 @@ fn budget_exhaustion_keeps_the_key_of_the_deep_unverified_position() {
         (with_lance.as_str(), 1, false),
         (deferred.as_str(), 1, true),
     ] {
-        let mut root = referee(sfen, "L0,P2,E1,E2");
+        let mut root = referee(
+            sfen,
+            "lion-counter:protected+promotion:zone-with-entry-delay+exhaustion:none+royal-capture-only",
+        );
         let check = mv(&root, "2c1c");
         let checked = played(root.snapshot(), &["2c1c"]);
         let mut deep = checked.snapshot();
@@ -925,7 +974,7 @@ fn defending_turn_with_a_losing_and_a_continuing_reply()
 -> (MateReferee, MateReferee, Move, Move, Move) {
     let root = referee(
         "11K/12/12/12/12/10I1/12/11k/12/12/10B1/11r b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let mut checked = root.snapshot();
     assert_eq!(checked.play_status(mv(&root, "2k3j")), Ok(Status::Ongoing));
@@ -1085,7 +1134,7 @@ fn an_interruption_during_a_known_reply_prevents_research() {
 fn research_cutoff_marks_a_mate_in_the_witness_branch_as_an_approximation() {
     let mut root = referee(
         "K11/12/12/12/12/12/12/12/8R+B2/12/10pp/8B1pk b - 1",
-        "L0,P0,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none",
     );
     let mut checked = root.snapshot();
     assert_eq!(checked.play_status(mv(&root, "3i1k")), Ok(Status::Ongoing));
@@ -1131,7 +1180,7 @@ fn research_cutoff_marks_a_mate_in_the_witness_branch_as_an_approximation() {
 fn research_cutoff_does_not_leak_to_a_mating_sibling() {
     let mut root = referee(
         "11K/12/12/12/12/12/1R10/12/12/1+B10/pp10/kp10 b - 1",
-        "L0,P0,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none",
     );
     let mut checked = root.snapshot();
     assert_eq!(
@@ -1239,7 +1288,10 @@ const CONVERGENCE_ADVICE: &[(&str, u32)] = &[("3d1d", 1), ("5d3b", 3)];
 
 #[test]
 fn converging_captures_are_replayed_without_changing_the_line() {
-    let mut game = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
+    let mut game = referee(
+        &format!("{CONVERGENCE} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let (replayed, _) = verify_with_records(
         &mut ReuseTable::with_max_entries(0).unwrap(),
         &mut game,
@@ -1266,7 +1318,10 @@ const CONVERGENCE_WITH_RECORD: &[(&str, u32)] = &[("3d1d", 1), ("1d2d", 2), ("5d
 
 #[test]
 fn converging_proof_branches_reuse_the_longer_recorded_subtree() {
-    let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
+    let mut root = referee(
+        &format!("{CONVERGENCE} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let left = played(root.snapshot(), &["3d1d", "1a2b", "1d2d", "2b1a"]);
     let right = played(root.snapshot(), &["3d1d", "1a2a", "1d2d", "2a1a"]);
     assert_eq!(left.position(), right.position());
@@ -1318,7 +1373,7 @@ fn record_at(table: &ReuseTable, game: &MateReferee) -> Lookup {
 
 #[test]
 fn a_parent_that_passed_using_a_record_is_itself_reusable() {
-    let codes = "L0,P0,E1,E2";
+    let codes = "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only";
     let mut root = referee("3k8/12/12/N1R9/5B6/12/12/5RR5/12/12/12/11K b - 1", codes);
     let mut alternative = referee("3k8/12/N11/2R9/5B6/12/12/5RR5/12/12/12/11K b - 1", codes);
     let mut parent = played(root.snapshot(), &["12d11b"]);
@@ -1424,7 +1479,10 @@ fn a_parent_that_passed_using_a_record_is_itself_reusable() {
 
 #[test]
 fn a_rejected_first_witness_does_not_truncate_the_replacement_mate_line() {
-    let mut game = referee(BOUNDARY, "L0,P0,E1,E2");
+    let mut game = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let stop = AtomicBool::new(false);
     let mut work = ledger(&stop, 32);
     let mut table = ReuseTable::with_max_entries(16).unwrap();
@@ -1486,8 +1544,8 @@ fn full_table_does_not_register_a_parent_of_an_unrecorded_child() {
 }
 
 #[test]
-fn articles_21_22_and_32_e1_unbounded_proof_restores_the_longest_reused_line() {
-    let codes = "L0,P0,E0,E1";
+fn articles_21_22_and_32_royal_capture_only_unbounded_proof_restores_the_longest_reused_line() {
+    let codes = "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only";
     let mut first = referee(BOUNDARY, codes);
     let mut later = referee("11k/9KI1/9R2/12/12/12/12/12/12/12/12/12 b - 1", codes);
     let defender = played(first.snapshot(), &["2c1c"]);
@@ -1548,7 +1606,7 @@ fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
     // check four plies later.
     let mut root = referee(
         "12/12/8n3/5N2k3/8n3/12/12/12/12/12/12/K11 b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let first = played(root.snapshot(), &["7d6e"]);
     let turn = played(root.snapshot(), &["7d6f"]);
@@ -1639,7 +1697,10 @@ const PROOF_CYCLE: &[&str; 5] = &["3d1d", "1a2a", "1d2d", "2a1a", "2d1d"];
 
 #[test]
 fn article_34_proof_rejects_a_shorter_known_return_to_play_a_known_mate() {
-    let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E2");
+    let mut root = referee(
+        &format!("{CONVERGENCE} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let checked = played(root.snapshot(), &PROOF_CYCLE[..1]);
     assert!(super::super::reference::mates_within(
         checked.position(),
@@ -1750,8 +1811,11 @@ impl Advice for ProofCycleAdvice<'_> {
 
 #[test]
 fn article_34_proof_can_research_a_mate_after_rejecting_its_only_known_move() {
-    // E1 makes the lion check nonterminal: direct confirmation alone cannot pass it.
-    let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
+    // royal-capture-only makes the lion check nonterminal: direct confirmation alone cannot pass it.
+    let mut root = referee(
+        &format!("{CONVERGENCE} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let mut checked = played(root.snapshot(), &PROOF_CYCLE[..4]);
     let mate = "5d3b";
     assert_eq!(checked.play_status(mv(&checked, mate)), Ok(Status::Ongoing));
@@ -1814,7 +1878,7 @@ fn bounded_request(
 }
 
 // Two distant rooks supply several checks without trapping White's king.
-// E1 lets the verifier see a reply to a check rather than adjudicating mate.
+// royal-capture-only lets the verifier see a reply to a check rather than adjudicating mate.
 const DISPROOF_LINE_ROOKS: &str = "11k/12/12/12/9R2/12/12/12/12/4R7/12/K11";
 
 struct LineAdvice<L, R> {
@@ -1887,7 +1951,7 @@ fn safe_reply(game: &MateReferee) -> Move {
 fn articles_21_and_22_disproof_line_replaces_a_longer_rejected_or_incomplete_reply() {
     let mut root = referee(
         "12/9Rk1/11K/12/12/12/12/12/12/12/12/r11 w - 1",
-        "L0,P0,E0,E1",
+        "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
     );
     let first = mv(&root, "2b1a");
     let escape = mv(&root, "2b3b");
@@ -1981,7 +2045,7 @@ fn articles_21_and_22_disproof_line_replaces_a_longer_rejected_or_incomplete_rep
 fn disproof_line_records_a_direct_reply_that_leaves_no_check() {
     let mut root = referee(
         "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let check = mv(&root, "3l2k");
     let checked = played(root.snapshot(), &["3l2k"]);
@@ -2007,7 +2071,10 @@ fn disproof_line_records_a_direct_reply_that_leaves_no_check() {
 
 #[test]
 fn disproof_line_records_a_researched_reply_that_direct_replay_would_defer() {
-    let mut root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let mut root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let check = mv(&root, "2d1d");
     let checked = played(root.snapshot(), &["2d1d"]);
     let reply = mv(&checked, "1a2a");
@@ -2055,7 +2122,10 @@ fn disproof_line_records_a_researched_reply_that_direct_replay_would_defer() {
 
 #[test]
 fn disproof_line_keeps_only_the_selected_root_check_among_replayed_siblings() {
-    let mut root = referee(&format!("{DISPROOF_LINE_ROOKS} b - 1"), "L0,P0,E1,E2");
+    let mut root = referee(
+        &format!("{DISPROOF_LINE_ROOKS} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let checks = checking_moves(&root);
     assert!(checks.len() >= 3);
     let selected = checks[1];
@@ -2115,7 +2185,10 @@ fn disproof_line_keeps_only_the_selected_root_check_among_replayed_siblings() {
 
 #[test]
 fn disproof_line_uses_the_shallowest_proof_in_generation_order_only_above_two_plies() {
-    let mut root = referee(&format!("{DISPROOF_LINE_ROOKS} w - 1"), "L0,P0,E1,E2");
+    let mut root = referee(
+        &format!("{DISPROOF_LINE_ROOKS} w - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let reply = mv(&root, "1a2a");
     let attacking = played(root.snapshot(), &["1a2a"]);
     let checks = checking_moves(&attacking);
@@ -2209,7 +2282,10 @@ fn disproof_line_uses_the_shallowest_proof_in_generation_order_only_above_two_pl
 
 #[test]
 fn disproof_line_uses_the_upper_bound_only_with_a_matching_prefix_and_no_proof() {
-    let mut root = referee(&format!("{DISPROOF_LINE_ROOKS} b - 1"), "L0,P0,E1,E2");
+    let mut root = referee(
+        &format!("{DISPROOF_LINE_ROOKS} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let check = mv(&root, "8j1j");
     let other_check = mv(&root, "8j8a");
     let checked = played(root.snapshot(), &["8j1j"]);
@@ -2270,7 +2346,10 @@ fn disproof_line_uses_the_upper_bound_only_with_a_matching_prefix_and_no_proof()
 
 #[test]
 fn recording_a_disproof_line_does_not_change_the_verdict_or_root_reply() {
-    let mut root = referee(&format!("{DISPROOF_LINE_ROOKS} w - 1"), "L0,P0,E1,E2");
+    let mut root = referee(
+        &format!("{DISPROOF_LINE_ROOKS} w - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let reply = mv(&root, "1a2a");
     let attacking = played(root.snapshot(), &["1a2a"]);
     let marker = mv(&attacking, "3e2e");
@@ -2324,7 +2403,10 @@ fn recording_a_disproof_line_does_not_change_the_verdict_or_root_reply() {
 
 #[test]
 fn bounded_proof_ignores_a_disproof_line_request() {
-    let mut root = referee(BOUNDARY, "L0,P0,E2");
+    let mut root = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let mate = mv(&root, "2c1c");
     let result = verify(
         &mut ReuseTable::default(),
@@ -2349,10 +2431,13 @@ fn bounded_proof_ignores_a_disproof_line_request() {
 #[test]
 fn articles_8_and_21_first_escape_at_the_cutoff_takes_priority_over_advice() {
     for (sfen, codes) in [
-        ("11k/12/11Q/9R2/12/12/12/12/12/12/12/12 w - 1", "L0,P0,E2"),
+        (
+            "11k/12/11Q/9R2/12/12/12/12/12/12/12/12 w - 1",
+            "lion-counter:protected+promotion:standard+exhaustion:none",
+        ),
         (
             "11k/11+e/10N1/12/12/12/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
         ),
     ] {
         let mut root = referee(sfen, codes);
@@ -2443,10 +2528,13 @@ fn assert_upper_bound_from(mut line: Line, verified: &Verified, attacker: Color,
 }
 
 #[test]
-fn article_32_e1_upper_bound_chooses_a_longest_reply_and_works_without_records() {
+fn article_32_royal_capture_only_upper_bound_chooses_a_longest_reply_and_works_without_records() {
     let stop = AtomicBool::new(false);
     for capacity in [128, 0] {
-        let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E1,E2");
+        let mut root = referee(
+            &format!("{CONVERGENCE} b - 1"),
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        );
         let mut work = ledger(&stop, 2_000);
         let mut table = ReuseTable::with_max_entries(capacity).unwrap();
         let result = verify(
@@ -2471,9 +2559,12 @@ fn article_32_e1_upper_bound_chooses_a_longest_reply_and_works_without_records()
 
 #[test]
 fn articles_21_and_22_upper_bound_skips_a_shorter_first_reply_and_keeps_the_first_tie() {
-    // 1a2b takes the go-between and leaves only the rook. E0 awards
+    // 1a2b takes the go-between and leaves only the rook. exhaustion:standard awards
     // Black the win on that reply; every other reply needs a royal capture.
-    let diagram = referee(BOUNDARY, "L0,P0,E0,E1");
+    let diagram = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
+    );
     let oracle = oracle_after_check(&diagram, "2c1c");
     let mut root = played(diagram, &["2c1c"]);
     let replies = root.legal_moves();
@@ -2512,8 +2603,8 @@ fn articles_21_and_22_upper_bound_skips_a_shorter_first_reply_and_keeps_the_firs
 }
 
 #[test]
-fn article_32_e1_reused_defender_record_keeps_the_first_equal_reply() {
-    let codes = "L0,P0,E1,E2";
+fn article_32_royal_capture_only_reused_defender_record_keeps_the_first_equal_reply() {
+    let codes = "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only";
     let mut root = referee(BOUNDARY, codes);
     let mut alternative = referee("11k/9KI1/9R2/12/12/12/12/12/12/12/12/12 b - 1", codes);
     let parent = played(root.snapshot(), &["2c1c"]);
@@ -2551,8 +2642,8 @@ fn article_32_e1_reused_defender_record_keeps_the_first_equal_reply() {
 }
 
 #[test]
-fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
-    let codes = "L0,P0,E1,E2";
+fn article_32_royal_capture_only_replayed_child_and_reused_parent_follow_different_witnesses() {
+    let codes = "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only";
     let mut root = referee("3k8/12/12/N1R9/5B6/12/12/5RR5/12/12/12/11K b - 1", codes);
     let mut alternative = referee("3k8/12/N11/2R9/5B6/12/12/5RR5/12/12/12/11K b - 1", codes);
     let mut parent = played(root.snapshot(), &["12d11b"]);
@@ -2651,7 +2742,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
     assert_eq!(work.stats.reuses(), 1);
 }
 
-// White's king on 1b can take the gold on 2c, allowing an E0 win,
+// White's king on 1b can take the gold on 2c, allowing an exhaustion:standard win,
 // stay in reach of Black's pieces, or escape to either square on rank a.
 const ESCAPE_REPLIES: &str = "12/11k/10G1/10QK/12/12/12/12/12/12/12/12 w - 1";
 const ESCAPE_MATES: &[(&str, u32)] = &[("2d5a", 0)];
@@ -2724,7 +2815,10 @@ fn run_bounded_reply_proof(
 
 #[test]
 fn articles_8_21_and_22_upper_bound_prefers_the_first_escape_over_capture() {
-    let mut defender = referee(ESCAPE_REPLIES, "L0,P0,E0");
+    let mut defender = referee(
+        ESCAPE_REPLIES,
+        "lion-counter:protected+promotion:standard+exhaustion:standard",
+    );
     assert_reply_order(&defender, &["1b2c", "1b1c", "1b2a", "1b1a"]);
     assert_black_win(&mut defender.snapshot(), "1b2c", WinReason::PieceExhaustion);
     assert_black_win(
@@ -2755,7 +2849,10 @@ fn articles_8_21_and_22_upper_bound_prefers_the_first_escape_over_capture() {
 
 #[test]
 fn articles_8_and_21_upper_bound_keeps_an_escape_generated_before_capture() {
-    let mut defender = referee("9K1R/11k/12/11R/12/12/12/12/12/12/12/12 w - 1", "L0,P0,E0");
+    let mut defender = referee(
+        "9K1R/11k/12/11R/12/12/12/12/12/12/12/12 w - 1",
+        "lion-counter:protected+promotion:standard+exhaustion:standard",
+    );
     assert_reply_order(&defender, &["1b2c", "1b1c"]);
     assert_escape_mates(&defender, "1b2c", "1a1c");
     assert_black_win(
@@ -2786,7 +2883,15 @@ fn escape_entries() -> [(MateReferee, &'static str); 2] {
         ("12/11k/9G2/10QK/12/12/12/12/12/12/12/12 b - 1", "3c2c"),
         ("12/11k/12/9GQK/12/12/12/12/12/12/12/12 b - 1", "3d2c"),
     ]
-    .map(|(sfen, check)| (referee(sfen, "L0,P0,E0"), check))
+    .map(|(sfen, check)| {
+        (
+            referee(
+                sfen,
+                "lion-counter:protected+promotion:standard+exhaustion:standard",
+            ),
+            check,
+        )
+    })
 }
 
 #[test]
@@ -2837,7 +2942,10 @@ fn articles_8_21_and_22_reused_defender_suffix_restores_the_escape() {
 
 #[test]
 fn articles_8_21_and_22_two_reused_escapes_outrank_a_replayed_capture() {
-    let mut defender = referee(ESCAPE_REPLIES, "L0,P0,E0");
+    let mut defender = referee(
+        ESCAPE_REPLIES,
+        "lion-counter:protected+promotion:standard+exhaustion:standard",
+    );
     let stop = AtomicBool::new(false);
     let mut table = ReuseTable::with_max_entries(8).unwrap();
     bounded_reply_proof(
@@ -3002,7 +3110,7 @@ fn proof_reuses_only_fitting_child_records_below_a_pushed_tall_record() {
 fn articles_20_and_21_upper_bound_prefers_mate_after_capturing_only_one_royal() {
     let mut defender = referee(
         "8Q1k1/10+e1/11N/11K/12/12/12/12/12/12/12/12 w - 1",
-        "L0,P0,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none",
     );
     assert_reply_order(&defender, &["2a3b", "2b3c"]);
     let royals = |game: &MateReferee| game.position().royal_pieces(Color::White).popcount();
@@ -3053,7 +3161,7 @@ fn articles_20_and_21_upper_bound_prefers_mate_after_capturing_only_one_royal() 
 fn checked_line_repairs_a_colliding_final_capture_in_generation_order() {
     let root = referee(
         "11k/10KR/12/12/12/12/12/12/12/12/12/R11 b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let captures: Vec<_> = root
         .legal_moves()
@@ -3070,7 +3178,10 @@ fn checked_line_repairs_a_colliding_final_capture_in_generation_order() {
         .collect();
     assert!(captures.len() >= 2, "{captures:?}");
     let mut table = ReuseTable::with_max_entries(1).unwrap();
-    let other = referee(BOUNDARY, "L0,P0,E1,E2");
+    let other = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     table.insert(search_key(root.position()), other.position(), 1, None);
     assert_eq!(record_at(&table, &root), Lookup::KeyCollision);
 
@@ -3098,7 +3209,7 @@ fn checked_line_repairs_a_colliding_final_capture_in_generation_order() {
 fn checked_line_does_not_attempt_capture_with_more_than_one_ply_missing() {
     let mut replay = referee(
         "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     assert_black_win(&mut replay.snapshot(), "1b1a", WinReason::RoyalCapture);
     let result = UpperBound {
@@ -3114,7 +3225,7 @@ fn checked_line_does_not_attempt_capture_with_more_than_one_ply_missing() {
 fn checked_line_rejects_a_wrong_record_height_or_move() {
     let root = referee(
         "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     for (height, witness) in [(2, "1b1a"), (1, "1b2b")] {
         let mut table = ReuseTable::with_max_entries(1).unwrap();
@@ -3139,7 +3250,7 @@ fn checked_line_rejects_a_wrong_record_height_or_move() {
 fn article_22_a_reply_ending_in_exhaustion_needs_no_further_royal_capture() {
     let root = referee(
         "12/12/12/12/12/5k6/12/12/12/5R6/9p2/K11 w - 1",
-        "L0,P0,E0,E1",
+        "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
     );
     let mut child = root.snapshot();
     assert_eq!(
@@ -3164,14 +3275,14 @@ fn articles_21_and_22_bounded_proof_rejects_ongoing_draw_and_defender_win_at_lim
     for (sfen, codes, text, expected_status, reason) in [
         (
             BOUNDARY,
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
             "2c1c",
             Status::Ongoing,
             MateReason::Contradiction,
         ),
         (
             "11k/11R/12/12/12/12/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E0,E1",
+            "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
             "1a1b",
             Status::Finished(GameResult::Draw {
                 reason: minase_core::DrawReason::PieceExhaustion,
@@ -3180,7 +3291,7 @@ fn articles_21_and_22_bounded_proof_rejects_ongoing_draw_and_defender_win_at_lim
         ),
         (
             "11k/12/12/12/12/12/12/12/12/12/r11/K11 w - 1",
-            "L0,P0,E0,E1",
+            "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
             "12k12l",
             Status::Finished(GameResult::Win {
                 winner: Color::White,
@@ -3228,7 +3339,10 @@ fn articles_21_and_22_bounded_proof_rejects_ongoing_draw_and_defender_win_at_lim
 
 #[test]
 fn articles_32_and_34_disproof_uses_the_cutoff_without_replaying_a_return() {
-    let mut root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let mut root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let stop = AtomicBool::new(false);
     let mut table = ReuseTable::with_max_entries(128).unwrap();
     for (claim, limit, budget, reason) in [
@@ -3272,7 +3386,7 @@ fn articles_32_and_34_disproof_uses_the_cutoff_without_replaying_a_return() {
         assert_eq!(work.stats.reuses(), 0);
     }
 
-    // Identical tips and an E1 reply that leaves Black a check. A one-visit
+    // Identical tips and an royal-capture-only reply that leaves Black a check. A one-visit
     // budget suffices only when that reply reaches an already-seen position.
     let mut before_return = played(root, &CHECK_CYCLE_MOVES[..3]);
     let mut fresh = before_return.snapshot();
@@ -3309,28 +3423,28 @@ fn articles_21_to_23_bounded_disproof_rejects_each_attacker_win_at_the_limit() {
     for (sfen, codes, text, win_reason, mate_reason) in [
         (
             BOUNDARY,
-            "L0,P0,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none",
             "2c1c",
             WinReason::Mate,
             MateReason::Contradiction,
         ),
         (
             "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
             "1b1a",
             WinReason::RoyalCapture,
             MateReason::Contradiction,
         ),
         (
             "10PK/10PP/8n3/12/12/12/12/12/12/12/12/k11 w - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
             "4c3c",
             WinReason::Stalemate,
             MateReason::Contradiction,
         ),
         (
             "K11/12/12/12/12/12/12/7B4/12/9p2/12/11k b - 1",
-            "L0,P0,E0",
+            "lion-counter:protected+promotion:standard+exhaustion:standard",
             "5h3j",
             WinReason::PieceExhaustion,
             MateReason::ApproxImmediateWin,
@@ -3380,7 +3494,10 @@ fn articles_21_and_22_bounded_disproof_returns_defending_win_and_draw_replies() 
             Some(Color::White),
         ),
     ] {
-        let mut root = referee(sfen, "L0,P0,E0,E1");
+        let mut root = referee(
+            sfen,
+            "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
+        );
         let mut terminal = root.snapshot();
         assert!(matches!(
             terminal.play_status(mv(&root, text)),
@@ -3438,7 +3555,7 @@ fn article_34_bounded_disproof_registers_the_cycle_start_not_its_interior() {
     let mut root = played(
         referee(
             "12/11k/12/9R2/12/12/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
         ),
         &["1b1a"],
     );
@@ -3477,7 +3594,10 @@ fn article_34_bounded_disproof_registers_the_cycle_start_not_its_interior() {
 
 #[test]
 fn article_34_cutoff_inside_a_cycle_yields_a_finite_bound() {
-    let mut entry = referee(CHECK_CYCLE_WITH_ENTRY, "L0,P0,E1,E2");
+    let mut entry = referee(
+        CHECK_CYCLE_WITH_ENTRY,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let start = played(entry.snapshot(), &["3d1d"]);
     // Returning to depth one takes four plies. Cutting off one ply earlier
     // leaves three plies between the cycle start and the cutoff.
@@ -3494,7 +3614,13 @@ const CYCLE_ENTRY_PATH: &[&str] = &["3d1d", "1a2a", "1d2d", "2a1a"];
 
 #[test]
 fn bounded_lower_bound_must_cover_the_requested_child_horizon() {
-    let mut checked = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &["2d1d"]);
+    let mut checked = played(
+        referee(
+            CHECK_CYCLE,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
+        &["2d1d"],
+    );
     let mut fresh = checked.snapshot();
     use Guarantee::{Finite, Unbounded};
     for (case, root, reply_text, advice, guarantees) in [
@@ -3564,7 +3690,10 @@ fn bounded_lower_bound_must_cover_the_requested_child_horizon() {
 
 #[test]
 fn article_21_a_terminal_win_cannot_be_replaced_by_a_lower_bound() {
-    let mut root = referee(BOUNDARY, "L0,P0,E2");
+    let mut root = referee(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let mut terminal = root.snapshot();
     terminal.play_status(mv(&root, "2c1c")).unwrap();
     assert_eq!(
@@ -3590,7 +3719,10 @@ fn article_21_a_terminal_win_cannot_be_replaced_by_a_lower_bound() {
 
 #[test]
 fn article_34_attacking_frame_keeps_the_shallowest_return_independent_of_the_minimum_guarantee() {
-    let root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let tree = Tree {
         claim: VerifyClaim::BoundedDisproof,
         ..proof_tree(&root)
@@ -3621,7 +3753,7 @@ fn article_34_attacking_frame_keeps_the_shallowest_return_independent_of_the_min
 fn article_21_a_direct_escape_that_leaves_no_attack_registers_an_unbounded_guarantee() {
     let start = referee(
         "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
-        "L0,P0,E1,E2",
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
     );
     let mut root = played(start, &["3l2k"]);
 
@@ -3640,7 +3772,13 @@ fn article_21_a_direct_escape_that_leaves_no_attack_registers_an_unbounded_guara
 
 #[test]
 fn article_34_recording_a_disproof_path_does_not_reuse_a_bound() {
-    let mut root = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &["2d1d"]);
+    let mut root = played(
+        referee(
+            CHECK_CYCLE,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
+        &["2d1d"],
+    );
     let escape = mv(&root, "1a2a");
     let attacker = played(root.snapshot(), &["1a2a"]);
     let check = mv(&attacker, "1d2d");
@@ -3683,7 +3821,10 @@ fn article_34_recording_a_disproof_path_does_not_reuse_a_bound() {
 
 #[test]
 fn article_34_a_recorded_return_replaces_the_rejected_reply_and_its_suffix() {
-    let mut root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let mut root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let returned_from = played(root.snapshot(), &CHECK_CYCLE_MOVES[..3]);
     let failed = played(returned_from.snapshot(), &["2a3b"]);
     let checked_after_failure = played(failed.snapshot(), &["2d3d"]);
@@ -3730,14 +3871,14 @@ fn articles_21_and_22_cutoff_and_adjudicated_leaves_do_not_get_bounded_records()
     for (sfen, rules, reply, limit, ongoing) in [
         (
             "11k/12/12/11R/12/12/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E1,E2",
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
             "1a2a",
             1,
             true,
         ),
         (
             "11k/11R/12/12/12/12/12/12/12/12/12/K11 w - 1",
-            "L0,P0,E0,E1",
+            "lion-counter:protected+promotion:standard+exhaustion:standard+royal-capture-only",
             "1a1b",
             2,
             false,
@@ -3785,7 +3926,10 @@ fn replay_frames(tree: &Tree, root: &MateReferee, moves: &[&str]) -> Vec<Frame> 
 
 #[test]
 fn article_34_verifier_does_not_reuse_a_defence_that_returns_to_a_winning_ancestor() {
-    let mut root = referee(&format!("{CONVERGENCE} b - 1"), "L0,P0,E2");
+    let mut root = referee(
+        &format!("{CONVERGENCE} b - 1"),
+        "lion-counter:protected+promotion:standard+exhaustion:none",
+    );
     let first = played(root.snapshot(), &["3d1d", "1a2a", "1d2d"]);
     let other = played(root.snapshot(), &["3d1d", "1a2b", "1d2d"]);
     let b = played(first.snapshot(), &["2a1b", "2d1d"]);
@@ -3839,7 +3983,7 @@ fn article_34_verifier_does_not_reuse_a_defence_that_returns_to_a_winning_ancest
 
 #[test]
 fn article_34_verifier_registers_the_closed_cycle_but_not_the_frame_just_below_it() {
-    let codes = "L0,P0,E1,E2";
+    let codes = "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only";
     let mut root = referee("r11/10k1/12/10R1/12/12/12/12/12/12/12/K11 w - 1", codes);
     let mut other = referee("r11/11k/12/10R1/12/12/12/12/12/12/12/K11 w - 1", codes);
     let start = played(root.snapshot(), &["2b1a"]);
@@ -3935,7 +4079,10 @@ fn article_34_verifier_registers_the_closed_cycle_but_not_the_frame_just_below_i
 
 #[test]
 fn a_closed_disproof_that_cannot_be_recorded_supplies_no_record_to_its_parent() {
-    let root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..1]);
     let mut frame = frames.pop().unwrap();
     let current = played(root.snapshot(), &CHECK_CYCLE_MOVES[..1]);
@@ -3955,7 +4102,10 @@ fn a_closed_disproof_that_cannot_be_recorded_supplies_no_record_to_its_parent() 
 
 #[test]
 fn an_existing_disproof_record_replaces_both_the_height_and_return_dependency() {
-    let root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..1]);
     let mut frame = frames.pop().unwrap();
     let current = played(root.snapshot(), &CHECK_CYCLE_MOVES[..1]);
@@ -3974,7 +4124,10 @@ fn an_existing_disproof_record_replaces_both_the_height_and_return_dependency() 
 
 #[test]
 fn article_34_every_check_used_to_pass_contributes_its_return_depth() {
-    let root = referee(CHECK_CYCLE, "L0,P0,E1,E2");
+    let root = referee(
+        CHECK_CYCLE,
+        "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+    );
     let current = played(root.snapshot(), &CHECK_CYCLE_MOVES[..2]);
     // The longer branch closes here, but the shorter branch still needs an ancestor.
     for children in [[(4, 1), (6, 2)], [(6, 2), (4, 1)]] {
@@ -3998,7 +4151,13 @@ fn article_34_every_check_used_to_pass_contributes_its_return_depth() {
 
 #[test]
 fn article_34_return_at_the_limit_rejects_proof_and_passes_disproof_in_one_visit() {
-    let mut root = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &CHECK_CYCLE_MOVES[..3]);
+    let mut root = played(
+        referee(
+            CHECK_CYCLE,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
+        &CHECK_CYCLE_MOVES[..3],
+    );
     let return_move = mv(&root, "2a1a");
     let diagram_key = root.path_keys()[0];
     let root_key = search_key(root.position());
@@ -4045,15 +4204,27 @@ fn article_34_return_at_the_limit_rejects_proof_and_passes_disproof_in_one_visit
 #[test]
 fn article_34_disproof_return_before_the_verification_root_cannot_supply_either_table() {
     let mut root = played(
-        referee(CHECK_CYCLE_WITH_ENTRY, "L0,P0,E1,E2"),
+        referee(
+            CHECK_CYCLE_WITH_ENTRY,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
         &CYCLE_ENTRY_PATH[..3],
     );
     let return_move = mv(&root, "2a1a");
     let parent = played(
-        referee(CHECK_CYCLE_WITH_ENTRY, "L0,P0,E1,E2"),
+        referee(
+            CHECK_CYCLE_WITH_ENTRY,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
         CYCLE_ENTRY_PATH,
     );
-    let target = played(referee(CHECK_CYCLE_WITH_ENTRY, "L0,P0,E1,E2"), &["3d1d"]);
+    let target = played(
+        referee(
+            CHECK_CYCLE_WITH_ENTRY,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
+        &["3d1d"],
+    );
     assert!(checking_moves(&parent).contains(&mv(&parent, "2d1d")));
     assert_eq!(target.ply(), 1);
     assert_eq!(root.ply(), 3);
@@ -4085,7 +4256,10 @@ fn article_34_5_a_hypothetical_return_does_not_refute_mate_but_explains_rejectio
     // The first rook still covers the king after White's putative return to 1a.
     // The second rook closes off the last real escape when it returns to 2c.
     let mut mated = played(
-        referee("11k/12/10R1/9K1R/12/12/12/12/12/12/12/12 b - 1", "L0,P0,E2"),
+        referee(
+            "11k/12/10R1/9K1R/12/12/12/12/12/12/12/12 b - 1",
+            "lion-counter:protected+promotion:standard+exhaustion:none",
+        ),
         &["2c3c", "1a1b"],
     );
     assert_black_win(&mut mated, "3c2c", WinReason::Mate);
@@ -4107,7 +4281,13 @@ fn article_34_5_a_hypothetical_return_does_not_refute_mate_but_explains_rejectio
 fn a_key_collision_aborts_before_a_passing_defence_and_restores_the_root() {
     use super::super::referee::test_support::occupy_key;
 
-    let mut root = played(referee(CHECK_CYCLE, "L0,P0,E1,E2"), &CHECK_CYCLE_MOVES[..2]);
+    let mut root = played(
+        referee(
+            CHECK_CYCLE,
+            "lion-counter:protected+promotion:standard+exhaustion:none+royal-capture-only",
+        ),
+        &CHECK_CYCLE_MOVES[..2],
+    );
     let check = checking_moves(&root)[0];
     let mut checked = root.snapshot();
     assert_eq!(checked.play_status(check), Ok(Status::Ongoing));

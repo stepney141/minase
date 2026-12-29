@@ -220,8 +220,8 @@ pub(super) fn sampled_positions() -> impl Iterator<Item = Position> {
 }
 
 // witnesses.md 01–27, 49–73. 複数の関係のうち一つが絶対の期待を担当する。
-// 28–48 は下の L-G/L-H の表、TB1〜3 の P5 側は P-E の表で検査する。
-// 省略した基準は L0/P0、修飾はなし。n=不成、b=2版、y=成、0=どちらもなし。
+// 28–48 は下の L-G/L-H の表、TB1〜3 の deferred-pawn-last-rank-only 側は P-E の表で検査する。
+// 省略した基準は lion-counter:protected/promotion:standard、修飾はなし。n=不成、b=2版、y=成、0=どちらもなし。
 type AbsoluteRow = (
     &'static str,
     &'static Fixture,
@@ -230,137 +230,209 @@ type AbsoluteRow = (
     &'static str,
 );
 static ABSOLUTE: &[AbsoluteRow] = &[
-    ("L-B", &WL1_DEST, false, "5h9h", "L0=n L0+L4=n L1=0 L1+L2=0"),
-    ("L-B", &WL1_DEST, true, "5h9h", "L0=n L0+L4=n L1=n L1+L2=n"),
-    ("L-A", &WL1_DEST, false, "6g6f", "L0=0 L0+L4=n L1=n"),
-    ("L-A", &WL1_DEST, true, "6g6f", "L0=n L0+L4=n L1=n"),
-    ("F2", &WL1_DEST, false, "6g6e", "L0=n L0+L4=n L1=n L1+L2=n"),
+    (
+        "L-B",
+        &WL1_DEST,
+        false,
+        "5h9h",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
+    ),
+    (
+        "L-B",
+        &WL1_DEST,
+        true,
+        "5h9h",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
+    ),
+    (
+        "L-A",
+        &WL1_DEST,
+        false,
+        "6g6f",
+        "lion-counter:protected=0 lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n",
+    ),
+    (
+        "L-A",
+        &WL1_DEST,
+        true,
+        "6g6f",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n",
+    ),
+    (
+        "F2",
+        &WL1_DEST,
+        false,
+        "6g6e",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
+    ),
     (
         "L-B",
         &WL1_DEST,
         false,
         "9i9h9g",
-        "L0=n L0+L4=n L1=0 L1+L2=0",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
     (
         "L-B",
         &WL1_DEST,
         true,
         "9i9h9g",
-        "L0=n L0+L4=n L1=n L1+L2=n",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
     (
         "L-B",
         &WL1_DEST,
         false,
         "8i9h10g",
-        "L0=n L0+L4=n L1=0 L1+L2=0",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
     (
         "L-B",
         &WL1_DEST,
         true,
         "8i9h10g",
-        "L0=n L0+L4=n L1=n L1+L2=n",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
     (
         "L-B",
         &WL1_MID,
         false,
         "9i9h9g",
-        "L0=n L0+L4=n L1=0 L1+L2=0",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
-    ("L-B", &WL1_MID, true, "9i9h9g", "L0=n L0+L4=n L1=n L1+L2=n"),
+    (
+        "L-B",
+        &WL1_MID,
+        true,
+        "9i9h9g",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
+    ),
     (
         "L-B",
         &WL1_IGUI,
         false,
         "9i9h9g",
-        "L0=n L0+L4=n L1=0 L1+L2=0",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
     (
         "L-B",
         &WL1_IGUI,
         true,
         "9i9h9g",
-        "L0=n L0+L4=n L1=n L1+L2=n",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
     (
         "L-B",
         &WL1_DOUBLE,
         false,
         "9i9h9i",
-        "L0=n L0+L4=n L1=0 L1+L2=0",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
     (
         "L-B",
         &WL1_DOUBLE,
         true,
         "9i9h9i",
-        "L0=n L0+L4=n L1=n L1+L2=n",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
-    ("L-A", &WL1_FAR, false, "6h6f", "L0=0 L0+L4=0 L1=0"),
+    (
+        "L-A",
+        &WL1_FAR,
+        false,
+        "6h6f",
+        "lion-counter:protected=0 lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0",
+    ),
     (
         "F3",
         &WL1_FAR,
         true,
         "6h6f",
-        "L0=0 L0+L4=0 L1=0 L0+L2=0 L0+L2+L4=0 L1+L2=0",
+        "lion-counter:protected=0 lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0 lion-counter:protected+kirin-promotion-recapture=0 kirin-promotion-recapture+lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
     (
         "L-E",
         &WL2_NEW,
         false,
         "5k6j",
-        "L0=0 L0+L2=n L0+L4=0 L0+L2+L4=n L1=0 L1+L2=n",
+        "lion-counter:protected=0 lion-counter:protected+kirin-promotion-recapture=n lion-counter:protected-non-lion=0 kirin-promotion-recapture+lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
-    ("L-E", &WL2_NEW, true, "5k6j", "L0=n L0+L4=n L1=n"),
+    (
+        "L-E",
+        &WL2_NEW,
+        true,
+        "5k6j",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n",
+    ),
     (
         "L-E",
         &WL2_NEW,
         false,
         "6l6j",
-        "L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0",
+        "lion-counter:protected=0 lion-counter:protected+kirin-promotion-recapture=0 lion-counter:protected-non-lion=0 kirin-promotion-recapture+lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
-    ("L-E", &WL2_NEW, true, "6l6j", "L0=0 L0+L4=0 L1=0"),
+    (
+        "L-E",
+        &WL2_NEW,
+        true,
+        "6l6j",
+        "lion-counter:protected=0 lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0",
+    ),
     (
         "L-E",
         &WL2_NEW,
         false,
         "11j9j",
-        "L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0",
+        "lion-counter:protected=0 lion-counter:protected+kirin-promotion-recapture=0 lion-counter:protected-non-lion=0 kirin-promotion-recapture+lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
-    ("L-E", &WL2_NEW, true, "11j9j", "L0=n L0+L4=n L1=n"),
+    (
+        "L-E",
+        &WL2_NEW,
+        true,
+        "11j9j",
+        "lion-counter:protected=n lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n",
+    ),
     (
         "L-E",
         &WL2_KIRIN_PLAIN,
         false,
         "5k6j",
-        "L0=n L0+L2=n L0+L4=n L0+L2+L4=n L1=n L1+L2=n",
+        "lion-counter:protected=n lion-counter:protected+kirin-promotion-recapture=n lion-counter:protected-non-lion=n kirin-promotion-recapture+lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
     (
         "L-E",
         &WL2_KIRIN_PLAIN,
         false,
         "11j9j",
-        "L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0",
+        "lion-counter:protected=0 lion-counter:protected+kirin-promotion-recapture=0 lion-counter:protected-non-lion=0 kirin-promotion-recapture+lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
     (
         "L-E",
         &WL2_NONKIRIN,
         false,
         "5k6j",
-        "L0=n L0+L2=n L0+L4=n L0+L2+L4=n L1=n L1+L2=n",
+        "lion-counter:protected=n lion-counter:protected+kirin-promotion-recapture=n lion-counter:protected-non-lion=n kirin-promotion-recapture+lion-counter:protected-non-lion=n lion-counter:unconditional-non-lion=n lion-counter:unconditional-non-lion+kirin-promotion-recapture=n",
     ),
     (
         "L-E",
         &WL2_NONKIRIN,
         false,
         "11j9j",
-        "L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0",
+        "lion-counter:protected=0 lion-counter:protected+kirin-promotion-recapture=0 lion-counter:protected-non-lion=0 kirin-promotion-recapture+lion-counter:protected-non-lion=0 lion-counter:unconditional-non-lion=0 lion-counter:unconditional-non-lion+kirin-promotion-recapture=0",
     ),
-    ("F1", &WP_F1, false, "6b6a", "P0=b P0+P6=y"),
-    ("F1", &WP_F1_CONTROL, false, "6c6b", "P0=b P0+P6=b"),
+    (
+        "F1",
+        &WP_F1,
+        false,
+        "6b6a",
+        "promotion:standard=b promotion:standard+forced-last-rank-promotion=y",
+    ),
+    (
+        "F1",
+        &WP_F1_CONTROL,
+        false,
+        "6c6b",
+        "promotion:standard=b promotion:standard+forced-last-rank-promotion=b",
+    ),
     ("P-A", &WP_A, false, "6d6c6b", "all=n"),
     ("P-A", &WP_A, false, "4d5c6b", "all=n"),
     ("P-A", &WP_A, false, "8d8c8b", "all=n"),
@@ -369,104 +441,153 @@ static ABSOLUTE: &[AbsoluteRow] = &[
         &WP_LANCE_ENTRY,
         false,
         "6e6a",
-        "P0=b P0+P3=b P0+P6=y P0+P3+P6=y P1=b P1+P6=y P2=b P2+P6=y",
+        "promotion:standard=b promotion:standard+lance-last-rank-rescue=b promotion:standard+forced-last-rank-promotion=y promotion:standard+lance-last-rank-rescue+forced-last-rank-promotion=y promotion:one-move-recovery=b promotion:one-move-recovery+forced-last-rank-promotion=y promotion:zone-with-entry-delay=b promotion:zone-with-entry-delay+forced-last-rank-promotion=y",
     ),
     (
         "P-C",
         &WP_LANCE,
         false,
         "6b6a",
-        "P0=n P0+P3=b P0+P6=n P0+P3+P6=y",
+        "promotion:standard=n promotion:standard+lance-last-rank-rescue=b promotion:standard+forced-last-rank-promotion=n promotion:standard+lance-last-rank-rescue+forced-last-rank-promotion=y",
     ),
     (
         "P-C",
         &WP_LANCE_CAPTURE,
         false,
         "6b6a",
-        "P0=b P0+P3=b P0+P6=y P0+P3+P6=y",
+        "promotion:standard=b promotion:standard+lance-last-rank-rescue=b promotion:standard+forced-last-rank-promotion=y promotion:standard+lance-last-rank-rescue+forced-last-rank-promotion=y",
     ),
     (
         "P-C",
         &WP_LANCE_WAIT,
         false,
         "6b6a",
-        "P1=n P1+P3=b P1+P6=n P1+P3+P6=y",
+        "promotion:one-move-recovery=n promotion:one-move-recovery+lance-last-rank-rescue=b promotion:one-move-recovery+forced-last-rank-promotion=n promotion:one-move-recovery+lance-last-rank-rescue+forced-last-rank-promotion=y",
     ),
     (
         "P-B",
         &WP_PAWN,
         false,
         "6b6a",
-        "P0=b P0+P6=y P0+P5+P6=n P1=b P1+P6=y",
+        "promotion:standard=b promotion:standard+forced-last-rank-promotion=y promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion=n promotion:one-move-recovery=b promotion:one-move-recovery+forced-last-rank-promotion=y",
     ),
     (
         "P-B",
         &WP_PAWN_CAPTURE,
         false,
         "6b6a",
-        "P0=b P0+P6=y P1=b P1+P6=y P2=b P2+P6=y",
+        "promotion:standard=b promotion:standard+forced-last-rank-promotion=y promotion:one-move-recovery=b promotion:one-move-recovery+forced-last-rank-promotion=y promotion:zone-with-entry-delay=b promotion:zone-with-entry-delay+forced-last-rank-promotion=y",
     ),
     (
         "P-C",
         &WP_GO,
         false,
         "6b6a",
-        "P0=n P0+P4=b P0+P6=n P0+P4+P6=b",
+        "promotion:standard=n promotion:standard+go-between-last-rank-rescue=b promotion:standard+forced-last-rank-promotion=n promotion:standard+go-between-last-rank-rescue+forced-last-rank-promotion=b",
     ),
     (
         "P-C",
         &WP_GO_CAPTURE,
         false,
         "6b6a",
-        "P0=b P0+P4=b P0+P6=b P0+P4+P6=b",
+        "promotion:standard=b promotion:standard+go-between-last-rank-rescue=b promotion:standard+forced-last-rank-promotion=b promotion:standard+go-between-last-rank-rescue+forced-last-rank-promotion=b",
     ),
     (
         "P-C",
         &WP_GO_WAIT,
         false,
         "6b6a",
-        "P1=n P1+P4=b P1+P6=n P1+P4+P6=b",
+        "promotion:one-move-recovery=n promotion:one-move-recovery+go-between-last-rank-rescue=b promotion:one-move-recovery+forced-last-rank-promotion=n promotion:one-move-recovery+go-between-last-rank-rescue+forced-last-rank-promotion=b",
     ),
     (
         "P-C",
         &WP_SILVER,
         false,
         "6b6a",
-        "P0=n P0+P3+P4+P6=n P1=b P1+P3+P4+P6=b P2=b P2+P3+P4+P6=b",
+        "promotion:standard=n promotion:standard+lance-last-rank-rescue+go-between-last-rank-rescue+forced-last-rank-promotion=n promotion:one-move-recovery=b promotion:one-move-recovery+lance-last-rank-rescue+go-between-last-rank-rescue+forced-last-rank-promotion=b promotion:zone-with-entry-delay=b promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+forced-last-rank-promotion=b",
     ),
     ("P-C", &WP_PROMOTED_LANCE, false, "6b6a", "all=n"),
     ("P-C", &WP_PROMOTED_GO, false, "6b6a", "all=n"),
-    ("P-D", &WP_D, false, "7d7e", "P0=n P1=n P2=b"),
-    ("P-D", &WP_D, false, "7d7c", "P0=n P1=b P2=b"),
-    ("P-D", &WP_D_PAWN, false, "6c6b", "P0=n P1=b P2=b"),
-    ("P-D", &WP_D_OUTSIDE, false, "7e7f", "P0=n P1=n P2=n"),
-    ("P-E", &WP_E_GO, false, "6d6c", "P1=b P1+P5=b"),
+    (
+        "P-D",
+        &WP_D,
+        false,
+        "7d7e",
+        "promotion:standard=n promotion:one-move-recovery=n promotion:zone-with-entry-delay=b",
+    ),
+    (
+        "P-D",
+        &WP_D,
+        false,
+        "7d7c",
+        "promotion:standard=n promotion:one-move-recovery=b promotion:zone-with-entry-delay=b",
+    ),
+    (
+        "P-D",
+        &WP_D_PAWN,
+        false,
+        "6c6b",
+        "promotion:standard=n promotion:one-move-recovery=b promotion:zone-with-entry-delay=b",
+    ),
+    (
+        "P-D",
+        &WP_D_OUTSIDE,
+        false,
+        "7e7f",
+        "promotion:standard=n promotion:one-move-recovery=n promotion:zone-with-entry-delay=n",
+    ),
+    (
+        "P-E",
+        &WP_E_GO,
+        false,
+        "6d6c",
+        "promotion:one-move-recovery=b promotion:one-move-recovery+deferred-pawn-last-rank-only=b",
+    ),
     (
         "P-E",
         &WP_E_MARK_EARLY,
         false,
         "6d6c",
-        "P0+P5=n P1+P5=n P2+P5=n",
+        "promotion:standard+deferred-pawn-last-rank-only=n promotion:one-move-recovery+deferred-pawn-last-rank-only=n promotion:zone-with-entry-delay+deferred-pawn-last-rank-only=n",
     ),
-    ("P-E", &WP_E_MARK_QUIET, false, "6b6a", "P0+P5=n P2+P5=y"),
+    (
+        "P-E",
+        &WP_E_MARK_QUIET,
+        false,
+        "6b6a",
+        "promotion:standard+deferred-pawn-last-rank-only=n promotion:zone-with-entry-delay+deferred-pawn-last-rank-only=y",
+    ),
     (
         "P-E",
         &WP_E_MARK_TAKE,
         false,
         "6b6a",
-        "P0+P5=y P1+P5=y P2+P5=y",
+        "promotion:standard+deferred-pawn-last-rank-only=y promotion:one-move-recovery+deferred-pawn-last-rank-only=y promotion:zone-with-entry-delay+deferred-pawn-last-rank-only=y",
     ),
 ];
 
 fn explicit_codes(text: &str) -> Codes {
-    let mut bits = text
-        .split('+')
-        .fold(0, |bits, code| bits | bit(code.parse().unwrap()));
-    if bits & (bit(RuleCode::L0) | bit(RuleCode::L1)) == 0 {
-        bits |= bit(RuleCode::L0);
+    let mut bits = text.split('+').fold(0, |bits, code| {
+        bits | bit(RuleOption::ALL
+            .into_iter()
+            .find(|option| option.to_string() == code)
+            .unwrap())
+    });
+    if bits
+        & (bit(RuleOption::LionCounterProtected)
+            | bit(RuleOption::LionCounterProtectedNonLion)
+            | bit(RuleOption::LionCounterUnconditionalNonLion))
+        == 0
+    {
+        bits |= bit(RuleOption::LionCounterProtected);
     }
-    if bits & (bit(RuleCode::P0) | bit(RuleCode::P1) | bit(RuleCode::P2)) == 0 {
-        bits |= bit(RuleCode::P0);
+    if bits
+        & (bit(RuleOption::PromotionStandard)
+            | bit(RuleOption::PromotionOneMoveRecovery)
+            | bit(RuleOption::PromotionZoneWithEntryDelay))
+        == 0
+    {
+        bits |= bit(RuleOption::PromotionStandard);
     }
     Codes(bits)
 }
@@ -647,7 +768,7 @@ pub(super) static L_H: &[(&Fixture, &str, Versions)] = &[
     (&WL3_VALUE_STRAIGHT, "6h6f", Versions::NONE),
 ];
 
-// P-C/P-D の比較に使う着手。P-D-pawn は P5 では保留が残る。
+// P-C/P-D の比較に使う着手。P-D-pawn は deferred-pawn-last-rank-only では保留が残る。
 pub(super) static P_C: &[(&Fixture, &str)] = &[
     (&WP_LANCE_ENTRY, "6e6a"),
     (&WP_LANCE, "6b6a"),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::board::Bitboard;
-use PromotionRule::{P0, P1, P2};
+use PromotionRule::{OneMoveRecovery, Standard, ZoneWithEntryDelay};
 use witnesses::{
     COLORS, Fixture, TA, TB1, TB2, TB3, TC1, TC2, TC3_NEXT, TC3_TAKE, TC4_BACK, TC4_RELIEF,
 };
@@ -64,9 +64,9 @@ fn article_15_24_30_shared_moves_preserve_board_and_update_rule_state() {
                 );
 
                 let same_p = rule_indices()[&MoveRules {
-                    lion: L0,
-                    l2: false,
-                    l3: false,
+                    lion: Protected,
+                    kirin_promotion_recapture: false,
+                    per_step_protection: false,
                     ..case.rules
                 }];
                 let same_p_codes = rules[same_p].codes;
@@ -78,7 +78,9 @@ fn article_15_24_30_shared_moves_preserve_board_and_update_rule_state() {
                     marked_squares(marks),
                     marked_squares(same_p_marks)
                 );
-                let expected_marks = if ply == 2 && (case.rules.promotion != P0 || case.rules.p5) {
+                let expected_marks = if ply == 2
+                    && (case.rules.promotion != Standard || case.rules.deferred_pawn_last_rank_only)
+                {
                     entry_mark
                 } else {
                     Bitboard::EMPTY
@@ -180,17 +182,23 @@ fn check_trajectory<const N: usize>(
 }
 
 #[test]
-fn article_18_30_p5_deferral_survives_moves_and_p2_expiration() {
+fn article_18_30_deferred_pawn_last_rank_only_deferral_survives_moves_and_zone_with_entry_delay_expiration()
+ {
     // D2: 入陣を不成で指した歩兵で、最奥段以外の捕獲を検査する。
     let expected = [Versions::BOTH, Versions::PLAIN];
     let mut rows = [0; 2];
     for (relation, base, fixture, mv) in [
-        ("T-B TB1", P0, &TB1, "6d6c"),
-        ("T-B TB2", P0, &TB2, "6c6b"),
-        ("T-B TB3", P2, &TB3, "6d6c"),
+        ("T-B TB1", Standard, &TB1, "6d6c"),
+        ("T-B TB2", Standard, &TB2, "6c6b"),
+        ("T-B TB3", ZoneWithEntryDelay, &TB3, "6d6c"),
     ] {
-        let [black, white] =
-            check_trajectory(relation, base, Change::P5, 96, [(fixture, mv, expected)]);
+        let [black, white] = check_trajectory(
+            relation,
+            base,
+            Change::DeferredPawnLastRankOnly,
+            96,
+            [(fixture, mv, expected)],
+        );
         rows[0] += black;
         rows[1] += white;
     }
@@ -198,28 +206,44 @@ fn article_18_30_p5_deferral_survives_moves_and_p2_expiration() {
 }
 
 #[test]
-fn article_18_30_p1_p2_waiting_expires_and_p1_restarts() {
+fn article_18_30_one_move_recovery_zone_with_entry_delay_waiting_expires_and_one_move_recovery_restarts()
+ {
     // D2: TC3 と TC4 の途中の検査局面は、それぞれ同じ接頭辞を指して作る。
-    let change = Change::PromotionBase(P1, P2);
+    let change = Change::PromotionBase(OneMoveRecovery, ZoneWithEntryDelay);
     let plain = [Versions::PLAIN; 2];
     let both = [Versions::BOTH; 2];
-    let p2_recovers = [Versions::PLAIN, Versions::BOTH];
+    let zone_with_entry_delay_recovers = [Versions::PLAIN, Versions::BOTH];
     let mut rows = [0; 2];
     for [black, white] in [
-        check_trajectory("T-C TC1", P1, change, 192, [(&TC1, "6d6c", plain)]),
-        check_trajectory("T-C TC2", P1, change, 192, [(&TC2, "6d6c", p2_recovers)]),
         check_trajectory(
-            "T-C TC3",
-            P1,
+            "T-C TC1",
+            OneMoveRecovery,
             change,
             192,
-            [(&TC3_TAKE, "6d6c", both), (&TC3_NEXT, "6c6b", p2_recovers)],
+            [(&TC1, "6d6c", plain)],
+        ),
+        check_trajectory(
+            "T-C TC2",
+            OneMoveRecovery,
+            change,
+            192,
+            [(&TC2, "6d6c", zone_with_entry_delay_recovers)],
+        ),
+        check_trajectory(
+            "T-C TC3",
+            OneMoveRecovery,
+            change,
+            192,
+            [
+                (&TC3_TAKE, "6d6c", both),
+                (&TC3_NEXT, "6c6b", zone_with_entry_delay_recovers),
+            ],
         ),
         // 6c6b で回復してから救済を断るため、待機中の救済を断る U6 には当たらない。
         check_trajectory(
             "T-C TC4",
-            P1,
-            Change::P4,
+            OneMoveRecovery,
+            Change::GoBetweenLastRankRescue,
             96,
             [(&TC4_RELIEF, "6b6a", both), (&TC4_BACK, "6a6b", plain)],
         ),

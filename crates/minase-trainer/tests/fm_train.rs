@@ -85,7 +85,7 @@ fn small_batch() -> (Model, Batch) {
         &vec![[72, -91]; FEATURE_COUNT],
         minase_trainer::pst::v0_piece_values(),
         317.25,
-        "L0,P0,R1,E0",
+        minase_core::Rules::JCSA,
     )
     .unwrap();
     let batch = Batch::from_records(&base, &records, &[0, 1], &[0.2, 0.8]).unwrap();
@@ -178,7 +178,7 @@ fn mirrored_features_and_integer_pst_match_a_physically_reflected_board() {
         &weights,
         minase_trainer::pst::v0_piece_values(),
         317.25,
-        "L0,P0,R1,E0",
+        minase_core::Rules::JCSA,
     )
     .unwrap();
     for p in small_positions() {
@@ -480,7 +480,7 @@ fn continuous_and_resumed_training_match_weights_moments_losses_and_exports() {
             init.cp_per_logit().to_bits(),
             output.cp_per_logit().to_bits()
         );
-        assert_eq!(init.rule_set(), output.rule_set());
+        assert_eq!(init.rules(), output.rules());
         for state in 0..pst::PIECE_STATE_COUNT {
             assert_eq!(
                 init.piece_value_of_state(state),
@@ -531,7 +531,7 @@ fn zero_correction_is_exported_but_excluded() {
         &vec![[8; 2]; FEATURE_COUNT],
         std::array::from_fn(|state| initial.piece_value_of_state(state)),
         initial.cp_per_logit(),
-        initial.rule_set(),
+        initial.rules(),
     )
     .unwrap();
     fs::write(&args.init, baseline.encode()).unwrap();

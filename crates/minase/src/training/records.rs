@@ -1,4 +1,4 @@
-//! 対局と教師情報を保存するMNSD版3の二進形式。
+//! 対局と教師情報を保存するMNSD版4の二進形式。
 //! 多バイト数値はリトルエンディアンである。以下の範囲は区画の先頭を0とし、上端を含まない。
 //!
 //! # ヘッダ（152バイト）
@@ -6,8 +6,8 @@
 //! | 位置 | 型 | 内容と値域 |
 //! |---|---|---|
 //! | 0..4 | `u8[4]` | 識別子`MNSD` |
-//! | 4..8 | u32 | 版3 |
-//! | 8..40 | `u8[32]` | UTF-8の規則セット名。NULを含まない最大32バイトを0で埋める |
+//! | 4..8 | u32 | 版4 |
+//! | 8..40 | `u8[32]` | 排他群4バイト、修飾ビット1バイト、予約27バイト（全0） |
 //! | 40..80 | `u8[40]` | 生成コミット。大小文字を許す40桁のASCII 16進数字 |
 //! | 80..112 | `u8[32]` | 教師の重みの検査和。駒得評価または探索なしでは全0 |
 //! | 112 | u8 | 教師の種類。αβ探索0、モンテカルロ木探索（MCTS）1、探索なし2 |
@@ -17,8 +17,7 @@
 //! | 136..144 | u64 | 対局数 |
 //! | 144..152 | u64 | 手順の項目の総数 |
 //!
-//! 規則セット名は[`parse_rule_set`]と[`Rules::from_codes`]の両方を通る必要がある。
-//! NUL以後の非0バイト、不正なUTF-8、未知の規則、規則の欠落・重複・矛盾を拒否する。
+//! 未定義の排他群の値と修飾ビット、規則区画の非0予約バイトを拒否する。
 //! 探索なしでは検査和と規模が0でなければ拒否する。
 //! それ以外の規模とシードはu64全域を許す。件数は[`Writer::finish`]で確定する。
 //!
@@ -46,7 +45,6 @@
 //! この打ち切りは審判層の裁定ではなく、[`Outcome::MateInThree`]として保持する。
 //! 理由13は評価値による裁定で、結果0か1に限り、[`Outcome::EvaluationAdjudication`]として保持する。
 //! 理由14は手数上限による引き分けで、結果2に限り、[`Outcome::MaxPlyDraw`]として保持する。
-//! 理由の追加は既存の符号化を変えないため、版3を保つ。
 //! 結果は来歴として保持する。投了・合意・理由12〜14の打ち切りもあるため、再生結果との一致は要求しない。
 //!
 //! 空升は0、駒は`1 + PieceKind::index() + 29×成りビット + 64×陣営`で表す。
@@ -80,7 +78,7 @@
 //! メモリ上の候補も同じ順序で渡す。候補が明示されない合法手の確率は0である。
 //!
 //! 着手番号は、開始局面からファイルの規則で再生した[`Game::legal_moves`]を並べた0始まりの位置である。
-//! R2・R3の禁止手は履歴から除かれる。開始局面より前の履歴は含まない。
+//! repetition:forbid-any・repetition:forbid-fourthの禁止手は履歴から除かれる。開始局面より前の履歴は含まない。
 //! 整列鍵は移動元dense_index、経由升dense_index（なければ255）、到達升dense_index、成り0か1を
 //! 上位から並べた4バイトの符号なし整数とする。鍵の重複と合法手数65,535以上を拒否する。
 //! 書き込みでは番号から戻した着手との一致も検査する。着手または候補がある項目だけ合法手を生成する。
@@ -99,7 +97,9 @@ use core::fmt;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use minase_core::piece::PIECE_KIND_COUNT;
-use minase_core::rules::{RuleSetParseError, RulesError, parse_rule_set};
+use minase_core::rules::RuleGroup;
+
+use crate::binary_rules;
 use minase_core::{
     Color, DrawReason, Game, GameError, GameResult, Move, PieceCode, PieceKind, Position,
     PositionBuildError, PositionBuilder, PositionError, Rules, Square, WinReason,
@@ -108,7 +108,7 @@ use minase_core::{
 /// ファイル識別子。
 pub const MAGIC: [u8; 4] = *b"MNSD";
 /// 形式の版。
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 /// ヘッダ長（バイト）。
 pub const HEADER_LEN: usize = 152;
 /// 対局ヘッダ長（バイト）。
@@ -134,14 +134,12 @@ pub enum Error {
     InvalidMagic([u8; 4]),
     /// 対応していない版。
     UnsupportedVersion(u32),
-    /// 規則セット名が32バイトを超えるかNULを含む。
-    InvalidRuleSetName,
-    /// 規則セット名がUTF-8かNUL埋めの規約に違反する。
-    InvalidEncodedRuleSetName,
-    /// 規則セットの構文が不正。
-    RuleSetParse(RuleSetParseError),
-    /// 規則セットの組み合わせが不正。
-    Rules(RulesError),
+    /// An exclusive rule group has an undefined value.
+    InvalidRuleGroup(RuleGroup, u8),
+    /// The modifier byte contains an undefined bit.
+    InvalidRuleModifiers(u8),
+    /// A reserved rule byte is nonzero (section offset and value).
+    NonzeroReservedRuleByte(usize, u8),
     /// 生成コミットが40桁の16進ASCIIではない。
     InvalidGenerationCommit,
     /// 教師の種類が0〜2ではない。
@@ -255,8 +253,17 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RuleSetParse(e) => write!(f, "invalid rule set: {e}"),
-            Self::Rules(e) => write!(f, "invalid rules: {e}"),
+            Self::InvalidRuleGroup(group, value) => {
+                write!(
+                    f,
+                    "invalid rule group {}: {value}",
+                    binary_rules::group_label(*group)
+                )
+            }
+            Self::InvalidRuleModifiers(value) => write!(f, "invalid rule modifiers: {value:#04x}"),
+            Self::NonzeroReservedRuleByte(index, value) => {
+                write!(f, "nonzero reserved rule byte at {index}: {value}")
+            }
             Self::PositionBuild(e) => write!(f, "cannot build position: {e}"),
             Self::Position(e) => write!(f, "invalid position: {e}"),
             Self::Replay(e) => write!(f, "cannot replay game: {e}"),
@@ -268,15 +275,13 @@ impl fmt::Display for Error {
             Self::NoSearchPolicy => {
                 f.write_str("no-search policy must be the played move or absent on the last entry")
             }
-            _ => write!(f, "invalid MNSD v3 data: {self:?}"),
+            _ => write!(f, "invalid MNSD v4 data: {self:?}"),
         }
     }
 }
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::RuleSetParse(e) => Some(e),
-            Self::Rules(e) => Some(e),
             Self::PositionBuild(e) => Some(e),
             Self::Position(e) => Some(e),
             Self::Replay(e) => Some(e),
@@ -306,7 +311,6 @@ pub enum TeacherKind {
 /// 検証済みのファイルヘッダ。件数は書き込み完了時に設定される。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
-    rule_set: String,
     rules: Rules,
     generation_commit: String,
     network_checksum: [u8; 32],
@@ -317,23 +321,19 @@ pub struct Header {
     entry_count: u64,
 }
 impl Header {
-    /// 規則セットと来歴を検査し、件数0のヘッダを作る。
-    /// `teacher_search_budget`は教師の探索規模で、αβ探索ならノード上限、モンテカルロ木探索なら探索回数を表す。
-    /// `network_checksum`は`--eval-file`で読んだtatara形式のネットのファイル全体のSHA-256である。
-    /// 探索なしでは`network_checksum`と`teacher_search_budget`をすべて0にする。
+    /// Creates a header with zero counts after validating the provenance fields.
+    ///
+    /// `teacher_search_budget` is a node limit for alpha-beta or a simulation count for MCTS.
+    /// `network_checksum` is the SHA-256 of the entire teacher network file.
+    /// Both must be zero for [`TeacherKind::NoSearch`].
     pub fn new(
-        rule_set: String,
+        rules: Rules,
         generation_commit: String,
         network_checksum: [u8; 32],
         teacher_kind: TeacherKind,
         teacher_search_budget: u64,
         seed: u64,
     ) -> Result<Self, Error> {
-        if rule_set.len() > 32 || rule_set.as_bytes().contains(&0) {
-            return Err(Error::InvalidRuleSetName);
-        }
-        let codes = parse_rule_set(&rule_set).map_err(Error::RuleSetParse)?;
-        let rules = Rules::from_codes(&codes).map_err(Error::Rules)?;
         if generation_commit.len() != 40
             || !generation_commit.bytes().all(|b| b.is_ascii_hexdigit())
         {
@@ -345,7 +345,6 @@ impl Header {
             return Err(Error::NoSearchTeacherFields);
         }
         Ok(Self {
-            rule_set,
             rules,
             generation_commit,
             network_checksum,
@@ -356,11 +355,7 @@ impl Header {
             entry_count: 0,
         })
     }
-    /// 規則セット名を返す。
-    pub fn rule_set(&self) -> &str {
-        &self.rule_set
-    }
-    /// 解釈した規則集合を返す。
+    /// Returns the rules under which the games were recorded.
     pub fn rules(&self) -> Rules {
         self.rules
     }
@@ -401,9 +396,7 @@ impl Header {
         let mut bytes = [0; HEADER_LEN];
         bytes[..4].copy_from_slice(&MAGIC);
         bytes[4..8].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
-        for (dst, src) in bytes[8..40].iter_mut().zip(self.rule_set.bytes()) {
-            *dst = src;
-        }
+        bytes[8..40].copy_from_slice(&binary_rules::encode(self.rules));
         bytes[40..80].copy_from_slice(self.generation_commit.as_bytes());
         bytes[80..112].copy_from_slice(&self.network_checksum);
         bytes[112] = self.teacher_kind as u8;
@@ -429,19 +422,18 @@ impl Header {
         if version != FORMAT_VERSION {
             return Err(Error::UnsupportedVersion(version));
         }
-        let name = input::<32>(&mut r, Section::Header)?;
-        let mut rule_set = Vec::new();
-        let mut padding = false;
-        for byte in name {
-            if byte == 0 {
-                padding = true;
-            } else if padding {
-                return Err(Error::InvalidEncodedRuleSetName);
-            } else {
-                rule_set.push(byte);
-            }
-        }
-        let rule_set = String::from_utf8(rule_set).map_err(|_| Error::InvalidEncodedRuleSetName)?;
+        let rules =
+            binary_rules::decode(&input(&mut r, Section::Header)?).map_err(
+                |error| match error {
+                    binary_rules::Error::Group(group, value) => {
+                        Error::InvalidRuleGroup(group, value)
+                    }
+                    binary_rules::Error::Modifiers(value) => Error::InvalidRuleModifiers(value),
+                    binary_rules::Error::Reserved(index, value) => {
+                        Error::NonzeroReservedRuleByte(index, value)
+                    }
+                },
+            )?;
         let commit = String::from_utf8(input::<40>(&mut r, Section::Header)?.to_vec())
             .map_err(|_| Error::InvalidGenerationCommit)?;
         let checksum = input(&mut r, Section::Header)?;
@@ -457,14 +449,7 @@ impl Header {
         }
         let teacher_search_budget = u64::from_le_bytes(input(&mut r, Section::Header)?);
         let seed = u64::from_le_bytes(input(&mut r, Section::Header)?);
-        let mut header = Self::new(
-            rule_set,
-            commit,
-            checksum,
-            kind,
-            teacher_search_budget,
-            seed,
-        )?;
+        let mut header = Self::new(rules, commit, checksum, kind, teacher_search_budget, seed)?;
         header.game_count = u64::from_le_bytes(input(&mut r, Section::Header)?);
         header.entry_count = u64::from_le_bytes(input(&mut r, Section::Header)?);
         Ok(header)
@@ -1518,7 +1503,7 @@ mod tests {
 
     fn no_search_header() -> Header {
         Header::new(
-            Rules::LISHOGI.to_string(),
+            Rules::LISHOGI,
             "a".repeat(40),
             [0; 32],
             TeacherKind::NoSearch,
@@ -1566,12 +1551,12 @@ mod tests {
         writer.finish().unwrap().into_inner()
     }
 
-    // フェーズ1指示書: 版3、教師コード2、固定部7バイト、最後だけ着手なし。
+    // 教師コード2、固定部7バイト、最後だけ着手なし。
     #[test]
-    fn no_search_round_trips_header_game_and_entries_in_v3() {
+    fn no_search_round_trips_header_game_and_entries() {
         let bytes = no_search_bytes();
         assert_eq!(bytes.len(), 152 + 161 + 3 * 7);
-        assert_eq!(&bytes[4..8], &3_u32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &4_u32.to_le_bytes());
         assert_eq!(bytes[112], 2);
         assert_eq!(&bytes[80..112], &[0; 32]);
         assert_eq!(&bytes[120..128], &[0; 8]);
@@ -1583,7 +1568,6 @@ mod tests {
         let header = reader.header();
         assert_eq!(header.game_count(), 1);
         assert_eq!(header.entry_count(), 3);
-        assert_eq!(header.rule_set(), Rules::LISHOGI.to_string());
         assert_eq!(header.rules(), Rules::LISHOGI);
         assert_eq!(header.generation_commit(), "a".repeat(40));
         assert_eq!(header.network_checksum(), &[0; 32]);
@@ -1602,7 +1586,7 @@ mod tests {
         for (checksum, budget, offset) in [([1; 32], 0, 80), ([0; 32], 1, 120)] {
             assert!(matches!(
                 Header::new(
-                    "lishogi".into(),
+                    minase_core::Rules::LISHOGI,
                     "a".repeat(40),
                     checksum,
                     TeacherKind::NoSearch,
@@ -1772,7 +1756,7 @@ mod tests {
             )
             .unwrap();
             let header = Header::new(
-                Rules::LISHOGI.to_string(),
+                Rules::LISHOGI,
                 "a".repeat(40),
                 [0; 32],
                 TeacherKind::AlphaBeta,
@@ -1794,7 +1778,7 @@ mod tests {
     #[test]
     fn header_encoding_uses_requested_counts_without_changing_the_header() {
         let header = Header::new(
-            "JCSA".into(),
+            minase_core::Rules::JCSA,
             "a".repeat(40),
             [3; 32],
             TeacherKind::AlphaBeta,
@@ -1815,11 +1799,11 @@ mod tests {
 
     #[test]
     fn mate_in_three_round_trips_with_reason_twelve_and_rejects_a_draw() {
-        // MNSD版3の対局ヘッダ: 結果は5バイト目、理由は6バイト目。
+        // MNSD版4の対局ヘッダ: 結果は5バイト目、理由は6バイト目。
         // 理由12は両陣営の勝ちを表せるが、結果2とは組み合わせられない。
         let [mut malformed, _] = Color::ALL.map(|winner| {
             let header = Header::new(
-                "JCSA".into(),
+                minase_core::Rules::JCSA,
                 "a".repeat(40),
                 [0; 32],
                 TeacherKind::Mcts,
@@ -1855,11 +1839,11 @@ mod tests {
         ));
     }
     #[test]
-    fn evaluation_adjudication_and_check_round_trip_in_v3_and_reject_invalid_codes() {
+    fn evaluation_adjudication_and_check_round_trip_and_reject_invalid_codes() {
         let flags = HEADER_LEN + GAME_HEADER_LEN + 4;
         let [mut malformed, _] = Color::ALL.map(|winner| {
             let header = Header::new(
-                "lishogi".into(),
+                minase_core::Rules::LISHOGI,
                 "a".repeat(40),
                 [0; 32],
                 TeacherKind::AlphaBeta,

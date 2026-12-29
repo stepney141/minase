@@ -429,11 +429,11 @@ fn articles_9_and_18_only_the_unpromoted_phoenix_checks_through_a_blocker() {
 }
 
 #[test]
-fn article_30_p5_deferred_pawn_cannot_promote_to_give_check_on_capture() {
+fn article_30_deferred_pawn_last_rank_only_deferred_pawn_cannot_promote_to_give_check_on_capture() {
     let (from, to) = (sq(5, 8), sq(5, 9));
-    for p5 in [false, true] {
+    for deferred_pawn_last_rank_only in [false, true] {
         let rules = MoveRules {
-            p5,
+            deferred_pawn_last_rank_only,
             ..MoveRules::standard()
         };
         let mut board = position(
@@ -451,7 +451,7 @@ fn article_30_p5_deferred_pawn_cannot_promote_to_give_check_on_capture() {
             &board,
             &[
                 (mv(from, None, to, false), false),
-                (mv(from, None, to, true), !p5),
+                (mv(from, None, to, true), !deferred_pawn_last_rank_only),
             ],
         );
     }

@@ -313,7 +313,7 @@ fn continuous_and_resumed_training_match_all_weights_states_losses_and_outputs()
         base.cp_per_logit().to_bits(),
         output.cp_per_logit().to_bits()
     );
-    assert_eq!(base.rule_set(), output.rule_set());
+    assert_eq!(base.rules(), output.rules());
     for s in 0..pst::PIECE_STATE_COUNT {
         assert_eq!(base.piece_value_of_state(s), output.piece_value_of_state(s));
     }
@@ -448,7 +448,7 @@ fn five_zero_coefficient_gradients_fail_with_norms_and_no_export() {
         base.weights(),
         std::array::from_fn(|s| base.piece_value_of_state(s)),
         base.cp_per_logit(),
-        base.rule_set(),
+        base.rules(),
         q.as_weights(),
     )
     .unwrap();

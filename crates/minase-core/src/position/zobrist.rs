@@ -119,8 +119,8 @@ impl Position {
         self.zobrist
     }
 
-    /// Returns the 64-bit Zobrist hash covering deferred promotion rights (under rules P1, P2,
-    /// and P5).
+    /// Returns the 64-bit Zobrist hash covering deferred promotion rights (under rules promotion:one-move-recovery, promotion:zone-with-entry-delay,
+    /// and deferred-pawn-last-rank-only).
     #[inline]
     pub const fn rights_zobrist(&self) -> u64 {
         self.rights_zobrist
@@ -135,7 +135,7 @@ impl Position {
         hash ^ keys.lion_trigger_state(self.lion_taken_by_non_lion)
     }
 
-    /// 成り権保留状態(P1・P2・P5)からzobristハッシュを計算し直して返す。
+    /// 成り権保留状態(promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only)からzobristハッシュを計算し直して返す。
     pub(crate) fn recompute_rights_zobrist(&self) -> u64 {
         let keys = zobrist_keys();
         self.promotion_deferred

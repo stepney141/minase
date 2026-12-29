@@ -45,7 +45,7 @@ minaseのAlphaZero型の強化学習は、方策と価値を出すニューラ�
 - 転送の時間の上限は、[転送の時間の上限を大きさから求める教訓](../../lessons/derive-transfer-time-limits-from-size.md)に従う。
 - 自己対局で1手ごとに探索木を作り直す規則は、[自己対局の葉を多くの対局から集めて1手ごとに木を作り直すADR](../../adr/batch-zero-self-play-leaves-across-many-games-with-a-fresh-tree-per-move.md)に従い、キャッシュはネットの出力だけを使い回す。
 - 学習器のコンパイルと決定性の設定は、[DDPの中でコンパイルするADR](../../adr/compile-the-zero-training-forward-inside-ddp-with-eager-rounding-and-deterministic-inductor-kernels.md)と[コンパイルした学習の数値をGPUのbf16で確かめる教訓](../../lessons/check-compiled-training-numerics-on-the-gpu-in-bf16.md)に従う。
-- 利きの面の仕様は、[利きの面をRust拡張で作るADR](../../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)に従う。
+- 利きの面の仕様は、[利きの面をRust拡張で作るADR](../../adr/archive/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)に従う。
 - 3回目の強化学習の条件（全体のバッチ256、ミクロバッチ64、GPU 4枚、1手64回の探索、直近4万局のリプレイバッファ）は、[3回目の強化学習の設計書](../alphazero-rl-3.md)に従う。
 - 自己対局のキャッシュは、[Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)の候補「自己対局でのNN出力の再利用」を引き継ぐ。
 - 分布の比較には、[分布の規則には同じネットの対照を置く教訓](../../lessons/use-a-same-net-control-for-distribution-rules.md)を反映する。

@@ -1,9 +1,8 @@
-//! chu-shogi.md第31条R2・R3の反復禁止と、第23条の合法手なしの負けを検査する。
+//! chu-shogi.md第31条repetition:forbid-any・repetition:forbid-fourthの反復禁止と、第23条の合法手なしの負けを検査する。
 
 use super::*;
 use crate::search::REPETITION_WIN;
 use crate::search::alphabeta::pruning::late_move_limit;
-use minase_core::rules::parse_rule_set;
 use minase_core::{Game, GameResult, GameStatus, RepetitionRule, Rules, WinReason};
 
 fn step(from: Square, to: Square) -> Move {
@@ -16,14 +15,16 @@ fn step(from: Square, to: Square) -> Move {
 }
 
 fn rules(codes: &str) -> Rules {
-    Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap()
+    codes.parse::<Rules>().unwrap()
 }
 
 /// 捕獲も成りもない金将の往復。白は金将2枚分の駒損をしている。
 fn cycle_fixture(rule: RepetitionRule, prefix: bool) -> (Game, [Move; 4]) {
     let rules = Rules {
         repetition: rule,
-        ..rules("L0,P0,R1,E1,E2")
+        ..rules(
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+        )
     };
     let start = position(
         if prefix { Color::White } else { Color::Black },
@@ -98,11 +99,11 @@ fn best_allowed_leaf(searcher: &Searcher<'_>, board: &Position, forbidden: Move)
 }
 
 #[test]
-fn articles_31_r2_and_23_skip_repetitions_of_start_history_and_path() {
+fn articles_31_forbid_any_and_23_skip_repetitions_of_start_history_and_path() {
     let nnue = fixed_network();
     for prefix in [false, true] {
         for history_plies in [0, 2, 3] {
-            let (mut game, cycle) = cycle_fixture(RepetitionRule::R2, prefix);
+            let (mut game, cycle) = cycle_fixture(RepetitionRule::ForbidAny, prefix);
             let repeated = game.position().clone();
             play(&mut game, &cycle[..history_plies]);
             let snapshot = SearchSnapshot::from_game(&game).unwrap();
@@ -142,15 +143,15 @@ fn articles_31_r2_and_23_skip_repetitions_of_start_history_and_path() {
 }
 
 #[test]
-fn articles_31_r3_and_23_count_root_once_and_allow_only_second_and_third_occurrences() {
+fn articles_31_forbid_fourth_and_23_count_root_once_and_allow_only_second_and_third_occurrences() {
     let nnue = fixed_network();
     for occurrences in 1..=3 {
         for history_plies in [0, 2, 3] {
-            let (mut game, cycle) = cycle_fixture(RepetitionRule::R3, false);
+            let (mut game, cycle) = cycle_fixture(RepetitionRule::ForbidFourth, false);
             for _ in 1..occurrences {
                 play(&mut game, &cycle);
             }
-            let root_key = repetition_key(RepetitionRule::R3, game.position());
+            let root_key = repetition_key(RepetitionRule::ForbidFourth, game.position());
             play(&mut game, &cycle[..history_plies]);
             let snapshot = SearchSnapshot::from_game(&game).unwrap();
             assert_eq!(
@@ -214,10 +215,10 @@ fn articles_31_r3_and_23_count_root_once_and_allow_only_second_and_third_occurre
 }
 
 #[test]
-fn articles_31_r3_and_23_add_occurrences_across_history_and_path() {
+fn articles_31_forbid_fourth_and_23_add_occurrences_across_history_and_path() {
     let nnue = fixed_network();
     for history_cycles in 0..=2 {
-        let (mut game, cycle) = cycle_fixture(RepetitionRule::R3, false);
+        let (mut game, cycle) = cycle_fixture(RepetitionRule::ForbidFourth, false);
         for _ in 0..history_cycles {
             play(&mut game, &cycle);
         }
@@ -250,10 +251,10 @@ fn search_snapshot(snapshot: &SearchSnapshot, nnue: &Network, depth: u32) -> Sea
 }
 
 #[test]
-fn articles_31_r2_and_23_do_not_mix_the_forbidden_draw_into_the_best_legal_score() {
+fn articles_31_forbid_any_and_23_do_not_mix_the_forbidden_draw_into_the_best_legal_score() {
     let nnue = fixed_network();
     let mut results = Vec::new();
-    for rule in [RepetitionRule::R1, RepetitionRule::R2] {
+    for rule in [RepetitionRule::FourfoldDraw, RepetitionRule::ForbidAny] {
         let (mut game, cycle) = cycle_fixture(rule, false);
         play(&mut game, &cycle[..3]);
         let snapshot = SearchSnapshot::from_game(&game).unwrap();
@@ -272,7 +273,7 @@ fn articles_31_r2_and_23_do_not_mix_the_forbidden_draw_into_the_best_legal_score
             );
             let moves = legal_moves(&current);
             zero_depth_one_corrections(searcher, &current, &moves);
-            let expected = if rule == RepetitionRule::R1 {
+            let expected = if rule == RepetitionRule::FourfoldDraw {
                 DRAW_SCORE
             } else {
                 best_allowed_leaf(searcher, &current, cycle[3])
@@ -282,7 +283,7 @@ fn articles_31_r2_and_23_do_not_mix_the_forbidden_draw_into_the_best_legal_score
                 Some(expected)
             );
             assert_eq!(result.score, expected);
-            if rule == RepetitionRule::R1 {
+            if rule == RepetitionRule::FourfoldDraw {
                 assert_eq!(searcher.pv[0][0], cycle[3]);
                 assert_eq!(result.best_move, cycle[3]);
             } else {
@@ -317,7 +318,9 @@ fn trapped_fixture(rule: RepetitionRule) -> (Game, [Move; 4]) {
     pieces.extend((2..=11).map(|rank| (sq(0, rank), Color::Black, PieceKind::Pawn)));
     let rules = Rules {
         repetition: rule,
-        ..rules("L0,P0,R2,E1,E2")
+        ..rules(
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        )
     };
     (
         Game::from_position(rules, position(Color::White, &pieces)),
@@ -331,12 +334,12 @@ fn trapped_fixture(rule: RepetitionRule) -> (Game, [Move; 4]) {
 }
 
 #[test]
-fn articles_31_r2_r3_and_23_all_forbidden_moves_lose_in_the_repetition_band() {
+fn articles_31_forbid_any_forbid_fourth_and_23_all_forbidden_moves_lose_in_the_repetition_band() {
     check_no_generated_moves_keep_the_mate_score();
     let nnue = fixed_network();
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
         let (mut game, cycle) = trapped_fixture(rule);
-        if rule == RepetitionRule::R3 {
+        if rule == RepetitionRule::ForbidFourth {
             play(&mut game, &cycle);
             play(&mut game, &cycle);
         }
@@ -350,8 +353,8 @@ fn articles_31_r2_r3_and_23_all_forbidden_moves_lose_in_the_repetition_band() {
                 reason: WinReason::Stalemate
             }))
         );
-        // R3は合法な再現で先に引き分けと近似するため、再現後の選択肢の減少までは読まない。
-        let expected = if rule == RepetitionRule::R2 {
+        // repetition:forbid-fourthは合法な再現で先に引き分けと近似するため、再現後の選択肢の減少までは読まない。
+        let expected = if rule == RepetitionRule::ForbidAny {
             REPETITION_WIN - 1
         } else {
             DRAW_SCORE
@@ -405,7 +408,9 @@ fn articles_31_r2_r3_and_23_all_forbidden_moves_lose_in_the_repetition_band() {
 
 fn check_no_generated_moves_keep_the_mate_score() {
     let game = Game::from_position(
-        rules("L0,P0,R2,E1,E2"),
+        rules(
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        ),
         position(
             Color::White,
             &[
@@ -434,13 +439,15 @@ fn check_no_generated_moves_keep_the_mate_score() {
 }
 
 #[test]
-pub(super) fn articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_consume_ranks_or_nodes()
+pub(super) fn articles_31_forbid_any_and_23_forbidden_tt_killer_and_quiet_moves_do_not_consume_ranks_or_nodes()
  {
     let nnue = fixed_network();
     // 白の候補は王3手、金6手、歩1手であり、金の戻り1手だけが禁止される。
     // 禁止手を除いた候補数と、現在の静かな手の上限から探索件数を求める。
     let mut game = Game::from_position(
-        rules("L0,P0,R2,E1,E2"),
+        rules(
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        ),
         position(
             Color::Black,
             &[
@@ -471,7 +478,7 @@ pub(super) fn articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_c
     let reference = SearchSnapshot::from_parts(
         snapshot.position().clone(),
         snapshot.rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         vec![],
@@ -603,7 +610,7 @@ pub(super) fn articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_c
 #[cfg(feature = "tuning")]
 pub(super) fn forbidden_move_does_not_reduce_the_first_allowed_search() {
     let nnue = fixed_network();
-    let (mut game, cycle) = cycle_fixture(RepetitionRule::R2, false);
+    let (mut game, cycle) = cycle_fixture(RepetitionRule::ForbidAny, false);
     play(&mut game, &cycle[..3]);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
     let forbidden = cycle[3];
@@ -614,7 +621,7 @@ pub(super) fn forbidden_move_does_not_reduce_the_first_allowed_search() {
     let reference = SearchSnapshot::from_parts(
         board.clone(),
         snapshot.rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         Vec::new(),
@@ -715,10 +722,12 @@ pub(super) fn forbidden_move_does_not_reduce_the_first_allowed_search() {
     }
 }
 
-fn p2_fixture(rule: RepetitionRule) -> (Game, Position, Move) {
+fn zone_with_entry_delay_fixture(rule: RepetitionRule) -> (Game, Position, Move) {
     let rules = Rules {
         repetition: rule,
-        ..rules("L1,L3,P2,P5,P6,R2,E1,E2")
+        ..rules(
+            "lion-counter:unconditional-non-lion+per-step-protection+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        )
     };
     let mut game = Game::from_position(
         rules,
@@ -746,9 +755,10 @@ fn p2_fixture(rule: RepetitionRule) -> (Game, Position, Move) {
 }
 
 #[test]
-fn articles_31_r2_r3_and_23_p2_waiting_rights_do_not_hide_a_repetition() {
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
-        let (game, waiting, returning) = p2_fixture(rule);
+fn articles_31_forbid_any_forbid_fourth_and_23_zone_with_entry_delay_waiting_rights_do_not_hide_a_repetition()
+ {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
+        let (game, waiting, returning) = zone_with_entry_delay_fixture(rule);
         let snapshot = SearchSnapshot::from_game(&game).unwrap();
         assert!(waiting.promotion_deferred().contains(sq(4, 8)));
         assert_eq!(snapshot.history_keys()[1], waiting.zobrist());
@@ -757,14 +767,14 @@ fn articles_31_r2_r3_and_23_p2_waiting_rights_do_not_hide_a_repetition() {
             let before = current.clone();
             assert_eq!(
                 searcher.move_is_forbidden(&mut current, returning),
-                rule == RepetitionRule::R2
+                rule == RepetitionRule::ForbidAny
             );
             assert_eq!(current, before);
             assert_eq!(
                 game.legal_moves().contains(&returning),
-                rule == RepetitionRule::R3
+                rule == RepetitionRule::ForbidFourth
             );
-            if rule == RepetitionRule::R3 {
+            if rule == RepetitionRule::ForbidFourth {
                 assert_eq!(
                     searcher.search_move(
                         &mut current,
@@ -796,10 +806,11 @@ fn articles_31_r2_r3_and_23_p2_waiting_rights_do_not_hide_a_repetition() {
 }
 
 #[test]
-fn articles_31_r2_r3_and_23_p2_live_paths_keep_promotion_rights_in_tt() {
+fn articles_31_forbid_any_forbid_fourth_and_23_zone_with_entry_delay_live_paths_keep_promotion_rights_in_tt()
+ {
     let nnue = fixed_network();
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
-        let (game, waiting, _) = p2_fixture(rule);
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
+        let (game, waiting, _) = zone_with_entry_delay_fixture(rule);
         let root_game = Game::from_position(game.rules(), waiting.clone());
         let snapshot = SearchSnapshot::from_game(&root_game).unwrap();
         for null in [false, true] {
@@ -851,11 +862,15 @@ fn articles_31_r2_r3_and_23_p2_live_paths_keep_promotion_rights_in_tt() {
 }
 
 #[test]
-fn articles_31_r2_r3_and_23_search_prohibitions_equal_referee_prohibitions() {
+fn articles_31_forbid_any_forbid_fourth_and_23_search_prohibitions_equal_referee_prohibitions() {
     let nnue = fixed_network();
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
         let (mut game, cycle) = cycle_fixture(rule, true);
-        for occurrence in 1..=if rule == RepetitionRule::R3 { 3 } else { 1 } {
+        for occurrence in 1..=if rule == RepetitionRule::ForbidFourth {
+            3
+        } else {
+            1
+        } {
             play(&mut game, &cycle[..3]);
             let snapshot = SearchSnapshot::from_game(&game).unwrap();
             with_snapshot(&snapshot, &nnue, |searcher| {
@@ -872,13 +887,13 @@ fn articles_31_r2_r3_and_23_search_prohibitions_equal_referee_prohibitions() {
                     .filter(|&mv| searcher.move_is_forbidden(&mut current, mv))
                     .collect();
                 assert_eq!(actual, expected);
-                if rule == RepetitionRule::R2 || occurrence == 3 {
+                if rule == RepetitionRule::ForbidAny || occurrence == 3 {
                     assert_eq!(actual, vec![cycle[3]]);
                 } else {
                     assert!(actual.is_empty());
                 }
             });
-            if rule == RepetitionRule::R3 && occurrence < 3 {
+            if rule == RepetitionRule::ForbidFourth && occurrence < 3 {
                 play(&mut game, &cycle[3..]);
             }
         }
@@ -886,11 +901,11 @@ fn articles_31_r2_r3_and_23_search_prohibitions_equal_referee_prohibitions() {
 }
 
 #[test]
-fn articles_31_r2_r3_and_23_null_move_counts_only_the_latest_subtree() {
+fn articles_31_forbid_any_forbid_fourth_and_23_null_move_counts_only_the_latest_subtree() {
     let nnue = fixed_network();
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
         let (mut game, cycle) = cycle_fixture(rule, false);
-        if rule == RepetitionRule::R3 {
+        if rule == RepetitionRule::ForbidFourth {
             play(&mut game, &cycle);
             play(&mut game, &cycle);
         }
@@ -906,11 +921,15 @@ fn articles_31_r2_r3_and_23_null_move_counts_only_the_latest_subtree() {
             push_path_move(searcher, &mut current, None);
             assert!(!searcher.move_is_forbidden(&mut current, cycle[3]));
             push_path_move(searcher, &mut current, Some(cycle[3]));
-            for occurrence in 1..=if rule == RepetitionRule::R3 { 3 } else { 1 } {
+            for occurrence in 1..=if rule == RepetitionRule::ForbidFourth {
+                3
+            } else {
+                1
+            } {
                 for &mv in &cycle[..3] {
                     push_path_move(searcher, &mut current, Some(mv));
                 }
-                let forbidden = rule == RepetitionRule::R2 || occurrence == 3;
+                let forbidden = rule == RepetitionRule::ForbidAny || occurrence == 3;
                 assert_eq!(
                     searcher.move_is_forbidden(&mut current, cycle[3]),
                     forbidden
@@ -924,29 +943,29 @@ fn articles_31_r2_r3_and_23_null_move_counts_only_the_latest_subtree() {
 }
 
 #[test]
-fn articles_31_r1_r2_and_23_keep_r1_keys_and_history_equal_to_search_keys() {
-    let (mut game, cycle) = cycle_fixture(RepetitionRule::R1, false);
+fn articles_31_fourfold_forbid_any_and_23_keep_fourfold_keys_and_history_equal_to_search_keys() {
+    let (mut game, cycle) = cycle_fixture(RepetitionRule::FourfoldDraw, false);
     let mut keys = vec![search_key(game.position())];
     for mv in cycle {
         play(&mut game, &[mv]);
         assert_eq!(
-            repetition_key(RepetitionRule::R1, game.position()),
+            repetition_key(RepetitionRule::FourfoldDraw, game.position()),
             search_key(game.position())
         );
         keys.push(search_key(game.position()));
     }
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
     assert_eq!(snapshot.history_keys(), keys);
-    let (game, waiting, _) = p2_fixture(RepetitionRule::R1);
+    let (game, waiting, _) = zone_with_entry_delay_fixture(RepetitionRule::FourfoldDraw);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
     assert_eq!(
-        repetition_key(RepetitionRule::R1, &waiting),
+        repetition_key(RepetitionRule::FourfoldDraw, &waiting),
         search_key(&waiting)
     );
     assert_eq!(snapshot.history_keys()[1], search_key(&waiting));
     assert_ne!(snapshot.history_keys()[1], waiting.zobrist());
     with_snapshot(&snapshot, &fixed_network(), |searcher| {
-        // R1は適用不能な手であっても局面を変更せず、禁止の判定だけを直ちに終える。
+        // repetition:fourfold-drawは適用不能な手であっても局面を変更せず、禁止の判定だけを直ちに終える。
         let mut current = Position::empty(Color::Black);
         let before = current.clone();
         assert!(!searcher.move_is_forbidden(&mut current, step(sq(0, 0), sq(0, 1))));

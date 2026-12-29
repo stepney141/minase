@@ -35,7 +35,7 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
         test_network().into(),
         &position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -109,7 +109,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         test_network().into(),
         &position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -175,7 +175,7 @@ fn mate_early_stop_stops_a_timed_search_inside_the_budget() {
         test_network().into(),
         &position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -520,7 +520,7 @@ pub(super) fn instability_scaling_starts_an_iteration_that_the_base_soft_rejects
             test_network().into(),
             &position,
             engine_rules(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -785,7 +785,7 @@ pub(super) fn best_move_effort_scaling_ignores_shared_auxiliary_nodes() {
             test_network().into(),
             &position,
             engine_rules(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -845,7 +845,7 @@ pub(super) fn single_root_move_scaling_stops_at_500_millis_boundary() {
         test_network().into(),
         &position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -889,7 +889,7 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
             test_network().into(),
             &position,
             engine_rules(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -960,7 +960,7 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
             test_network().into(),
             &position,
             engine_rules(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -1056,7 +1056,7 @@ fn next_iteration_gate_stops_main_worker_with_a_legal_best_move() {
         nnue.into(),
         &position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,

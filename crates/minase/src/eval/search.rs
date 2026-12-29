@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn move_shape_accumulator_updates_match_full_evaluation_including_article_15_lion_capture() {
         use minase_core::{
-            PieceKind, Rules,
+            PieceKind,
             test_util::{position, sq},
         };
 
@@ -371,13 +371,11 @@ mod tests {
             for name in [
                 "JCSA",
                 "lishogi",
-                "L1,L3,P0,P5,P6,R2,E1,E2",
-                "L0,P1,R1,E0",
-                "L1,L2,P2,P3,P4,R2,E0",
+                "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+                "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+                "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:standard",
             ] {
-                let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(name).unwrap())
-                    .unwrap()
-                    .moves;
+                let rules = name.parse::<minase_core::Rules>().unwrap().moves;
                 let generator = MoveGenerator::new(rules);
                 let mut checked_lion_nulls = 0;
                 for (shape, mv, expected_lion) in moves {
@@ -573,7 +571,7 @@ mod tests {
             &vec![[0; 2]; embeddings.len()],
             std::array::from_fn(crate::eval::piece_values::piece_value_of_state),
             600.0,
-            "JCSA",
+            minase_core::Rules::JCSA,
             pst::FmWeights {
                 embeddings: &embeddings,
                 signs: &[1; pst::FM_RANK],

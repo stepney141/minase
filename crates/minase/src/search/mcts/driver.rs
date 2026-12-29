@@ -315,7 +315,7 @@ impl Driver {
     /// 履歴の差分をたどれ、根の規則と候補手が一致するときだけ木を付け替える。
     ///
     /// 各キーに一致する辺が、未展開の辺も含めて1本だけで、その辺に子がある場合に限る。
-    /// 同じ局面に至る別の手ではR1の攻撃側が異なり得るため、キーだけで経路を選ばない。
+    /// 同じ局面に至る別の手ではrepetition:fourfold-drawの攻撃側が異なり得るため、キーだけで経路を選ばない。
     /// 展開済みの節点だけを新しい根にし、深さ上限に達した既存の`Unexpanded`葉や反復近似の葉は
     /// 持ち越しで根へ近づいても再分類せず固定値のまま保つ。
     pub(super) fn reuse(
@@ -484,7 +484,7 @@ impl Driver {
         &history[..history.len().saturating_sub(1)]
     }
 
-    // 探索経路上または根より前の履歴との2回目の出現で打ち切り、規則R1（`docs/rules/chu-shogi.md`第31条）で
+    // 探索経路上または根より前の履歴との2回目の出現で打ち切り、規則repetition:fourfold-draw（`docs/rules/chu-shogi.md`第31条）で
     // 直近の出現から一方だけが連続攻撃していれば未確定の`ApproximateRepetition`を返す。
     fn repetition(&self, position: &Position, keys: &[u64], moves: &[Move]) -> Option<NodeState> {
         let key = repetition_key(self.snapshot.repetition().rule(), position);
@@ -499,7 +499,7 @@ impl Driver {
         if path_match.is_none() && history_match.is_none() {
             return None;
         }
-        let SearchRepetition::R1 {
+        let SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves,
         } = self.snapshot.repetition()
         else {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{JCSA_CODES, TempDir, dataset, two_games, write_teacher};
+use crate::test_support::{JCSA_RULE_TEXT, TempDir, dataset, two_games, write_teacher};
 use minase_core::Position;
 
 fn document() -> Value {
@@ -8,7 +8,7 @@ fn document() -> Value {
         "conditions":{"inputs":[], "validation_split":"hash64(seed, game) % 20 == 0",
             "lookahead":null, "precision":"f64", "search_range":[50.0,4000.0], "iterations":64},
         "classes":[{"generation_commit":"1".repeat(40), "network_checksum":"02".repeat(32),
-            "search_budget":200,"rule_set":JCSA_CODES,"origin":"random-selfplay","lookahead":null,
+            "search_budget":200,"rule_set":JCSA_RULE_TEXT,"origin":"random-selfplay","lookahead":null,
             "training_positions":1,"teacher_cp_per_logit":200.0,"at_search_bound":false}]
     })
 }
@@ -99,7 +99,12 @@ fn calibration_matches_all_six_teacher_class_attributes() {
         ("generation_commit", json!("a".repeat(40))),
         ("network_checksum", json!("ff".repeat(32))),
         ("search_budget", json!(201)),
-        ("rule_set", json!("L0,P0,R1,E1,E0")),
+        (
+            "rule_set",
+            json!(
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only"
+            ),
+        ),
         ("origin", json!("human-opening-selfplay")),
         ("lookahead", json!({"gamma": 0.9, "plies": 40})),
     ] {
@@ -142,7 +147,9 @@ fn reordered_inputs_match_by_attributes_and_allow_zero_lambda_without_entries() 
     write_teacher(&second, "LISHOGI", 19, &[(0, &Position::initial())]);
     let mut input = document();
     let mut entry = input["classes"][0].clone();
-    entry["rule_set"] = json!("LISHOGI");
+    entry["rule_set"] = json!(
+        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"
+    );
     entry["teacher_cp_per_logit"] = json!(300.0);
     entry["at_search_bound"] = json!(true);
     input["classes"].as_array_mut().unwrap().push(entry);

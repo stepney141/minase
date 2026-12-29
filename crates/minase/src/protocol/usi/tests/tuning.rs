@@ -95,7 +95,7 @@ fn run_scenario(scenario: &str) {
             "info string error: required option RuleSet is not set\n"
         );
     }
-    let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+    let rules = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
     assert_eq!(
         run(
             &mut protocol,

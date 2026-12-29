@@ -3,6 +3,7 @@
 ## ステータス
 
 承認済み。決定日は2026年11月12日。
+本文ではXBoardでの指定方法として起動設定`-firstOptions`を挙げているが、XBoard 4.9.1には文字列型のオプションの値を確保した領域を越えて書き込む不具合があるため、現在は`-firstInitString`で指定する（[規則オプションのADR](archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)の「結果」節）。
 
 ## コンテキスト
 

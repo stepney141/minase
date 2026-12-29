@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年11月15日。[AlphaZero型探索の学習器は、規則セットlishogiのMNSDだけを訓練に受け付け、Rustの拡張モジュールで読み、利きの面を拡張モジュールで作り、駒の面と方策のラベルはPythonでバッチごとに作る](../read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)によって置き換えられた。
+置き換え済み。決定日は2026年11月15日。[AlphaZero型探索の学習器は、規則セットlishogiのMNSDだけを訓練に受け付け、Rustの拡張モジュールで読み、利きの面を拡張モジュールで作り、駒の面と方策のラベルはPythonでバッチごとに作る](read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)によって置き換えられた。
 [利きの面と対局全体から決まる教師を拡張モジュールで作るADR](read-mnsd-into-the-zero-trainer-and-build-control-planes-and-replay-targets-in-a-rust-extension.md)を置き換える。
 
 ## コンテキスト

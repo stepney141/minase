@@ -92,7 +92,7 @@ fn inspect_to(arguments: &InspectArguments, output: &mut impl Write) -> io::Resu
     writeln!(output, "header:")?;
     writeln!(output, "magic: MNSD")?;
     writeln!(output, "format_version: {FORMAT_VERSION}")?;
-    writeln!(output, "rule_set: {}", header.rule_set())?;
+    writeln!(output, "rule_set: {}", header.rules())?;
     writeln!(output, "generation_commit: {}", header.generation_commit())?;
     writeln!(
         output,
@@ -280,7 +280,7 @@ mod tests {
         let directory = TemporaryDirectory::new();
         let path = directory.0.join("teacher.mnsd");
         let header = Header::new(
-            "lishogi".into(),
+            minase_core::Rules::LISHOGI,
             "a".repeat(40),
             [0; 32],
             TeacherKind::AlphaBeta,
@@ -402,7 +402,7 @@ mod tests {
         let dir = TemporaryDirectory::new();
         let path = dir.0.join("mcts.mnsd");
         let header = Header::new(
-            Rules::JCSA.to_string(),
+            Rules::JCSA,
             "1".repeat(40),
             [0xab; 32],
             TeacherKind::Mcts,

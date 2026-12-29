@@ -9,7 +9,7 @@
 //! | [`EngineCommand::SetPosition`] | Commits pending rules when [`EngineLifecycle::AwaitingStart`], rebuilds under active rules when [`EngineLifecycle::InGame`], and is rejected with [`RejectReason::GameAlreadyOver`] when [`EngineLifecycle::Finished`]. | [`EngineLifecycle::Finished`] if terminal, otherwise [`EngineLifecycle::InGame`] |
 //! | [`EngineCommand::ExtendPosition`], [`EngineCommand::ReplaceLastMove`], [`EngineCommand::ApplyMove`] | Accepted only in [`EngineLifecycle::InGame`]; rejected with [`RejectReason::GameNotStarted`] in [`EngineLifecycle::AwaitingStart`] and [`RejectReason::GameAlreadyOver`] in [`EngineLifecycle::Finished`]. | [`EngineLifecycle::Finished`] only if the move ends the game |
 //! | [`EngineCommand::EndGame`] | Accepted in all states; keeps the current [`Game`] while clearing the base ply offset and the saved pre-last-move snapshot. | [`EngineLifecycle::AwaitingStart`] |
-//! | [`EngineCommand::SetRules`] | Accepted in all states; validates and replaces only the pending rules. | Unchanged |
+//! | [`EngineCommand::SetRules`] | Accepted in all states; replaces only the pending rules. | Unchanged |
 //! | [`EngineCommand::Quit`] | Accepted without modifying state, leaving session termination to the adapter. | Unchanged |
 //!
 //! Rejected commands never modify rules, game state, or lifecycle. Move sequences in
@@ -27,11 +27,11 @@
 
 use core::fmt;
 
+use minase_core::Rules;
 use minase_core::game::{Game, GameError, GameResult, GameStatus, IllegalMoveCause};
 use minase_core::mv::Move;
 use minase_core::notation::sfen::SetupPosition;
 use minase_core::position::PositionError;
-use minase_core::rules::{RuleCode, Rules, RulesError};
 
 /// Lifecycle state of an [`Engine`] session.
 ///
@@ -60,14 +60,8 @@ pub enum EngineLifecycle {
 )]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EngineCommand {
-    /// Validates `codes` with [`Rules::from_codes`] and replaces the pending rules for the next
-    /// game.
-    ///
-    /// Duplicate codes, conflicting codes in the same exclusive group, or missing required groups
-    /// (lion, promotion, repetition, and exhaustion) are rejected with
-    /// [`RejectReason::InvalidRules`] without modifying the pending rules. Accepted codes are
-    /// canonicalized in `L`, `P`, `R`, `E` group order and ascending code order within each group.
-    SetRules(Vec<RuleCode>),
+    /// Replaces the pending rules for the next game.
+    SetRules(Rules),
     /// Commits pending rules and resets the session to [`EngineLifecycle::AwaitingStart`].
     NewGame,
     /// Atomically loads a starting position and replays a sequence of moves.
@@ -120,8 +114,6 @@ pub enum EngineReply {
 /// Reason an [`EngineCommand`] was rejected.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RejectReason {
-    /// The supplied rule codes are invalid or incomplete.
-    InvalidRules(RulesError),
     /// The starting position violates board invariants or rules.
     InvalidPosition(PositionError),
     /// A move or incremental position update arrived before a game started.
@@ -142,7 +134,6 @@ pub enum RejectReason {
 impl fmt::Display for RejectReason {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidRules(error) => error.fmt(formatter),
             Self::InvalidPosition(error) => error.fmt(formatter),
             Self::NoPreviousMove => formatter.write_str("there is no previous move to replace"),
             Self::GameNotStarted => formatter.write_str("the game has not started"),
@@ -155,7 +146,6 @@ impl fmt::Display for RejectReason {
 impl std::error::Error for RejectReason {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::InvalidRules(error) => Some(error),
             Self::InvalidPosition(error) => Some(error),
             Self::GameNotStarted
             | Self::NoPreviousMove
@@ -163,15 +153,6 @@ impl std::error::Error for RejectReason {
             | Self::GameAlreadyOver => None,
         }
     }
-}
-
-/// 検証済みの規則コード列と、それが表す規則集合の組。
-#[derive(Clone)]
-struct RuleSelection {
-    /// 正準順の規則コード列。option宣言などの表示に使う。
-    codes: Vec<RuleCode>,
-    /// コード列が表す規則集合。
-    rules: Rules,
 }
 
 /// Protocol-independent state machine owning a [`Game`] together with active and pending rules.
@@ -183,7 +164,7 @@ struct RuleSelection {
 /// use minase_core::notation::sfen::SetupPosition;
 /// use minase_core::{GameStatus, MoveGenerator, Position, Rules};
 ///
-/// let mut engine = Engine::new(Vec::from(Rules::JCSA))?;
+/// let mut engine = Engine::new(Rules::JCSA);
 /// assert_eq!(engine.lifecycle(), EngineLifecycle::AwaitingStart);
 ///
 /// let setup = SetupPosition::new(Position::initial(), None, 1)?;
@@ -223,34 +204,25 @@ pub struct Engine {
     /// [`Self::ply`]の基底手数。`SetPosition`で受けたSFENの次の手番号から1を引いた値。
     base_ply: u32,
     /// 現局に適用中の規則。
-    active: RuleSelection,
+    active: Rules,
     /// 次局の開始時に適用する規則。
-    pending: RuleSelection,
+    pending: Rules,
     /// 対局のライフサイクル。
     lifecycle: EngineLifecycle,
 }
 
 impl Engine {
-    /// Constructs a state machine with `codes` configured as both active and pending rules.
+    /// Constructs a state machine with `rules` configured as both active and pending rules.
     ///
-    /// Because invalid rule combinations are rejected up front, an [`Engine`] instance always
-    /// holds a valid rule set.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RejectReason::InvalidRules`] if `codes` contains duplicate codes, conflicting
-    /// codes in the same exclusive group, or omits any required rule group.
-    pub fn new(codes: Vec<RuleCode>) -> Result<Self, RejectReason> {
-        let selection = validate_rules(codes)?;
-        let game = Game::new(selection.rules);
-        Ok(Self {
-            game,
+    pub fn new(rules: Rules) -> Self {
+        Self {
+            game: Game::new(rules),
             before_last_move: None,
             base_ply: 0,
-            active: selection.clone(),
-            pending: selection,
+            active: rules,
+            pending: rules,
             lifecycle: EngineLifecycle::AwaitingStart,
-        })
+        }
     }
 
     /// Processes a single [`EngineCommand`].
@@ -259,13 +231,10 @@ impl Engine {
     /// table in [`crate::protocol::engine`].
     pub fn handle(&mut self, command: EngineCommand) -> EngineReply {
         match command {
-            EngineCommand::SetRules(codes) => match validate_rules(codes) {
-                Ok(selection) => {
-                    self.pending = selection;
-                    self.accepted(None)
-                }
-                Err(reason) => EngineReply::Rejected(reason),
-            },
+            EngineCommand::SetRules(rules) => {
+                self.pending = rules;
+                self.accepted(None)
+            }
             EngineCommand::NewGame => self.new_game(),
             EngineCommand::SetPosition { setup, moves } => self.set_position(setup, &moves),
             EngineCommand::ExtendPosition { moves } => self.extend_position(&moves),
@@ -322,40 +291,28 @@ impl Engine {
     #[inline]
     /// Returns the [`Rules`] applied to the active game.
     pub fn active_rules(&self) -> Rules {
-        self.active.rules
+        self.active
     }
 
     #[inline]
     /// Returns the [`Rules`] queued for the next game.
     pub fn pending_rules(&self) -> Rules {
-        self.pending.rules
-    }
-
-    #[inline]
-    /// Returns the canonicalized rule codes applied to the active game.
-    pub fn active_rule_codes(&self) -> &[RuleCode] {
-        &self.active.codes
-    }
-
-    #[inline]
-    /// Returns the canonicalized rule codes queued for the next game.
-    pub fn pending_rule_codes(&self) -> &[RuleCode] {
-        &self.pending.codes
+        self.pending
     }
 
     /// Returns the [`Rules`] that will be used to parse the next [`EngineCommand::SetPosition`].
     #[inline]
     pub fn position_rules(&self) -> Rules {
         match self.lifecycle {
-            EngineLifecycle::AwaitingStart => self.pending.rules,
-            EngineLifecycle::InGame | EngineLifecycle::Finished => self.active.rules,
+            EngineLifecycle::AwaitingStart => self.pending,
+            EngineLifecycle::InGame | EngineLifecycle::Finished => self.active,
         }
     }
 
     /// pending規則をcommitして初期局面の対局を作り、開始待ちへ戻る。
     fn new_game(&mut self) -> EngineReply {
-        let game = Game::new(self.pending.rules);
-        self.active = self.pending.clone();
+        let game = Game::new(self.pending);
+        self.active = self.pending;
         self.game = game;
         self.before_last_move = None;
         self.base_ply = 0;
@@ -381,7 +338,7 @@ impl Engine {
             Ok(position) => position,
             Err(error) => return EngineReply::Rejected(RejectReason::InvalidPosition(error)),
         };
-        let mut game = Game::from_position(selection.rules, position);
+        let mut game = Game::from_position(*selection, position);
 
         let mut before_last_move = None;
         for (index, &mv) in moves.iter().enumerate() {
@@ -399,7 +356,7 @@ impl Engine {
             GameStatus::Finished(result) => Some(result),
         };
         if self.lifecycle == EngineLifecycle::AwaitingStart {
-            self.active = self.pending.clone();
+            self.active = self.pending;
         }
         self.game = game;
         self.before_last_move = before_last_move;
@@ -530,32 +487,6 @@ impl Engine {
     }
 }
 
-/// 規則コードをL、P、R、Eの順と同一カテゴリ内番号順へ正準化する。
-pub(crate) fn canonical_rule_codes(codes: &[RuleCode]) -> Vec<RuleCode> {
-    RuleCode::ALL
-        .into_iter()
-        .filter(|code| codes.contains(code))
-        .collect()
-}
-
-/// 規則コードを正準順のコンマ区切りで返す。
-pub(crate) fn canonical_rules_text(codes: &[RuleCode]) -> String {
-    canonical_rule_codes(codes)
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-/// 規則コード列の重複・矛盾と実行可能な反復規則の存在を検証する。
-fn validate_rules(codes: Vec<RuleCode>) -> Result<RuleSelection, RejectReason> {
-    let rules = Rules::from_codes(&codes).map_err(RejectReason::InvalidRules)?;
-    Ok(RuleSelection {
-        codes: canonical_rule_codes(&codes),
-        rules,
-    })
-}
-
 /// 対局管理層のエラーを拒否理由へ写す。
 fn reject_game_error(error: GameError) -> RejectReason {
     match error {
@@ -643,15 +574,17 @@ mod tests {
     fn failed_commit_is_atomic_and_keeps_active_pending_and_lifecycle() {
         // [`crate::protocol::engine`]のライフサイクル表: commitは複製上の全適用が成功した場合に限りactive規則・Game・
         // ライフサイクルを同時に交換する原子的操作。
-        let mut engine =
-            Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+        let mut engine = Engine::new(Rules {
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
+            exhaustion: minase_core::ExhaustionRule::None,
+            ..Rules::JCSA
+        });
         assert!(matches!(
-            engine.handle(EngineCommand::SetRules(vec![
-                RuleCode::L0,
-                RuleCode::P0,
-                RuleCode::R2,
-                RuleCode::E2,
-            ])),
+            engine.handle(EngineCommand::SetRules(Rules {
+                repetition: minase_core::RepetitionRule::ForbidAny,
+                exhaustion: minase_core::ExhaustionRule::None,
+                ..Rules::JCSA
+            })),
             EngineReply::Accepted { .. }
         ));
 
@@ -672,8 +605,8 @@ mod tests {
             engine.handle(EngineCommand::ApplyMove(illegal)),
             EngineReply::Rejected(RejectReason::GameNotStarted)
         ));
-        // pendingは失敗をまたいで保持され、次のcommitの検証にはpending規則(R2)が使われる。
-        // R2は既出局面の再現を禁止する（chu-shogi.md第31条R2、第27条第4項）。
+        // pendingは失敗をまたいで保持され、次のcommitの検証にはpending規則(repetition:forbid-any)が使われる。
+        // repetition:forbid-anyは既出局面の再現を禁止する（chu-shogi.md第31条repetition:forbid-any、第27条第4項）。
         let moves = kings_cycle();
         let repeated = moves[3];
         assert_eq!(
@@ -707,8 +640,11 @@ mod tests {
             winner: Color::Black,
             reason: WinReason::RoyalCapture,
         };
-        let mut engine =
-            Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+        let mut engine = Engine::new(Rules {
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
+            exhaustion: minase_core::ExhaustionRule::None,
+            ..Rules::JCSA
+        });
 
         assert_eq!(
             engine.handle(EngineCommand::ApplyMove(royal_capture())),
@@ -799,8 +735,11 @@ mod tests {
 
     #[test]
     fn extend_position_is_atomic_and_preserves_base_ply() {
-        let mut engine =
-            Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+        let mut engine = Engine::new(Rules {
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
+            exhaustion: minase_core::ExhaustionRule::None,
+            ..Rules::JCSA
+        });
         assert_eq!(
             engine.handle(EngineCommand::ExtendPosition { moves: Vec::new() }),
             EngineReply::Rejected(RejectReason::GameNotStarted)
@@ -856,8 +795,11 @@ mod tests {
             winner: Color::Black,
             reason: WinReason::RoyalCapture,
         };
-        let mut engine =
-            Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+        let mut engine = Engine::new(Rules {
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
+            exhaustion: minase_core::ExhaustionRule::None,
+            ..Rules::JCSA
+        });
         assert!(matches!(
             engine.handle(EngineCommand::SetPosition {
                 setup: SetupPosition::new(royal_position(), None, 12).unwrap(),
@@ -882,36 +824,16 @@ mod tests {
     }
 
     #[test]
-    fn set_rules_validates_on_receipt_and_keeps_pending_on_failure() {
-        // [`crate::protocol::engine`]のライフサイクル表: SetRulesの検証はfrom_codesで反復規則を含む各群の存在を検査し、
-        // commit時ではなく受信時に弾く。chu-shogi.md第33条第5項（反復規則は常にいずれか1つ）・
-        // 第9項（矛盾する組合せは無効）。
-        let mut engine =
-            Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0]).unwrap();
+    fn set_rules_commits_on_new_game() {
+        let mut engine = Engine::new(Rules::JCSA);
         assert!(matches!(
-            engine.handle(EngineCommand::SetRules(vec![
-                RuleCode::L0,
-                RuleCode::P0,
-                RuleCode::R2,
-                RuleCode::E2,
-            ])),
+            engine.handle(EngineCommand::SetRules(Rules {
+                repetition: minase_core::RepetitionRule::ForbidAny,
+                exhaustion: minase_core::ExhaustionRule::None,
+                ..Rules::JCSA
+            })),
             EngineReply::Accepted { .. }
         ));
-
-        // 反復規則を含まない列・排他違反・重複はいずれも受信時に拒否される。
-        for codes in [
-            vec![RuleCode::P3],
-            vec![RuleCode::R1, RuleCode::R2],
-            vec![RuleCode::L1, RuleCode::L1, RuleCode::R1],
-        ] {
-            assert!(matches!(
-                engine.handle(EngineCommand::SetRules(codes)),
-                EngineReply::Rejected(RejectReason::InvalidRules(_))
-            ));
-        }
-
-        // 拒否はpendingを変えない: commitすると直前の正当なpending(R2,E2)が反映され、
-        // R2の反復禁止として観測できる。
         assert!(matches!(
             engine.handle(EngineCommand::NewGame),
             EngineReply::Accepted { .. }
@@ -932,8 +854,11 @@ mod tests {
     // [`Engine::before_last_move`]と`docs/adr/apply-position-by-token-difference.md`の契約を検査する。
     #[test]
     fn ponder_replacement_preserves_history_and_failed_extensions_are_atomic() {
-        let mut engine =
-            Engine::new(vec![RuleCode::L0, RuleCode::P0, RuleCode::R2, RuleCode::E2]).unwrap();
+        let mut engine = Engine::new(Rules {
+            repetition: minase_core::RepetitionRule::ForbidAny,
+            exhaustion: minase_core::ExhaustionRule::None,
+            ..Rules::JCSA
+        });
         let cycle = kings_cycle();
         assert_eq!(
             engine.handle(EngineCommand::ReplaceLastMove(cycle[0])),

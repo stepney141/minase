@@ -29,7 +29,7 @@ fn argv() -> Vec<&'static str> {
         "--output-dir",
         "output",
         "--rules",
-        "L0,P0,R1,E0",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
         "--teacher-cp-per-logit",
         "1072.65",
         "--lambda",
@@ -122,7 +122,7 @@ fn write_small_teacher(
     use minase::training::records::{Header, Origin, TeacherKind};
     use minase_trainer::data::{Outcome, Sample};
     let header = Header::new(
-        rules.into(),
+        rules.parse::<minase_core::Rules>().unwrap(),
         "1".repeat(40),
         [2; 32],
         TeacherKind::AlphaBeta,
@@ -412,7 +412,7 @@ fn cpu_training_discards_the_tail_and_records_epochs() {
     args.lr_schedule = "constant:1".parse().unwrap();
     args.batches_per_superbatch = 1.try_into().unwrap();
     let header = Header::new(
-        "JCSA".into(),
+        minase_core::Rules::JCSA,
         "1".repeat(40),
         [2; 32],
         TeacherKind::AlphaBeta,
@@ -658,7 +658,20 @@ fn nnue_resume_rejection_preserves_all_artifact_bytes() {
 }
 
 #[test]
-fn training_checks_teachers_against_explicit_nondefault_rules() {
+fn explicit_rules_are_validated_before_training() {
+    let mut input = argv();
+    let rules_index = input.iter().position(|arg| *arg == "--rules").unwrap() + 1;
+    input[rules_index] = "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only";
+    let args = Parsed::try_parse_from(&input).unwrap().args;
+    assert_eq!(args.parsed_rules().unwrap(), minase_core::Rules::HACHU);
+    input[rules_index] = "L0,P0,R1,E0";
+    let args = Parsed::try_parse_from(&input).unwrap().args;
+    let error = args.validate().unwrap_err();
+    assert!(error.is::<minase_core::RuleSetParseError>());
+}
+
+#[test]
+fn training_artifacts_record_nondefault_rules() {
     let f = Fixture::empty();
     let mut args = f.small_args("nondefault", 1);
     let board = minase_core::Position::initial();
@@ -668,10 +681,14 @@ fn training_checks_teachers_against_explicit_nondefault_rules() {
         &[(0, &board, 120), (4, &board, 120)],
     );
     args.rules = "LISHOGI".into();
-    let summary = run(args.clone()).unwrap();
-    assert_eq!(summary.completed_steps, 1);
+    run(args.clone()).unwrap();
+    let checkpoint = Checkpoint::read(args.output_dir.join("latest.npz")).unwrap();
+    assert_eq!(checkpoint.settings.rules, minase_core::Rules::LISHOGI);
     let config = document(args.output_dir.join("config.json"));
-    assert_eq!(config["settings"]["rules"], "L1,L2,P0,P3,R1,E1,E3");
+    assert_eq!(
+        config["settings"]["rules"],
+        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"
+    );
 }
 #[test]
 fn subsampling_changes_only_training_and_spill_resume_repeats_it() {

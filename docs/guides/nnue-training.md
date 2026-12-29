@@ -81,7 +81,7 @@ minase-trainer diag nnue-removal \
 - `--data`には、その世代の教師だけを指定する。
   第n世代の教師は、1億局面に相当する本数kのn倍の教師ファイルである。
   kは世代反復の第1世代の最初の4本から測り、2026年11月の世代反復では43だった（[記録](../measurements/nnue-generation-iteration/nnue-generation-iteration-gen1-training.md)）。
-- `--rules`には、教師の生成器と同じ規則セット`lishogi`（対局サイトLishogiに近い対局条件の規則コードの組）を渡す。
+- `--rules`には、教師の生成器と同じ規則セット`lishogi`（対局サイトLishogiに近い対局条件の規則オプションの組）を渡す。
   学習器はすべての教師ファイルのヘッダの規則セットがこれと一致することを確かめ、一致しなければ学習を始めずに止まる。
 - `--teacher-cp-per-logit`には、教師の探索値を勝率へ換算する尺度K_tを数値で渡す。
   単位は1ロジットあたりのcp（センチポーン、評価値の単位で歩兵1枚の100分の1）である。
@@ -246,7 +246,7 @@ for STRUCTURE in layerstack simple; do
 done
 ```
 
-- `--rules`には、教師ファイルのヘッダと同じ規則セットの名前（例えば`lishogi`）か、規則コードの列を渡す。
+- `--rules`には、教師ファイルのヘッダと同じプリセットの名前（例えば`lishogi`）か、規則オプションを`+`で連結した列を渡す。
 - GPUのない機械やCPUの参照実装を試すときは、`--device cpu --threads 2`を加える。
 
 ### 学習する
@@ -422,7 +422,7 @@ minase-trainer diag nnue-moves \
 ```
 
 - `--base`には、次元32のFMを持つMNPT版3を与える。
-- `--positions`には、ヘッダの規則セットが`lishogi`（L1,L2,P0,P3,R1,E1,E3）と同じ規則であるMNSDを指定し、由来が合成のMNSDも指定できる。
+- `--positions`には、ヘッダの規則セットが`lishogi`（`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`）と同じ規則であるMNSDを指定し、由来が合成のMNSDも指定できる。
 - 終局する着手は静的評価に渡さず、終局として`terminal_count`に数え、差分の集計から除く。
 - 片方のモデルにしかない合法手があると、`error`を含む報告を保存して終了コード1で終わる。その場合は規則か局面の復元の不一致として調べる。
 

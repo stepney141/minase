@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use minase_core::movegen::CheckContext;
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
-use minase_core::rules::parse_rule_set;
 use minase_core::{
     Color, DrawReason, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule,
     Rules, WinReason,
@@ -49,8 +48,9 @@ fn request(
 }
 
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
-const E2: &str = "L0,P0,R1,E2";
-const CAPTURE_END: &str = "L0,P0,R1,E1,E2";
+const WITHOUT_EXHAUSTION: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+const CAPTURE_END: &str = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only";
 const BLACK: Color = Color::Black;
 const WHITE: Color = Color::White;
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -65,7 +65,7 @@ fn game(sfen: &str, rules_text: &str) -> Game {
 }
 
 fn rules(text: &str) -> Rules {
-    Rules::from_codes(&parse_rule_set(text).unwrap()).unwrap()
+    text.parse::<Rules>().unwrap()
 }
 
 fn mv(game: &Game, text: &str) -> Move {
@@ -156,7 +156,7 @@ fn reference(game: &Game, max_ply: u32) -> Reference {
 fn replay_diagram(game: &Game) -> Game {
     Game::from_position(
         Rules {
-            repetition: RepetitionRule::R1,
+            repetition: RepetitionRule::FourfoldDraw,
             ..game.rules()
         },
         game.position().clone(),
@@ -279,7 +279,7 @@ fn solver_unknown(
 }
 
 #[test]
-fn article_8_4_and_21_1_unanswered_check_is_captured_under_e1() {
+fn article_8_4_and_21_1_unanswered_check_is_captured_under_royal_capture_only() {
     let game = game(BOUNDARY, CAPTURE_END);
     let mut ignored = game.clone();
     assert_eq!(play(&mut ignored, "2c1c"), GameStatus::Ongoing);
@@ -300,7 +300,10 @@ fn article_8_4_and_21_1_unanswered_check_is_captured_under_e1() {
 
 #[test]
 fn article_21_3_b_checked_defender_can_capture_the_last_attacking_royal() {
-    let game = game("K11/12/12/12/12/12/12/7B4/12/9p2/12/r10k b - 1", E2);
+    let game = game(
+        "K11/12/12/12/12/12/12/7B4/12/9p2/12/r10k b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let mut line = game.clone();
     assert_eq!(play(&mut line, "5h3j"), GameStatus::Ongoing);
     assert_eq!(
@@ -398,12 +401,18 @@ fn article_12_4_and_12_8_lion_can_check_and_capture_on_either_stage() {
 }
 
 #[test]
-fn article_15_and_29_l1_protects_an_unsupported_lion_from_a_checking_capture() {
+fn article_15_and_29_unconditional_non_lion_protects_an_unsupported_lion_from_a_checking_capture() {
     let sfen = "K11/12/12/12/12/12/12/7B4/12/9n2/12/2p8k b 10l 1";
-    let mut l0 = game(sfen, "L0,P0,R1,E3");
-    let l1 = game(sfen, "L1,P0,R1,E3");
-    proved(&l0, 1, win(BLACK, WinReason::BareKing));
-    let (result, stats) = verified(&l0, Claim::Disproof, 3, false);
+    let mut protected = game(
+        sfen,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king",
+    );
+    let unconditional = game(
+        sfen,
+        "lion-counter:unconditional-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king",
+    );
+    proved(&protected, 1, win(BLACK, WinReason::BareKing));
+    let (result, stats) = verified(&protected, Claim::Disproof, 3, false);
     assert!(matches!(
         result,
         Verification::Rejected(Failure {
@@ -413,17 +422,21 @@ fn article_15_and_29_l1_protects_an_unsupported_lion_from_a_checking_capture() {
     ));
     assert_eq!(stats.contradictions(), 0);
     solver_unknown(
-        &l0,
+        &protected,
         3,
         VerificationStatus::Rejected,
         MateReason::ApproxImmediateWin,
     );
     assert_eq!(
-        play(&mut l0, "5h3j"),
+        play(&mut protected, "5h3j"),
         GameStatus::Finished(win(BLACK, WinReason::BareKing))
     );
-    assert!(!l1.legal_moves().contains(&mv(&l1, "5h3j")));
-    disproved(&l1, 1);
+    assert!(
+        !unconditional
+            .legal_moves()
+            .contains(&mv(&unconditional, "5h3j"))
+    );
+    disproved(&unconditional, 1);
 }
 
 #[test]
@@ -547,7 +560,7 @@ const NONCHECKING_MATE: &str = "11k/9R2/9K2/12/12/12/12/12/12/12/12/12 b - 1";
 
 #[test]
 fn article_8_1_and_21_3_excludes_nonchecking_mate() {
-    let game = game(NONCHECKING_MATE, E2);
+    let game = game(NONCHECKING_MATE, WITHOUT_EXHAUSTION);
     let mut noncheck = game.clone();
     assert_eq!(
         play(&mut noncheck, "3b2b"),
@@ -560,8 +573,8 @@ fn article_8_1_and_21_3_excludes_nonchecking_mate() {
 }
 
 #[test]
-fn article_21_3_and_32_e1_mate_and_capture_at_the_ply_boundary() {
-    let early = game(BOUNDARY, E2);
+fn article_21_3_and_32_royal_capture_only_mate_and_capture_at_the_ply_boundary() {
+    let early = game(BOUNDARY, WITHOUT_EXHAUSTION);
     let capture = game(BOUNDARY, CAPTURE_END);
     let mut mated = early.clone();
     assert_eq!(
@@ -623,7 +636,10 @@ fn article_21_3_and_32_e1_mate_and_capture_at_the_ply_boundary() {
 
 #[test]
 fn articles_8_and_21_any_upper_bound_prefers_an_escape_over_royal_capture() {
-    let game = game("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
+    let game = game(
+        "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
+        WITHOUT_EXHAUSTION,
+    );
     let mut checked = game.clone();
     assert_eq!(play(&mut checked, "2d1c"), GameStatus::Ongoing);
     let capture_reply = mv(&checked, "1a2b");
@@ -651,7 +667,10 @@ fn articles_8_and_21_any_upper_bound_prefers_an_escape_over_royal_capture() {
 
 #[test]
 fn article_22_1_a_defending_move_can_end_the_proof_line() {
-    let game = game(BOUNDARY, "L0,P0,R1,E0,E1");
+    let game = game(
+        BOUNDARY,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
+    );
     let mut checked = game.clone();
     assert_eq!(play(&mut checked, "2c1c"), GameStatus::Ongoing);
     let reply = mv(&checked, "1a2b");
@@ -668,7 +687,7 @@ fn article_22_1_a_defending_move_can_end_the_proof_line() {
     // defender has only the king and a dead pawn, and Black has one valuable piece.
     let forced = self::game(
         "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let exhaustion = win(BLACK, WinReason::PieceExhaustion);
     let line = proved(&forced, 2, exhaustion);
@@ -680,7 +699,7 @@ fn article_22_1_a_defending_move_can_end_the_proof_line() {
     // without exhaustion. A silver replaces the lance to remove its promotion check.
     let solver_forced = self::game(
         "12/12/12/12/12/12/12/12/12/9BK1/10pS/10pk b - 1",
-        "L0,P0,R1,E0,E1",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
     );
     let mut checked = solver_forced.clone();
     assert_eq!(play(&mut checked, "3j2k"), GameStatus::Ongoing);
@@ -701,7 +720,7 @@ fn article_22_1_a_defending_move_can_end_the_proof_line() {
 fn article_22_1_immediate_exhaustion_invalidates_a_disproof() {
     let game = game(
         "K11/12/12/12/12/12/12/7B4/12/9p2/12/11k b - 1",
-        "L0,P0,R1,E0",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
     );
     let mut terminal = game.clone();
     assert_eq!(
@@ -734,7 +753,7 @@ fn article_22_1_immediate_exhaustion_invalidates_a_disproof() {
 fn article_21_3_d_and_22_8_a_bare_king_can_capture_to_draw() {
     let game = game(
         "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
-        "L0,P0,R1,E0",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
     );
     let mut checked = game.clone();
     assert_eq!(play(&mut checked, "3l2k"), GameStatus::Ongoing);
@@ -770,7 +789,10 @@ fn article_21_3_d_and_22_8_a_bare_king_can_capture_to_draw() {
 #[test]
 fn article_21_3_c_mate_can_depend_on_an_omitted_exhaustion_win() {
     let sfen = "K11/12/12/12/12/12/12/12/12/10R1/10I1/10pk b - 1";
-    let early = game(sfen, "L0,P0,R1,E0");
+    let early = game(
+        sfen,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
+    );
     let mut terminal = early.clone();
     assert_eq!(
         play(&mut terminal, "2j1j"),
@@ -778,8 +800,11 @@ fn article_21_3_c_mate_can_depend_on_an_omitted_exhaustion_win() {
     );
     assert_eq!(proved(&early, 3, win(BLACK, WinReason::Mate)), ["2j1j"]);
 
-    // 1l2k avoids the rook's line, but loses to E0 rather than escaping the mate.
-    let mut capture_end = game(sfen, "L0,P0,R1,E0,E1");
+    // 1l2k avoids the rook's line, but loses to exhaustion:standard rather than escaping the mate.
+    let mut capture_end = game(
+        sfen,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
+    );
     assert_eq!(play(&mut capture_end, "2j1j"), GameStatus::Ongoing);
     assert_eq!(
         play(&mut capture_end, "1l2k"),
@@ -869,7 +894,7 @@ fn article_24_1_d_and_34_2_deferred_promotion_distinguishes_an_earlier_position(
     // The dead lance's deferred right expires on Black's next turn. The
     // checking rook moves only within Black's home ranks, so it cannot promote.
     let sfen = "L11/12/12/12/12/12/12/12/12/11R/9KI1/11k w - 1 12a";
-    let promotion = "L0,P2,R1,E1,E2";
+    let promotion = "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:none+royal-capture-only";
     let setup = game(sfen, promotion);
     let mut referee = diagram(&setup);
     for text in ["1l2l", "1j2j", "2l1l"] {
@@ -1092,7 +1117,7 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
             panic!("all successors have a table entry");
         }
     }
-    let game = game(BOUNDARY, E2);
+    let game = game(BOUNDARY, WITHOUT_EXHAUSTION);
     let incomplete = mv(&game, "3b2a");
     let mut after = game.clone();
     assert_eq!(after.play(incomplete), Ok(GameStatus::Ongoing));
@@ -1115,10 +1140,10 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
 #[test]
 fn a_universal_node_still_rejects_after_an_incomplete_child() {
     // The go-between checks first but leaves White's pawn on the board. The
-    // bishop's later check takes that pawn, so White loses immediately under E3.
+    // bishop's later check takes that pawn, so White loses immediately under exhaustion:immediate-bare-king.
     let game = game(
         "K11/12/12/12/12/12/12/7B4/12/9p1I/12/11k b - 1",
-        "L0,P0,R1,E1,E3",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
     );
     let generator = MoveGenerator::new(game.rules().moves);
     let checks: Vec<_> = game

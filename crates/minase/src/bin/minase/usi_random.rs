@@ -188,7 +188,7 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
-    use minase_core::{Game, Rules, rules::RuleSetParseError};
+    use minase_core::{Game, RulePreset, RuleSetParseError, Rules};
 
     fn assert_legal_bestmove(game: &Game, line: &str) {
         let text = line.strip_prefix("bestmove ").unwrap();
@@ -419,7 +419,7 @@ mod tests {
     fn article_33_ruleset_rejects_mixed_presets_and_applies_lishogi() {
         // 第33条: プリセットの併記を拒否し、単独の指定で次局の規則を切り替える。
         let output = run(concat!(
-            "setoption name RuleSet value lishogi,P1\n",
+            "setoption name RuleSet value lishogi+JCSA\n",
             "setoption name RuleSet value lishogi\n",
             "usinewgame\n",
             "position startpos\n",
@@ -430,13 +430,22 @@ mod tests {
         let lines: Vec<_> = output.lines().collect();
 
         assert_eq!(lines.len(), 3, "{output}");
-        let expected = RuleSetParseError::PresetMustBeAlone { preset: "lishogi" };
+        let expected = RuleSetParseError::PresetNotFirst {
+            preset: RulePreset::Jcsa,
+        };
         assert_eq!(lines[0], format!("info string error: {expected}"));
         let rules = lines[1]
             .strip_prefix("state rules ")
             .and_then(|state| state.split_once(" board "))
             .map(|(rules, _)| rules);
-        assert_eq!(rules, Some("L1,L2,P0,P3,R1,E1,E3"), "{}", lines[1]);
+        assert_eq!(
+            rules,
+            Some(
+                "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"
+            ),
+            "{}",
+            lines[1]
+        );
         assert_legal_bestmove(&Game::new(Rules::LISHOGI), lines[2]);
     }
 }

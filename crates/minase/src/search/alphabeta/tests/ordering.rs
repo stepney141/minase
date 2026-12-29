@@ -203,15 +203,11 @@ fn staged_picker_matches_reference_sequence_with_changing_history() {
     for name in [
         "JCSA",
         "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L1,L2,P2,P3,P4,R2,E0",
+        "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:standard",
     ] {
-        let rules = minase_core::rules::Rules::from_codes(
-            &minase_core::rules::parse_rule_set(name).unwrap(),
-        )
-        .unwrap()
-        .moves;
+        let rules = name.parse::<minase_core::Rules>().unwrap().moves;
         let generator = MoveGenerator::new(rules);
         let positions = std::iter::once(staged_picker_fixture())
             .chain(minase_core::test_util::sampled_random_positions(rules));
@@ -613,12 +609,12 @@ fn articles_14_15_16_killers_preserve_lion_capture_exceptions() {
     assert_killer_hint(&sente, engine_rules(), step(from, to), false, false);
 }
 
-/// 第30条P6の強制成りとP1・P2の保留は、到達できる升への手でも合法性を変える。
+/// 第30条forced-last-rank-promotionの強制成りとpromotion:one-move-recovery・promotion:zone-with-entry-delayの保留は、到達できる升への手でも合法性を変える。
 #[test]
 fn article_30_killers_preserve_forced_and_deferred_promotions() {
     use minase_core::rules::{MoveRules, PromotionRule};
     let forced = MoveRules {
-        p6: true,
+        forced_last_rank_promotion: true,
         ..engine_rules()
     };
     let board = position(Color::Black, &[(sq(5, 7), Color::Black, PieceKind::Lance)]);
@@ -635,7 +631,10 @@ fn article_30_killers_preserve_forced_and_deferred_promotions() {
         true,
         true,
     );
-    for promotion in [PromotionRule::P1, PromotionRule::P2] {
+    for promotion in [
+        PromotionRule::OneMoveRecovery,
+        PromotionRule::ZoneWithEntryDelay,
+    ] {
         let rules = MoveRules {
             promotion,
             ..engine_rules()
@@ -698,15 +697,11 @@ fn limited_quiet_picker_preserves_original_ordinals_and_promotions() {
     for name in [
         "JCSA",
         "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L1,L2,P2,P3,P4,R2,E0",
+        "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:standard",
     ] {
-        let rules = minase_core::rules::Rules::from_codes(
-            &minase_core::rules::parse_rule_set(name).unwrap(),
-        )
-        .unwrap()
-        .moves;
+        let rules = name.parse::<minase_core::Rules>().unwrap().moves;
         let generator = MoveGenerator::new(rules);
         for board in [promoted_late.clone(), position(Color::Black, &[])]
             .into_iter()

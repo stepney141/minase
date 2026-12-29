@@ -224,7 +224,7 @@ fn nn_eval_uses_prepared_inference_and_preserves_fixture_and_batch_order() {
         let setup = run(
             &mut protocol,
             &format!(
-                "setoption name RuleSet value L0,P1,R1,E0\nsetoption name NnBatchSize value {batch}\nsetoption name NnBackend value tensorrt\nisready\nposition startpos\n"
+                "setoption name RuleSet value lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard\nsetoption name NnBatchSize value {batch}\nsetoption name NnBackend value tensorrt\nisready\nposition startpos\n"
             ),
         );
         assert!(!setup.contains("error:"), "{setup}");
@@ -337,7 +337,7 @@ fn random_play_batch_and_single_share_distinct_seeded_move_sequences() {
         "random-play games 3 seed 7 max-ply 4 verbose\n",
     );
     assert_ended(&batch);
-    assert!(batch.starts_with("info string rules: L0,P0,R1,E0\ninfo string seed: 7\n"));
+    assert!(batch.starts_with("info string rules: lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard\ninfo string seed: 7\n"));
     assert!(batch.contains("info string summary: games=3\n"));
 
     fn games(output: &str) -> Vec<(u32, &str, Vec<&str>)> {
@@ -404,12 +404,18 @@ fn random_play_uses_last_accepted_rules_without_changing_the_current_game() {
         "random-play max-ply 2 seed 7 verbose verify-all\n",
     );
     assert_ended(&output);
-    assert!(output.starts_with("info string rules: L1,L2,P0,P3,R1,E1,E3\n"));
+    assert!(output.starts_with("info string rules: lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only\n"));
     assert!(
         output.contains("info string game 1: plies=2 result=cutoff\ninfo string game 1 moves:\n")
     );
     assert_eq!(run(&mut protocol, "state\nd\nmoves\n"), before);
-    assert!(run(&mut protocol, "setoption name RuleSet value lishogi,P1\n").contains("error:"));
+    assert!(
+        run(
+            &mut protocol,
+            "setoption name RuleSet value JCSA+promotion:standard\n"
+        )
+        .contains("error:")
+    );
     let rejected = run(
         &mut protocol,
         "random-play max-ply 2 seed 7 verbose verify-all\n",

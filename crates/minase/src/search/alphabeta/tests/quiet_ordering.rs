@@ -588,14 +588,11 @@ fn cached_quiet_scores_preserve_reference_order_with_all_history_terms() {
         for rule_name in [
             "JCSA",
             "lishogi",
-            "L1,L3,P0,P5,P6,R2,E1,E2",
-            "L0,P1,R1,E0",
-            "L1,L2,P2,P3,P4,R2,E0",
+            "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+            "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:standard",
         ] {
-            let rules = minase_core::rules::Rules::from_codes(
-                &minase_core::rules::parse_rule_set(rule_name).unwrap(),
-            )
-            .unwrap();
+            let rules = rule_name.parse::<minase_core::Rules>().unwrap();
             let generator = MoveGenerator::new(rules.moves);
             for board in minase_core::test_util::bench_positions().into_iter().chain(
                 minase_core::test_util::sampled_random_positions(rules.moves),

@@ -5,7 +5,7 @@
 use super::cli::Mode;
 use super::storage::{EngineRecord, ManifestMode, RunManifest, StoredSearchLimit};
 use minase::harness::*;
-use minase_core::{Rules, rules::parse_rule_set};
+use minase_core::Rules;
 use std::num::NonZeroU64;
 use std::{io, time::Duration};
 
@@ -77,23 +77,24 @@ impl std::error::Error for ModeMismatch {}
 /// 置換表容量は記録値と既定値が等しければ送らず、異なれば記録値を送る。
 /// 理由は`docs/adr/resume-from-the-manifest-and-accept-rebuilt-tuning-commits.md`にある。
 pub(super) fn restore(manifest: &RunManifest) -> io::Result<(Rules, PlayerConfig, PlayerConfig)> {
-    let codes = parse_rule_set(&manifest.rules_source)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let rules = Rules::from_codes(&codes)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let rules = super::checked_manifest_rules(&manifest.rules_source, &manifest.canonical_rules)?;
+    let rule_set_text = super::rule_set_text(&manifest.rules_source, &manifest.canonical_rules);
+    let timeout = Duration::from_secs(manifest.response_timeout_secs);
     let candidate = restore_player(
         EngineSide::Candidate,
         &manifest.candidate,
         manifest.engine_threads.candidate,
         manifest.hash_mb.candidate,
-        manifest,
+        rule_set_text,
+        timeout,
     )?;
     let baseline = restore_player(
         EngineSide::Baseline,
         &manifest.baseline,
         manifest.engine_threads.baseline,
         manifest.hash_mb.baseline,
-        manifest,
+        rule_set_text,
+        timeout,
     )?;
     Ok((rules, candidate, baseline))
 }
@@ -103,7 +104,8 @@ fn restore_player(
     record: &EngineRecord,
     threads: Option<u32>,
     hash_mb: Option<u64>,
-    manifest: &RunManifest,
+    rule_set_text: &str,
+    timeout: Duration,
 ) -> io::Result<PlayerConfig> {
     let spec = restore_player_spec(&record.identity)?;
     let limit = restore_search_limit(&record.limit)?;
@@ -115,18 +117,14 @@ fn restore_player(
         spec,
         limit,
         hash_mb,
-        &manifest.rules_source,
+        rule_set_text,
         record.options.clone(),
         args,
     )?;
     verify_identity(&record.identity, &player.identity)?;
     player.network_sha256 = record.network_sha256.clone();
-    let defaults = probe_engine_defaults(
-        &player,
-        false,
-        Duration::from_secs(manifest.response_timeout_secs),
-    )
-    .map_err(|source| io::Error::other(EngineProbeError { side, source }))?;
+    let defaults = probe_engine_defaults(&player, false, timeout)
+        .map_err(|source| io::Error::other(EngineProbeError { side, source }))?;
     if defaults.threads != threads {
         return Err(ResumeError::ThreadsMismatch.into());
     }
@@ -193,6 +191,67 @@ fn restored_hash(recorded: Option<u64>, default: Option<u64>) -> Result<Option<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::match_runner::{
+        Arguments, resolve_new_players, run_manifest,
+        storage::{RunStore, tests::temporary_directory},
+    };
+    use clap::Parser;
+    use std::{ffi::OsStr, fs};
+
+    #[test]
+    fn rules_file_run_saves_source_and_restores_both_players_without_the_file() {
+        let jcsa = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+        let no_exhaustion =
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+        for (contents, source, canonical, engine_text) in [
+            (
+                "# comment\n jCsA \n\n  exhaustion:none # change\n",
+                "jCsA+exhaustion:none",
+                no_exhaustion,
+                no_exhaustion,
+            ),
+            ("# comment\n jCsA \n", "jCsA", jcsa, "jCsA"),
+        ] {
+            let directory = temporary_directory("rules-file");
+            fs::create_dir(&directory).unwrap();
+            let path = directory.join("rules.txt");
+            let run = directory.join("run");
+            fs::write(&path, contents).unwrap();
+            let mut arguments = Arguments::try_parse_from([
+                OsStr::new("match_runner"),
+                OsStr::new("--run-dir"),
+                run.as_os_str(),
+                OsStr::new("--rules-file"),
+                path.as_os_str(),
+            ])
+            .unwrap();
+            let rules = arguments.rule_input.load().unwrap();
+            let (candidate, baseline) = resolve_new_players(&arguments, &rules).unwrap();
+            let manifest = run_manifest(
+                &candidate,
+                &baseline,
+                rules,
+                ManifestMode::Elo,
+                1,
+                16,
+                5,
+                Some(1),
+                false,
+            )
+            .unwrap();
+            drop(RunStore::create(&run, manifest, 1).unwrap());
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(run.join("manifest.json")).unwrap()).unwrap();
+            assert_eq!(json["rules_source"], source);
+            assert_eq!(json["canonical_rules"], canonical);
+
+            fs::remove_file(path).unwrap();
+            let (saved, _) = RunStore::resume(&run, None).unwrap();
+            let (_, candidate, baseline) = restore(&saved.manifest).unwrap();
+            assert_eq!(candidate.rule_set_text, engine_text);
+            assert_eq!(baseline.rule_set_text, engine_text);
+        }
+    }
 
     #[test]
     fn resume_identity_compares_commit_directory_arguments_and_digest() {
@@ -224,7 +283,7 @@ mod tests {
 
     fn random_manifest() -> RunManifest {
         serde_json::from_value(serde_json::json!({
-            "format_version": 8, "ponder": false,
+            "format_version": 9, "ponder": false,
             "candidate": {
                 "identity": {"kind": "random"},
                 "limit": {"kind": "movetime", "movetime_ms": 300, "timemargin_ms": 100},
@@ -235,7 +294,7 @@ mod tests {
                 "limit": {"kind": "movetime", "movetime_ms": 1, "timemargin_ms": 0},
                 "options": [], "network_sha256": null
             },
-            "rules_source": "JCSA", "canonical_rules": ["L0", "P0", "R1", "E0"],
+            "rules_source": "JCSA", "canonical_rules": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
             "mode": {"kind": "elo"},
             "seed": 1, "max_ply": 16, "response_timeout_secs": 5, "concurrency": 1,
             "engine_threads": {"candidate": 1, "baseline": 1},

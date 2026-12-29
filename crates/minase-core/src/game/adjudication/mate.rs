@@ -80,13 +80,13 @@ pub(crate) fn can_capture_last_royal(position: &Position, generator: &MoveGenera
 /// chu-shogi.md第21条第3項では、相手の最後の王駒を先に取る手と、即時の勝ちまたは
 /// 引き分けを生じる手も逃れる手に数える。そのため、候補を王駒の移動や攻撃駒の捕獲に
 /// 限らない。着手側の即時敗北は逃れる手としない。
-/// R2とR3の禁止手を除いた最初の逃れる手で生成を打ち切る。
-/// E1では詰みを判定せず、禁止されない最初の合法手で打ち切る。
+/// repetition:forbid-anyとrepetition:forbid-fourthの禁止手を除いた最初の逃れる手で生成を打ち切る。
+/// royal-capture-onlyでは詰みを判定せず、禁止されない最初の合法手で打ち切る。
 /// すべての仮想着手後に局面を復元し、合法手がなければ詰みと区別して`Stalemate`を返す。
 ///
 /// 捕獲を含む手は駒数、成りを含む手は駒種が不可逆に変わるので既出局面を再現せず、
-/// R2とR3では禁じられない。
-/// このため、受けの側の着手にはR2とR3のフィルタを掛けるが、
+/// repetition:forbid-anyとrepetition:forbid-fourthでは禁じられない。
+/// このため、受けの側の着手にはrepetition:forbid-anyとrepetition:forbid-fourthのフィルタを掛けるが、
 /// 相手が最後の王駒を取る応手には掛けない。
 pub(crate) fn stalemate_or_mate(
     position: &mut Position,
@@ -124,7 +124,7 @@ pub(crate) fn stalemate_or_mate(
                         continue;
                     }
                     has_legal_move = true;
-                    if context.rules.e1 {
+                    if context.rules.royal_capture_only {
                         position.unmake_move(undo);
                         return None;
                     }

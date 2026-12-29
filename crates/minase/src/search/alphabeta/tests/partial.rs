@@ -259,7 +259,7 @@ fn hard_interruption_in_aspiration_retry_discards_the_previous_window() {
         test_network(),
         &position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,

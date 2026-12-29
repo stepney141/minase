@@ -76,7 +76,7 @@ fn write_completed_chunk(
     game: CompletedGame,
 ) -> ChunkSummary {
     let header = Header::new(
-        config.rules.clone(),
+        crate::zero_selfplay::RULES,
         config.generation_commit.clone(),
         CHECKSUM,
         TeacherKind::Mcts,
@@ -190,7 +190,7 @@ fn saved_start_position_matches_cli_spelling_in_config_and_summary() {
         assert_eq!(report.summary.training_files, ["chunk-00000.mnsd"]);
         let header =
             Reader::new(File::open(directory.0.join("chunk-00000.mnsd")).unwrap()).unwrap();
-        assert_eq!(header.header().rule_set(), "L1,L2,P0,P3,R1,E1,E3");
+        assert_eq!(header.header().rules(), minase_core::Rules::LISHOGI);
         for name in ["config.json", "summary.json"] {
             let saved: serde_json::Value =
                 serde_json::from_reader(File::open(directory.0.join(name)).unwrap()).unwrap();
@@ -774,7 +774,7 @@ fn discarding_an_unfinished_chunk_removes_its_only_temporary_file() {
     let directory = TemporaryDirectory::new();
     let config = config();
     let header = Header::new(
-        config.rules.clone(),
+        crate::zero_selfplay::RULES,
         config.generation_commit.clone(),
         [23; 32],
         TeacherKind::Mcts,

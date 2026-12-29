@@ -358,7 +358,7 @@ fn tt_scores_round_trip_between_root_and_node_relative_forms() {
                 assert_eq!(
                     table.probe(key, probe_ply).unwrap().value.unwrap().score,
                     sign * expected,
-                    "article_31_r1 score={score}, bound={bound:?}, probe_ply={probe_ply}"
+                    "article_31_fourfold score={score}, bound={bound:?}, probe_ply={probe_ply}"
                 );
             }
         }

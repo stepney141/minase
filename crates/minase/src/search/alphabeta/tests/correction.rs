@@ -42,7 +42,7 @@ fn with_history_worker_searcher<T>(
         test_network().into(),
         board,
         MoveRules::standard(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
@@ -560,7 +560,7 @@ fn check_negamax_correction_updates(
             nnue.into(),
             &board,
             rules,
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -660,7 +660,7 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
             nnue.into(),
             &board,
             rules,
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -684,7 +684,7 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
         assert_eq!(
             searcher.negamax(&mut board, 2, -INFINITY, INFINITY, 0, false),
             Some(score),
-            "article_31_r1 score={score}"
+            "article_31_fourfold score={score}"
         );
         let after = searcher
             .correction
@@ -723,7 +723,7 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
             nnue.into(),
             &board,
             MoveRules::standard(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -796,7 +796,7 @@ fn correction_root_updates_only_after_completed_search() {
             nnue.into(),
             &board,
             rules,
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -868,7 +868,7 @@ pub(super) fn correction_changes_futility_estimate() {
             nnue.into(),
             &board,
             MoveRules::standard(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             -1000,
@@ -936,7 +936,7 @@ fn correction_search_move_and_null_move_propagate_position_keys() {
             nnue.into(),
             &board,
             rules,
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -998,7 +998,7 @@ fn correction_search_move_and_null_move_propagate_position_keys() {
         nnue.into(),
         &board,
         rules,
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,

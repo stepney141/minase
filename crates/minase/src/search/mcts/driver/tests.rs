@@ -34,8 +34,8 @@ fn exposed_king_game() -> (Game, Move) {
     (
         Game::from_position(
             Rules {
-                e1: true,
-                ..rules(RepetitionRule::R1)
+                royal_capture_only: true,
+                ..rules(RepetitionRule::FourfoldDraw)
             },
             position(
                 Color::Black,
@@ -141,8 +141,8 @@ fn article_21_5_royal_capture_in_one_requires_both_royals_in_a_single_lion_move(
     for (king, prince, expected) in [(sq(5, 6), sq(6, 6), true), (sq(4, 7), sq(6, 7), false)] {
         let game = Game::from_position(
             Rules {
-                e1: true,
-                ..rules(RepetitionRule::R1)
+                royal_capture_only: true,
+                ..rules(RepetitionRule::FourfoldDraw)
             },
             position_from_codes(
                 Color::White,
@@ -202,8 +202,8 @@ fn royal_capture_in_one_precedes_a_repetition_loss() {
     ] {
         let mut game = Game::from_position(
             Rules {
-                e1: true,
-                ..rules(RepetitionRule::R1)
+                royal_capture_only: true,
+                ..rules(RepetitionRule::FourfoldDraw)
             },
             position(
                 Color::Black,
@@ -320,8 +320,8 @@ fn puct_never_revisits_the_only_move_allowing_royal_capture() {
 fn puct_returns_a_move_when_every_move_allows_royal_capture() {
     let game = Game::from_position(
         Rules {
-            e1: true,
-            ..rules(RepetitionRule::R1)
+            royal_capture_only: true,
+            ..rules(RepetitionRule::FourfoldDraw)
         },
         position(
             Color::Black,
@@ -370,17 +370,17 @@ fn puct_returns_a_move_when_every_move_allows_royal_capture() {
     assert_eq!(advance(&mut driver, &mut UniformEvaluator), None);
 }
 
-// R1は直近の周回の一方だけが攻撃を続けた場合に、その側の負けとする。
+// repetition:fourfold-drawは直近の周回の一方だけが攻撃を続けた場合に、その側の負けとする。
 // 2者のどちらが攻撃側でも、根を4か所へ回転しても、終端を推論へ送らない。
 #[test]
-fn r1_path_cycles_classify_both_attackers_and_draws_without_inference() {
+fn fourfold_path_cycles_classify_both_attackers_and_draws_without_inference() {
     for attacks in [[true, false], [false, true], [false, false], [true, true]] {
         let (mut root, cycle) = rook_cycle(attacks[0], attacks[1]);
         for offset in 0..4 {
             let line: Vec<_> = (0..4).map(|i| cycle[(offset + i) % 4]).collect();
             let mut evaluator = ScriptedEvaluator::line(&root, &line);
             let mut driver = Driver::new(snapshot(&root), CAPACITY, DrawValue::SelfPlay).unwrap();
-            let mut oracle = Game::from_position(rules(RepetitionRule::R1), root.clone());
+            let mut oracle = Game::from_position(rules(RepetitionRule::FourfoldDraw), root.clone());
             for &mv in &line {
                 evaluate_ongoing(&mut driver, &oracle, &mut evaluator);
                 assert_eq!(oracle.play(mv), Ok(GameStatus::Ongoing));
@@ -411,11 +411,11 @@ fn r1_path_cycles_classify_both_attackers_and_draws_without_inference() {
 
 // 履歴部分もGame::playで作り、攻撃連続数を手作業で注入しない。
 #[test]
-fn r1_history_counts_cover_the_history_segment_and_current_move() {
+fn fourfold_history_counts_cover_the_history_segment_and_current_move() {
     for attacks in [[true, false], [false, true], [false, false], [true, true]] {
         let (root, line) = rook_cycle(attacks[0], attacks[1]);
         for prefix in [2, 3] {
-            let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
+            let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root.clone());
             for &mv in &line[..prefix] {
                 assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
             }
@@ -448,7 +448,7 @@ fn r1_history_counts_cover_the_history_segment_and_current_move() {
 }
 
 #[test]
-fn r1_uses_the_nearest_occurrence_in_history() {
+fn fourfold_uses_the_nearest_occurrence_in_history() {
     let (root, cycle) = rook_cycle(true, false);
     let detour = [
         step(sq(3, 3), sq(4, 3)),
@@ -456,7 +456,7 @@ fn r1_uses_the_nearest_occurrence_in_history() {
         step(sq(4, 3), sq(3, 3)),
         cycle[3],
     ];
-    let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+    let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root);
     for &mv in detour.iter().chain(&cycle[..3]) {
         assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
     }
@@ -475,10 +475,13 @@ fn r1_uses_the_nearest_occurrence_in_history() {
     assert!(!in_repetition_band(driver.score_for_test(SCALE).unwrap()));
 }
 
-// 根は対局管理層の候補を保ち、内部節点ではR2の1回、R3の3回を禁止の閾値にする。
+// 根は対局管理層の候補を保ち、内部節点ではrepetition:forbid-anyの1回、repetition:forbid-fourthの3回を禁止の閾値にする。
 #[test]
-fn article_31_r2_r3_root_moves_exclude_the_forbidden_return() {
-    for (rule, rounds) in [(RepetitionRule::R2, 0), (RepetitionRule::R3, 2)] {
+fn article_31_forbid_any_forbid_fourth_root_moves_exclude_the_forbidden_return() {
+    for (rule, rounds) in [
+        (RepetitionRule::ForbidAny, 0),
+        (RepetitionRule::ForbidFourth, 2),
+    ] {
         let (root, cycle) = rook_cycle(false, false);
         let mut game = Game::from_position(rules(rule), root);
         for _ in 0..rounds {
@@ -507,8 +510,11 @@ fn article_31_r2_r3_root_moves_exclude_the_forbidden_return() {
 
 // 過去の周回とは異なる迂回を通り、初出の子から既出局面へ戻る応手を調べる。
 #[test]
-fn article_31_r2_r3_child_moves_filter_exact_history_thresholds() {
-    for (rule, threshold) in [(RepetitionRule::R2, 1), (RepetitionRule::R3, 3)] {
+fn article_31_forbid_any_forbid_fourth_child_moves_filter_exact_history_thresholds() {
+    for (rule, threshold) in [
+        (RepetitionRule::ForbidAny, 1),
+        (RepetitionRule::ForbidFourth, 3),
+    ] {
         for count in 1..=threshold {
             let (root, cycle) = rook_cycle(false, false);
             let mut game = Game::from_position(rules(rule), root);
@@ -548,11 +554,11 @@ fn article_31_r2_r3_child_moves_filter_exact_history_thresholds() {
     }
 }
 
-// 根は履歴末尾と経路先頭の両方にあるが、R3の合法な2回目は辺に残す。
+// 根は履歴末尾と経路先頭の両方にあるが、repetition:forbid-fourthの合法な2回目は辺に残す。
 #[test]
 fn article_31_prohibition_counts_the_root_once_and_includes_the_child_path() {
     let (root, line) = rook_cycle(false, false);
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
         let input =
             SearchSnapshot::from_game(&Game::from_position(rules(rule), root.clone())).unwrap();
         let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
@@ -563,9 +569,9 @@ fn article_31_prohibition_counts_the_root_once_and_includes_the_child_path() {
         let parent = driver.tree().node(&path(&driver, &line[..3])).unwrap();
         assert_eq!(
             parent.edges.iter().any(|edge| edge.mv == line[3]),
-            rule == RepetitionRule::R3
+            rule == RepetitionRule::ForbidFourth
         );
-        if rule == RepetitionRule::R3 {
+        if rule == RepetitionRule::ForbidFourth {
             assert_eq!(advance(&mut driver, &mut evaluator), None);
             assert_eq!(
                 driver.tree().node(&path(&driver, &line)).unwrap().state,
@@ -579,7 +585,7 @@ fn article_31_prohibition_counts_the_root_once_and_includes_the_child_path() {
 }
 
 fn promotion_game(codes: &str, kind: PieceKind, extra: &[(Square, Color, PieceKind)]) -> Game {
-    let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(codes).unwrap()).unwrap();
+    let rules = codes.parse::<minase_core::Rules>().unwrap();
     let mut pieces = vec![
         (sq(0, 0), Color::Black, PieceKind::King),
         (sq(11, 11), Color::White, PieceKind::King),
@@ -660,10 +666,14 @@ fn assert_tree_and_root_promotion(
     assert_eq!(request.query().moves, expected);
 }
 
-// 第30条P1: 回復には、不成を選んだ駒自身の追加の1回の移動が要る。
+// 第30条promotion:one-move-recovery: 回復には、不成を選んだ駒自身の追加の1回の移動が要る。
 #[test]
-fn article_30_p1_tree_and_root_restore_promotion_after_the_piece_moves_once_more() {
-    let game = promotion_game("L0,P1,R1,E2", PieceKind::FerociousLeopard, &[]);
+fn article_30_one_move_recovery_tree_and_root_restore_promotion_after_the_piece_moves_once_more() {
+    let game = promotion_game(
+        "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::FerociousLeopard,
+        &[],
+    );
     let line = promotion_line();
     assert_tree_and_root_promotion(&game, &line[..2], step(sq(5, 8), sq(5, 9)), true, false);
     assert_tree_and_root_promotion(&game, &line[..4], step(sq(5, 9), sq(5, 10)), true, true);
@@ -671,10 +681,14 @@ fn article_30_p1_tree_and_root_restore_promotion_after_the_piece_moves_once_more
     assert_tree_and_root_promotion(&game, &other_piece, step(sq(5, 8), sq(5, 9)), true, false);
 }
 
-// 第30条P2: 直後の自分の1手番が過ぎれば、別の駒を動かした場合も待機は満了する。
+// 第30条promotion:zone-with-entry-delay: 直後の自分の1手番が過ぎれば、別の駒を動かした場合も待機は満了する。
 #[test]
-fn article_30_p2_tree_and_root_block_quiet_promotion_for_one_own_turn() {
-    let game = promotion_game("L0,P2,R1,E2", PieceKind::FerociousLeopard, &[]);
+fn article_30_zone_with_entry_delay_tree_and_root_block_quiet_promotion_for_one_own_turn() {
+    let game = promotion_game(
+        "lion-counter:protected+promotion:zone-with-entry-delay+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::FerociousLeopard,
+        &[],
+    );
     let line = promotion_line();
     assert_tree_and_root_promotion(&game, &line[..2], step(sq(5, 8), sq(5, 9)), true, false);
     assert_tree_and_root_promotion(&game, &line[..4], step(sq(5, 9), sq(5, 10)), true, true);
@@ -682,22 +696,27 @@ fn article_30_p2_tree_and_root_block_quiet_promotion_for_one_own_turn() {
     assert_tree_and_root_promotion(&game, &other_piece, step(sq(5, 8), sq(5, 9)), true, true);
 }
 
-// 第30条P5: 保留した歩兵は、併用する成り規則で成れる最奥段への着手だけが強制成りとなる。
+// 第30条deferred-pawn-last-rank-only: 保留した歩兵は、併用する成り規則で成れる最奥段への着手だけが強制成りとなる。
 #[test]
-fn article_30_p5_tree_and_root_limit_a_deferred_pawn_to_forced_last_rank_promotion() {
+fn article_30_deferred_pawn_last_rank_only_tree_and_root_limit_a_deferred_pawn_to_forced_last_rank_promotion()
+ {
     let line = promotion_line();
-    // 第18条第2項aの捕獲でも、最奥段以外への成りはP5が禁じる。
+    // 第18条第2項aの捕獲でも、最奥段以外への成りはdeferred-pawn-last-rank-onlyが禁じる。
     let capture = promotion_game(
-        "L0,P0,P5,R1,E2",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
         PieceKind::Pawn,
         &[(sq(5, 9), Color::White, PieceKind::Pawn)],
     );
     assert_tree_and_root_promotion(&capture, &line[..2], step(sq(5, 8), sq(5, 9)), true, false);
-    // P5では、第19条第1項の非捕獲による成りの機会がない。
-    let quiet = promotion_game("L0,P0,P5,R1,E2", PieceKind::Pawn, &[]);
+    // deferred-pawn-last-rank-onlyでは、第19条第1項の非捕獲による成りの機会がない。
+    let quiet = promotion_game(
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::Pawn,
+        &[],
+    );
     assert_tree_and_root_promotion(&quiet, &line, step(sq(5, 10), sq(5, 11)), true, false);
     let last_rank_capture = promotion_game(
-        "L0,P0,P5,R1,E2",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
         PieceKind::Pawn,
         &[(sq(5, 11), Color::White, PieceKind::Lance)],
     );
@@ -708,16 +727,21 @@ fn article_30_p5_tree_and_root_limit_a_deferred_pawn_to_forced_last_rank_promoti
         false,
         true,
     );
-    let p2 = promotion_game("L0,P2,P5,R1,E2", PieceKind::Pawn, &[]);
-    assert_tree_and_root_promotion(&p2, &line, step(sq(5, 10), sq(5, 11)), false, true);
+    let zone_delay = promotion_game(
+        "lion-counter:protected+promotion:zone-with-entry-delay+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
+        PieceKind::Pawn,
+        &[],
+    );
+    assert_tree_and_root_promotion(&zone_delay, &line, step(sq(5, 10), sq(5, 11)), false, true);
 }
 
 // 駆動部の契約: 同じ159面でも、辺は各対局の審判層に従う。
-// 第18条第2項a・第5項と第30条P5により、最奥段での捕獲は保留の有無で選択が異なる。
+// 第18条第2項a・第5項と第30条deferred-pawn-last-rank-onlyにより、最奥段での捕獲は保留の有無で選択が異なる。
 #[test]
-fn article_30_p5_positions_differing_only_in_deferred_promotion_expand_to_their_own_legal_moves() {
+fn article_30_deferred_pawn_last_rank_only_positions_differing_only_in_deferred_promotion_expand_to_their_own_legal_moves()
+ {
     let mut game_x = promotion_game(
-        "L0,P0,P5,R1,E2",
+        "lion-counter:protected+promotion:standard+deferred-pawn-last-rank-only+repetition:fourfold-draw+exhaustion:none",
         PieceKind::Pawn,
         &[(sq(5, 11), Color::White, PieceKind::Lance)],
     );
@@ -761,12 +785,11 @@ fn article_30_p5_positions_differing_only_in_deferred_promotion_expand_to_their_
     }
 }
 
-// [`Driver::reuse`]の契約: 第31条R2のキー列が同じでも、保留を含む局面の一致を要する。
+// [`Driver::reuse`]の契約: 第31条repetition:forbid-anyのキー列が同じでも、保留を含む局面の一致を要する。
 #[test]
 fn reuse_requires_the_same_deferred_promotion_state() {
     let rules =
-        Rules::from_codes(&minase_core::rules::parse_rule_set("L1,L3,P0,P5,P6,R2,E1,E2").unwrap())
-            .unwrap();
+        "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only".parse::<minase_core::Rules>().unwrap();
     let without_deferred = position(
         Color::Black,
         &[
@@ -817,10 +840,13 @@ fn article_23_31_all_forbidden_replies_are_an_exact_stalemate_in_the_mate_band()
         step(sq(5, 4), sq(5, 5)),
         step(sq(0, 1), sq(0, 0)),
     ];
-    for (rule, rounds) in [(RepetitionRule::R2, 0), (RepetitionRule::R3, 2)] {
-        for e1 in [false, true] {
+    for (rule, rounds) in [
+        (RepetitionRule::ForbidAny, 0),
+        (RepetitionRule::ForbidFourth, 2),
+    ] {
+        for royal_capture_only in [false, true] {
             let mut configured = rules(rule);
-            configured.e1 = e1;
+            configured.royal_capture_only = royal_capture_only;
             let mut game = Game::from_position(configured, position(Color::White, &pieces));
             for mv in cycle.into_iter().cycle().take(rounds * 4 + 2) {
                 assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
@@ -840,7 +866,7 @@ fn article_23_31_all_forbidden_replies_are_an_exact_stalemate_in_the_mate_band()
 #[test]
 fn repetition_loss_at_the_root_uses_its_own_score_band_only_when_exact() {
     let (root, line) = rook_cycle(true, false);
-    let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+    let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root);
     for mv in [line[0], line[1], line[2], line[3], line[0], line[1]] {
         assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
     }
@@ -864,7 +890,7 @@ fn repetition_loss_at_the_root_uses_its_own_score_band_only_when_exact() {
 
     // 12手目で白が4回目の同一局面を作り、連続攻撃による白の反復負けが確定する。
     let (exact_root, exact_line) = rook_cycle(false, true);
-    let mut exact_game = Game::from_position(rules(RepetitionRule::R1), exact_root);
+    let mut exact_game = Game::from_position(rules(RepetitionRule::FourfoldDraw), exact_root);
     for mv in exact_line.into_iter().cycle().take(11) {
         assert_eq!(exact_game.play(mv), Ok(GameStatus::Ongoing));
     }
@@ -883,7 +909,7 @@ fn repetition_loss_at_the_root_uses_its_own_score_band_only_when_exact() {
 fn draws_use_root_perspective_and_selfplay_stays_neutral() {
     let (root, line) = rook_cycle(false, false);
     for prefix in [0, 1] {
-        let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
+        let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root.clone());
         for &mv in &line[..prefix] {
             game.play(mv).unwrap();
         }
@@ -905,9 +931,9 @@ fn draws_use_root_perspective_and_selfplay_stays_neutral() {
             assert_draw(state, expected[prefix], true);
         }
     }
-    // R3の合法な2回目の再現にも、対局用の引き分け値を適用する。
+    // repetition:forbid-fourthの合法な2回目の再現にも、対局用の引き分け値を適用する。
     let input = SearchSnapshot::from_game(&Game::from_position(
-        rules(RepetitionRule::R3),
+        rules(RepetitionRule::ForbidFourth),
         root.clone(),
     ))
     .unwrap()
@@ -1008,7 +1034,7 @@ fn reuse_rejects_ambiguous_keys_even_when_only_one_edge_has_a_child() {
             let mut position = driver.snapshot.position().clone();
             position.make_move_unchecked(mv, next.rules());
             assert_eq!(
-                repetition_key(RepetitionRule::R1, &position),
+                repetition_key(RepetitionRule::FourfoldDraw, &position),
                 *next.history_keys().last().unwrap()
             );
         }
@@ -1020,7 +1046,7 @@ fn reuse_rejects_ambiguous_keys_even_when_only_one_edge_has_a_child() {
 fn reroot_preserves_repetition_judgments_against_fresh_history() {
     for attacks in [[false, false], [true, false], [false, true]] {
         let (root, line) = rook_cycle(attacks[0], attacks[1]);
-        let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
+        let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root.clone());
         let mut driver = Driver::new(
             SearchSnapshot::from_game(&game).unwrap(),
             CAPACITY,
@@ -1261,7 +1287,8 @@ fn article_23_no_legal_moves_lose_before_repetition_filtering() {
     );
     let mv = step(sq(10, 0), sq(10, 1));
     let mut input =
-        SearchSnapshot::from_game(&Game::from_position(rules(RepetitionRule::R2), root)).unwrap();
+        SearchSnapshot::from_game(&Game::from_position(rules(RepetitionRule::ForbidAny), root))
+            .unwrap();
     input.root_moves = vec![mv];
     let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
     advance(&mut driver, &mut UniformEvaluator);
@@ -1309,8 +1336,8 @@ fn invalid_evaluation_and_cancel_leave_simulations_and_virtual_losses_consistent
 }
 
 #[test]
-fn reroot_preserves_r2_r3_prohibitions_when_path_becomes_history() {
-    for rule in [RepetitionRule::R2, RepetitionRule::R3] {
+fn reroot_preserves_forbid_any_forbid_fourth_prohibitions_when_path_becomes_history() {
+    for rule in [RepetitionRule::ForbidAny, RepetitionRule::ForbidFourth] {
         let (root, line) = rook_cycle(false, false);
         let mut game = Game::from_position(rules(rule), root.clone());
         let mut driver = Driver::new(
@@ -1331,7 +1358,10 @@ fn reroot_preserves_r2_r3_prohibitions_when_path_becomes_history() {
             .iter()
             .map(|edge| edge.mv)
             .collect();
-        assert_eq!(before.contains(&line[3]), rule == RepetitionRule::R3);
+        assert_eq!(
+            before.contains(&line[3]),
+            rule == RepetitionRule::ForbidFourth
+        );
         game.play(line[0]).unwrap();
         let input = SearchSnapshot::from_game(&game).unwrap();
         assert!(driver.reuse(&input, DrawValue::SelfPlay).unwrap());
@@ -1491,9 +1521,9 @@ fn draw(reason: minase_core::DrawReason) -> GameStatus {
     GameStatus::Finished(GameResult::Draw { reason })
 }
 
-// 監査の3例。E1は詰みだけを止め、E2は駒枯れだけを止める。
+// 監査の3例。royal-capture-onlyは詰みだけを止め、exhaustion:noneは駒枯れだけを止める。
 #[test]
-fn article_32_e1_e2_alter_only_their_own_endgame_adjudication() {
+fn article_32_royal_capture_only_no_exhaustion_alter_only_their_own_endgame_adjudication() {
     use minase_core::{DrawReason, ExhaustionRule};
     let cases = [
         (
@@ -1536,16 +1566,17 @@ fn article_32_e1_e2_alter_only_their_own_endgame_adjudication() {
         ),
     ];
     for (position, mv, result) in cases {
-        for e1 in [false, true] {
-            for exhaustion in [ExhaustionRule::E0, ExhaustionRule::E2] {
+        for royal_capture_only in [false, true] {
+            for exhaustion in [ExhaustionRule::Standard, ExhaustionRule::None] {
                 let configured = Rules {
-                    e1,
+                    royal_capture_only,
                     exhaustion,
                     ..Rules::JCSA
                 };
-                let expected = if (result == win(Color::Black, WinReason::Mate) && e1)
+                let expected = if (result == win(Color::Black, WinReason::Mate)
+                    && royal_capture_only)
                     || (result != win(Color::Black, WinReason::Mate)
-                        && exhaustion == ExhaustionRule::E2)
+                        && exhaustion == ExhaustionRule::None)
                 {
                     GameStatus::Ongoing
                 } else {
@@ -1686,7 +1717,8 @@ fn article_22_grace_is_carried_from_the_root_and_isolated_between_branches() {
 }
 
 #[test]
-fn article_22_32_e3_material_counts_dead_pieces_unpromoted_pieces_and_capturable_bare_kings() {
+fn article_22_32_immediate_bare_king_material_counts_dead_pieces_unpromoted_pieces_and_capturable_bare_kings()
+ {
     for kind in [PieceKind::Pawn, PieceKind::Lance] {
         for (color, rank) in [(Color::Black, 11), (Color::White, 0)] {
             let game = Game::from_position(
@@ -1723,8 +1755,8 @@ fn article_22_32_e3_material_counts_dead_pieces_unpromoted_pieces_and_capturable
         check_ongoing(&game, step(sq(4, 4), sq(4, 5)), NodeState::Expanded);
     }
     for exhaustion in [
-        minase_core::ExhaustionRule::E0,
-        minase_core::ExhaustionRule::E3,
+        minase_core::ExhaustionRule::Standard,
+        minase_core::ExhaustionRule::ImmediateBareKing,
     ] {
         let game = Game::from_position(
             Rules {
@@ -1744,10 +1776,10 @@ fn article_22_32_e3_material_counts_dead_pieces_unpromoted_pieces_and_capturable
 }
 
 #[test]
-fn article_32_e3_bare_king_wins_and_draws_are_exact() {
+fn article_32_immediate_bare_king_bare_king_wins_and_draws_are_exact() {
     use minase_core::{DrawReason, ExhaustionRule};
     let configured = Rules {
-        exhaustion: ExhaustionRule::E3,
+        exhaustion: ExhaustionRule::ImmediateBareKing,
         ..Rules::JCSA
     };
     let game = Game::from_position(
@@ -1780,7 +1812,7 @@ fn article_32_e3_bare_king_wins_and_draws_are_exact() {
 }
 
 #[test]
-fn article_31_exact_r1_wins_losses_and_draws_precede_the_cycle_approximation() {
+fn article_31_exact_fourfold_wins_losses_and_draws_precede_the_cycle_approximation() {
     use minase_core::DrawReason;
     for attacks in [[true, false], [false, true], [false, false], [true, true]] {
         let (start, cycle) = rook_cycle(attacks[0], attacks[1]);
@@ -1886,9 +1918,9 @@ fn exact_terminal_and_approximate_repetition_precede_the_depth_limit() {
 #[test]
 fn exact_draws_use_the_configured_probability_from_either_side() {
     use minase_core::ExhaustionRule;
-    for exhaustion in [ExhaustionRule::E0, ExhaustionRule::E3] {
+    for exhaustion in [ExhaustionRule::Standard, ExhaustionRule::ImmediateBareKing] {
         let (mut game, establish) = grace_game();
-        if exhaustion == ExhaustionRule::E3 {
+        if exhaustion == ExhaustionRule::ImmediateBareKing {
             game = Game::from_position(
                 Rules {
                     exhaustion,
@@ -1934,7 +1966,11 @@ fn seeded_games_match_the_referee_without_terminal_inference() {
     let mut terminal = 0;
     let mut captures_in_one = 0;
     let mut no_capture = 0;
-    for repetition in [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3] {
+    for repetition in [
+        RepetitionRule::FourfoldDraw,
+        RepetitionRule::ForbidAny,
+        RepetitionRule::ForbidFourth,
+    ] {
         for seed in [1, 17, 123, 20261028] {
             let mut rng = XorShift64::new(NonZeroU64::new(seed).unwrap());
             let mut game = Game::new(Rules {
@@ -1998,11 +2034,11 @@ fn reuse_compares_full_rules_and_the_draw_perspective() {
     advance(&mut driver, &mut UniformEvaluator);
     for configured in [
         Rules {
-            e1: true,
+            royal_capture_only: true,
             ..game.rules()
         },
         Rules {
-            exhaustion: minase_core::ExhaustionRule::E2,
+            exhaustion: minase_core::ExhaustionRule::None,
             ..game.rules()
         },
     ] {
@@ -2137,7 +2173,7 @@ fn an_existing_path_cannot_continue_after_an_exact_terminal() {
     assert_eq!(driver.tree().node(&[0]).unwrap().edges[0].virtual_loss, 0);
 }
 
-// 第21条第3項c・d: 正確なR1の勝利と引き分けだけが詰みの回避手となる。
+// 第21条第3項c・d: 正確なrepetition:fourfold-drawの勝利と引き分けだけが詰みの回避手となる。
 #[test]
 fn article_21_3_31_exact_repetition_can_rescue_mate_but_a_fresh_position_cannot() {
     for drawn in [false, true] {
@@ -2225,7 +2261,7 @@ fn article_22_grace_precedes_mate_and_its_consumption_precedes_capture_search() 
     check_ongoing(&next, step(sq(0, 0), sq(0, 1)), WIN_IN_ONE);
 }
 
-// 2手周期のじっとでは4回目の出現が6手目に来るが、R1の12可逆手条件を満たすまで裁定しない。
+// 2手周期のじっとでは4回目の出現が6手目に来るが、repetition:fourfold-drawの12可逆手条件を満たすまで裁定しない。
 #[test]
 fn article_31_four_or_more_occurrences_at_eleven_reversible_plies_are_still_only_approximate() {
     use minase_core::DrawReason;
@@ -2270,7 +2306,7 @@ fn approximate_repetition_leaf_creates_and_revisits_without_inference() {
         ([false, true], Outcome::Win, 0.0),
     ] {
         let (root, cycle) = rook_cycle(attacks[0], attacks[1]);
-        let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+        let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root);
         for &mv in &cycle[..3] {
             assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
         }
@@ -2313,7 +2349,7 @@ fn approximate_repetition_leaf_creates_and_revisits_without_inference() {
 fn score_clamps_extreme_scales_within_normal_evaluation_band() {
     for (attacks, expected_score) in [([false, true], -28_999), ([true, false], 28_999)] {
         let (root, cycle) = rook_cycle(attacks[0], attacks[1]);
-        let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+        let mut game = Game::from_position(rules(RepetitionRule::FourfoldDraw), root);
         for &mv in &cycle[..3] {
             assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
         }

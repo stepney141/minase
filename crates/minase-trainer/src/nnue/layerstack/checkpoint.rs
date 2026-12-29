@@ -3,7 +3,7 @@ use crate::nn::{
     AdamWGroup,
     checkpoint::{Reader, Writer},
 };
-use minase_core::rules::{Rules, parse_rule_set};
+use minase_core::Rules;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -22,13 +22,11 @@ pub struct Settings {
     pub optimizer: OptimizerConfig,
 }
 impl Settings {
-    /// 教師混合比、規則の組合せ、および最適化器の係数を検査する。
+    /// 教師混合比と最適化器の係数を検査する。
     pub fn validate(&self) -> Result<()> {
         if !self.lambda.is_finite() || !(0.0..=1.0).contains(&self.lambda) {
             return Err(Error::Invalid("lambda"));
         }
-        let codes = Vec::from(self.rules);
-        Rules::from_codes(&codes).map_err(|_| Error::Invalid("rules"))?;
         self.optimizer.validate()
     }
 
@@ -143,10 +141,7 @@ impl Checkpoint {
         if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
             return Err(Error::Invalid("checkpoint output divisor"));
         }
-        let rules = Rules::from_codes(
-            &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
-        )
-        .map_err(|_| Error::Invalid("checkpoint rules"))?;
+        let rules = meta.rules.parse::<Rules>().map_err(Error::RuleSet)?;
         let lambda = r.scalar("lambda")?;
         let seed = r.scalar("seed")?;
         let step = r.scalar("step")?;

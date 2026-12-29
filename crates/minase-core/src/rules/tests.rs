@@ -1,278 +1,953 @@
-//! 規則コードと規則セットの構築・解析の検証。
-
 use super::*;
 
-// ---------- 第30〜33条 規則セットの検証 ----------
-
-#[test]
-fn articles_29_to_33_rule_codes_match_their_canonical_text_and_order() {
-    use RuleCode::*;
-    let cases = [
-        ("L0", L0),
-        ("L1", L1),
-        ("L2", L2),
-        ("L3", L3),
-        ("L4", L4),
-        ("P0", P0),
-        ("P1", P1),
-        ("P2", P2),
-        ("P3", P3),
-        ("P4", P4),
-        ("P5", P5),
-        ("P6", P6),
-        ("R1", R1),
-        ("R2", R2),
-        ("R3", R3),
-        ("E0", E0),
-        ("E1", E1),
-        ("E2", E2),
-        ("E3", E3),
-    ];
-    assert_eq!(RuleCode::ALL, cases.map(|(_, code)| code));
-    for (text, code) in cases {
-        assert_eq!(text.parse::<RuleCode>(), Ok(code));
-        assert_eq!(text.to_ascii_lowercase().parse::<RuleCode>(), Ok(code));
-        assert_eq!(code.to_string(), text);
-    }
-    assert_eq!("R0".parse::<RuleCode>().unwrap_err().input(), "R0");
-}
-
-#[test]
-fn article_33_4_from_codes_accepts_complete_rule_sets() {
-    let codes = [
-        RuleCode::L0,
-        RuleCode::L2,
-        RuleCode::L3,
-        RuleCode::L4,
-        RuleCode::P1,
-        RuleCode::P3,
-        RuleCode::P4,
-        RuleCode::P5,
-        RuleCode::P6,
-        RuleCode::R2,
-        RuleCode::E1,
-        RuleCode::E2,
-    ];
-    let rules = Rules::from_codes(&codes).unwrap();
-    assert_eq!(Vec::<RuleCode>::from(rules), codes);
-}
-
-#[test]
-fn article_33_4_from_codes_reports_duplicate_conflict_and_missing_in_contract_order() {
-    use RuleCode::*;
-    let cases: &[(&str, &[RuleCode], RulesError)] = &[
-        (
-            "第33条4項: 重複は競合より先",
-            &[R1, R2, R1, L0, P0, E0],
-            RulesError::Duplicate(R1),
-        ),
-        (
-            "第33条4項: 入力中で先に再出現するコードを報告",
-            &[L0, P0, R1, E0, R1, L0],
-            RulesError::Duplicate(R1),
-        ),
-        (
-            "第33条4・9項: L1とL4",
-            &[L1, L4, P0, R1, E0],
-            RulesError::Conflicting {
-                first: L1,
-                second: L4,
-            },
-        ),
-        (
-            "第33条4項: 入力順によらずL0とL1",
-            &[L1, L0, P0, R1, E0],
-            RulesError::Conflicting {
-                first: L0,
-                second: L1,
-            },
-        ),
-        (
-            "第33条4項: 成りの競合は反復より先",
-            &[L0, P0, P1, R1, R2, E0],
-            RulesError::Conflicting {
-                first: P0,
-                second: P1,
-            },
-        ),
-        (
-            "第30条・第33条9項: P1とP2",
-            &[L0, P1, P2, R1, E0],
-            RulesError::Conflicting {
-                first: P1,
-                second: P2,
-            },
-        ),
-        (
-            "第33条4項: 修飾規則だけでは獅子規則を満たさない",
-            &[L4, P0, R1, E0],
-            RulesError::Missing(RuleGroup::Lion),
-        ),
-        (
-            "第33条4項: 空入力では獅子規則を先に報告",
-            &[],
-            RulesError::Missing(RuleGroup::Lion),
-        ),
-        (
-            "第33条4項: 成りの不足は反復や駒枯れより先",
-            &[L0],
-            RulesError::Missing(RuleGroup::Promotion),
-        ),
-        (
-            "第33条4項: 反復の不足は駒枯れより先",
-            &[L0, P0],
-            RulesError::Missing(RuleGroup::Repetition),
-        ),
-        (
-            "第33条4項: 成り規則は必須",
-            &[L0, R1, E0],
-            RulesError::Missing(RuleGroup::Promotion),
-        ),
-        (
-            "第25条2項・第33条4項: 反復規則は必須",
-            &[L0, P0, E0],
-            RulesError::Missing(RuleGroup::Repetition),
-        ),
-        (
-            "第33条4項: 駒枯れ規則は必須",
-            &[L0, P0, R1],
-            RulesError::Missing(RuleGroup::Exhaustion),
-        ),
-        (
-            "第25条2項・第33条4項: 反復規則は排他",
-            &[L0, P0, R1, R2, E0],
-            RulesError::Conflicting {
-                first: R1,
-                second: R2,
-            },
-        ),
-        (
-            "第33条9項: E2とE3",
-            &[L0, P0, R1, E2, E3],
-            RulesError::Conflicting {
-                first: E2,
-                second: E3,
-            },
-        ),
-    ];
-    for (article, codes, expected) in cases {
-        assert_eq!(
-            Rules::from_codes(codes),
-            Err(*expected),
-            "{article}: {codes:?}"
-        );
-    }
-}
-
-#[test]
-fn article_33_5_jcsa_expands_case_insensitively_to_standard_rules_with_r1() {
-    let expected = vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0];
-    assert_eq!(Vec::<RuleCode>::from(Rules::JCSA), expected);
-    for name in ["JCSA", "jcsa", "Jcsa"] {
-        let codes = parse_rule_set(name).unwrap();
-        assert_eq!(Rules::from_codes(&codes), Ok(Rules::JCSA));
-        assert_eq!(codes, expected, "{name}");
-    }
-}
-
-#[test]
-fn article_33_6_lishogi_expands_case_insensitively_to_its_rule_codes() {
-    let expected = vec![
-        RuleCode::L1,
-        RuleCode::L2,
-        RuleCode::P0,
-        RuleCode::P3,
-        RuleCode::R1,
-        RuleCode::E1,
-        RuleCode::E3,
-    ];
-    for name in ["lishogi", "Lishogi"] {
-        let codes = parse_rule_set(name).unwrap();
-        assert_eq!(Rules::from_codes(&codes), Ok(Rules::LISHOGI));
-        assert_eq!(codes, expected, "{name}");
-    }
-}
-
-#[test]
-fn article_33_5_jcsa_must_be_alone_and_errors_use_its_canonical_name() {
-    for invalid in ["JCSA,L1", "JCSA,lishogi", "jcsa,L1", "L1,Jcsa"] {
-        assert_eq!(
-            parse_rule_set(invalid),
-            Err(RuleSetParseError::PresetMustBeAlone { preset: "JCSA" }),
-            "{invalid}"
-        );
-    }
-}
-
-#[test]
-fn article_33_5_previous_preset_name_is_an_unknown_code() {
-    assert!(matches!(
-        parse_rule_set("engine-default"),
-        Err(RuleSetParseError::UnknownCode(error)) if error.input() == "engine-default"
-    ));
-}
-
-#[test]
-fn rule_set_parse_errors_preserve_the_failure_kind() {
-    let unknown = parse_rule_set("L0,unknown").unwrap_err();
-    assert!(matches!(
-        unknown,
-        RuleSetParseError::UnknownCode(ref error) if error.input() == "unknown"
-    ));
-    let source = std::error::Error::source(&unknown)
+pub(crate) fn options_for_test(options: &[RuleOption]) -> Rules {
+    options
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("+")
+        .parse()
         .unwrap()
-        .downcast_ref::<RuleCodeParseError>()
-        .expect("unknown code must retain RuleCodeParseError as its source");
-    assert_eq!(source.input(), "unknown");
-    let RuleSetParseError::UnknownCode(inner) = &unknown else {
-        panic!("expected an unknown code error");
-    };
-    assert_eq!(source, inner);
+}
+use RuleOption::*;
+use RuleSetParseError::*;
 
+const JCSA: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+
+// Preset membership from the chu shogi rulebook, Article 33(5)–(7).
+const PRESETS: [(&str, RulePreset, &[RuleOption]); 3] = [
+    (
+        "JCSA",
+        RulePreset::Jcsa,
+        &[
+            LionCounterProtected,
+            PromotionStandard,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ],
+    ),
+    (
+        "lishogi",
+        RulePreset::Lishogi,
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PromotionStandard,
+            LanceLastRankRescue,
+            RepetitionFourfoldDraw,
+            ExhaustionImmediateBareKing,
+            RoyalCaptureOnly,
+        ],
+    ),
+    (
+        "hachu",
+        RulePreset::Hachu,
+        &[
+            LionCounterUnconditionalNonLion,
+            PerStepProtection,
+            PromotionStandard,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionForbidAny,
+            ExhaustionNone,
+            RoyalCaptureOnly,
+        ],
+    ),
+];
+
+const MODIFIERS: [RuleOption; 7] = [
+    KirinPromotionRecapture,
+    PerStepProtection,
+    LanceLastRankRescue,
+    GoBetweenLastRankRescue,
+    DeferredPawnLastRankOnly,
+    ForcedLastRankPromotion,
+    RoyalCaptureOnly,
+];
+
+#[test]
+fn article_33_presets_and_canonical_order() {
+    for (input, rules, expected, length) in [
+        ("jCsA", Rules::JCSA, JCSA, 86),
+        (
+            "LiShOgI",
+            Rules::LISHOGI,
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
+            178,
+        ),
+        (
+            "HaChU",
+            Rules::HACHU,
+            "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+            187,
+        ),
+    ] {
+        assert_eq!(input.parse(), Ok(rules));
+        assert_eq!(expected.parse(), Ok(rules));
+        assert_eq!(rules.to_string(), expected);
+        assert_eq!(expected.len(), length);
+    }
+    let rules: Rules =
+        "Exhaustion:STANDARD+REPETITION:fourfold-draw+PROMOTION:standard+lion-counter:PROTECTED"
+            .parse()
+            .unwrap();
+    assert_eq!(rules.to_string(), JCSA);
+}
+
+#[test]
+fn article_33_every_rules_value_round_trips() {
+    let mut count = 0;
+    let mut shortest = usize::MAX;
+    let mut longest = 0;
+    for lion in [
+        LionRule::Protected,
+        LionRule::ProtectedNonLion,
+        LionRule::UnconditionalNonLion,
+    ] {
+        for promotion in [
+            PromotionRule::Standard,
+            PromotionRule::OneMoveRecovery,
+            PromotionRule::ZoneWithEntryDelay,
+        ] {
+            for repetition in [
+                RepetitionRule::FourfoldDraw,
+                RepetitionRule::ForbidAny,
+                RepetitionRule::ForbidFourth,
+            ] {
+                for exhaustion in [
+                    ExhaustionRule::Standard,
+                    ExhaustionRule::None,
+                    ExhaustionRule::ImmediateBareKing,
+                ] {
+                    for bits in 0..128u8 {
+                        let rules = Rules {
+                            moves: MoveRules {
+                                lion,
+                                promotion,
+                                kirin_promotion_recapture: bits & 1 != 0,
+                                per_step_protection: bits & 2 != 0,
+                                lance_last_rank_rescue: bits & 4 != 0,
+                                go_between_last_rank_rescue: bits & 8 != 0,
+                                deferred_pawn_last_rank_only: bits & 16 != 0,
+                                forced_last_rank_promotion: bits & 32 != 0,
+                            },
+                            repetition,
+                            exhaustion,
+                            royal_capture_only: bits & 64 != 0,
+                        };
+                        let text = rules.to_string();
+                        assert_eq!(text.parse(), Ok(rules), "{text}");
+                        shortest = shortest.min(text.len());
+                        longest = longest.max(text.len());
+                        count += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!((count, shortest, longest), (10368, 79, 295));
+}
+
+#[test]
+fn article_33_options_match_their_individual_fields() {
+    let base = Rules {
+        moves: MoveRules::standard(),
+        repetition: RepetitionRule::FourfoldDraw,
+        exhaustion: ExhaustionRule::Standard,
+        royal_capture_only: false,
+    };
+    let moves = base.moves;
+    let cases = [
+        (
+            "lion-counter:protected",
+            "lion-counter:protected",
+            LionCounterProtected,
+            base,
+        ),
+        (
+            "lion-counter:protected",
+            "lion-counter:protected-non-lion",
+            LionCounterProtectedNonLion,
+            Rules {
+                moves: MoveRules {
+                    lion: LionRule::ProtectedNonLion,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "lion-counter:protected",
+            "lion-counter:unconditional-non-lion",
+            LionCounterUnconditionalNonLion,
+            Rules {
+                moves: MoveRules {
+                    lion: LionRule::UnconditionalNonLion,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "",
+            "kirin-promotion-recapture",
+            KirinPromotionRecapture,
+            Rules {
+                moves: MoveRules {
+                    kirin_promotion_recapture: true,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "",
+            "per-step-protection",
+            PerStepProtection,
+            Rules {
+                moves: MoveRules {
+                    per_step_protection: true,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "promotion:standard",
+            "promotion:standard",
+            PromotionStandard,
+            base,
+        ),
+        (
+            "promotion:standard",
+            "promotion:one-move-recovery",
+            PromotionOneMoveRecovery,
+            Rules {
+                moves: MoveRules {
+                    promotion: PromotionRule::OneMoveRecovery,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "promotion:standard",
+            "promotion:zone-with-entry-delay",
+            PromotionZoneWithEntryDelay,
+            Rules {
+                moves: MoveRules {
+                    promotion: PromotionRule::ZoneWithEntryDelay,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "",
+            "lance-last-rank-rescue",
+            LanceLastRankRescue,
+            Rules {
+                moves: MoveRules {
+                    lance_last_rank_rescue: true,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "",
+            "go-between-last-rank-rescue",
+            GoBetweenLastRankRescue,
+            Rules {
+                moves: MoveRules {
+                    go_between_last_rank_rescue: true,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "",
+            "deferred-pawn-last-rank-only",
+            DeferredPawnLastRankOnly,
+            Rules {
+                moves: MoveRules {
+                    deferred_pawn_last_rank_only: true,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "",
+            "forced-last-rank-promotion",
+            ForcedLastRankPromotion,
+            Rules {
+                moves: MoveRules {
+                    forced_last_rank_promotion: true,
+                    ..moves
+                },
+                ..base
+            },
+        ),
+        (
+            "repetition:fourfold-draw",
+            "repetition:fourfold-draw",
+            RepetitionFourfoldDraw,
+            base,
+        ),
+        (
+            "repetition:fourfold-draw",
+            "repetition:forbid-any",
+            RepetitionForbidAny,
+            Rules {
+                repetition: RepetitionRule::ForbidAny,
+                ..base
+            },
+        ),
+        (
+            "repetition:fourfold-draw",
+            "repetition:forbid-fourth",
+            RepetitionForbidFourth,
+            Rules {
+                repetition: RepetitionRule::ForbidFourth,
+                ..base
+            },
+        ),
+        (
+            "exhaustion:standard",
+            "exhaustion:standard",
+            ExhaustionStandard,
+            base,
+        ),
+        (
+            "exhaustion:standard",
+            "exhaustion:none",
+            ExhaustionNone,
+            Rules {
+                exhaustion: ExhaustionRule::None,
+                ..base
+            },
+        ),
+        (
+            "exhaustion:standard",
+            "exhaustion:immediate-bare-king",
+            ExhaustionImmediateBareKing,
+            Rules {
+                exhaustion: ExhaustionRule::ImmediateBareKing,
+                ..base
+            },
+        ),
+        (
+            "",
+            "royal-capture-only",
+            RoyalCaptureOnly,
+            Rules {
+                royal_capture_only: true,
+                ..base
+            },
+        ),
+    ];
+    assert_eq!(RuleOption::ALL, cases.map(|(_, _, option, _)| option));
+    for (replaced, text, option, expected) in cases {
+        let input = if replaced.is_empty() {
+            format!("{JCSA}+{text}")
+        } else {
+            JCSA.replace(replaced, text)
+        };
+        assert_eq!(input.parse(), Ok(expected), "{input}");
+        assert_eq!(option.to_string(), text);
+        assert!(expected.options().contains(&option));
+    }
+}
+
+#[test]
+fn article_33_preset_deltas_reach_every_rules_value_in_both_orders() {
+    use std::fmt::Write as _;
+
+    let mut count = 0;
+    let mut input = String::new();
+    for (name, _, base) in PRESETS {
+        for (lion, lion_option) in [
+            (LionRule::Protected, LionCounterProtected),
+            (LionRule::ProtectedNonLion, LionCounterProtectedNonLion),
+            (
+                LionRule::UnconditionalNonLion,
+                LionCounterUnconditionalNonLion,
+            ),
+        ] {
+            for (promotion, promotion_option) in [
+                (PromotionRule::Standard, PromotionStandard),
+                (PromotionRule::OneMoveRecovery, PromotionOneMoveRecovery),
+                (
+                    PromotionRule::ZoneWithEntryDelay,
+                    PromotionZoneWithEntryDelay,
+                ),
+            ] {
+                for (repetition, repetition_option) in [
+                    (RepetitionRule::FourfoldDraw, RepetitionFourfoldDraw),
+                    (RepetitionRule::ForbidAny, RepetitionForbidAny),
+                    (RepetitionRule::ForbidFourth, RepetitionForbidFourth),
+                ] {
+                    for (exhaustion, exhaustion_option) in [
+                        (ExhaustionRule::Standard, ExhaustionStandard),
+                        (ExhaustionRule::None, ExhaustionNone),
+                        (
+                            ExhaustionRule::ImmediateBareKing,
+                            ExhaustionImmediateBareKing,
+                        ),
+                    ] {
+                        for bits in 0..128u8 {
+                            let expected = Rules {
+                                moves: MoveRules {
+                                    lion,
+                                    promotion,
+                                    kirin_promotion_recapture: bits & 1 != 0,
+                                    per_step_protection: bits & 2 != 0,
+                                    lance_last_rank_rescue: bits & 4 != 0,
+                                    go_between_last_rank_rescue: bits & 8 != 0,
+                                    deferred_pawn_last_rank_only: bits & 16 != 0,
+                                    forced_last_rank_promotion: bits & 32 != 0,
+                                },
+                                repetition,
+                                exhaustion,
+                                royal_capture_only: bits & 64 != 0,
+                            };
+                            let mut elements = [
+                                (lion_option, true),
+                                (promotion_option, true),
+                                (repetition_option, true),
+                                (exhaustion_option, true),
+                                (
+                                    KirinPromotionRecapture,
+                                    expected.moves.kirin_promotion_recapture,
+                                ),
+                                (PerStepProtection, expected.moves.per_step_protection),
+                                (LanceLastRankRescue, expected.moves.lance_last_rank_rescue),
+                                (
+                                    GoBetweenLastRankRescue,
+                                    expected.moves.go_between_last_rank_rescue,
+                                ),
+                                (
+                                    DeferredPawnLastRankOnly,
+                                    expected.moves.deferred_pawn_last_rank_only,
+                                ),
+                                (
+                                    ForcedLastRankPromotion,
+                                    expected.moves.forced_last_rank_promotion,
+                                ),
+                                (RoyalCaptureOnly, expected.royal_capture_only),
+                            ];
+                            for _ in 0..2 {
+                                input.clear();
+                                input.push_str(name);
+                                for (option, enabled) in elements {
+                                    if enabled != base.contains(&option) {
+                                        let prefix = if enabled { "" } else { "no-" };
+                                        write!(input, "+{prefix}{option}").unwrap();
+                                    }
+                                }
+                                assert_eq!(input.parse(), Ok(expected), "{input}");
+                                elements.reverse();
+                            }
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(count, 31_104);
+}
+
+#[test]
+fn article_33_rule_presets_match_the_rulebook_options() {
+    for (name, preset, base) in PRESETS {
+        assert_eq!(preset.rules().options(), base, "{name}");
+    }
+}
+
+#[test]
+fn article_33_preset_delta_rejects_exactly_the_options_that_do_not_change_the_base() {
+    for (name, preset, base) in PRESETS {
+        assert_eq!(preset.to_string(), name);
+        for option in RuleOption::ALL {
+            let input = format!("{name}+{option}");
+            let expected = if base.contains(&option) {
+                Err(NoChange { preset, option })
+            } else {
+                Ok(())
+            };
+            assert_eq!(input.parse::<Rules>().map(|_| ()), expected, "{input}");
+        }
+        for option in MODIFIERS {
+            let input = format!("{name}+no-{option}");
+            let expected = if base.contains(&option) {
+                Ok(())
+            } else {
+                Err(NoChange { preset, option })
+            };
+            assert_eq!(input.parse::<Rules>().map(|_| ()), expected, "{input}");
+        }
+    }
+}
+
+#[test]
+fn article_33_preset_delta_accepts_mixed_ascii_case() {
+    let expected = Rules {
+        moves: MoveRules {
+            lion: LionRule::UnconditionalNonLion,
+            kirin_promotion_recapture: true,
+            per_step_protection: false,
+            promotion: PromotionRule::Standard,
+            lance_last_rank_rescue: true,
+            go_between_last_rank_rescue: false,
+            deferred_pawn_last_rank_only: false,
+            forced_last_rank_promotion: false,
+        },
+        repetition: RepetitionRule::FourfoldDraw,
+        exhaustion: ExhaustionRule::None,
+        royal_capture_only: false,
+    };
+    assert_eq!(
+        "LiShOgI+NO-ROYAL-CAPTURE-ONLY+ExHaUsTiOn:NoNe".parse(),
+        Ok(expected)
+    );
+}
+
+#[test]
+fn article_33_preset_delta_rejection_examples() {
+    use RulePreset::{Jcsa, Lishogi};
+
+    for input in ["exhaustion:none+lishogi", "JCSA+lishogi", "lishogi+LISHOGI"] {
+        assert_eq!(
+            input.parse::<Rules>(),
+            Err(PresetNotFirst { preset: Lishogi }),
+            "{input}"
+        );
+    }
+    for (input, element) in [
+        ("lishogi+BAD", "BAD"),
+        ("lishogi+", ""),
+        ("lishogi++exhaustion:none", ""),
+        ("lishogi+no-exhaustion:none", "no-exhaustion:none"),
+        ("lishogi+No-LiShOgI", "No-LiShOgI"),
+        (
+            "lishogi+no-no-royal-capture-only",
+            "no-no-royal-capture-only",
+        ),
+        ("lishogi+promotion:standard+BAD", "BAD"),
+    ] {
+        assert_eq!(
+            input.parse::<Rules>(),
+            Err(UnknownOption {
+                input: element.to_owned(),
+            }),
+            "{input}"
+        );
+    }
+    for (input, error) in [
+        (
+            "no-royal-capture-only",
+            NegationRequiresPreset(RoyalCaptureOnly),
+        ),
+        (
+            concat!(
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw",
+                "+exhaustion:standard+no-royal-capture-only",
+            ),
+            NegationRequiresPreset(RoyalCaptureOnly),
+        ),
+        (
+            "lishogi+exhaustion:none+exhaustion:none",
+            Duplicate(ExhaustionNone),
+        ),
+        (
+            "JCSA+royal-capture-only+no-royal-capture-only",
+            Duplicate(RoyalCaptureOnly),
+        ),
+        (
+            "lishogi+no-royal-capture-only+royal-capture-only",
+            Duplicate(RoyalCaptureOnly),
+        ),
+        (
+            "lishogi+no-royal-capture-only+NO-ROYAL-CAPTURE-ONLY",
+            Duplicate(RoyalCaptureOnly),
+        ),
+        (
+            "lishogi+exhaustion:none+exhaustion:standard",
+            Conflicting {
+                first: ExhaustionStandard,
+                second: ExhaustionNone,
+            },
+        ),
+        (
+            concat!(
+                "JCSA+exhaustion:immediate-bare-king+exhaustion:none",
+                "+promotion:one-move-recovery+promotion:zone-with-entry-delay",
+            ),
+            Conflicting {
+                first: PromotionOneMoveRecovery,
+                second: PromotionZoneWithEntryDelay,
+            },
+        ),
+        (
+            "lishogi+promotion:standard",
+            NoChange {
+                preset: Lishogi,
+                option: PromotionStandard,
+            },
+        ),
+        (
+            "lishogi+royal-capture-only",
+            NoChange {
+                preset: Lishogi,
+                option: RoyalCaptureOnly,
+            },
+        ),
+        (
+            "JCSA+no-royal-capture-only",
+            NoChange {
+                preset: Jcsa,
+                option: RoyalCaptureOnly,
+            },
+        ),
+        (
+            "lishogi+royal-capture-only+promotion:standard",
+            NoChange {
+                preset: Lishogi,
+                option: RoyalCaptureOnly,
+            },
+        ),
+    ] {
+        assert_eq!(input.parse::<Rules>(), Err(error), "{input}");
+    }
+}
+
+#[test]
+fn article_33_preset_delta_validation_prioritizes_stages_and_input_order() {
+    use RulePreset::{Hachu, Lishogi};
+
+    for (input, error) in [
+        (
+            "JCSA+royal-capture-only+no-royal-capture-only+BAD",
+            UnknownOption {
+                input: "BAD".to_owned(),
+            },
+        ),
+        (
+            "JCSA+exhaustion:none+exhaustion:standard+exhaustion:none",
+            Duplicate(ExhaustionNone),
+        ),
+        (
+            "lishogi+promotion:standard+exhaustion:none+exhaustion:standard",
+            Conflicting {
+                first: ExhaustionStandard,
+                second: ExhaustionNone,
+            },
+        ),
+        (
+            "promotion:standard+BAD+hachu+no-royal-capture-only",
+            UnknownOption {
+                input: "BAD".to_owned(),
+            },
+        ),
+        (
+            "promotion:standard+hachu+no-royal-capture-only+BAD",
+            PresetNotFirst { preset: Hachu },
+        ),
+        (
+            "promotion:standard+no-royal-capture-only+BAD+hachu",
+            NegationRequiresPreset(RoyalCaptureOnly),
+        ),
+        (
+            "JCSA+royal-capture-only+per-step-protection+no-per-step-protection+no-royal-capture-only",
+            Duplicate(PerStepProtection),
+        ),
+        (
+            "lishogi+exhaustion:immediate-bare-king+exhaustion:none+exhaustion:standard",
+            Conflicting {
+                first: ExhaustionStandard,
+                second: ExhaustionNone,
+            },
+        ),
+        (
+            concat!(
+                "lishogi+exhaustion:none+exhaustion:standard",
+                "+repetition:forbid-fourth+repetition:forbid-any",
+            ),
+            Conflicting {
+                first: RepetitionForbidAny,
+                second: RepetitionForbidFourth,
+            },
+        ),
+        (
+            "lishogi+promotion:standard+royal-capture-only",
+            NoChange {
+                preset: Lishogi,
+                option: PromotionStandard,
+            },
+        ),
+    ] {
+        assert_eq!(input.parse::<Rules>(), Err(error), "{input}");
+    }
+}
+
+#[test]
+fn article_33_duplicate_priority_follows_the_second_occurrence() {
+    let inputs = [
+        "JCSA+per-step-protection+royal-capture-only+no-royal-capture-only+no-per-step-protection",
+        concat!(
+            "JCSA+royal-capture-only+no-royal-capture-only",
+            "+per-step-protection+no-per-step-protection+royal-capture-only",
+        ),
+    ];
+    assert_eq!(
+        inputs.map(str::parse::<Rules>),
+        [
+            Err(Duplicate(RoyalCaptureOnly)),
+            Err(Duplicate(RoyalCaptureOnly))
+        ],
+        "{inputs:?}"
+    );
+}
+
+#[test]
+fn article_33_negated_group_choices_without_a_preset_are_unknown_options() {
+    let inputs = [
+        "no-exhaustion:none",
+        concat!(
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw",
+            "+exhaustion:standard+no-exhaustion:none",
+        ),
+    ];
+    let expected = Err(UnknownOption {
+        input: "no-exhaustion:none".to_owned(),
+    });
+    assert_eq!(
+        inputs.map(str::parse::<Rules>),
+        [expected.clone(), expected],
+        "{inputs:?}"
+    );
+}
+
+#[test]
+fn article_33_negation_lookalikes_are_unknown_options() {
+    for element in [
+        "🎲no-royal-capture-only",
+        "noé-royal-capture-only",
+        "no-王",
+        "n",
+        "no",
+        "no-",
+    ] {
+        let expected = Err(UnknownOption {
+            input: element.to_owned(),
+        });
+        assert_eq!(element.parse::<Rules>(), expected, "{element}");
+        assert_eq!(
+            format!("lishogi+{element}").parse::<Rules>(),
+            expected,
+            "{element}"
+        );
+    }
+}
+
+#[test]
+fn article_33_invalid_elements_keep_original_spelling() {
     for (input, element) in [
         ("", ""),
-        ("L0,,P0", ""),
-        ("L0, P0", " P0"),
-        ("L0 ,P0", "L0 "),
-    ] {
-        assert!(
-            matches!(parse_rule_set(input), Err(RuleSetParseError::UnknownCode(error)) if error.input() == element),
-            "{input:?}"
-        );
-    }
-    assert_eq!(
-        parse_rule_set("l0,p0,r1,e0"),
-        Ok(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0])
-    );
-
-    // プリセット名と規則コードの併記を拒否する。
-    assert_eq!(
-        parse_rule_set("lishogi,R1"),
-        Err(RuleSetParseError::PresetMustBeAlone { preset: "lishogi" })
-    );
-}
-
-#[test]
-fn article_33_rule_set_display_includes_all_four_base_groups() {
-    assert_eq!(Rules::JCSA.to_string(), "L0,P0,R1,E0");
-    assert_eq!(Rules::LISHOGI.to_string(), "L1,L2,P0,P3,R1,E1,E3");
-}
-
-#[test]
-fn implementation_contract_rules_error_display_identifies_the_missing_group() {
-    assert_eq!(
-        RulesError::Missing(RuleGroup::Lion).to_string(),
-        "missing lion rule"
-    );
-    for (group, expected) in [
-        (RuleGroup::Promotion, "missing promotion rule"),
-        (RuleGroup::Repetition, "missing repetition rule"),
-        (RuleGroup::Exhaustion, "missing exhaustion rule"),
+        ("+royal-capture-only", ""),
+        ("royal-capture-only+", ""),
+        ("royal-capture-only++promotion:standard", ""),
+        (" JCSA", " JCSA"),
+        ("JCSA ", "JCSA "),
+        ("promotion: standard", "promotion: standard"),
+        ("JCSA＋hachu", "JCSA＋hachu"),
+        ("promotion：standard", "promotion：standard"),
+        (
+            "exhaustion:immediate-bare-King",
+            "exhaustion:immediate-bare-King",
+        ),
+        ("promotion:ſtandard", "promotion:ſtandard"),
+        (
+            "repetition:initiator-obligation",
+            "repetition:initiator-obligation",
+        ),
+        ("other:standard", "other:standard"),
+        ("promotion:unknown", "promotion:unknown"),
+        ("royal-capture-only:true", "royal-capture-only:true"),
+        ("royal-capture-only+royal-capture-only+BAD", "BAD"),
+        ("BAD+JCSA", "BAD"),
     ] {
         assert_eq!(
-            RulesError::Missing(group).to_string(),
-            expected,
-            "{group:?}"
+            input.parse::<Rules>(),
+            Err(UnknownOption {
+                input: element.to_owned()
+            }),
+            "{input}"
         );
+    }
+}
+
+#[test]
+fn article_33_rejects_obsolete_rule_syntax() {
+    for input in ["L0", "E0", "L0,P0,R1,E0", "L0+P0+R1+E0"] {
+        assert_eq!(
+            input.parse::<Rules>(),
+            Err(UnknownOption {
+                input: input.split('+').next().unwrap().to_owned(),
+            })
+        );
+    }
+}
+
+#[test]
+fn article_33_options_return_the_complete_list_in_canonical_order() {
+    assert_eq!(
+        Rules::HACHU.options(),
+        [
+            LionCounterUnconditionalNonLion,
+            PerStepProtection,
+            PromotionStandard,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionForbidAny,
+            ExhaustionNone,
+            RoyalCaptureOnly,
+        ]
+    );
+}
+
+#[test]
+fn article_33_rule_groups_and_parse_errors_display_protocol_text() {
+    for (group, text) in [
+        (RuleGroup::LionCounter, "lion-counter"),
+        (RuleGroup::Promotion, "promotion"),
+        (RuleGroup::Repetition, "repetition"),
+        (RuleGroup::Exhaustion, "exhaustion"),
+    ] {
+        assert_eq!(group.to_string(), text);
+    }
+    for (error, text) in [
+        (
+            UnknownOption {
+                input: " bad".to_owned(),
+            },
+            "unknown rule option: \" bad\"",
+        ),
+        (
+            PresetNotFirst {
+                preset: RulePreset::Jcsa,
+            },
+            "rule preset JCSA must be the first element",
+        ),
+        (
+            NegationRequiresPreset(RoyalCaptureOnly),
+            "no-royal-capture-only requires a leading rule preset",
+        ),
+        (
+            NoChange {
+                preset: RulePreset::Lishogi,
+                option: PromotionStandard,
+            },
+            "rule preset lishogi already includes promotion:standard",
+        ),
+        (
+            NoChange {
+                preset: RulePreset::Jcsa,
+                option: RoyalCaptureOnly,
+            },
+            "rule preset JCSA does not include royal-capture-only",
+        ),
+        (
+            Duplicate(RoyalCaptureOnly),
+            "duplicate rule option: royal-capture-only",
+        ),
+        (
+            Conflicting {
+                first: ExhaustionNone,
+                second: ExhaustionImmediateBareKing,
+            },
+            "conflicting rule options: exhaustion:none and exhaustion:immediate-bare-king",
+        ),
+        (Missing(RuleGroup::LionCounter), "missing lion-counter rule"),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
+}
+
+#[test]
+fn article_33_validation_order_is_deterministic() {
+    for (input, error) in [
+        (
+            "royal-capture-only+royal-capture-only+HaChU",
+            PresetNotFirst {
+                preset: RulePreset::Hachu,
+            },
+        ),
+        (
+            "royal-capture-only+per-step-protection+PER-STEP-PROTECTION+royal-capture-only",
+            Duplicate(PerStepProtection),
+        ),
+        (
+            "promotion:standard+promotion:one-move-recovery+promotion:standard",
+            Duplicate(PromotionStandard),
+        ),
+        (
+            "lion-counter:unconditional-non-lion+lion-counter:protected-non-lion",
+            Conflicting {
+                first: LionCounterProtectedNonLion,
+                second: LionCounterUnconditionalNonLion,
+            },
+        ),
+        (
+            "promotion:standard+promotion:one-move-recovery+lion-counter:unconditional-non-lion+lion-counter:protected-non-lion+lion-counter:protected",
+            Conflicting {
+                first: LionCounterProtected,
+                second: LionCounterProtectedNonLion,
+            },
+        ),
+        (
+            "promotion:standard+promotion:one-move-recovery",
+            Conflicting {
+                first: PromotionStandard,
+                second: PromotionOneMoveRecovery,
+            },
+        ),
+        (
+            "repetition:forbid-any+repetition:fourfold-draw",
+            Conflicting {
+                first: RepetitionFourfoldDraw,
+                second: RepetitionForbidAny,
+            },
+        ),
+        (
+            "exhaustion:immediate-bare-king+exhaustion:none",
+            Conflicting {
+                first: ExhaustionNone,
+                second: ExhaustionImmediateBareKing,
+            },
+        ),
+        (
+            "repetition:forbid-any+repetition:fourfold-draw+promotion:one-move-recovery+promotion:standard",
+            Conflicting {
+                first: PromotionStandard,
+                second: PromotionOneMoveRecovery,
+            },
+        ),
+        ("royal-capture-only", Missing(RuleGroup::LionCounter)),
+        ("lion-counter:protected", Missing(RuleGroup::Promotion)),
+        (
+            "lion-counter:protected+promotion:standard",
+            Missing(RuleGroup::Repetition),
+        ),
+        (
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw",
+            Missing(RuleGroup::Exhaustion),
+        ),
+    ] {
+        assert_eq!(input.parse::<Rules>(), Err(error), "{input}");
     }
 }

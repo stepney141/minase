@@ -8,6 +8,7 @@
 //! | `usi` | Emits engine identification (`id name`, `id author`), supported options, and `usiok`. |
 //! | `isready` | Verifies `RuleSet`, prepares the searcher, reports the full-file SHA-256 of the loaded evaluation network as `info string network_sha256 <hex>` when applicable, and replies `readyok`. Missing rules, missing network, or preparation failures emit an error and end the session. |
 //! | `setoption name EvalFile value <path>` | Selects the NNUE (Efficiently Updatable Neural Network) file for alpha-beta search. Even when given the same path, it discards the loaded network and search tables and reloads on the next `isready`. |
+//! | `setoption name RulesFile value <path>` | Reads a rules file and sets its rules for the next game. Available with `native` in non-local sessions; path words are joined with single spaces as for `EvalFile`. |
 //! | `setoption name NnCpPerLogit value <scale>` | Sets the centipawn-per-logit win-rate scale for MCTS (Monte Carlo Tree Search); `isready` verifies that it is finite and positive. |
 //! | `setoption` | Validates and applies supported USI options (`RuleSet`, `USI_Variant`, `USI_Hash`, `Threads`, `ResignValue`, `ByoyomiMargin`, `DrawValueBlack`, `DrawValueWhite`, `MultiPV`, and searcher-specific options). |
 //! | `usinewgame` | Dispatches [`EngineCommand::NewGame`]. |
@@ -27,12 +28,12 @@
 //! | `ponderhit` | Emits `info string error: ponderhit requires an active ponder search`. |
 //! | Anything else | Emits `info string error: unknown command <first token>`. |
 //!
-//! Before a valid `RuleSet` option has been set, `usinewgame`, `position`, `go` (including
-//! `go mate`), `gameover`, `moves`, `state`, `d`, `eval`, `tt`, `perft`, and `random-play` emit
-//! `info string error: required option RuleSet is not set` before command-specific validation while
-//! keeping the session open. The first valid `RuleSet` constructs the [`Engine`] and initializes
-//! both active and pending rules. Game-independent options are validated and applied even before
-//! `RuleSet` is set.
+//! Until rules have been set through `RuleSet` or `RulesFile`, `usinewgame`, `position`, `go`
+//! (including `go mate`), `gameover`, `moves`, `state`, `d`, `eval`, `tt`, `perft`, and
+//! `random-play` emit `info string error: required option RuleSet is not set` before
+//! command-specific validation while keeping the session open. The first valid setting constructs
+//! the [`Engine`] and initializes both active and pending rules. Later successful settings through
+//! either option replace the pending rules. Game-independent options can be set before the rules.
 //!
 //! Command rejections emit a single `info string error: <message>` line without mutating game or
 //! option state, except that a rejected `position` clears the synchronized-position state. Because
@@ -118,13 +119,10 @@ use minase_core::notation::sfen::{
 use minase_core::notation::usi;
 use minase_core::piece::{Color, PieceCode, PieceKind};
 use minase_core::position::Position;
-use minase_core::rules::parse_rule_set;
-use minase_core::{MoveGenerator, Square};
+use minase_core::{MoveGenerator, Rules, Square};
 
 use super::RuleSetNotSet;
-use super::engine::{
-    Engine, EngineCommand, EngineLifecycle, EngineReply, RejectReason, canonical_rules_text,
-};
+use super::engine::{Engine, EngineCommand, EngineLifecycle, EngineReply, RejectReason};
 
 /// 投了閾値の既定値20,000 cp。判定は[`UsiProtocol::should_resign`]に従う。
 /// 通常の評価値がほとんど6,000 cpを超えないことを踏まえ、詰まされる読みを対象にする。
@@ -865,6 +863,15 @@ impl UsiProtocol {
         depth >= 1 && score <= -self.resign_value && !search::in_repetition_band(score)
     }
 
+    fn set_rules(&mut self, rules: Rules, output: &mut dyn Write) -> io::Result<()> {
+        if self.engine.is_some() {
+            self.apply_silent(EngineCommand::SetRules(rules), output)
+        } else {
+            self.engine = Some(Engine::new(rules));
+            Ok(())
+        }
+    }
+
     /// 規則の未設定を表す握手列を、次の順に出力する。
     ///
     /// ```text
@@ -888,6 +895,7 @@ impl UsiProtocol {
     /// `NnModel`、`NnBackend`、`NnCacheDir`、`NnBatchSize`、通常ビルドの`PolicyTemperature`、
     /// およびcheck型で既定値がfalseの`VerboseMoveStats`を続ける。
     /// 空の文字列は`<empty>`と表記する。
+    /// `native`の非ローカルセッションでは`RuleSet`の直後に`RulesFile`を宣言する。
     /// `tuning`ビルドは起動した探索方式の係数表の順に`option name Tune_<名前> type spin default <既定値> min <最小> max <最大>`を続け、
     /// 最後に`usiok`を出す。オプション名と範囲の変更は互換性を壊す変更として扱う。
     /// 時間予算が値に依存しないため`USI_Ponder`は宣言しない。
@@ -896,6 +904,10 @@ impl UsiProtocol {
         writeln!(output, "id name minase {}", env!("CARGO_PKG_VERSION"))?;
         writeln!(output, "id author stepney141")?;
         writeln!(output, "option name RuleSet type string default <empty>")?;
+        #[cfg(feature = "native")]
+        if !self.local {
+            writeln!(output, "option name RulesFile type string default <empty>")?;
+        }
         writeln!(
             output,
             "option name USI_Variant type string default chushogi"
@@ -1001,8 +1013,9 @@ impl UsiProtocol {
     /// `name`と`value`、および標準のオプション名は大文字小文字を区別しない。
     /// 各キーワードの直後の1語を名前と値として読み、名前がなければ無応答で無視する。
     /// 探索器のstringオプションでは`value`以降を1つの空白でつなぎ、`<empty>`は空文字列にする。
-    /// `RuleSet`は[`parse_rule_set`]の規則コードのコンマ区切り、または
-    /// `JCSA`か`lishogi`の単独指定として読む。最初の指定は現局と次局の規則になり、以後は次局の規則だけを変える。
+    /// `RuleSet`は`name RuleSet value <規則>`の4語に限り、値を[`Rules`]として解析する。
+    /// `RulesFile`は`name RulesFile value`に続く語を1つの空白でつなぎ、そのパスをここで1回だけ読む。
+    /// どちらのオプションでも、最初の指定は現局と次局の規則になり、以後は次局の規則だけを変える。
     /// 受理時の置換表、history表、および局面トークン履歴の消去は[`Self::apply_silent`]に従う。
     /// `USI_Variant`は大小文字を区別せず`chushogi`だけを受理する。
     /// `USI_Hash`は1〜65,536 MiBで置換表を確保または作り直し、history表を空にする。
@@ -1033,6 +1046,7 @@ impl UsiProtocol {
     /// | オプション | 欠落時 | 不正時 |
     /// | --- | --- | --- |
     /// | `RuleSet` | `RuleSet requires a value`を返す。 | 規則パーサまたは状態機械の拒否理由を返す。 |
+    /// | `RulesFile` | `RulesFile requires a value`を返す。 | ファイル読み込み、規則パーサ、または状態機械の拒否理由を返す。 |
     /// | `USI_Variant` | `USI_Variant requires a value`を返す。 | `unsupported USI_Variant value '<値>'`を返す。 |
     /// | `USI_Hash` | `USI_Hash requires a value`を返す。 | `USI_Hash must be an integer from 1 to 65536`を返す。 |
     /// | `Threads` | `Threads requires a value`を返す。 | `Threads must be an integer from 1 to <上限>`を返す。上限はαβ探索で256、MCTSで1。 |
@@ -1095,25 +1109,49 @@ impl UsiProtocol {
             };
         }
 
-        if name.eq_ignore_ascii_case("RuleSet") {
-            let Some(value) = value.filter(|value| *value != "<empty>") else {
-                return write_error(output, "RuleSet requires a value");
+        #[cfg(feature = "native")]
+        if !self.local && name.eq_ignore_ascii_case("RulesFile") {
+            use std::{borrow::Cow, path::Path};
+
+            let path = match tokens {
+                [_, _] => &[][..],
+                [name_key, _, value_key, path @ ..]
+                    if name_key.eq_ignore_ascii_case("name")
+                        && value_key.eq_ignore_ascii_case("value") =>
+                {
+                    path
+                }
+                _ => return write_error(output, "expected 'name RulesFile value <path>'"),
             };
-            let codes = match parse_rule_set(value) {
-                Ok(codes) => codes,
+            let path = match path {
+                [] | ["<empty>"] => return write_error(output, "RulesFile requires a value"),
+                [path] => Cow::Borrowed(*path),
+                words => Cow::Owned(words.join(" ")),
+            };
+            return match crate::rules_file::read(Path::new(path.as_ref())) {
+                Ok((_, rules)) => self.set_rules(rules, output),
+                Err(error) => writeln!(output, "info string error: {error}"),
+            };
+        }
+
+        if name.eq_ignore_ascii_case("RuleSet") {
+            if value.is_none() || value == Some("<empty>") {
+                return write_error(output, "RuleSet requires a value");
+            }
+            let [name_key, _, value_key, value] = tokens else {
+                return write_error(
+                    output,
+                    "RuleSet requires exactly one value immediately after 'value'",
+                );
+            };
+            if !name_key.eq_ignore_ascii_case("name") || !value_key.eq_ignore_ascii_case("value") {
+                return write_error(output, "expected 'name RuleSet value <rules>'");
+            }
+            let rules = match value.parse::<Rules>() {
+                Ok(rules) => rules,
                 Err(error) => return write_error(output, &error.to_string()),
             };
-            if self.engine.is_some() {
-                self.apply_silent(EngineCommand::SetRules(codes), output)
-            } else {
-                match Engine::new(codes) {
-                    Ok(engine) => {
-                        self.engine = Some(engine);
-                        Ok(())
-                    }
-                    Err(error) => write_error(output, &error.to_string()),
-                }
-            }
+            self.set_rules(rules, output)
         } else if name.eq_ignore_ascii_case("USI_Variant") {
             match value {
                 Some(value) if value.eq_ignore_ascii_case("chushogi") => Ok(()),
@@ -1485,7 +1523,7 @@ impl UsiProtocol {
         writeln!(
             output,
             "state rules {} board {} status {status}",
-            canonical_rules_text(self.engine()?.active_rule_codes()),
+            self.engine()?.active_rules(),
             to_sfen(self.engine()?.game().position()),
         )
     }
@@ -1909,7 +1947,7 @@ impl ActiveSearch {
 ///
 /// 読み筋が1手以下なら付けない。対局の複製へ最善手Xと予想手Yを順に適用し、
 /// 両方が受理され、Yの後も対局が続く場合だけXの後の局面での表記を返す。
-/// 反復規則R2とR3で禁止されるYや、Yで終局する場合は除く。
+/// 反復規則repetition:forbid-anyとrepetition:forbid-fourthで禁止されるYや、Yで終局する場合は除く。
 /// これによりGUIが送る`position`や`go ponder`を自ら拒否し、Lishogi-Botの待ちが終わらなくなることを防ぐ。
 /// GUIの先読み設定によらず予想手を出力する。
 /// 理由は`docs/adr/take-ponder-move-from-the-pv.md`にある。
@@ -2440,7 +2478,7 @@ fn position_reject_reason_text(reason: &RejectReason, rejected_text: Option<&str
 /// 勝者は`black`か`white`である。
 /// 勝ちの理由は`royal-capture`、`repetition`、`piece-exhaustion`、`bare-king`、`stalemate`、`mate`、
 /// 引き分けの理由は`repetition`、`piece-exhaustion`、`bare-king`である。
-/// `piece-exhaustion`はchu-shogi.md第22条の駒枯れ、`bare-king`は第32条E3の裸玉裁定に対応する。
+/// `piece-exhaustion`はchu-shogi.md第22条の駒枯れ、`bare-king`は第32条exhaustion:immediate-bare-kingの裸玉裁定に対応する。
 /// 投了は`state cannot represent resignation`、合意引き分けは`state cannot represent agreement`として拒否する。
 fn state_status_text(status: GameStatus) -> Result<String, &'static str> {
     match status {
@@ -2508,12 +2546,14 @@ mod tests {
     mod multipv;
     #[cfg(feature = "native")]
     mod nn_diagnostics;
+    #[cfg(feature = "native")]
+    mod rules_file;
     mod tuning;
     use std::collections::HashSet;
 
     use super::*;
     use minase_core::Rules;
-    use minase_core::rules::RuleCode;
+    use minase_core::rules::RuleOption;
 
     /// chu-shogi.md第5条の初期配置に対応する2欄SFEN（盤面部と手番部）。
     const INITIAL_BOARD: &str = "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b";
@@ -2522,7 +2562,7 @@ mod tests {
     const ROYAL_SFEN: &str = "12/12/12/5k6/12/12/5R6/12/12/12/12/K11 b - 1";
 
     /// [`UsiProtocol::handle_state`]に従う、7g7d適用後のFinished局面のstate行。
-    const ROYAL_FINISHED_STATE: &str = "state rules L0,P0,R1,E2 board 12/12/12/5R6/12/12/12/12/12/12/12/K11 w status win black royal-capture";
+    const ROYAL_FINISHED_STATE: &str = "state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none board 12/12/12/5R6/12/12/12/12/12/12/12/K11 w status win black royal-capture";
 
     /// [`UsiProtocol::handle_moves`]に従う、開始前と終局後のmovesエラー行。
     const MOVES_ERROR: &str = "info string error: moves requires an active game";
@@ -2546,27 +2586,45 @@ mod tests {
         assert!(error_lines(&output).is_empty());
     }
 
-    fn rule_codes(codes: &[RuleCode]) -> Vec<RuleCode> {
+    fn rules_from_options(codes: &[RuleOption]) -> Rules {
         let mut complete = codes.to_vec();
-        if !complete
-            .iter()
-            .any(|code| matches!(code, RuleCode::L0 | RuleCode::L1))
-        {
-            complete.push(RuleCode::L0);
+        if !complete.iter().any(|code| {
+            matches!(
+                code,
+                RuleOption::LionCounterProtected
+                    | RuleOption::LionCounterProtectedNonLion
+                    | RuleOption::LionCounterUnconditionalNonLion
+            )
+        }) {
+            complete.push(RuleOption::LionCounterProtected);
         }
-        if !complete
-            .iter()
-            .any(|code| matches!(code, RuleCode::P0 | RuleCode::P1 | RuleCode::P2))
-        {
-            complete.push(RuleCode::P0);
+        if !complete.iter().any(|code| {
+            matches!(
+                code,
+                RuleOption::PromotionStandard
+                    | RuleOption::PromotionOneMoveRecovery
+                    | RuleOption::PromotionZoneWithEntryDelay
+            )
+        }) {
+            complete.push(RuleOption::PromotionStandard);
         }
-        if !complete
-            .iter()
-            .any(|code| matches!(code, RuleCode::E0 | RuleCode::E2 | RuleCode::E3))
-        {
-            complete.push(RuleCode::E0);
+        if !complete.iter().any(|code| {
+            matches!(
+                code,
+                RuleOption::ExhaustionStandard
+                    | RuleOption::ExhaustionNone
+                    | RuleOption::ExhaustionImmediateBareKing
+            )
+        }) {
+            complete.push(RuleOption::ExhaustionStandard);
         }
         complete
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("+")
+            .parse()
+            .unwrap()
     }
 
     const TEST_NETWORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin");
@@ -2756,20 +2814,20 @@ mod tests {
         protocol
     }
 
-    fn session(codes: &[RuleCode], input: &str) -> String {
+    fn session(codes: &[RuleOption], input: &str) -> String {
         let mut protocol = test_protocol();
         set_test_rules(&mut protocol, codes);
         run(&mut protocol, input)
     }
 
-    fn search_session(codes: &[RuleCode], input: &str) -> String {
+    fn search_session(codes: &[RuleOption], input: &str) -> String {
         let mut protocol = prepared_test_protocol();
         set_test_rules(&mut protocol, codes);
         run(&mut protocol, input)
     }
 
-    fn set_test_rules(protocol: &mut UsiProtocol, codes: &[RuleCode]) {
-        let rules_text = canonical_rules_text(&rule_codes(codes));
+    fn set_test_rules(protocol: &mut UsiProtocol, codes: &[RuleOption]) {
+        let rules_text = rules_from_options(codes).to_string();
         assert_eq!(
             run(
                 protocol,
@@ -2781,7 +2839,7 @@ mod tests {
 
     fn lishogi_search_session(input: &str) -> String {
         let mut protocol = prepared_test_protocol();
-        let rules_text = canonical_rules_text(&parse_rule_set("lishogi").unwrap());
+        let rules_text = "lishogi".parse::<Rules>().unwrap().to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -2826,7 +2884,7 @@ mod tests {
     /// 開始局面で最善手を指した後の`moves`に予想手が含まれるかを返す。
     fn startpos_ponder_is_legal(best_move: &str, ponder_move: &str) -> bool {
         let output = session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             &format!("position startpos moves {best_move}\nmoves\n"),
         );
         matches!(moves_sets(&output).as_slice(), [replies] if replies.contains(ponder_move))
@@ -2919,7 +2977,9 @@ mod tests {
                 &mut protocol,
                 "setoption name RuleSet value JCSA\nposition startpos\nstate\n"
             ),
-            format!("state rules L0,P0,R1,E0 board {INITIAL_BOARD} status ongoing\n")
+            format!(
+                "state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard board {INITIAL_BOARD} status ongoing\n"
+            )
         );
     }
 
@@ -2934,11 +2994,11 @@ mod tests {
             ),
             (
                 "setoption name RuleSet value engine-default",
-                "unknown rule code 'engine-default'",
+                "unknown rule option: \"engine-default\"",
             ),
             (
-                "setoption name RuleSet value L0,L1,P0,R1,E0",
-                "conflicting rule codes: L0 and L1",
+                "setoption name RuleSet value lion-counter:protected+lion-counter:unconditional-non-lion+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
+                "conflicting rule options: lion-counter:protected and lion-counter:unconditional-non-lion",
             ),
         ] {
             let mut protocol = test_protocol();
@@ -2965,9 +3025,15 @@ mod tests {
         assert!(error_lines(&output).is_empty(), "{output}");
         let states = state_lines(&output);
         assert_eq!(states.len(), 3);
-        assert_eq!(state_rules(states[0]), "L1,L2,P0,P3,R1,E1,E3");
+        assert_eq!(
+            state_rules(states[0]),
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only"
+        );
         assert_eq!(states[0], states[1]);
-        assert_eq!(state_rules(states[2]), "L0,P0,R1,E0");
+        assert_eq!(
+            state_rules(states[2]),
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
+        );
     }
 
     #[test]
@@ -3037,6 +3103,8 @@ mod tests {
         assert_eq!(lines.last().copied(), Some("usiok"));
         let ordered = [
             "option name RuleSet type string default <empty>",
+            #[cfg(feature = "native")]
+            "option name RulesFile type string default <empty>",
             "option name USI_Variant type string default chushogi",
             "option name USI_Hash type spin default 256 min 1 max 65536",
             "option name Threads type spin default 1 min 1 max 256",
@@ -3065,6 +3133,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             ordered
         );
+        #[cfg(feature = "native")]
+        assert!(
+            lines.windows(2).any(|pair| pair == &ordered[..2]),
+            "{output}"
+        );
         // EvalFileは宣言内容だけが規定されている。
         assert_eq!(
             lines
@@ -3077,9 +3150,9 @@ mod tests {
         assert!(!output.contains("USI_Ponder"));
     }
 
-    /// chu-shogi.md第31条R1の引き分け値は、符号と範囲を検査し、もう一方の設定を保つ。
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分け値は、符号と範囲を検査し、もう一方の設定を保つ。
     #[test]
-    fn draw_value_r1_parsing_accepts_signed_bounds_and_preserves_rejected_values() {
+    fn draw_value_fourfold_parsing_accepts_signed_bounds_and_preserves_rejected_values() {
         for (name, position, other_name, other_position) in [
             (
                 "DrawValueBlack",
@@ -3178,7 +3251,7 @@ mod tests {
         }
     }
 
-    /// chu-shogi.md第31条R1の引き分け値が変わった受理だけが、置換表と全ワーカーの履歴を消す。
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分け値が変わった受理だけが、置換表と全ワーカーの履歴を消す。
     #[test]
     fn draw_values_clear_tables_only_on_a_change() {
         use crate::search::history_test_support::{
@@ -3220,9 +3293,9 @@ mod tests {
         }
     }
 
-    /// chu-shogi.md第31条R1の引き分け値は、根の手番に対応するオプションを選ぶ。
+    /// chu-shogi.md第31条repetition:fourfold-drawの引き分け値は、根の手番に対応するオプションを選ぶ。
     #[test]
-    fn draw_value_r1_selects_the_root_side_option() {
+    fn draw_value_fourfold_selects_the_root_side_option() {
         let mut protocol = rules_only_protocol();
         let check = |protocol: &mut UsiProtocol, black, white| {
             for (position, expected) in [
@@ -3250,11 +3323,11 @@ mod tests {
         check(&mut protocol, -50, 70);
     }
 
-    /// chu-shogi.md第31条R1の既定値0では、新規対局を挟んだ同じ探索の最善手と最終評価値が一致する。
+    /// chu-shogi.md第31条repetition:fourfold-drawの既定値0では、新規対局を挟んだ同じ探索の最善手と最終評価値が一致する。
     #[test]
-    fn draw_value_r1_default_search_is_deterministic_across_new_games() {
+    fn draw_value_fourfold_default_search_is_deterministic_across_new_games() {
         let mut protocol = prepared_test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -3338,7 +3411,7 @@ mod tests {
         // [`UsiProtocol::handle_setoption`]に従い、Threadsは1..=256だけを受理し、
         // 不正値には固定エラーを返す。正当値は無応答である。
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -3400,7 +3473,7 @@ mod tests {
     /// SFENで投了テストの局面を同期する。実探索を使う場合は呼び出し元で準備する。
     fn resignation_engine(sfen: &str) -> UsiProtocol {
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&parse_rule_set("lishogi").unwrap());
+        let rules_text = "lishogi".parse::<Rules>().unwrap().to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -3619,7 +3692,7 @@ mod tests {
         }]
     }
 
-    // chu-shogi.md第31条R1の反復負けは、実際の裁定より早く投了しない。
+    // chu-shogi.md第31条repetition:fourfold-drawの反復負けは、実際の裁定より早く投了しない。
     #[test]
     fn resignation_repetition_band_is_excluded_at_every_threshold() {
         for threshold in [1, 20_000, 29_487, 29_743, 99_999] {
@@ -3715,7 +3788,7 @@ mod tests {
         }
     }
 
-    // chu-shogi.md第31条R1: 反復負けの見込みでは投了せず、詰み帯の境界では投了する。
+    // chu-shogi.md第31条repetition:fourfold-draw: 反復負けの見込みでは投了せず、詰み帯の境界では投了する。
     #[test]
     fn article_31_resignation_repetition_band_returns_a_legal_move_or_resigns() {
         let mut protocol = fixed_resignation_position();
@@ -4011,7 +4084,7 @@ mod tests {
             &mut protocol,
             &format!("setoption name EvalFile value {TEST_NETWORK}\n"),
         );
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -4051,18 +4124,28 @@ mod tests {
         let mut protocol = rules_only_protocol();
         for (accepted, rejected, expected_state) in [
             (
-                "l1,p0,r2,e0",
+                "lion-counter:unconditional-non-lion+promotion:standard+repetition:forbid-any+exhaustion:standard",
                 &[
-                    ("L1,l1,P0,R1,E0", "duplicate rule code: L1"),
-                    ("XX9", "unknown rule code 'XX9'"),
-                    ("L1,E1", "missing promotion rule"),
+                    (
+                        "lion-counter:unconditional-non-lion+LION-COUNTER:UNCONDITIONAL-NON-LION",
+                        "duplicate rule option: lion-counter:unconditional-non-lion",
+                    ),
+                    ("XX9", "unknown rule option: \"XX9\""),
+                    (
+                        "lion-counter:unconditional-non-lion+royal-capture-only",
+                        "missing promotion rule",
+                    ),
+                    (
+                        "JCSA trailing",
+                        "RuleSet requires exactly one value immediately after 'value'",
+                    ),
                 ][..],
-                "L1,P0,R2,E0",
+                "lion-counter:unconditional-non-lion+promotion:standard+repetition:forbid-any+exhaustion:standard",
             ),
             (
                 "lishogi",
-                &[("standard", "unknown rule code 'standard'")],
-                "L1,L2,P0,P3,R1,E1,E3",
+                &[("standard", "unknown rule option: \"standard\"")],
+                "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
             ),
         ] {
             assert_eq!(
@@ -4071,6 +4154,10 @@ mod tests {
                     &format!("setoption name RuleSet value {accepted}\n")
                 ),
                 ""
+            );
+            assert_eq!(
+                run(&mut protocol, "setoption name RuleSet extra value JCSA\n"),
+                "info string error: RuleSet requires exactly one value immediately after 'value'\n"
             );
             for (value, error) in rejected {
                 assert_eq!(
@@ -4092,7 +4179,7 @@ mod tests {
     fn article_33_presets_expand_to_code_lists() {
         // [`UsiProtocol::handle_setoption`]と[`EngineCommand::SetRules`]の契約、およびchu-shogi.md第33条第5項と第6項に従う。
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -4106,20 +4193,25 @@ mod tests {
         );
         assert_eq!(
             output,
-            format!("state rules L1,L2,P0,P3,R1,E1,E3 board {INITIAL_BOARD} status ongoing\n")
+            format!(
+                "state rules lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only board {INITIAL_BOARD} status ongoing\n"
+            )
         );
         let output = run(
             &mut protocol,
             "gameover win\nsetoption name RuleSet value JCSA\nposition startpos\nstate\n",
         );
-        assert_eq!(state_rules(state_lines(&output)[0]), "L0,P0,R1,E0");
+        assert_eq!(
+            state_rules(state_lines(&output)[0]),
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
+        );
     }
 
     #[test]
     fn ruleset_changes_latch_until_the_next_game() {
         // [`crate::protocol::engine`]の表に従い、対局中のSetPositionは現局の規則で再構成する。
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -4131,7 +4223,7 @@ mod tests {
         assert_eq!(
             run(
                 &mut protocol,
-                "position startpos moves 6i6h\nsetoption name RuleSet value L1,P0,R2,E0\n",
+                "position startpos moves 6i6h\nsetoption name RuleSet value lion-counter:unconditional-non-lion+promotion:standard+repetition:forbid-any+exhaustion:standard\n",
             ),
             ""
         );
@@ -4143,7 +4235,7 @@ mod tests {
         }
         let accepted = "position startpos moves 6i6h 1d1e";
         let state = format!(
-            "state rules L0,P0,R1,E0 board {} status ongoing\n",
+            "state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard board {} status ongoing\n",
             to_sfen(expected.position())
         );
         assert_eq!(run(&mut protocol, accepted), "");
@@ -4158,7 +4250,9 @@ mod tests {
         // commit点（次局開始）で初めて反映される。
         assert_eq!(
             run(&mut protocol, "gameover win\nposition startpos\nstate\n"),
-            format!("state rules L1,P0,R2,E0 board {INITIAL_BOARD} status ongoing\n")
+            format!(
+                "state rules lion-counter:unconditional-non-lion+promotion:standard+repetition:forbid-any+exhaustion:standard board {INITIAL_BOARD} status ongoing\n"
+            )
         );
     }
 
@@ -4169,7 +4263,9 @@ mod tests {
         let before = run(&mut protocol, "position startpos\nstate\n");
         assert_eq!(
             before,
-            format!("state rules L0,P0,R1,E0 board {INITIAL_BOARD} status ongoing\n")
+            format!(
+                "state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard board {INITIAL_BOARD} status ongoing\n"
+            )
         );
         for (suffix, expected) in [
             ("value chushogi", ""),
@@ -4199,15 +4295,20 @@ mod tests {
     #[test]
     fn article_5_startpos_is_read_as_the_chu_shogi_initial_position() {
         // モジュールdocのstartposの解釈とchu-shogi.md第5条に従う。
-        let startpos = session(&[RuleCode::R1], "position startpos\nstate\nmoves\n");
+        let startpos = session(
+            &[RuleOption::RepetitionFourfoldDraw],
+            "position startpos\nstate\nmoves\n",
+        );
         let sfen = session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             &format!("position sfen {INITIAL_BOARD} - 1\nstate\nmoves\n"),
         );
 
         assert_eq!(
             state_lines(&startpos)[0],
-            format!("state rules L0,P0,R1,E0 board {INITIAL_BOARD} status ongoing")
+            format!(
+                "state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard board {INITIAL_BOARD} status ongoing"
+            )
         );
         assert_eq!(state_lines(&startpos), state_lines(&sfen));
         let moves = moves_sets(&startpos);
@@ -4250,7 +4351,13 @@ mod tests {
             ),
         ] {
             let mut protocol = test_protocol();
-            set_test_rules(&mut protocol, &[RuleCode::R1, RuleCode::E2]);
+            set_test_rules(
+                &mut protocol,
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone,
+                ],
+            );
             let valid = "position startpos moves 6i6h";
             assert_eq!(run(&mut protocol, valid), "");
             let before = run(&mut protocol, "state\nmoves\n");
@@ -4311,8 +4418,8 @@ mod tests {
         let changed_board = INITIAL_BOARD.replace("LFCSGKEGSCFL b", "LFCSGKEGSCF1 b");
         let mut cases = vec![
             (
-                "article 31 R1 incremental",
-                vec![RuleCode::R1],
+                "article 31 fourfold repetition incremental",
+                vec![RuleOption::RepetitionFourfoldDraw],
                 vec![
                     "position startpos".to_owned(),
                     "position startpos moves 3i3h".to_owned(),
@@ -4323,7 +4430,10 @@ mod tests {
             ),
             (
                 "article 21 royal capture",
-                vec![RuleCode::R1, RuleCode::E2],
+                vec![
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone,
+                ],
                 vec![format!("position sfen {ROYAL_SFEN}")],
                 format!("position sfen {ROYAL_SFEN} moves 7g7d"),
             ),
@@ -4335,8 +4445,8 @@ mod tests {
             format!("position sfen {changed_board} - 1 moves 6i6h 1d1e"),
         ] {
             cases.push((
-                "article 31 R1 resend or replacement",
-                vec![RuleCode::R1],
+                "article 31 fourfold repetition resend or replacement",
+                vec![RuleOption::RepetitionFourfoldDraw],
                 vec!["position startpos moves 6i6h 1d1e".to_owned()],
                 command,
             ));
@@ -4354,8 +4464,8 @@ mod tests {
         ] {
             let command = format!("position startpos moves {moves}");
             cases.push((
-                "article 31 R2 last move replacement",
-                vec![RuleCode::R2, RuleCode::E2],
+                "article 31 repetition prohibition last move replacement",
+                vec![RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
                 prelude.clone(),
                 command.clone(),
             ));
@@ -4363,7 +4473,7 @@ mod tests {
         }
         for (name, rules, prelude, command) in cases {
             let mut full_protocol = test_protocol();
-            let rules_text = canonical_rules_text(&rule_codes(&rules));
+            let rules_text = rules_from_options(&rules).to_string();
             assert_eq!(
                 run(
                     &mut full_protocol,
@@ -4372,7 +4482,7 @@ mod tests {
                 ""
             );
             let mut incremental_protocol = test_protocol();
-            let rules_text = canonical_rules_text(&rule_codes(&rules));
+            let rules_text = rules_from_options(&rules).to_string();
             assert_eq!(
                 run(
                     &mut incremental_protocol,
@@ -4413,7 +4523,7 @@ mod tests {
     }
 
     #[test]
-    fn article_31_r1_incremental_and_full_replay_draw_at_the_fourth_occurrence() {
+    fn article_31_fourfold_incremental_and_full_replay_draw_at_the_fourth_occurrence() {
         use minase_core::test_util::{position, sq};
         let board = position(
             Color::Black,
@@ -4426,12 +4536,18 @@ mod tests {
         let cycle = " 9i9h 4d4e 9h9i 4e4d";
         let final_position = format!("{command}{}", cycle.repeat(3));
         let expected = format!(
-            "state rules L0,P0,R1,E2 board {} status draw repetition\n",
+            "state rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none board {} status draw repetition\n",
             to_sfen(&board)
         );
         let new_protocol = || {
             let mut protocol = test_protocol();
-            set_test_rules(&mut protocol, &[RuleCode::R1, RuleCode::E2]);
+            set_test_rules(
+                &mut protocol,
+                &[
+                    RuleOption::RepetitionFourfoldDraw,
+                    RuleOption::ExhaustionNone,
+                ],
+            );
             protocol
         };
         let mut incremental = new_protocol();
@@ -4550,7 +4666,10 @@ mod tests {
     fn go_invalid_arguments_and_lifecycle_are_rejected_without_bestmove() {
         let mut protocol = UsiProtocol::new();
         assert_eq!(
-            run(&mut protocol, "setoption name RuleSet value L0,P0,R1,E2\n"),
+            run(
+                &mut protocol,
+                "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none\n"
+            ),
             ""
         );
         reject_go(&mut protocol, "go depth 1", "go requires an active game");
@@ -4583,7 +4702,7 @@ mod tests {
         // 理由は`docs/adr/keep-searched-moves-out-of-the-usi-game.md`にある。
         // 探索の具体的な着手は評価依存のため固定せず、合法手集合への所属で検証する。
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             "position startpos\nmoves\nstate\ngo depth 1\nstate\nmoves\n",
         );
         let states = state_lines(&output);
@@ -4601,7 +4720,10 @@ mod tests {
         assert_eq!(moves[0], moves[1]);
 
         // 同一局面・同一引数の再実行は同一のbestmoveを返す（決定性）。
-        let again = search_session(&[RuleCode::R1], "position startpos\ngo depth 1\n");
+        let again = search_session(
+            &[RuleOption::RepetitionFourfoldDraw],
+            "position startpos\ngo depth 1\n",
+        );
         assert_eq!(bestmoves(&output), bestmoves(&again));
         assert_search_info(&again);
     }
@@ -4621,12 +4743,16 @@ mod tests {
             (
                 "foobar baz\nposition startpos\nstate\nquit\nusi\n",
                 format!(
-                    "info string error: unknown command foobar\nstate rules L0,P0,R1,E0 board {INITIAL_BOARD} status ongoing\n"
+                    "info string error: unknown command foobar\nstate rules lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard board {INITIAL_BOARD} status ongoing\n"
                 ),
             ),
             ("debug on\nregister later\n", String::new()),
         ] {
-            assert_eq!(session(&[RuleCode::R1], input), expected, "input={input:?}");
+            assert_eq!(
+                session(&[RuleOption::RepetitionFourfoldDraw], input),
+                expected,
+                "input={input:?}"
+            );
         }
     }
 
@@ -4659,7 +4785,7 @@ mod tests {
     fn go_infinite_withholds_bestmove_until_stop() {
         // [`ActiveSearch`]に従い、go infiniteではstopまでbestmoveを保留する。
         let mut protocol = prepared_test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -4759,7 +4885,7 @@ mod tests {
         // 補助ワーカーの採用深さは非決定的なので数値を固定せず、
         // 採用結果のinfoが必要な場合もbestmove直前の構造を保つことを確認する。
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             concat!(
                 "setoption name Threads value 2\n",
                 "position startpos\n",
@@ -4937,7 +5063,11 @@ mod tests {
     fn article_21_royal_capture_finishes_silently_and_state_reports_the_verdict() {
         // モジュールdocの契約に従い、USIは自発的な終局裁定を出力しない。
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1, RuleCode::E2]));
+        let rules_text = rules_from_options(&[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ])
+        .to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -4985,7 +5115,7 @@ mod tests {
     fn diagnostics_frame_success_and_reject_uncommitted_positions() {
         for command in ["d", "eval", "tt"] {
             let mut protocol = test_protocol();
-            let rules_text = canonical_rules_text(&parse_rule_set("L0,P0,R1,E2").unwrap());
+            let rules_text = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none".parse::<Rules>().unwrap().to_string();
             assert_eq!(
                 run(
                     &mut protocol,
@@ -5037,7 +5167,7 @@ mod tests {
     #[test]
     fn diagnostics_queued_during_search_follow_bestmove() {
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             concat!(
                 "setoption name USI_Hash value 1\nposition startpos\n",
                 "go ponder depth 1\nd\neval\ntt\nstop\n"
@@ -5061,7 +5191,7 @@ mod tests {
     #[test]
     fn diagnostic_sfen_round_trips_all_position_state() {
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&parse_rule_set("L1,L2,P1,R1,E2").unwrap());
+        let rules_text = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none".parse::<Rules>().unwrap().to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -5121,7 +5251,10 @@ mod tests {
     /// 枠線の幅と空白の数は契約ではない。
     #[test]
     fn article_5_diagnostic_startpos_board_matches_rules() {
-        let output = session(&[RuleCode::R1], "position startpos\nd\n");
+        let output = session(
+            &[RuleOption::RepetitionFourfoldDraw],
+            "position startpos\nd\n",
+        );
         assert_eq!(
             output
                 .lines()
@@ -5195,7 +5328,10 @@ mod tests {
             ],
         );
         let sfen = minase_core::notation::sfen::to_sfen(&position);
-        let output = session(&[RuleCode::R1], &format!("position sfen {sfen} - 1\nd\n"));
+        let output = session(
+            &[RuleOption::RepetitionFourfoldDraw],
+            &format!("position sfen {sfen} - 1\nd\n"),
+        );
         assert!(!output.contains("error"), "{output}");
         let cells: Vec<String> = output
             .lines()
@@ -5417,7 +5553,11 @@ mod tests {
     #[test]
     fn diagnostic_table_lists_legal_children_and_no_finished_children() {
         let mut protocol = prepared_test_protocol();
-        let rules_text = canonical_rules_text(&parse_rule_set("L0,P0,R1,E2").unwrap());
+        let rules_text =
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none"
+                .parse::<Rules>()
+                .unwrap()
+                .to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -5535,7 +5675,7 @@ mod tests {
     fn moves_returns_the_legal_move_set_as_one_line() {
         // [`UsiProtocol::handle_moves`]の契約: Game::legal_moves()の全要素を既存USI表記で1行、順序は契約外。
         let output = session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             "position startpos\nmoves\nstate\nmoves\nstate\n",
         );
         let lines: Vec<_> = output.lines().collect();
@@ -5569,12 +5709,15 @@ mod tests {
     fn moves_requires_an_active_game() {
         // [`UsiProtocol::handle_moves`]と[`UsiProtocol::handle_state`]の契約: AwaitingStartとFinishedのmovesは固定エラー行、stateはFinishedで応答する非対称。
         assert_eq!(
-            session(&[RuleCode::R1], "moves\n"),
+            session(&[RuleOption::RepetitionFourfoldDraw], "moves\n"),
             format!("{MOVES_ERROR}\n")
         );
 
         let output = session(
-            &[RuleCode::R1, RuleCode::E2],
+            &[
+                RuleOption::RepetitionFourfoldDraw,
+                RuleOption::ExhaustionNone,
+            ],
             &format!("position sfen {ROYAL_SFEN} moves 7g7d\nmoves\nstate\n"),
         );
         let lines: Vec<_> = output.lines().collect();
@@ -5628,12 +5771,16 @@ mod tests {
     fn state_lifecycle_spans_finished_and_next_game_rules() {
         // [`UsiProtocol::handle_moves`]と[`UsiProtocol::handle_state`]の契約: stateはInGameとFinishedで応答し、AwaitingStartではエラー。次局はactive規則を返す。
         assert_eq!(
-            session(&[RuleCode::R1], "state\n"),
+            session(&[RuleOption::RepetitionFourfoldDraw], "state\n"),
             format!("{STATE_ERROR}\n")
         );
 
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1, RuleCode::E2]));
+        let rules_text = rules_from_options(&[
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionNone,
+        ])
+        .to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -5655,9 +5802,12 @@ mod tests {
 
         let output = run(
             &mut protocol,
-            "setoption name RuleSet value L0,P0,R2,E2\nposition startpos\nstate\n",
+            "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none\nposition startpos\nstate\n",
         );
-        assert_eq!(state_rules(state_lines(&output)[0]), "L0,P0,R2,E2");
+        assert_eq!(
+            state_rules(state_lines(&output)[0]),
+            "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none"
+        );
     }
 
     // [`parse_go_config`]と[`UsiProtocol::write_handshake`]の先読みの契約を検査する。
@@ -5767,7 +5917,8 @@ mod tests {
         std::thread::scope(|scope| {
             let worker = scope.spawn(move || {
                 let mut protocol = prepared_test_protocol();
-                let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+                let rules_text =
+                    rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
                 assert_eq!(
                     run(
                         &mut protocol,
@@ -5939,7 +6090,7 @@ mod tests {
     #[test]
     fn ponder_invalid_hits_and_discard_commands_preserve_lifecycle_contracts() {
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             "position startpos\ngo infinite\nponderhit\nstop\n",
         );
         assert_eq!(
@@ -5948,7 +6099,7 @@ mod tests {
         );
         assert_eq!(bestmoves(&output).len(), 1);
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             "position startpos\ngo ponder depth 256 nodes 10000\nponderhit\nponderhit\n",
         );
         assert_eq!(
@@ -5962,7 +6113,7 @@ mod tests {
             ("", &[][..]),
         ] {
             let output = search_session(
-                &[RuleCode::R1],
+                &[RuleOption::RepetitionFourfoldDraw],
                 &format!("position startpos\ngo ponder depth 256\n{tail}"),
             );
             assert_eq!(bestmoves(&output), Vec::<&str>::new(), "{tail:?}: {output}");
@@ -6009,7 +6160,7 @@ mod tests {
             }
         }
         let mut protocol = prepared_test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+        let rules_text = rules_from_options(&[RuleOption::RepetitionFourfoldDraw]).to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -6055,7 +6206,7 @@ mod tests {
     fn articles_21_and_31_ponder_prediction_uses_adopted_pv_and_rejects_illegal_or_finishing_moves()
     {
         let output = search_session(
-            &[RuleCode::R1],
+            &[RuleOption::RepetitionFourfoldDraw],
             "setoption name Threads value 2\nposition startpos\ngo depth 2\n",
         );
         let best = bestmoves(&output);
@@ -6115,7 +6266,9 @@ mod tests {
         assert_eq!(
             run(
                 &mut protocol,
-                &format!("setoption name RuleSet value L0,P0,R1,E2\nposition sfen {initial}\n")
+                &format!(
+                    "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none\nposition sfen {initial}\n"
+                )
             ),
             ""
         );
@@ -6165,15 +6318,18 @@ mod tests {
         check(&mut protocol, x, &[x], "bestmove 9i9h");
         check(&mut protocol, y, &[y, x], "bestmove 4d4e"); // Xが不合法。
         check(&mut protocol, x, &[x, x], "bestmove 9i9h"); // Yが不合法。
-        // chu-shogi.md第31条R2・R3で禁止される予想手は付けない。
-        for (rule, rounds) in [("R2", 0), ("R3", 2)] {
+        // chu-shogi.md第31条repetition:forbid-any・repetition:forbid-fourthで禁止される予想手は付けない。
+        for (rule, rounds) in [
+            ("repetition:forbid-any", 0),
+            ("repetition:forbid-fourth", 2),
+        ] {
             let mut protocol = UsiProtocol::new();
             let cycle = " 9i9h 4d4e 9h9i 4e4d".repeat(rounds);
             assert_eq!(
                 run(
                     &mut protocol,
                     &format!(
-                        "setoption name RuleSet value L0,P0,{rule},E2\nposition sfen {initial} moves{cycle} 9i9h 4d4e\n"
+                        "setoption name RuleSet value lion-counter:protected+promotion:standard+{rule}+exhaustion:none\nposition sfen {initial} moves{cycle} 9i9h 4d4e\n"
                     )
                 ),
                 ""
@@ -6196,7 +6352,7 @@ mod tests {
             run(
                 &mut protocol,
                 &format!(
-                    "setoption name RuleSet value L0,P0,R1,E1,E2\nposition sfen {} - 1\n",
+                    "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only\nposition sfen {} - 1\n",
                     to_sfen(&board)
                 )
             ),
@@ -6221,7 +6377,9 @@ mod tests {
     #[test]
     fn article_31_ponder_last_move_replacement_matches_replay_and_is_atomic() {
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R2, RuleCode::E2]));
+        let rules_text =
+            rules_from_options(&[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone])
+                .to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -6251,7 +6409,9 @@ mod tests {
         // 反復禁止の履歴も、末尾の交換とその後の延長を通じて全再生と一致する。
         let base = "12/12/12/8k3/12/12/12/12/3K8/12/12/12 b - 41";
         let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R2, RuleCode::E2]));
+        let rules_text =
+            rules_from_options(&[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone])
+                .to_string();
         assert_eq!(
             run(
                 &mut protocol,
@@ -6262,7 +6422,13 @@ mod tests {
         for moves in ["9i9h 4d4e", "9i9h 4d5d", "9i9h 4d4e", "9i9h 4d4e 9h9i"] {
             let input = format!("position sfen {base} moves {moves}\nstate\nmoves\n");
             let actual = run(&mut protocol, &input);
-            assert_eq!(actual, session(&[RuleCode::R2, RuleCode::E2], &input));
+            assert_eq!(
+                actual,
+                session(
+                    &[RuleOption::RepetitionForbidAny, RuleOption::ExhaustionNone],
+                    &input
+                )
+            );
             assert!(error_lines(&actual).is_empty(), "{actual}");
             if moves.ends_with("9h9i") {
                 assert!(!moves_sets(&actual)[0].contains("4e4d"));

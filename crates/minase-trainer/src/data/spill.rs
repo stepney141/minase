@@ -315,7 +315,7 @@ impl SpillStore {
                             .to_ascii_lowercase(),
                         network_checksum: *file.summary.header.network_checksum(),
                         search_budget: file.summary.header.teacher_search_budget(),
-                        rule_set: file.summary.header.rule_set().to_owned(),
+                        rule_set: file.summary.header.rules().to_string(),
                         origin,
                         lookahead,
                         lambda: None,
@@ -856,7 +856,7 @@ mod tests {
         for (f, seed, origin) in [(0, 11, Origin::RandomSelfplay), (1, 22, Origin::HumanGame)] {
             let path = directory.0.join(format!("input-{f}.mnsd"));
             let header = Header::new(
-                "L0,P0,R1,E0".into(),
+                minase_core::Rules::JCSA,
                 "1".repeat(40),
                 [1; 32],
                 TeacherKind::AlphaBeta,

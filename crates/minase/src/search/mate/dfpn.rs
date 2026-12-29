@@ -322,7 +322,7 @@ struct Tree<'a, const BOUNDED: bool> {
     max_ply: u32,
     move_rules: MoveRules,
     check: MateCheck,
-    e1: bool,
+    royal_capture_only: bool,
     generator: MoveGenerator,
     path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
@@ -511,7 +511,8 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         }
         if BOUNDED
             && !attacking
-            && (frame.children.is_empty() || (!self.e1 && ply > 0 && all_non_escaping))
+            && (frame.children.is_empty()
+                || (!self.royal_capture_only && ply > 0 && all_non_escaping))
         {
             return Err(Report {
                 value: Value::independent(Record::solved(Claim::Proof, 0)),
@@ -596,7 +597,7 @@ impl<'a> Dfpn<'a> {
             max_ply: request.max_ply,
             move_rules: request.rules.moves,
             check: request.rules.check,
-            e1: request.rules.e1,
+            royal_capture_only: request.rules.royal_capture_only,
             generator: MoveGenerator::new(request.rules.moves),
             path: &mut self.path,
             captures: &mut self.captures,

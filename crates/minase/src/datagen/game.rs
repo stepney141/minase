@@ -135,7 +135,7 @@ mod tests {
 
     fn merge_in_order(order: &[u32]) -> (Vec<u8>, Statistics, Vec<u64>, u64) {
         let header = Header::new(
-            "L0,P0,R1,E0".to_owned(),
+            minase_core::Rules::JCSA,
             "0".repeat(40),
             [0; 32],
             TeacherKind::AlphaBeta,
@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn completed_game_merge_rejects_a_missing_game_number() {
         let header = Header::new(
-            "L0,P0,R1,E0".to_owned(),
+            minase_core::Rules::JCSA,
             "0".repeat(40),
             [0; 32],
             TeacherKind::AlphaBeta,
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn completed_game_merge_rejects_statistics_overflow() {
         let header = Header::new(
-            "L0,P0,R1,E0".to_owned(),
+            minase_core::Rules::JCSA,
             "0".repeat(40),
             [0; 32],
             TeacherKind::AlphaBeta,

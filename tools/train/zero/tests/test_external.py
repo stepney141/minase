@@ -1,4 +1,4 @@
-"""探索なしの検証データの診断を、版3のバイト列と手計算の期待値で検証する。
+"""探索なしの検証データの診断を、MNSD版4のバイト列と手計算の期待値で検証する。
 
 MNSDはrecords.rsの仕様から組み立てる。全重みを0、価値のバイアスをlog(3)とした
 ネットは勝率3/4を返すので、勝ちの損失はlog(4/3)、負けはlog(4)となる。
@@ -38,7 +38,11 @@ def write_validation(
     path: Path, games: list[tuple[int, tuple[int, ...], int, int]],
     *, rule_set: str = "lishogi", origin: int = 2,
 ) -> None:
-    """対局番号、着手番号の列、結果、開始手数から探索なしのMNSD版3を書く。"""
+    """対局番号、着手番号の列、結果、開始手数から探索なしのMNSD版4を書く。"""
+    rule_bytes = {
+        "lishogi": bytes((3, 1, 1, 3, 0x45)),
+        "JCSA": bytes((1, 1, 1, 1, 0)),
+    }[rule_set]
     records = []
     entry_count = 0
     for number, moves, outcome, start_ply in games:
@@ -52,7 +56,7 @@ def write_validation(
         records.append(header + board + bytes([0, 255, 0]) + entries)
         entry_count += len(moves) + 1
     header = (
-        b"MNSD" + struct.pack("<I", 3) + rule_set.encode().ljust(32, b"\0")
+        b"MNSD" + struct.pack("<I", 4) + rule_bytes + bytes(27)
         + b"a" * 40 + bytes(32) + struct.pack("<B7xQQQQ", 2, 0, 11, len(games), entry_count)
     )
     path.write_bytes(header + b"".join(records))
@@ -194,11 +198,10 @@ class ExternalEvaluationTests(unittest.TestCase):
             self.evaluate("rules.json")
         self.assertFalse((self.directory / "rules.json").exists())
 
-    def test_equivalent_lishogi_rule_codes_are_accepted(self) -> None:
-        rules = "L1,L2,P0,P3,R1,E1,E3"
-        write_validation(self.data, [(1, (13,), 0, 0)], rule_set=rules)
-        summary = self.evaluate("rule-codes.json")
-        self.assertEqual(summary["data"]["rule_set"], rules)
+    def test_binary_lishogi_rules_are_reported_in_canonical_form(self) -> None:
+        write_validation(self.data, [(1, (13,), 0, 0)])
+        summary = self.evaluate("rule-options.json")
+        self.assertEqual(summary["data"]["rule_set"], "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only")
         self.assertAlmostEqual(summary["diagnostics"]["value_result"], WIN_LOSS, places=5)
         self.assertEqual(summary["diagnostics"]["policy_agreement"], 1)
 
@@ -254,7 +257,7 @@ class ExternalEvaluationTests(unittest.TestCase):
         self.assertEqual((summary["device"], summary["precision"], summary["batch_size"]), ("cpu", "fp32", 128))
         self.assertEqual(summary["data"], {
             "path": str(self.data.resolve(strict=True)), "size": len(data_bytes),
-            "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "lishogi",
+            "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
             "generation_commit": "a" * 40, "seed": 11, "game_count": 3,
         })
 

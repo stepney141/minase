@@ -60,7 +60,7 @@ impl Session {
         }
         if dataset
             .headers()
-            .any(|header| header.rule_set() != base.rule_set())
+            .any(|header| header.rules() != base.rules())
         {
             return Err("MNSD rule set differs from initial MNPT".into());
         }

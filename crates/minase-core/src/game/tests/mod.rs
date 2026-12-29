@@ -19,7 +19,7 @@ use crate::mv::Move;
 use crate::piece::Color;
 use crate::piece::{PieceCode, PieceKind};
 use crate::position::Position;
-use crate::rules::RuleCode;
+use crate::rules::RuleOption;
 use crate::rules::Rules;
 use crate::test_util::{position_from_codes as position, sq};
 
@@ -35,49 +35,53 @@ fn game(position: Position) -> Game {
     Game::from_position(Rules::JCSA, position)
 }
 
-fn game_with_codes(position: Position, codes: &[RuleCode]) -> Game {
-    let lion = if codes.contains(&RuleCode::L1) {
-        RuleCode::L1
+fn game_with_codes(position: Position, codes: &[RuleOption]) -> Game {
+    let lion = if codes.contains(&RuleOption::LionCounterUnconditionalNonLion) {
+        RuleOption::LionCounterUnconditionalNonLion
     } else {
-        RuleCode::L0
+        RuleOption::LionCounterProtected
     };
-    let promotion = if codes.contains(&RuleCode::P1) {
-        RuleCode::P1
-    } else if codes.contains(&RuleCode::P2) {
-        RuleCode::P2
+    let promotion = if codes.contains(&RuleOption::PromotionOneMoveRecovery) {
+        RuleOption::PromotionOneMoveRecovery
+    } else if codes.contains(&RuleOption::PromotionZoneWithEntryDelay) {
+        RuleOption::PromotionZoneWithEntryDelay
     } else {
-        RuleCode::P0
+        RuleOption::PromotionStandard
     };
-    let repetition = [RuleCode::R1, RuleCode::R2, RuleCode::R3]
-        .into_iter()
-        .find(|code| codes.contains(code))
-        .unwrap_or(RuleCode::R1);
-    let exhaustion = if codes.contains(&RuleCode::E3) {
-        RuleCode::E3
-    } else if codes.contains(&RuleCode::E2) {
-        RuleCode::E2
+    let repetition = [
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::RepetitionForbidAny,
+        RuleOption::RepetitionForbidFourth,
+    ]
+    .into_iter()
+    .find(|code| codes.contains(code))
+    .unwrap_or(RuleOption::RepetitionFourfoldDraw);
+    let exhaustion = if codes.contains(&RuleOption::ExhaustionImmediateBareKing) {
+        RuleOption::ExhaustionImmediateBareKing
+    } else if codes.contains(&RuleOption::ExhaustionNone) {
+        RuleOption::ExhaustionNone
     } else {
-        RuleCode::E0
+        RuleOption::ExhaustionStandard
     };
     let mut complete = vec![lion];
     complete.extend(codes.iter().copied().filter(|code| {
         !matches!(
             code,
-            RuleCode::L0
-                | RuleCode::L1
-                | RuleCode::P0
-                | RuleCode::P1
-                | RuleCode::P2
-                | RuleCode::R1
-                | RuleCode::R2
-                | RuleCode::R3
-                | RuleCode::E0
-                | RuleCode::E2
-                | RuleCode::E3
+            RuleOption::LionCounterProtected
+                | RuleOption::LionCounterUnconditionalNonLion
+                | RuleOption::PromotionStandard
+                | RuleOption::PromotionOneMoveRecovery
+                | RuleOption::PromotionZoneWithEntryDelay
+                | RuleOption::RepetitionFourfoldDraw
+                | RuleOption::RepetitionForbidAny
+                | RuleOption::RepetitionForbidFourth
+                | RuleOption::ExhaustionStandard
+                | RuleOption::ExhaustionNone
+                | RuleOption::ExhaustionImmediateBareKing
         )
     }));
     complete.extend([promotion, repetition, exhaustion]);
-    Game::from_position(Rules::from_codes(&complete).unwrap(), position)
+    Game::from_position(crate::rules::tests::options_for_test(&complete), position)
 }
 
 fn step(from: Square, to: Square) -> Move {

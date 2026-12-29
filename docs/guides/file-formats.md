@@ -27,11 +27,11 @@
 
 | 形式 | 識別と版 | 書き手 | 読み手 | 仕様 |
 |---|---|---|---|---|
-| MNSD（教師データと検証用データ） | `MNSD`、版3 | `minase data selfplay generate`、`minase data zero-selfplay`、`minase data lishogi games`、`minase data lishogi validation`、`minase-trainer diag pst-compare` | 学習器、AlphaZero型探索の学習器（拡張モジュール`minase_mnsd_reader`）、診断、`minase data selfplay inspect`、`minase-trainer fm scale --data`、`nnue bench-step` | `crates/minase/src/training/records.rs` |
+| MNSD（教師データと検証用データ） | `MNSD`、版4 | `minase data selfplay generate`、`minase data zero-selfplay`、`minase data lishogi games`、`minase data lishogi validation`、`minase-trainer diag pst-compare` | 学習器、AlphaZero型探索の学習器（拡張モジュール`minase_mnsd_reader`）、診断、`minase data selfplay inspect`、`minase-trainer fm scale --data`、`nnue bench-step` | `crates/minase/src/training/records.rs` |
 | NNUEの重み（A型のLayerStack） | 版の番号`0x7AF32F21`と構造記述の文字列（tataraのLayerStackの形式） | `minase-trainer nnue train layerstack`、`nnue export-handcrafted` | エンジン（オプション`EvalFile`）、`minase data selfplay generate`と`data lishogi`（`--eval-file`）、診断 | `crates/minase/src/eval/nnue/network/layer_stack.rs` |
 | NNUEの重み（HalfKP_vmのSimple） | 版の番号`0x7AF32F16`と構造記述の文字列（tataraのSimpleの形式） | `minase-trainer nnue train simple` | 同上 | `crates/minase/src/eval/nnue/network/simple.rs` |
 | NNUEの重み（A型の直接出力） | 先頭4バイト`DSA1` | [旧系列の重みを変換するスクリプト](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py) | エンジン（オプション`EvalFile`）、`minase data selfplay generate`と`data lishogi`（`--eval-file`）、`diag nnue-distribution`、`diag nnue-moves` | `crates/minase/src/eval/nnue/network/direct.rs` |
-| MNPT（PSTの重みとFMの補正） | `MNPT`、版3 | `minase-trainer pst train`、`fm train`、`joint train`、`fm quarter`、`fm scale` | エンジン、学習器、診断 | `crates/minase/src/eval/pst/format.rs` |
+| MNPT（PSTの重みとFMの補正） | `MNPT`、版4 | `minase-trainer pst train`、`fm train`、`joint train`、`fm quarter`、`fm scale` | エンジン、学習器、診断 | `crates/minase/src/eval/pst/format.rs` |
 | PSTの浮動小数点の重み`pst-float.npz`（2配列） | NPZ、版なし | `minase-trainer pst train` | `joint train --pst-init`、`diag pst-compare` | `crates/minase-trainer/src/pst/npz.rs` |
 | FMの浮動小数点の重み`fm-float.npz`（3配列） | NPZ、版なし | `minase-trainer fm train` | `joint train --fm-init` | `crates/minase-trainer/src/fm/npz.rs` |
 | 同時学習の浮動小数点の重み`pst-float.npz`（5配列） | NPZ、版なし | `minase-trainer joint train` | `fm scale --float`、`joint train`、`diag pst-compare` | `crates/minase-trainer/src/joint/export.rs` |
@@ -48,6 +48,13 @@ MNSDは1局ごとに開始局面を1回だけ書き、以後は1手ごとに指�
 出力先の構成と各ファイルの欄は、`crates/minase/src/bin/minase/selfplay_gen/output.rs`と`crates/minase/src/bin/minase/zero_selfplay/output.rs`のdocコメントにある。
 
 MNSDのヘッダの`network_checksum`は、教師の生成に使った重みの識別子であり、`selfplay generate`では`--eval-file`で読んだNNUEのネットのファイル全体のSHA-256、`zero-selfplay`ではONNXネットのファイル全体のSHA-256、探索なしの検証用データでは全32バイトの0を保存する（[識別子のADR](../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)）。
+MNSDとMNPTのヘッダは、規則セットを文字列ではなく、32バイトの規則欄に番号とビットで記録する。
+規則欄の先頭4バイトは、対局規則を構成する4つの群（獅子、成り、反復、および駒枯れ）の選択を、それぞれ1から3の番号で表す。
+続く5バイト目は7つの修飾規則の採否を1ビットずつ表し、残りの27バイトは0である。
+番号とビットの割り当ては`crates/minase/src/binary_rules.rs`のコメントにある。
+ヘッダはファイルの作成時に指定した規則セットの文字列そのものを保存しないため、`minase data selfplay inspect`などの読み手は、プリセットで指定して作ったファイルであっても、規則オプションを並べた正準の文字列を表示する。
+なお、リポジトリに同梱するMNPTの3ファイル（`crates/minase/nets/`の`pst.bin`、`pst-init.bin`、および`nnue-epoch0-pst.bin`）は版3で作った重みであり、版4への移行時にヘッダの版番号と規則欄だけを書き換えた。
+重みの本体と、その本体に対する検査和は変えていない。
 LayerStackとSimpleのヘッダは、tataraの形式で版の番号、ネットの構造を表すハッシュ、および構造記述の文字列を持つ。
 [直接出力のヘッダ](../../crates/minase/src/eval/nnue/network/direct.rs)には、`DSA1`に続いて第1層の幅、出力の倍率、入力特徴のハッシュと第1層の幅から求めた構造の照合値を記録する。
 NNUEの重みの3形式とも、重みの内容を検査するチェックサムはヘッダにない。
@@ -99,8 +106,8 @@ ONNXのネットはONNXが形式を定めるため表に載せない。
 
 ### 試験用フィクスチャの生成条件
 
-試験用の小さな自己対局のファイル`tools/train/zero/fixtures/zero-selfplay-small.mnsd`は、規則セット`lishogi`で生成したMNSDの版3である。
-2026年11月16日に、学習器が`lishogi`のファイルだけを受け付けるようにした変更（[ADR](../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)）にあわせて、コミット`46ce05ff`の生成器で作り直した。
+試験用の小さな自己対局のファイル`tools/train/zero/fixtures/zero-selfplay-small.mnsd`は、規則セット`lishogi`で生成したMNSDである。
+2026年11月16日に、学習器が`lishogi`のファイルだけを受け付けるようにした変更（[ADR](../adr/archive/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)）にあわせて、コミット`46ce05ff`の生成器で作り直した。
 
 生成に使った条件と内容は次のとおりである。
 
@@ -108,6 +115,9 @@ ONNXのネットはONNXが形式を定めるため表に載せない。
 - **生成器の引数**：`--nn-backend cpu --seed 20261038 --start-position initial --games 32 --chunk-games 32 --target-positions 100000000 --simulations 32 --resign-threshold 0 --threads 1 --devices 1 --games-per-thread 32`を与えた。出力された`chunk-00000.mnsd`を`tools/train/zero/fixtures/zero-selfplay-small.mnsd`として置いた。
 - **規模と内容**：32局、4,401局面で、全局が王手限定の3手以内の勝ちで終わっている。
 - **シードの選定理由**：検証集合と訓練の診断の標本が基本シードと対局番号だけで決まるため、基本シードを作り直す前のファイルと同じ20261038にした。
+
+このファイルは版3で生成した。
+MNSDの版4への移行時に、ヘッダの先頭40バイトの中にある版番号と規則欄だけを書き換え、対局の記録は生成時のまま残した。
 
 ## 取り込み、診断、および重みの変換の報告
 
@@ -129,7 +139,7 @@ ONNXのネットはONNXが形式を定めるため表に載せない。
 
 | 形式 | 識別と版 | 書き手 | 読み手 | 仕様 |
 |---|---|---|---|---|
-| 対局ハーネスの実行条件`manifest.json` | `format_version = 8` | `minase match run` | `minase match run --resume`、`minase match report` | `crates/minase/src/bin/minase/match_runner/storage.rs` |
+| 対局ハーネスの実行条件`manifest.json` | `format_version = 9` | `minase match run` | `minase match run --resume`、`minase match report` | `crates/minase/src/bin/minase/match_runner/storage.rs` |
 | 対局ハーネスの起動の記録`invocations.json` | なし | `minase match run` | `minase match run --resume`、`minase match report` | `crates/minase/src/bin/minase/match_runner/storage.rs` |
 | 対局ハーネスの累計実行時間`summary.json` | なし | `minase match run` | `minase match run --resume`、`minase match report` | `crates/minase/src/bin/minase/match_runner/storage.rs` |
 | 対局ハーネスのペアの記録`pairs/<番号>.json` | なし | `minase match run` | `minase match run --resume`、`minase match report` | `crates/minase/src/harness/records/mod.rs` |

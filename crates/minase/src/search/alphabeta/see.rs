@@ -210,7 +210,6 @@ mod tests {
     use super::*;
     use minase_core::MoveGenerator;
     use minase_core::position::PositionBuilder;
-    use minase_core::rules::Rules;
     use minase_core::test_util::{
         bench_positions, position_from_codes, sampled_random_positions, sq,
     };
@@ -340,13 +339,12 @@ mod tests {
         [
             "JCSA",
             "lishogi",
-            "L1,L3,P0,P5,P6,R2,E1,E2",
-            "L0,P1,R1,E0",
-            "L1,L2,P2,P3,P4,R2,E0",
+            "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only",
+            "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard",
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:zone-with-entry-delay+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:forbid-any+exhaustion:standard",
         ]
         .map(|text| {
-            Rules::from_codes(&minase_core::rules::parse_rule_set(text).unwrap())
-                .unwrap()
+            text.parse::<minase_core::Rules>().unwrap()
                 .moves
         })
     }
@@ -596,14 +594,14 @@ mod tests {
         }
     }
 
-    // P6の強制成りを初手の利得へ反映し、取り返しの有無を検査する。
+    // forced-last-rank-promotionの強制成りを初手の利得へ反映し、取り返しの有無を検査する。
     #[test]
     fn article_30_see_prunes_accounts_for_forced_initial_promotion() {
         let promoted_lance = promoted(Color::Black, PieceKind::WhiteHorse);
         let mover = unpromoted(Color::Black, PieceKind::Lance);
         let victim = unpromoted(Color::White, PieceKind::Pawn);
         let rules = MoveRules {
-            p6: true,
+            forced_last_rank_promotion: true,
             ..MoveRules::standard()
         };
         let mv = Move {
@@ -1042,10 +1040,10 @@ mod tests {
         );
     }
 
-    // 第30条のP5: 成りを保留した歩兵は、最奥段以外で取り返す場合に
+    // 第30条のdeferred-pawn-last-rank-only: 成りを保留した歩兵は、最奥段以外で取り返す場合に
     // 成れないため、交換列へ成りの差額を加えない。
     #[test]
-    fn article_30_p5_see_respects_deferred_pawn_on_recapture() {
+    fn article_30_deferred_pawn_last_rank_only_see_respects_deferred_pawn_on_recapture() {
         let target = sq(5, 9);
         let white_rook = unpromoted(Color::White, PieceKind::Rook);
         let black_go_between = unpromoted(Color::Black, PieceKind::GoBetween);
@@ -1057,7 +1055,7 @@ mod tests {
         builder.mark_promotion_deferred(sq(5, 8)).unwrap();
         let board = builder.finish().unwrap();
         let rules = MoveRules {
-            p5: true,
+            deferred_pawn_last_rank_only: true,
             ..MoveRules::standard()
         };
 

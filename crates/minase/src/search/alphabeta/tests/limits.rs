@@ -20,7 +20,7 @@ fn final_royal_only_snapshot() -> SearchSnapshot {
     SearchSnapshot::from_parts(
         position,
         engine_rules(),
-        SearchRepetition::R1 {
+        SearchRepetition::FourfoldDraw {
             consecutive_attacking_moves: [0; 2],
         },
         vec![key],
@@ -184,7 +184,7 @@ fn time_advantage_clock_requires_opponent_remaining_time() {
 #[test]
 fn snapshot_is_constructed_from_one_game_state() {
     let mut game = minase_core::Game::new(Rules {
-        repetition: minase_core::RepetitionRule::R3,
+        repetition: minase_core::RepetitionRule::ForbidFourth,
         ..Rules::LISHOGI
     });
     assert_ne!(game.rules().moves, Rules::JCSA.moves);
@@ -194,7 +194,7 @@ fn snapshot_is_constructed_from_one_game_state() {
     assert_ne!(game.position(), &Position::initial());
     assert_eq!(game.repetition_key_history().len(), 2);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
-    assert_eq!(snapshot.repetition(), SearchRepetition::R3);
+    assert_eq!(snapshot.repetition(), SearchRepetition::ForbidFourth);
 
     assert_eq!(snapshot.position(), game.position());
     assert_eq!(snapshot.rules(), game.rules().moves);

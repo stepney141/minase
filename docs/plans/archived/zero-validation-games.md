@@ -21,7 +21,7 @@
 完了（採用）。2026年11月13日に起案し、2026年11月15日に着手して同じ日に完了した。
 lishogiの人間同士の棋譜から811局の検証用データを作ってチェックサムとともに固定し、診断の道具`minase_zero external-eval`がそれでネットを診断できるようにして、1回目の学習のネットと2回目の初期ネットの基準の値を記録した（[基準の記録](../../measurements/zero-validation-games/zero-validation-games-baseline.md)）。
 1回目の学習のネットでは、指した手との一致率がサイクル0の0.96%からサイクル32の11.38%へ上がった。
-設計判断は、設計判断の記録（ADR）として、[検証用データのADR](../../adr/diagnose-zero-networks-on-fixed-lishogi-human-games.md)と[教師データの形式のADR](../../adr/record-teacher-data-and-unsearched-games-as-chained-games.md)へ移した。
+設計判断は、設計判断の記録（ADR）として、[検証用データのADR](../../adr/diagnose-zero-networks-on-fixed-lishogi-human-games.md)と[教師データの形式のADR](../../adr/archive/record-teacher-data-and-unsearched-games-as-chained-games.md)へ移した。
 
 ## 目的
 
@@ -63,7 +63,7 @@ lishogiの人間同士の棋譜から811局の検証用データを作ってチ�
 ## 依存関係
 
 本書は、lishogiの棋譜を取得した`data/lishogi/games.ndjson`（2026年11月13日の時点で23,567局）と、学習器`minase_zero`の診断の道具を使う。
-教師データの形式MNSDは、[教師データの形式のADR](../../adr/record-teacher-data-and-unsearched-games-as-chained-games.md)が定め、学習器はPythonの拡張モジュール`mnsd_reader`で読む（[読み込みのADR](../../adr/archive/read-mnsd-into-the-zero-trainer-and-build-control-planes-and-replay-targets-in-a-rust-extension.md)）。
+教師データの形式MNSDは、[教師データの形式のADR](../../adr/archive/record-teacher-data-and-unsearched-games-as-chained-games.md)が定め、学習器はPythonの拡張モジュール`mnsd_reader`で読む（[読み込みのADR](../../adr/archive/read-mnsd-into-the-zero-trainer-and-build-control-planes-and-replay-targets-in-a-rust-extension.md)）。
 lishogiの棋譜を規則セット`lishogi`で再生して結果を照合する土台は、既存の試験`crates/minase-core/tests/lishogi_replay.rs`にある。
 基準の診断には、ネットワーク接続の記憶装置（NAS）に残っている、強化学習の1回目のチェックポイント（各サイクルのネットと学習の状態を保存したファイル）を使う。
 本書は、[対局用MCTSの規則コードへの対応](mcts-rule-codes.md)と[強さを測る固定の相手](mcts-fixed-opponents.md)の2本の設計書と独立であり、どちらとも並行して進められる。

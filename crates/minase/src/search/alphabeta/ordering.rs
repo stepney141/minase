@@ -882,7 +882,7 @@ pub(super) enum MovePickerStage {
 /// 手選択器が静かな手の並べ替えと捕獲履歴の換算に使う探索状態。
 #[derive(Clone, Copy)]
 pub(super) struct MovePickerContext<'a> {
-    /// R1のlate move pruningで数える上限。Noneでは全件を整列する。
+    /// repetition:fourfold-drawのlate move pruningで数える上限。Noneでは全件を整列する。
     pub(super) quiet_sort_limit: Option<usize>,
     pub(super) ranks: &'a CaptureRanks,
     pub(super) history: &'a HistoryTable,
@@ -1047,7 +1047,7 @@ impl MovePicker {
         self.used_quiets = [None; KILLER_COUNT];
     }
 
-    /// R1でlate move pruningが成立した後、成らない静かな手を返さず、その数を保持する。
+    /// repetition:fourfold-drawでlate move pruningが成立した後、成らない静かな手を返さず、その数を保持する。
     /// 成る手とその元の順位は保ち、成る手が残らなければ未整列の末尾もまとめて省く。
     pub(super) fn skip_nonpromoting_quiets(&mut self) {
         self.skip_quiets = true;

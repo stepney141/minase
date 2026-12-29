@@ -11,17 +11,17 @@ use crate::game::repetition::{repetition_is_forbidden, retain_repetition_allowed
 use crate::game::result::DrawReason;
 use crate::position::PositionBuilder;
 use crate::rng::{XorShift64, derive_seed};
-use crate::rules::RuleCode;
+use crate::rules::RuleOption;
 use crate::test_util::{bench_positions, capture_test_rules, sampled_random_positions};
 
 pub(super) fn production_is_mate(
     position: &mut Position,
     context: &AdjudicationContext<'_>,
 ) -> bool {
-    // 参照版の詰み判定はE1による省略を含まないため、E1を外した文脈で照合する。
+    // 参照版の詰み判定はroyal-capture-onlyによる省略を含まないため、royal-capture-onlyを外した文脈で照合する。
     let context = AdjudicationContext {
         rules: Rules {
-            e1: false,
+            royal_capture_only: false,
             ..context.rules
         },
         ..*context
@@ -48,7 +48,7 @@ fn compare_mate_and_legal_moves(position: &mut Position, context: &AdjudicationC
     assert_eq!(*position, before);
 }
 
-/// chu-shogi.md第8条・第20条・第22条・第31条R1について、両手番と着手後を照合する。
+/// chu-shogi.md第8条・第20条・第22条・第31条repetition:fourfold-drawについて、両手番と着手後を照合する。
 #[test]
 fn articles_8_22_31_function_results_match_full_generation() {
     let mut positions = 0;
@@ -109,21 +109,94 @@ fn articles_8_22_31_function_results_match_full_generation() {
     assert!(positions > 0 && moves_compared > 0);
 }
 
-// 第33条に従って全群を明示し、R1〜R3、E0・E2・E3、E1の有無、
-// L0〜L4、P0〜P6を含める。R2・R3にもE1なしの組合せを置く。
-const RULE_SETS: [&[RuleCode]; 10] = {
-    use RuleCode::*;
+// 第33条に従って全群を明示し、repetition:fourfold-draw〜repetition:forbid-fourth、exhaustion:standard・exhaustion:none・exhaustion:immediate-bare-king、royal-capture-onlyの有無、
+// lion-counter:protected〜lion-counter:protected-non-lion、promotion:standard〜forced-last-rank-promotionを含める。repetition:forbid-any・repetition:forbid-fourthにもroyal-capture-onlyなしの組合せを置く。
+const RULE_SETS: [&[RuleOption]; 10] = {
+    use RuleOption::*;
     [
-        &[L0, P0, R1, E0],
-        &[L1, L2, P0, P3, R1, E1, E0],
-        &[L0, L3, P0, P4, R1, E2],
-        &[L0, P1, R2, E0],
-        &[L0, P2, R3, E0],
-        &[L1, L2, L3, P1, P3, P4, R2, E1, E2],
-        &[L1, L2, L3, P1, P3, P4, R3, E2],
-        &[L1, L2, P0, P3, R1, E1, E3],
-        &[L1, L3, P0, P5, P6, R2, E1, E2],
-        &[L0, L4, P2, P5, P6, R3, E3],
+        &[
+            LionCounterProtected,
+            PromotionStandard,
+            RepetitionFourfoldDraw,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PromotionStandard,
+            LanceLastRankRescue,
+            RepetitionFourfoldDraw,
+            RoyalCaptureOnly,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterProtected,
+            PerStepProtection,
+            PromotionStandard,
+            GoBetweenLastRankRescue,
+            RepetitionFourfoldDraw,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterProtected,
+            PromotionOneMoveRecovery,
+            RepetitionForbidAny,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterProtected,
+            PromotionZoneWithEntryDelay,
+            RepetitionForbidFourth,
+            ExhaustionStandard,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PerStepProtection,
+            PromotionOneMoveRecovery,
+            LanceLastRankRescue,
+            GoBetweenLastRankRescue,
+            RepetitionForbidAny,
+            RoyalCaptureOnly,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PerStepProtection,
+            PromotionOneMoveRecovery,
+            LanceLastRankRescue,
+            GoBetweenLastRankRescue,
+            RepetitionForbidFourth,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            KirinPromotionRecapture,
+            PromotionStandard,
+            LanceLastRankRescue,
+            RepetitionFourfoldDraw,
+            RoyalCaptureOnly,
+            ExhaustionImmediateBareKing,
+        ],
+        &[
+            LionCounterUnconditionalNonLion,
+            PerStepProtection,
+            PromotionStandard,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionForbidAny,
+            RoyalCaptureOnly,
+            ExhaustionNone,
+        ],
+        &[
+            LionCounterProtectedNonLion,
+            PromotionZoneWithEntryDelay,
+            DeferredPawnLastRankOnly,
+            ForcedLastRankPromotion,
+            RepetitionForbidFourth,
+            ExhaustionImmediateBareKing,
+        ],
     ]
 };
 
@@ -270,7 +343,7 @@ fn compare_random_game(
     let mut state = AdjudicationState::new(rules.repetition, &position);
     let mut reference_state = state.clone();
     for ply in 0..ply_cap {
-        if !rules.e1 {
+        if !rules.royal_capture_only {
             compare_mate_and_legal_moves(
                 &mut position,
                 &AdjudicationContext::new(rules, &state, &generator),
@@ -361,7 +434,7 @@ fn compare_random_game(
         outcomes.ongoing_grace += usize::from(actual.piece_exhaustion_grace());
         assert_eq!(
             actual.piece_exhaustion_grace(),
-            rules.exhaustion == crate::rules::ExhaustionRule::E0
+            rules.exhaustion == crate::rules::ExhaustionRule::Standard
                 && oracle_piece_exhaustion_outcome(&position, &generator, false)
                     == PieceExhaustionOutcome::GraceStart,
             "seed={seed}, ply={ply}, rules={rules:?}, mv={mv:?}"
@@ -373,7 +446,7 @@ fn compare_random_game(
 #[test]
 fn article_22_sparse_random_games_have_position_determined_grace() {
     let rules = Rules {
-        e1: true,
+        royal_capture_only: true,
         ..Rules::JCSA
     };
     let start = position(
@@ -398,7 +471,7 @@ fn article_22_sparse_random_games_have_position_determined_grace() {
 fn articles_21_23_31_32_random_games_match_full_generation() {
     let mut outcomes = Outcomes::default();
     for (index, codes) in RULE_SETS.into_iter().enumerate() {
-        let rules = Rules::from_codes(codes).unwrap();
+        let rules = crate::rules::tests::options_for_test(codes);
         let generator = MoveGenerator::new(rules.moves);
         let base = 0x5245_4645_5245_4500 + index as u64 * 1_000;
         compare_random_game(

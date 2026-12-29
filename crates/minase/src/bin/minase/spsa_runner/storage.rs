@@ -11,7 +11,8 @@
 //! `parameters`は係数順の配列で、各要素の`name`、`start`、`min`、`max`、`c_end`、`r_end`は[`super::params::Parameter`]に従う。
 //! `alpha`と`gamma`は利得の減衰指数、`a`は安定化定数、`iterations`は総反復数である。
 //! `pairs_per_iteration`は1反復のペア数、`seed`は基本シード、`concurrency`は同時対局ペア数である。
-//! `each`は探索制限の文字列、`rules_source`は規則指定、`canonical_rules`は規則コードの文字列配列である。
+//! `each`は探索制限の文字列、`rules_source`は規則指定の原文（ファイルなら有効な行を`+`でつないだ文字列）、
+//! `canonical_rules`は規則の正準文字列である。
 //! `max_ply`は手数上限u32、`response_timeout_secs`は応答待ち秒数u64である。
 //!
 //! `invocations.json`は起動順の配列で、各要素は`runner`と`cpu`を持つ。
@@ -60,7 +61,7 @@ pub(super) struct Manifest {
     pub settings: Settings,
     pub each: String,
     pub rules_source: String,
-    pub canonical_rules: Vec<String>,
+    pub canonical_rules: String,
     pub max_ply: u32,
     pub response_timeout_secs: u64,
 }

@@ -192,7 +192,7 @@ pub(super) fn run(arguments: Arguments) -> io::Result<()> {
         return Err(data_error(ImportError::DirtyTree));
     }
     let header = Header::new(
-        Rules::LISHOGI.to_string(),
+        Rules::LISHOGI,
         datagen::git::git_output(&["rev-parse", "HEAD"])?,
         [0; 32],
         TeacherKind::NoSearch,

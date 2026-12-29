@@ -67,7 +67,7 @@ fn script_config(protocol: Protocol, limit: &str) -> PlayerConfig {
         is_random: false,
         limit: parse_search_limit(limit).unwrap(),
         hash_mb: None,
-        rules_source: "JCSA".to_owned(),
+        rule_set_text: "JCSA".to_owned(),
         options: Vec::new(),
         network_sha256: None,
     }
@@ -724,7 +724,7 @@ fn usi_options_are_sent_in_order_before_isready() {
         parse_player_spec("python3").unwrap(),
         parse_search_limit("depth=1").unwrap(),
         Some(64),
-        "R1",
+        "JCSA",
         vec![
             ("Tune_First".to_owned(), "17".to_owned()),
             ("Tune_Second".to_owned(), "-3".to_owned()),
@@ -740,7 +740,7 @@ fn usi_options_are_sent_in_order_before_isready() {
 import sys
 expected = [
     'usi',
-    'setoption name RuleSet value R1',
+    'setoption name RuleSet value JCSA',
     'setoption name USI_Hash value 64',
     'setoption name ResignValue value 99999',
     'setoption name Tune_First value 17',
@@ -768,7 +768,7 @@ for _ in sys.stdin:
         .unwrap();
 }
 
-// CECPのfeature宣言だけに基づき、規則の原文をnewより前に渡す。
+// CECPのfeature宣言にRuleSetがある場合だけ、PlayerConfig::rule_set_textをnewより前に送る。
 #[test]
 fn cecp_initialization_sends_ruleset_only_when_declared() {
     for (features, supported) in [
@@ -779,7 +779,7 @@ fn cecp_initialization_sends_ruleset_only_when_declared() {
         ),
     ] {
         let mut config = script_config(Protocol::Cecp, "depth=1");
-        config.rules_source = "lIsHoGi".to_owned();
+        config.rule_set_text = "lIsHoGi".to_owned();
         let mut process = scripted(
             config.protocol,
             cecp_initialization_steps(

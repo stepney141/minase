@@ -31,7 +31,7 @@ impl Fixture {
     fn write(&self, rules: Rules) -> PathBuf {
         let path = self.0.join(format!("{}.mnsd", rules));
         let header = Header::new(
-            rules.to_string(),
+            rules,
             "a".repeat(40),
             [0; 32],
             TeacherKind::AlphaBeta,

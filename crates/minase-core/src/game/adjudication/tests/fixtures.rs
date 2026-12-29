@@ -8,7 +8,7 @@ use super::*;
 use crate::game::Game;
 use crate::game::result::DrawReason;
 use crate::position::PositionBuilder;
-use crate::rules::RuleCode;
+use crate::rules::RuleOption;
 use std::cell::Cell;
 
 fn promoted(color: Color, kind: PieceKind) -> PieceCode {
@@ -134,16 +134,21 @@ fn articles_11_12_15_royal_capture_jumps_over_uncapturable_blockers() {
     }
 }
 
-/// chu-shogi.md第30条P5・P6は最奥段への成りを強制しても、王駒の捕獲手を消さない。
+/// chu-shogi.md第30条deferred-pawn-last-rank-only・forced-last-rank-promotionは最奥段への成りを強制しても、王駒の捕獲手を消さない。
 #[test]
-fn article_30_p5_p6_forced_promotion_preserves_royal_capture() {
+fn article_30_deferred_pawn_last_rank_only_forced_last_rank_promotion_forced_promotion_preserves_royal_capture()
+ {
     for (kind, code, deferred) in [
-        (PieceKind::Pawn, RuleCode::P5, true),
-        (PieceKind::Lance, RuleCode::P6, false),
+        (PieceKind::Pawn, RuleOption::DeferredPawnLastRankOnly, true),
+        (PieceKind::Lance, RuleOption::ForcedLastRankPromotion, false),
     ] {
-        let rules =
-            Rules::from_codes(&[RuleCode::L0, RuleCode::P0, code, RuleCode::R1, RuleCode::E0])
-                .unwrap();
+        let rules = crate::rules::tests::options_for_test(&[
+            RuleOption::LionCounterProtected,
+            RuleOption::PromotionStandard,
+            code,
+            RuleOption::RepetitionFourfoldDraw,
+            RuleOption::ExhaustionStandard,
+        ]);
         let generator = MoveGenerator::new(rules.moves);
         let from = sq(5, 10);
         let to = sq(5, 11);
@@ -198,7 +203,7 @@ fn assert_attacking(mut board: Position, mv: Move, expected: bool) {
     assert_eq!(move_was_attacking(&board, &generator, mover, mv), expected);
 }
 
-/// chu-shogi.md第14条第2項・第3項、第31条R1。
+/// chu-shogi.md第14条第2項・第3項、第31条repetition:fourfold-draw。
 /// 動かした獅子の唯一の捕獲対象が、隣接しない足のある獅子なら攻撃的着手ではない。
 #[test]
 fn articles_14_31_attacking_move_respects_lion_capture_restrictions() {
@@ -220,7 +225,7 @@ fn articles_14_31_attacking_move_respects_lion_capture_restrictions() {
     }
 }
 
-/// chu-shogi.md第12条第9項、第31条R1。じっとの後も元の升から捕獲できれば攻撃的である。
+/// chu-shogi.md第12条第9項、第31条repetition:fourfold-draw。じっとの後も元の升から捕獲できれば攻撃的である。
 /// Moveの正準形では、空升を経由するじっとはmid: Noneで表す。
 #[test]
 fn articles_12_31_jitto_keeps_the_moved_pieces_capture_threat() {
@@ -236,7 +241,7 @@ fn articles_12_31_jitto_keeps_the_moved_pieces_capture_threat() {
     assert_attacking(board, step(sq(5, 5), sq(5, 5)), true);
 }
 
-/// chu-shogi.md第31条R1は動かさなかった駒による王駒への利きも数え、
+/// chu-shogi.md第31条repetition:fourfold-drawは動かさなかった駒による王駒への利きも数え、
 /// 王将と太子の片方への利きだけでも攻撃的とする。他の駒への既存の利きは数えない。
 #[test]
 fn article_31_attacking_move_counts_any_royal_but_not_unmoved_nonroyal_threats() {
@@ -338,7 +343,7 @@ fn articles_13_15_22_sente_lion_blocks_piece_exhaustion_grace() {
 #[test]
 fn articles_15_22_converging_captures_start_the_same_grace() {
     let rules = Rules {
-        e1: true,
+        royal_capture_only: true,
         ..Rules::JCSA
     };
     let generator = MoveGenerator::new(rules.moves);
@@ -440,7 +445,7 @@ fn article_22_grace_counts_either_royal_and_ignores_dead_pieces() {
     }
 }
 
-/// chu-shogi.md第32条E3。価値ある駒2枚の側から離れた裸玉は負けとなり、
+/// chu-shogi.md第32条exhaustion:immediate-bare-king。価値ある駒2枚の側から離れた裸玉は負けとなり、
 /// 双方の裸玉が互いを取れなければ引き分ける。隣接する余分な駒は取り返せる。
 #[test]
 fn article_32_bare_king_outcomes_match_the_reference() {
@@ -498,7 +503,7 @@ fn record_sequence(
     }
 }
 
-fn assert_r1_candidate(
+fn assert_fourfold_candidate(
     mut position: Position,
     state: &AdjudicationState,
     generator: &MoveGenerator,
@@ -506,8 +511,8 @@ fn assert_r1_candidate(
     expected_calls: u32,
     expected: Option<GameResult>,
 ) {
-    let RepetitionHistory::R1(history) = state.repetition() else {
-        panic!("R1 fixture requires R1 history");
+    let RepetitionHistory::FourfoldDraw(history) = state.repetition() else {
+        panic!("repetition:fourfold-draw fixture requires repetition:fourfold-draw history");
     };
     let before = history.clone();
     let mover = position.side_to_move();
@@ -541,11 +546,11 @@ fn assert_r1_candidate(
     );
 }
 
-/// chu-shogi.md第31条R1。可逆手12手かつ4回目が裁定の境界であり、
+/// chu-shogi.md第31条repetition:fourfold-draw。可逆手12手かつ4回目が裁定の境界であり、
 /// 不可逆手、候補込み11手、未出現、候補で3回目のそれぞれでは裁定しない。
 /// 攻撃的着手の判定は早期終了では呼ばず、裁定時にのみ1回呼ぶ。
 #[test]
-fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
+fn article_31_fourfold_candidate_gates_match_recording_a_cloned_history() {
     let generator = MoveGenerator::standard();
     let start = position(
         Color::Black,
@@ -562,10 +567,10 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         step(sq(11, 10), sq(11, 11)),
     ];
     let mut board = start.clone();
-    let mut state = r1_state(&board);
+    let mut state = fourfold_state(&board);
     let moves: Vec<_> = cycle.into_iter().cycle().take(11).collect();
     record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate(
+    assert_fourfold_candidate(
         board.clone(),
         &state,
         &generator,
@@ -576,7 +581,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         }),
     );
     // 同じ11手の履歴から、歩兵を取る不可逆手と、未出現の升へ動く候補を試す。
-    assert_r1_candidate(
+    assert_fourfold_candidate(
         board.clone(),
         &state,
         &generator,
@@ -584,7 +589,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         0,
         None,
     );
-    assert_r1_candidate(
+    assert_fourfold_candidate(
         board,
         &state,
         &generator,
@@ -603,10 +608,10 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         step(sq(10, 10), sq(11, 11)),
     ];
     let mut board = start;
-    let mut state = r1_state(&board);
+    let mut state = fourfold_state(&board);
     let moves: Vec<_> = cycle.into_iter().cycle().take(11).collect();
     record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate(board, &state, &generator, cycle[5], 0, None);
+    assert_fourfold_candidate(board, &state, &generator, cycle[5], 0, None);
 
     // じっとの2手周期では4回以上現れていても、候補込み11手なら裁定しない。
     let mut board = position(
@@ -618,11 +623,11 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
             (sq(9, 9), piece(Color::White, PieceKind::Lion)),
         ],
     );
-    let mut state = r1_state(&board);
+    let mut state = fourfold_state(&board);
     let cycle = [step(sq(2, 2), sq(2, 2)), step(sq(9, 9), sq(9, 9))];
     let moves: Vec<_> = cycle.into_iter().cycle().take(10).collect();
     record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate(board, &state, &generator, cycle[0], 0, None);
+    assert_fourfold_candidate(board, &state, &generator, cycle[0], 0, None);
 }
 
 fn assert_mate(position: &mut Position, context: &AdjudicationContext<'_>, expected: bool) {
@@ -638,8 +643,12 @@ fn assert_mate(position: &mut Position, context: &AdjudicationContext<'_>, expec
 /// 王将と太子が離れていれば1手では両方を取れず、回避手が残る。
 #[test]
 fn article_21_mate_handles_one_two_and_separated_royals_and_restores_position() {
-    let rules =
-        Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+    let rules = crate::rules::tests::options_for_test(&[
+        RuleOption::LionCounterProtected,
+        RuleOption::PromotionStandard,
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::ExhaustionNone,
+    ]);
     let generator = MoveGenerator::new(rules.moves);
     let mut single = position(
         Color::Black,
@@ -651,7 +660,7 @@ fn article_21_mate_handles_one_two_and_separated_royals_and_restores_position() 
             (sq(10, 9), piece(Color::White, PieceKind::King)),
         ],
     );
-    let state = r1_state(&single);
+    let state = fourfold_state(&single);
     assert_last_royal(
         &single.clone_with_side_to_move(Color::White),
         &generator,
@@ -677,7 +686,7 @@ fn article_21_mate_handles_one_two_and_separated_royals_and_restores_position() 
         ],
     );
     double.set_lion_capture(Some(sq(0, 5))).unwrap();
-    let state = r1_state(&double);
+    let state = fourfold_state(&double);
     assert_last_royal(
         &double.clone_with_side_to_move(Color::White),
         &generator,
@@ -698,7 +707,7 @@ fn article_21_mate_handles_one_two_and_separated_royals_and_restores_position() 
             (sq(11, 11), piece(Color::White, PieceKind::King)),
         ],
     );
-    let state = r1_state(&separated);
+    let state = fourfold_state(&separated);
     assert_mate(
         &mut separated,
         &AdjudicationContext::new(rules, &state, &generator),
@@ -706,7 +715,7 @@ fn article_21_mate_handles_one_two_and_separated_royals_and_restores_position() 
     );
 }
 
-/// chu-shogi.md第21条第3項c・d、第31条R1。反復による即時勝利と引き分けは詰みを回避し、
+/// chu-shogi.md第21条第3項c・d、第31条repetition:fourfold-draw。反復による即時勝利と引き分けは詰みを回避し、
 /// 自分の反復負けは回避にならない。既存の固定例と同じ合法な往復で履歴を作る。
 #[test]
 fn articles_21_31_immediate_win_draw_and_loss_have_distinct_mate_effects() {
@@ -757,7 +766,7 @@ fn articles_21_31_immediate_win_draw_and_loss_have_distinct_mate_effects() {
             pieces.push((sq(7, 9), piece(Color::White, PieceKind::Pawn)));
         }
         let mut board = position(Color::White, &pieces);
-        let mut state = r1_state(&board);
+        let mut state = fourfold_state(&board);
         let w_out = step(sq(0, 5), sq(2, 5));
         let w_back = step(sq(2, 5), sq(0, 5));
         let z_out = step(sq(1, 8), sq(1, 2));
@@ -771,7 +780,7 @@ fn articles_21_31_immediate_win_draw_and_loss_have_distinct_mate_effects() {
                 w_out, z_out, w_back, z_back, w_out, z_out, w_back, z_back, w_out, y_out, w_back,
             ],
         );
-        let fresh = r1_state(&board);
+        let fresh = fourfold_state(&board);
         assert_mate(
             &mut board,
             &AdjudicationContext::new(rules, &fresh, &generator),
@@ -780,7 +789,7 @@ fn articles_21_31_immediate_win_draw_and_loss_have_distinct_mate_effects() {
         let context = AdjudicationContext::new(rules, &state, &generator);
         assert_mate(&mut board, &context, is_mated);
         let candidate = step(sq(3, 10), sq(3, 9));
-        assert_r1_candidate(
+        assert_fourfold_candidate(
             board.clone(),
             &state,
             &generator,
@@ -818,7 +827,7 @@ fn articles_21_22_immediate_exhaustion_loss_is_not_a_mate_escape() {
             (sq(11, 11), piece(Color::White, PieceKind::King)),
         ],
     );
-    let state = r1_state(&board);
+    let state = fourfold_state(&board);
     let context = AdjudicationContext::new(rules, &state, &generator);
     assert_mate(&mut board, &context, true);
     let candidate = step(sq(0, 0), sq(1, 0));

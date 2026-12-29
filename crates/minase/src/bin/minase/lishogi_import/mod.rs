@@ -83,9 +83,8 @@ fn run(common: &Common, generation: Option<(NonZeroU64, bool)>) -> io::Result<()
         let output = create(&common.output)?;
         created.push(common.output.clone());
         let (mut text_output, mut writer) = if let Some((seed, _)) = generation {
-            // MNSDの規則セット名は selfplay_gen と同じく規則コードの列挙で書く。
             let header = Header::new(
-                minase_core::Rules::JCSA.to_string(),
+                minase_core::Rules::JCSA,
                 commit.clone(),
                 *network.sha256(),
                 TeacherKind::AlphaBeta,

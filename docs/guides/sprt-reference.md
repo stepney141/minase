@@ -23,7 +23,7 @@
 
 HaChuのような外部エンジンとの比較は、対等な時間制御のGSPRTで行う。
 深さ固定では探索1段の意味がエンジンごとに異なるため、強さの比較には使わない。
-規則はHaChuの既定設定（chu-shogi.md第33条第7項、`L1,L3,P0,P5,P6,R2,E1,E2`）に合わせ、審判層とminase側の双方へ同じ規則を与える。
+規則はHaChuの既定設定に合わせ、対応するプリセット`hachu`（chu-shogi.md第33条第7項）を`--rules`で指定して、審判層とminase側の双方へ同じ規則を与える。
 接続の前に、[外部エンジンは接続前に棋譜照合と着手転送で検証する](../lessons/verify-external-engine-before-cecp-match.md) に従う。
 
 ```console
@@ -31,13 +31,13 @@ cargo run --release --bin minase -- match run \
   --run-dir data/matches/<測定名> --seed <シード> \
   --candidate commit:<測定対象> --baseline "cecp:../hachu-debian/hachu" \
   --candidate-option EvalFile=<ネット> \
-  --rules L1,L3,P0,P5,P6,R2,E1,E2 --each time=60000+1000 gsprt
+  --rules hachu --each time=60000+1000 gsprt
 ```
 
 HaChuとの対局結果を判定へ採用する前に、次の2点を確認する。
 
 - **拒否着手（`rejected_moves`）**：HaChuは `usermove` で受けた着手を自前の規則で検査し、不合法と判定すると `Illegal move` を返す。審判層が合法とした着手を相手エンジンが拒否した場合は拒否側の反則負けに算入されるため、採用前に0であることを必ず確認し、0でなければ規則の不一致を疑って当該局の着手列を再現して原因を調べる。
-- **不正着手（`illegal_moves`）**：HaChuは反復の判定に直近の200局面しか使わないため、規則R2の下でも200手より前の局面を再現する着手を指すことがある。審判層はこれを不正着手としてHaChuの反則負けに算入する（[記録](../measurements/mcts-rule-codes/mcts-rule-codes-hachu-smoke.md)）。
+- **不正着手（`illegal_moves`）**：HaChuは反復の判定に直近の200局面しか使わないため、規則`repetition:forbid-any`の下でも200手より前の局面を再現する着手を指すことがある。審判層はこれを不正着手としてHaChuの反則負けに算入する（[記録](../measurements/mcts-rule-codes/mcts-rule-codes-hachu-smoke.md)）。
 
 なお、HaChuが自玉の詰みを判定して着手を返さずに結果行だけを出した場合は、投了として当該局の負けに算入し、`engine_failures:` には数えない。
 
@@ -62,7 +62,7 @@ HaChuの既定の規則には反復による引き分けも、駒が少なくな
 
 このエンジンとの対局には、JSONの入口とUSIの間を中継するアダプタ `scripts/haitaka/haitaka_usi.py` を外部のUSIエンジンとして指定する。
 アダプタは `json search` に `--nnue` を渡さないため、haitakaは手作りの評価で指す。
-haitakaは規則を切り替えられないので、審判層とminase側には [chu-shogi.md](../rules/chu-shogi.md) 第10章の規則コードのうちhaitakaの規則に最も近い組 `L1,P0,P3,R1,E1,E2` を与える。
+haitakaは規則を切り替えられないので、審判層とminase側には [chu-shogi.md](../rules/chu-shogi.md) 第10章の規則オプションのうちhaitakaの規則に最も近い組 `lion-counter:unconditional-non-lion+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:none+royal-capture-only` を与える。
 JSONの入口の探索は1手ごとの打ち切り時間、深さ、およびノード数だけを受け取って持ち時間を配分しないため、思考制限には `movetime=` を使う。
 
 ```console
@@ -72,7 +72,7 @@ cargo run --release --bin minase -- match run \
   --candidate commit:<測定対象> \
   --baseline "python3 scripts/haitaka/haitaka_usi.py <haitaka_cliのパス>" \
   --candidate-option EvalFile=<ネット> \
-  --rules L1,P0,P3,R1,E1,E2 --each movetime=1000,timemargin=200 elo --pairs <ペア数>
+  --rules lishogi+no-kirin-promotion-recapture+exhaustion:none --each movetime=1000,timemargin=200 elo --pairs <ペア数>
 ```
 
 接続の前に、`scripts/haitaka/haitaka_rule_diff.py` でminaseとhaitakaの合法手と終局の判定を突き合わせる。
@@ -82,7 +82,7 @@ cargo run --release --bin minase -- match run \
 
 - **クラッシュ（`crashes`）と標準エラー**：審判層が合法とした着手をhaitakaが拒否した場合と、審判層が続行とする局面をhaitakaが終局と判定した場合は、アダプタが理由を標準エラーへ書いて終了し、ハーネスはhaitaka側のクラッシュとして数える。件数と標準エラーに出た理由を必ず確かめる。
 - **不正着手（`illegal_moves`）**：先獅子の判定の差からhaitakaが審判層の認めない着手を指すこともあり得るため、haitaka側の不正着手も確かめる。
-- **反復終局（`Repetition`）の分離**：haitakaは連続して王手をかけた場合を除いて反復を引き分けと読むが、規則R1は王手でない攻撃的着手を繰り返した側も負けとするため、haitakaが引き分けのつもりで繰り返した対局がhaitakaの負けで終わることがある。これはhaitakaの規則の下での勝ちではないので、終局理由が `Repetition` の局数を王駒の捕獲による勝ちと分けて記録する。
+- **反復終局（`Repetition`）の分離**：haitakaは連続して王手をかけた場合を除いて反復を引き分けと読むが、規則`repetition:fourfold-draw`は王手でない攻撃的着手を繰り返した側も負けとするため、haitakaが引き分けのつもりで繰り返した対局がhaitakaの負けで終わることがある。これはhaitakaの規則の下での勝ちではないので、終局理由が `Repetition` の局数を王駒の捕獲による勝ちと分けて記録する。
 - **資源の記録**：`haitaka_cli` はアダプタが手ごとに起動する子プロセスなので、ハーネスが記録するhaitaka側のCPU時間と最大常駐メモリはアダプタだけの値であり、探索の値を含まない。
 
 ### 進捗記録の固定局数Elo
@@ -245,17 +245,32 @@ cargo run --release --bin minase -- match report \
 また、ビルドには実行した作業ツリーの `.cargo/config.toml` の `rustflags` も連結されて適用されるため、ビルド設定を変えた後の比較は [教訓](../lessons/do-not-mix-builds-across-cargo-config-changes.md) に従う。
 
 起動引数 `--protocol usi` は自動で付与される。
-対局の規則は新しい測定では `--rules` で必ず指定し、ハーネスは入力原文のまま握手の後に `setoption name RuleSet value <値>` で両エンジンへ送る。
-各コミットのバイナリはそれぞれの版の規則コードとして解釈し、`--resume` では `--rules` を指定できず `manifest.json` に記録した値を使う。
+対局の規則は、新しい測定では `--rules <規則セット>` か `--rules-file <規則ファイル>` のどちらか一方で必ず指定する。
+`--rules` の値の書き方（プリセット、プリセットの後に変える点を続けた差分指定、および完全指定）と規則ファイルの形式は、[USIの独自拡張](usi-extensions.md#規則セットの書き方)にある。
+規則ファイルは起動時に1回だけ読まれ、有効な行を `+` でつないだ文字列は `--rules` の値と同様に扱われる。
+`--resume` ではどちらも指定できず、`manifest.json` に記録した値を使うので、再開の時点で規則ファイルが残っている必要はない。
+
+ハーネスは握手の後に、候補と基準の両方へ同じ文字列を `setoption name RuleSet value <値>` で送る。
+送る文字列は、指定がプリセットだけ（`--rules JCSA` など）なら入力の原文であり、それ以外なら、規則オプションを決まった順に並べた完全指定の文字列（正準文字列）である。
+各コミットのバイナリは、受け取った文字列をそれぞれの版の文法で解釈する。
+正準文字列は規則オプションの表記を導入した版ならどれも受理するので、差分指定の実装より前の版を対戦相手にするときも、差分指定で規則を書ける。
+プリセットだけを指定したときに原文を送るのは、次に述べる、規則オプションを導入する前の版と対戦できるようにするためである。
+`manifest.json` は、指定の原文を `rules_source` に、正準文字列を `canonical_rules` に記録する。
+
+規則オプションの表記（`lion-counter:protected+...`のように`+`で連結する書き方）を導入する前の版は、英字1文字と番号からなる規則コードをコンマで区切った列（`L0,P0,R1,E0`など）とプリセットだけを受理し、導入後の版は規則コードを受理しない。
+このため、導入前の版と導入後の版を対戦させる測定では、両方の版にあるプリセットを、差分を付けずに単独で使う。
+導入前の版を対戦相手にする場合、v3.0.0以降の版との対戦では`JCSA`と`lishogi`が、v2.6.0との対戦では`lishogi`だけが使える（v2.6.0は`JCSA`を旧名の`engine-default`で持つ）。
+プリセットで表せない規則で比較したい場合は、候補と基準の両方を導入前の版にして、導入前のハーネスで測る。
+導入後のハーネスは`--rules`の値を自分でも解釈し、規則コードの列を拒否するからである。
+新旧の対応は[chu-shogi.md](../rules/chu-shogi.md)の付則にある。
 
 `commit:` のエンジンに起動引数を足すときは、`--candidate-args` または `--baseline-args` に空白で区切った引数を指定する。
 足した引数は `--protocol usi` の後に続き、`manifest.json` のエンジンの同一性に記録されて再開時に照合される（理由は [起動引数の拡張のADR](../adr/append-startup-arguments-to-commit-engine-specs.md)）。
 引数の相対パスは `minase match run` を起動した作業ディレクトリから解決され、この2つの引数は `commit:` 以外の指定には使えず `--resume` とも併用できない。
 
-規則を起動引数 `--rules` で受けていた版のコミットは、起動引数 `--rules` がないと起動しない。
-この版のコミットを対戦相手にする測定では、その側に `--baseline-args '--rules L0,P0,R1,E0'` のように起動引数を足し、`match run --rules` にも同じコード列を渡す。
-規則セット名 `JCSA` は `engine-default` から改名したものでありこの版のバイナリは受理しないため、名前ではなくコード列で指定する。
-規則コードP0とE0を導入する前のコミットはコード列の指定も拒否するため、そのコミットを対戦相手とする測定は当時のハーネスで行う。
+規則を起動引数 `--rules` で受けていた版のコミットは、その引数がないと起動しない。
+この版は規則オプションの導入前の版なので、現行のハーネスで対戦させる場合は共通のプリセットでしか規則を指定できず、対局の `--rules` と同じプリセットをエンジンの起動引数にも `--baseline-args '--rules lishogi'` のように足す。
+それ以外の規則での測定は、導入前のハーネスで行う。
 
 ### 起動コマンドによる指定（作業ツリーと外部USIエンジン）
 
@@ -270,7 +285,7 @@ USIオプションは `--candidate-option '名前=値'` と `--baseline-option '
 `--resume` との同時指定は、同じ値でも引数のエラーにする。
 
 - **受理する型**：`spin` は宣言範囲の整数、`combo` は選択肢、`check` は `true` か `false`、`string` は指定した文字列を受理する。`cecp:` のエンジンへの指定は、名前だけを `feature option` の宣言と照合する。
-- **拒否する指定**：名前と値に改行を含む指定、同じ側で名前が重複する指定、測定条件と資源管理が扱う予約名（`RuleSet`、`USI_Hash`、`ResignValue`、`Seed`、`Threads`）、未宣言の名前、未対応の型、および `random` への指定は拒否する。予約名と重複の照合ではASCIIの大小文字を区別しない。
+- **拒否する指定**：名前と値に改行を含む指定、同じ側で名前が重複する指定、測定条件と資源管理が扱う予約名（`RuleSet`、`RulesFile`、`USI_Hash`、`ResignValue`、`Seed`、`Threads`）、未宣言の名前、未対応の型、および `random` への指定は拒否する。予約名と重複の照合ではASCIIの大小文字を区別しない。
 
 αβ探索のminaseには、`--candidate-option EvalFile=<ネット>` と `--baseline-option EvalFile=<ネット>` でNNUEのネットを渡す。
 `EvalFile` を宣言する版のminaseは指定がないと `isready` でエラーになって終了するため、ハーネスは対局を始める前に各エンジンを1回ずつ起動する段階（事前の起動）で止まる。
@@ -299,7 +314,7 @@ HaChuは1手固定時間を指定すると指定値より短い時間で着手�
 外部エンジンに1手固定時間を与える測定では、[外部エンジンの固定時間は時間切れ判定との余裕を本測定前に見積もる](../lessons/fixed-time-forfeit-margin.md) に従う。
 
 外部エンジンの規則はそのエンジンの側の設定に委ねられるため、`--rules` にはそのエンジンが実装する規則を指定する。
-握手で `feature option="RuleSet ..."` を宣言するCECPのエンジン（minase自身をCECPで動かす場合）には、ハーネスが `new` の前に `option RuleSet=<--rulesの値>` を送る。
+握手で `feature option="RuleSet ..."` を宣言するCECPのエンジン（minase自身をCECPで動かす場合）には、ハーネスが `new` の前に、USIのエンジンへ `RuleSet` の値として送るのと同じ文字列を `option RuleSet=<値>` として送る。
 
 CECPのエンジンにも `--candidate-option` と `--baseline-option` を指定でき、ハーネスは `option RuleSet=` の後かつ `new` の前に `option <名前>=<値>` として送る。
 名前はエンジンが `feature option` で宣言した名前と照合し、宣言にない名前は送る前に測定全体をエラーで止める。

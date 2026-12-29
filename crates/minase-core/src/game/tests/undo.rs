@@ -22,7 +22,10 @@ fn kings(black: Square, white: Square, side: Color) -> Position {
 }
 
 fn quiet_game() -> Game {
-    game_with_codes(kings(sq(0, 0), sq(11, 11), Color::Black), &[RuleCode::E2])
+    game_with_codes(
+        kings(sq(0, 0), sq(11, 11), Color::Black),
+        &[RuleOption::ExhaustionNone],
+    )
 }
 
 fn assert_ongoing_at(game: &Game, expected: &Position) {
@@ -73,7 +76,7 @@ fn lion_fixture() -> (Game, Move) {
         mid: Some(sq(4, 5)),
         ..step(sq(4, 4), sq(5, 6))
     };
-    (game_with_codes(start, &[RuleCode::E2]), mv)
+    (game_with_codes(start, &[RuleOption::ExhaustionNone]), mv)
 }
 
 #[test]
@@ -115,10 +118,13 @@ fn promotion_position(side: Color, silver: Square, white: Square, deferred: bool
 }
 
 #[test]
-fn article_30_p2_nonpromotion_on_entry_defers_promotion() {
+fn article_30_zone_with_entry_delay_nonpromotion_on_entry_defers_promotion() {
     let mut game = game_with_codes(
         promotion_position(Color::Black, sq(4, 7), sq(11, 11), false),
-        &[RuleCode::P2, RuleCode::E2],
+        &[
+            RuleOption::PromotionZoneWithEntryDelay,
+            RuleOption::ExhaustionNone,
+        ],
     );
     let (status, _) = game.play_with_undo(step(sq(4, 7), sq(4, 8))).unwrap();
     assert_eq!(status, GameStatus::Ongoing);
@@ -134,19 +140,25 @@ fn article_30_p2_nonpromotion_on_entry_defers_promotion() {
 }
 
 #[test]
-fn article_30_p2_undo_restores_the_game_before_deferral() {
+fn article_30_zone_with_entry_delay_undo_restores_the_game_before_deferral() {
     let game = game_with_codes(
         promotion_position(Color::Black, sq(4, 7), sq(11, 11), false),
-        &[RuleCode::P2, RuleCode::E2],
+        &[
+            RuleOption::PromotionZoneWithEntryDelay,
+            RuleOption::ExhaustionNone,
+        ],
     );
     assert_undo_restores(game, step(sq(4, 7), sq(4, 8)));
 }
 
 #[test]
-fn article_30_p2_deferral_expires_after_one_own_turn() {
+fn article_30_zone_with_entry_delay_deferral_expires_after_one_own_turn() {
     let mut game = game_with_codes(
         promotion_position(Color::Black, sq(4, 8), sq(11, 11), true),
-        &[RuleCode::P2, RuleCode::E2],
+        &[
+            RuleOption::PromotionZoneWithEntryDelay,
+            RuleOption::ExhaustionNone,
+        ],
     );
     let (status, _) = game.play_with_undo(step(sq(4, 8), sq(4, 9))).unwrap();
     assert_eq!(status, GameStatus::Ongoing);
@@ -162,10 +174,13 @@ fn article_30_p2_deferral_expires_after_one_own_turn() {
 }
 
 #[test]
-fn article_30_p2_undo_restores_expired_deferral() {
+fn article_30_zone_with_entry_delay_undo_restores_expired_deferral() {
     let game = game_with_codes(
         promotion_position(Color::Black, sq(4, 8), sq(11, 11), true),
-        &[RuleCode::P2, RuleCode::E2],
+        &[
+            RuleOption::PromotionZoneWithEntryDelay,
+            RuleOption::ExhaustionNone,
+        ],
     );
     assert_undo_restores(game, step(sq(4, 8), sq(4, 9)));
 }
@@ -287,8 +302,8 @@ fn repetition_start(repetition: RepetitionRule, prefix: usize) -> (Game, [Move; 
 }
 
 #[test]
-fn article_31_r1_undo_allows_diverging_then_replaying_the_fourth_occurrence() {
-    let (mut game, cycle) = repetition_start(RepetitionRule::R1, 11);
+fn article_31_fourfold_undo_allows_diverging_then_replaying_the_fourth_occurrence() {
+    let (mut game, cycle) = repetition_start(RepetitionRule::FourfoldDraw, 11);
     let before = game.clone();
     let (status, undo) = game.play_with_undo(cycle[3]).unwrap();
     assert_eq!(Ok(status), draw(DrawReason::Repetition));
@@ -309,7 +324,7 @@ fn article_31_r1_undo_allows_diverging_then_replaying_the_fourth_occurrence() {
 }
 
 #[test]
-fn article_31_r1_undo_restores_continuous_check_before_repetition_after_an_entry() {
+fn article_31_fourfold_undo_restores_continuous_check_before_repetition_after_an_entry() {
     let mut game = game(position(
         Color::Black,
         &[
@@ -382,13 +397,13 @@ fn assert_repetition_prohibition_after_undo(repetition: RepetitionRule, prefix: 
 }
 
 #[test]
-fn article_31_r2_undo_preserves_second_occurrence_prohibition() {
-    assert_repetition_prohibition_after_undo(RepetitionRule::R2, 2);
+fn article_31_forbid_any_undo_preserves_second_occurrence_prohibition() {
+    assert_repetition_prohibition_after_undo(RepetitionRule::ForbidAny, 2);
 }
 
 #[test]
-fn article_31_r3_undo_preserves_fourth_occurrence_prohibition() {
-    assert_repetition_prohibition_after_undo(RepetitionRule::R3, 10);
+fn article_31_forbid_fourth_undo_preserves_fourth_occurrence_prohibition() {
+    assert_repetition_prohibition_after_undo(RepetitionRule::ForbidFourth, 10);
 }
 
 #[test]
@@ -429,7 +444,7 @@ fn out_of_order_undo_panics_on_ply_mismatch() {
                 (sq(11, 11), piece(Color::White, PieceKind::King)),
             ],
         ),
-        &[RuleCode::E2],
+        &[RuleOption::ExhaustionNone],
     );
     let black_pass = step(black_lion, black_lion);
     let (status, first) = game.play_with_undo(black_pass).unwrap();
@@ -470,7 +485,7 @@ fn wrong_game_undo_panics_on_key_mismatch_at_the_same_ply() {
             (sq(11, 11), piece(Color::White, PieceKind::King)),
         ],
     );
-    let mut first = game_with_codes(start, &[RuleCode::E2]);
+    let mut first = game_with_codes(start, &[RuleOption::ExhaustionNone]);
     let white_pass = step(white_lion, white_lion);
     assert_eq!(first.play(white_pass), Ok(GameStatus::Ongoing));
     let (status, undo) = first.play_with_undo(step(sq(4, 2), captured_lion)).unwrap();
@@ -503,11 +518,15 @@ fn wrong_game_undo_panics_on_key_mismatch_at_the_same_ply() {
 
 #[test]
 fn undo_restores_each_state_in_seeded_legal_games() {
-    for repetition in [RepetitionRule::R1, RepetitionRule::R2, RepetitionRule::R3] {
+    for repetition in [
+        RepetitionRule::FourfoldDraw,
+        RepetitionRule::ForbidAny,
+        RepetitionRule::ForbidFourth,
+    ] {
         let mut rng = XorShift64::new(NonZeroU64::new(0xcafe_f00d).unwrap());
         let mut game = Game::new(Rules {
             repetition,
-            e1: true,
+            royal_capture_only: true,
             ..Rules::JCSA
         });
         let mut history = Vec::new();
@@ -540,7 +559,11 @@ fn undo_restores_each_state_in_seeded_legal_games() {
 
 #[test]
 fn article_31_undo_restores_each_state_on_a_long_nonrepeating_path() {
-    for repetition in [RuleCode::R1, RuleCode::R2, RuleCode::R3] {
+    for repetition in [
+        RuleOption::RepetitionFourfoldDraw,
+        RuleOption::RepetitionForbidAny,
+        RuleOption::RepetitionForbidFourth,
+    ] {
         let mut rook = sq(0, 0);
         let mut king = sq(0, 11);
         let mut game = game_with_codes(
@@ -552,7 +575,11 @@ fn article_31_undo_restores_each_state_on_a_long_nonrepeating_path() {
                     (king, piece(Color::White, PieceKind::King)),
                 ],
             ),
-            &[repetition, RuleCode::E1, RuleCode::E2],
+            &[
+                repetition,
+                RuleOption::RoyalCaptureOnly,
+                RuleOption::ExhaustionNone,
+            ],
         );
         let mut history = Vec::with_capacity(240);
         // The rook visits each square on ranks 1 through 10 (zero-based) once.

@@ -67,8 +67,8 @@ pub struct PlayerConfig {
     pub limit: SearchLimit,
     /// このプレイヤーに適用する置換表容量(MB)。省略時はエンジンの既定値。
     pub hash_mb: Option<u64>,
-    /// 規則オプションへ渡す、対局ハーネスの`--rules`入力原文。
-    pub rules_source: String,
+    /// エンジンの`RuleSet`オプションに送る文字列。
+    pub rule_set_text: String,
     /// 握手後、USIでは`isready`、CECPでは`new`より前に送るオプションの名前と値。
     /// 同名の重複も含めて列順に送る。
     pub options: Vec<(String, String)>,
@@ -148,7 +148,7 @@ pub fn resolve_player(
     spec: PlayerSpec,
     limit: SearchLimit,
     hash_mb: Option<u64>,
-    rules_text: &str,
+    rule_set_text: &str,
     options: Vec<(String, String)>,
     startup_args: Option<Vec<String>>,
 ) -> io::Result<PlayerConfig> {
@@ -251,7 +251,7 @@ pub fn resolve_player(
         is_random,
         limit,
         hash_mb,
-        rules_source: rules_text.to_owned(),
+        rule_set_text: rule_set_text.to_owned(),
         options,
         network_sha256: None,
     })
@@ -359,7 +359,7 @@ mod tests {
                 parse_player_spec("cecp:engine --option value").unwrap(),
                 parse_search_limit(text).unwrap(),
                 None,
-                "R1",
+                "JCSA",
                 Vec::new(),
                 None,
             );
@@ -381,7 +381,7 @@ mod tests {
             parse_player_spec("engine").unwrap(),
             parse_search_limit("depth=1").unwrap(),
             Some(300),
-            "R1",
+            "JCSA",
             Vec::new(),
             None,
         )
@@ -405,7 +405,7 @@ mod tests {
                 parse_player_spec(spec).unwrap(),
                 parse_search_limit("depth=1").unwrap(),
                 Some(hash_mb),
-                "R1",
+                "JCSA",
                 Vec::new(),
                 None,
             )
@@ -423,7 +423,7 @@ mod tests {
             parse_player_spec(spec).unwrap(),
             parse_search_limit("depth=1").unwrap(),
             None,
-            "R1",
+            "JCSA",
             vec![("Tune_First".to_owned(), "17".to_owned())],
             None,
         );

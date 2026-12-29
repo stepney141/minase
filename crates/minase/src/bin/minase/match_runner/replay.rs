@@ -433,7 +433,7 @@ mod tests {
         manifest.max_ply = 16;
         manifest.ponder = true;
         manifest.mode = ManifestMode::Elo;
-        manifest.canonical_rules = ["L0", "P0", "R1", "E0"].map(str::to_owned).to_vec();
+        manifest.canonical_rules = Rules::JCSA.to_string();
         manifest
             .candidate
             .limit
@@ -486,7 +486,7 @@ mod tests {
             is_random: true,
             limit: parse_search_limit("depth=1").unwrap(),
             hash_mb: None,
-            rules_source: "JCSA".into(),
+            rule_set_text: "JCSA".into(),
             options: vec![],
             network_sha256: None,
         };
@@ -584,7 +584,7 @@ mod tests {
             is_random: true,
             limit,
             hash_mb: None,
-            rules_source: "JCSA".into(),
+            rule_set_text: "JCSA".into(),
             options: vec![],
             network_sha256: None,
         };

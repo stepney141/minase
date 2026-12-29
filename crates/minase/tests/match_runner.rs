@@ -266,7 +266,7 @@ fn resume_fills_the_lowest_gap_and_preserves_later_records() {
         String::from_utf8_lossy(&initial.stderr)
     );
     let value = json_file(&run_dir.join("manifest.json"));
-    assert_eq!(value["format_version"], 8);
+    assert_eq!(value["format_version"], 9);
     assert!(value.get("runner").is_none());
     assert!(value.get("cpu").is_none());
     assert_eq!(
@@ -345,7 +345,7 @@ fn write_json(path: &std::path::Path, value: &serde_json::Value) {
     std::fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
 }
 
-// 版8の読み手を新規対局の書き手を経由せずに検証する。完了済みペアでは両局とも
+// 版9の読み手を新規対局の書き手を経由せずに検証する。完了済みペアでは両局とも
 // 開始手順直後に同じ手番が投了するため、候補は先後を通して1勝1敗になる。
 fn resume_fixture(dir: &Path, mode: serde_json::Value, target: u64, completed: u64) {
     use serde_json::json;
@@ -362,12 +362,12 @@ fn resume_fixture(dir: &Path, mode: serde_json::Value, target: u64, completed: u
     write_json(
         &dir.join("manifest.json"),
         &json!({
-            "format_version": 8,
+            "format_version": 9,
             "ponder": false,
             "candidate": random,
             "baseline": random,
             "rules_source": "JCSA",
-            "canonical_rules": ["L0", "P0", "R1", "E0"],
+            "canonical_rules": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
             "mode": mode,
             "seed": SEED,
             "max_ply": 16,

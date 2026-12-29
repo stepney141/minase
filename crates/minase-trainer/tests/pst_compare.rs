@@ -46,7 +46,8 @@ impl Fixture {
                 sign * (state as i16 + 20) * 8,
             ];
         }
-        let model = Pst::from_weights(&weights, piece_values(), 100.0, "L0,P0,R1,E0").unwrap();
+        let model =
+            Pst::from_weights(&weights, piece_values(), 100.0, minase_core::Rules::JCSA).unwrap();
         fs::write(root.join("base.bin"), model.encode()).unwrap();
         fs::write(root.join("candidate.bin"), model.encode()).unwrap();
         let floating: Vec<_> = weights
@@ -70,7 +71,7 @@ impl Fixture {
     fn input(&mut self, seed: u64, class: u8, human: bool) {
         let path = self.root.join(format!("input-{seed}.bin"));
         let header = Header::new(
-            "L0,P0,R1,E0".into(),
+            minase_core::Rules::JCSA,
             format!("{class:040x}"),
             [class; 32],
             minase::training::records::TeacherKind::AlphaBeta,
@@ -231,7 +232,7 @@ fn article_18_1_synthetic_mnsd_retains_legal_promotions_and_diagnostic_artifacts
         Origin, Outcome as GameOutcome, Policy, Reader, Value as TeacherValue,
     };
     let mut reader = Reader::new(bytes.as_slice()).unwrap();
-    assert_eq!(reader.header().rule_set(), "L0,P0,R1,E0");
+    assert_eq!(reader.header().rules(), minase_core::Rules::JCSA);
     assert_eq!(reader.header().game_count(), 6);
     let dataset = minase_trainer::data::Dataset::open(
         &fixture.data,
@@ -354,7 +355,8 @@ fn quantization_failure_writes_report_before_returning_error() {
 fn removal_sign_reversal_is_a_saved_failure() {
     let fixture = Fixture::new();
     let reversed: Vec<_> = fixture.weights.iter().map(|w| w.map(|v| -v)).collect();
-    let model = Pst::from_weights(&reversed, piece_values(), 100.0, "L0,P0,R1,E0").unwrap();
+    let model =
+        Pst::from_weights(&reversed, piece_values(), 100.0, minase_core::Rules::JCSA).unwrap();
     fs::write(fixture.root.join("candidate.bin"), model.encode()).unwrap();
     let float: Vec<_> = reversed
         .iter()
@@ -610,7 +612,7 @@ fn mnpt_with_fm_is_rejected_before_data_loading_without_creating_reports() {
                 &fixture.weights,
                 piece_values(),
                 100.0,
-                "L0,P0,R1,E0",
+                minase_core::Rules::JCSA,
                 FmWeights {
                     embeddings: &u,
                     signs: &[1; FM_RANK],
@@ -774,7 +776,13 @@ fn comparison_records_calibration_source_multiplier_bounds_and_inactive_classes(
     assert_ne!(value, 200.0, "fixed scale must differ from the estimate");
     calibration["classes"][0]["teacher_cp_per_logit"] = json!(200.0);
     fs::write(&path, serde_json::to_vec(&calibration).unwrap()).unwrap();
-    let base = Pst::from_weights(&fixture.weights, piece_values(), 300.0, "L0,P0,R1,E0").unwrap();
+    let base = Pst::from_weights(
+        &fixture.weights,
+        piece_values(),
+        300.0,
+        minase_core::Rules::JCSA,
+    )
+    .unwrap();
     fs::write(fixture.root.join("base.bin"), base.encode()).unwrap();
     let mut args = fixture.args("different-fixed-scale");
     args.teacher_cp_per_logit = TeacherCpPerLogitSource::File(path);

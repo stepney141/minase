@@ -288,7 +288,7 @@ fn run_tuning_scenario(scenario: &str) {
     } {
         params::set("LmpBase", limit * 100).unwrap();
         params::set("LmpSlope", 0).unwrap();
-        super::repetition_prohibition::articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_consume_ranks_or_nodes();
+        super::repetition_prohibition::articles_31_forbid_any_and_23_forbidden_tt_killer_and_quiet_moves_do_not_consume_ranks_or_nodes();
         return;
     }
 
@@ -362,7 +362,7 @@ fn run_tuning_scenario(scenario: &str) {
             super::pruning::quiet_see_pruning_searches_follow_pv_move();
             super::pruning::see_pruning_searches_promoting_quiet_check();
             super::pruning::see_pruning_searches_rule_dependent_capture();
-            super::repetition_band::r1_repetition_band_windows_disable_see_pruning();
+            super::repetition_band::fourfold_repetition_band_windows_disable_see_pruning();
             super::pruning::null_move_reduction_uses_corrected_static_eval_not_tt_value();
             #[cfg(feature = "search-stats")]
             super::null_move::verification_starts_at_depth_threshold_and_returns_original_null_score();
@@ -713,7 +713,7 @@ fn run_tuning_scenario(scenario: &str) {
             test_network().into(),
             &board,
             engine_rules(),
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
             DRAW_SCORE,
@@ -790,7 +790,7 @@ fn run_tuning_scenario(scenario: &str) {
                 &vec![[0; 2]; FEATURE_COUNT],
                 std::array::from_fn(crate::eval::piece_values::piece_value_of_state),
                 600.0, // PSTだけの試験なのでNNUEの尺度を参照しない。
-                "JCSA",
+                minase_core::Rules::JCSA,
                 FmWeights {
                     embeddings: &vec![embedding; FEATURE_COUNT],
                     signs: &[1; FM_RANK],

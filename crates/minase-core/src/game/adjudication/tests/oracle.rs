@@ -1,6 +1,6 @@
 //! フェーズ2で置き換える審判の判定を、現行の全件生成のまま固定する参照実装。
 //!
-//! 変更対象の本番関数は呼ばず、候補のR1裁定も履歴の複製への記録で求める。
+//! 変更対象の本番関数は呼ばず、候補のrepetition:fourfold-draw裁定も履歴の複製への記録で求める。
 //! AdjudicationContextからは規則・履歴・猶予を読むだけで、判定メソッドは使わない。
 
 use super::super::exhaustion::{PieceExhaustionOutcome, PieceExhaustionTransition, dead_pieces};
@@ -250,7 +250,7 @@ fn oracle_exhaustion_transition(
     context: &AdjudicationContext<'_>,
     position: &Position,
 ) -> PieceExhaustionTransition {
-    if context.rules.exhaustion == ExhaustionRule::E3 {
+    if context.rules.exhaustion == ExhaustionRule::ImmediateBareKing {
         PieceExhaustionTransition {
             result: oracle_bare_king_result(position, context.generator),
             next_grace: false,
@@ -260,7 +260,7 @@ fn oracle_exhaustion_transition(
             position,
             context.generator,
             context.piece_exhaustion_grace,
-            context.rules.exhaustion == ExhaustionRule::E2,
+            context.rules.exhaustion == ExhaustionRule::None,
         )
     }
 }
@@ -277,7 +277,7 @@ pub(super) fn oracle_candidate_immediate_result(
     // 早期終了と同じであり、残る場合も同じ攻撃連続数と手数で裁定する。
     // 複製だけを更新するので、候補の照合で本番のcandidate_resultを共有しない。
     let mover = position.side_to_move().opposite();
-    if let RepetitionHistory::R1(history) = context.state.repetition()
+    if let RepetitionHistory::FourfoldDraw(history) = context.state.repetition()
         && let Some(result) = history.clone().record_move(
             position,
             context.state.ply() + 1,
@@ -355,18 +355,18 @@ pub(super) fn oracle_record_move(
         .expect("a game cannot exceed u32::MAX plies");
 
     match &mut state.repetition {
-        RepetitionHistory::R1(history) => history.record_move(
+        RepetitionHistory::FourfoldDraw(history) => history.record_move(
             position,
             state.ply,
             mover,
             oracle_move_was_attacking(position, generator, mover, played),
             move_is_irreversible(played, undo),
         ),
-        RepetitionHistory::R2(history) => {
+        RepetitionHistory::ForbidAny(history) => {
             history.record(position);
             None
         }
-        RepetitionHistory::R3(history) => {
+        RepetitionHistory::ForbidFourth(history) => {
             history.record(position);
             None
         }
@@ -420,8 +420,8 @@ pub(super) fn oracle_adjudicate_after_move(
         };
     }
 
-    let result =
-        (!context.rules.e1 && oracle_is_mate(position, &context)).then_some(GameResult::Win {
+    let result = (!context.rules.royal_capture_only && oracle_is_mate(position, &context))
+        .then_some(GameResult::Win {
             winner: side_to_move.opposite(),
             reason: WinReason::Mate,
         });

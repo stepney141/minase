@@ -505,7 +505,7 @@ fn real_workers_reproduce_missing_chunk_across_parallelism() {
     assert_eq!(
         saved,
         serde_json::json!({
-            "rules": "L1,L2,P0,P3,R1,E1,E3",
+            "rules": "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
             "generation_commit": COMMIT,
             "network_checksum": hex(&NETWORK_DIGEST),
             "seed": 7,
@@ -852,7 +852,7 @@ fn reassembly_rejects_header_range_and_count_errors() {
     let header_path = temporary.0.join("header");
     write_config(&header_path, &conditions);
     let wrong_header = Header::new(
-        Rules::LISHOGI.to_string(),
+        Rules::LISHOGI,
         COMMIT.to_owned(),
         NETWORK_DIGEST,
         TeacherKind::AlphaBeta,
@@ -1172,7 +1172,7 @@ fn rejected_openings_resume_and_concurrency_preserve_bytes_and_statistics() {
         }
     }
     let reader = Reader::new(File::open(whole.join("teacher.mnsd")).unwrap()).unwrap();
-    assert_eq!(reader.header().rule_set(), "L1,L2,P0,P3,R1,E1,E3");
+    assert_eq!(reader.header().rules(), minase_core::Rules::LISHOGI);
     assert_eq!(
         reader.header().game_count() + reference.statistics.discarded_games,
         4

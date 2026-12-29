@@ -15,12 +15,17 @@ fn promotion_rules(rule: PromotionRule) -> MoveRules {
     }
 }
 
-fn modifier_rules(p3: bool, p4: bool, p5: bool, p6: bool) -> MoveRules {
+fn modifier_rules(
+    lance_last_rank_rescue: bool,
+    go_between_last_rank_rescue: bool,
+    deferred_pawn_last_rank_only: bool,
+    forced_last_rank_promotion: bool,
+) -> MoveRules {
     MoveRules {
-        p3,
-        p4,
-        p5,
-        p6,
+        lance_last_rank_rescue,
+        go_between_last_rank_rescue,
+        deferred_pawn_last_rank_only,
+        forced_last_rank_promotion,
         ..MoveRules::standard()
     }
 }
@@ -227,18 +232,31 @@ fn article_19_2_unpromoted_pawn_on_last_rank_is_immobile() {
 
 // 標準規則では香車の最奥段救済はない（第19条4項）。
 #[test]
-fn article_19_and_30_p3_lance_last_rank_promotion_depends_on_p3() {
+fn article_19_and_30_lance_last_rank_rescue_lance_last_rank_promotion_depends_on_lance_last_rank_rescue()
+ {
     let standard = MoveRules::standard();
-    let p3 = MoveRules {
-        p3: true,
+    let lance_last_rank_rescue = MoveRules {
+        lance_last_rank_rescue: true,
         ..standard
     };
     for (rules, from, to, capture, expected) in [
         (standard, msq(6, 3), msq(6, 1), false, NoPromotion),
         (standard, msq(6, 5), msq(6, 1), false, PromotionOptional),
         (standard, msq(6, 3), msq(6, 1), true, PromotionOptional),
-        (p3, msq(6, 3), msq(6, 1), false, PromotionOptional),
-        (p3, msq(6, 3), msq(6, 2), false, NoPromotion),
+        (
+            lance_last_rank_rescue,
+            msq(6, 3),
+            msq(6, 1),
+            false,
+            PromotionOptional,
+        ),
+        (
+            lance_last_rank_rescue,
+            msq(6, 3),
+            msq(6, 2),
+            false,
+            NoPromotion,
+        ),
     ] {
         assert_eq!(
             rules.promotion_choice_for(
@@ -256,7 +274,7 @@ fn article_19_and_30_p3_lance_last_rank_promotion_depends_on_p3() {
     }
 }
 
-/// chu-shogi.md第19条第1項、第18条第1項、第2項、および第30条P3を検査する。
+/// chu-shogi.md第19条第1項、第18条第1項、第2項、および第30条lance-last-rank-rescueを検査する。
 /// 成りの機会が重なっても、[`Move`]の正準形では同じ物理的行動は1つの値になる。
 #[test]
 fn article_19_18_overlapping_promotion_chances_yield_two_moves() {
@@ -270,7 +288,7 @@ fn article_19_18_overlapping_promotion_chances_yield_two_moves() {
     );
     assert_both_choices(&generated(&pawn), msq(6, 2), msq(6, 1));
 
-    // 例2: P3採用下で香車が敵陣外から最奥段へ走り込む（第18条1項とP3が重なる）。
+    // 例2: lance-last-rank-rescue採用下で香車が敵陣外から最奥段へ走り込む（第18条1項とlance-last-rank-rescueが重なる）。
     let generator = MoveGenerator::new(modifier_rules(true, false, false, false));
     let lance = position(Color::Black, &[(msq(6, 5), Color::Black, PieceKind::Lance)]);
     assert_both_choices(&generated_with(&generator, &lance), msq(6, 5), msq(6, 1));
@@ -280,11 +298,11 @@ fn article_19_18_overlapping_promotion_chances_yield_two_moves() {
 // 第30条　成りに関するローカルルール
 // ---------------------------------------------------------------------------
 
-// P1（Hodges式成り権回復）。不成後は敵陣内で1回待機し、次の敵陣内
+// promotion:one-move-recovery（Hodges式成り権回復）。不成後は敵陣内で1回待機し、次の敵陣内
 // 非捕獲移動で成れる。再不成でトグルする。
 #[test]
-fn article_30_p1_promotion_right_recovers_after_one_wait_and_toggles() {
-    let rules = promotion_rules(PromotionRule::P1);
+fn article_30_one_move_recovery_promotion_right_recovers_after_one_wait_and_toggles() {
+    let rules = promotion_rules(PromotionRule::OneMoveRecovery);
     let generator = MoveGenerator::new(rules);
     let mut board = position(
         Color::Black,
@@ -318,14 +336,14 @@ fn article_30_p1_promotion_right_recovers_after_one_wait_and_toggles() {
     assert_both_choices(&generated_with(&generator, &board), msq(6, 1), msq(5, 2));
 }
 
-// P1の補充規定: 回復した成り権も、到達升が敵陣にある非捕獲着手でだけ使える。
+// promotion:one-move-recoveryの補充規定: 回復した成り権も、到達升が敵陣にある非捕獲着手でだけ使える。
 // 金将は入陣で不成を選び、敵陣内の横移動で待機してから、敵陣内と敵陣外の両方へ動ける。
 #[test]
-fn article_30_p1_recovered_promotion_requires_a_quiet_move_ending_in_the_zone() {
-    let rules = promotion_rules(PromotionRule::P1);
+fn article_30_one_move_recovery_recovered_promotion_requires_a_quiet_move_ending_in_the_zone() {
+    let rules = promotion_rules(PromotionRule::OneMoveRecovery);
     let generator = MoveGenerator::new(rules);
 
-    // 敵陣と関わらない非捕獲着手には、P1でも成りの選択肢がない（第18条1項）。
+    // 敵陣と関わらない非捕獲着手には、promotion:one-move-recoveryでも成りの選択肢がない（第18条1項）。
     let outside = position(
         Color::Black,
         &[(msq(6, 8), Color::Black, PieceKind::GoldGeneral)],
@@ -352,15 +370,15 @@ fn article_30_p1_recovered_promotion_requires_a_quiet_move_ending_in_the_zone() 
     assert_no_promotion(&moves, msq(5, 4), msq(5, 5));
 }
 
-// 第30条P2: 捕獲の有無によらず、入陣で不成を選ぶと直後の自手番だけ待機する。
+// 第30条promotion:zone-with-entry-delay: 捕獲の有無によらず、入陣で不成を選ぶと直後の自手番だけ待機する。
 #[test]
-fn article_30_p2_entry_defers_quiet_promotion_until_the_following_own_turn() {
-    let rules = promotion_rules(PromotionRule::P2);
+fn article_30_zone_with_entry_delay_entry_defers_quiet_promotion_until_the_following_own_turn() {
+    let rules = promotion_rules(PromotionRule::ZoneWithEntryDelay);
     let generator = MoveGenerator::new(rules);
     for (article, extra) in [
-        ("第30条P2: 非捕獲の入陣", None),
+        ("第30条promotion:zone-with-entry-delay: 非捕獲の入陣", None),
         (
-            "第30条P2: 捕獲の入陣",
+            "第30条promotion:zone-with-entry-delay: 捕獲の入陣",
             Some((msq(6, 4), Color::White, PieceKind::Pawn)),
         ),
     ] {
@@ -393,9 +411,9 @@ fn article_30_p2_entry_defers_quiet_promotion_until_the_following_own_turn() {
 }
 
 #[test]
-fn article_30_p2_waiting_does_not_block_a_capture_promotion() {
-    // 第30条P2: 待機中でも、敵陣内の捕獲による成りの機会は妨げない。
-    let rules = promotion_rules(PromotionRule::P2);
+fn article_30_zone_with_entry_delay_waiting_does_not_block_a_capture_promotion() {
+    // 第30条promotion:zone-with-entry-delay: 待機中でも、敵陣内の捕獲による成りの機会は妨げない。
+    let rules = promotion_rules(PromotionRule::ZoneWithEntryDelay);
     let generator = MoveGenerator::new(rules);
     let mut board = position(
         Color::Black,
@@ -412,9 +430,9 @@ fn article_30_p2_waiting_does_not_block_a_capture_promotion() {
 }
 
 #[test]
-fn article_30_p2_quiet_move_started_in_zone_does_not_create_waiting() {
-    // 第30条P2: 敵陣内で開始する非捕獲着手の不成は、新たな待機を生じさせない。
-    let rules = promotion_rules(PromotionRule::P2);
+fn article_30_zone_with_entry_delay_quiet_move_started_in_zone_does_not_create_waiting() {
+    // 第30条promotion:zone-with-entry-delay: 敵陣内で開始する非捕獲着手の不成は、新たな待機を生じさせない。
+    let rules = promotion_rules(PromotionRule::ZoneWithEntryDelay);
     let generator = MoveGenerator::new(rules);
     let mut board = position(
         Color::Black,
@@ -431,9 +449,9 @@ fn article_30_p2_quiet_move_started_in_zone_does_not_create_waiting() {
 }
 
 #[test]
-fn article_30_p2_quiet_exit_from_zone_offers_promotion() {
-    // 第30条P2: 敵陣から出る非捕獲着手にも成りの選択肢がある。
-    let rules = promotion_rules(PromotionRule::P2);
+fn article_30_zone_with_entry_delay_quiet_exit_from_zone_offers_promotion() {
+    // 第30条promotion:zone-with-entry-delay: 敵陣から出る非捕獲着手にも成りの選択肢がある。
+    let rules = promotion_rules(PromotionRule::ZoneWithEntryDelay);
     let generator = MoveGenerator::new(rules);
     let board = position(
         Color::Black,
@@ -444,9 +462,9 @@ fn article_30_p2_quiet_exit_from_zone_offers_promotion() {
 }
 
 #[test]
-fn article_30_p2_waiting_expires_when_another_piece_moves() {
-    // 第30条P2: 待機は当該駒ではなく、その側が何かを動かした直後に満了する。
-    let rules = promotion_rules(PromotionRule::P2);
+fn article_30_zone_with_entry_delay_waiting_expires_when_another_piece_moves() {
+    // 第30条promotion:zone-with-entry-delay: 待機は当該駒ではなく、その側が何かを動かした直後に満了する。
+    let rules = promotion_rules(PromotionRule::ZoneWithEntryDelay);
     let generator = MoveGenerator::new(rules);
     let mut board = position(
         Color::Black,
@@ -464,9 +482,10 @@ fn article_30_p2_waiting_expires_when_another_piece_moves() {
     assert_both_choices(&generated_with(&generator, &board), msq(6, 4), msq(6, 3));
 }
 
-// P4（仲人の最奥段救済）はP3（香車の最奥段救済）と独立している。
+// go-between-last-rank-rescue（仲人の最奥段救済）はlance-last-rank-rescue（香車の最奥段救済）と独立している。
 #[test]
-fn article_30_p4_go_between_last_rank_promotion_depends_on_p4() {
+fn article_30_go_between_last_rank_rescue_go_between_last_rank_promotion_depends_on_go_between_last_rank_rescue()
+ {
     for (rules, expected) in [
         (MoveRules::standard(), NoPromotion),
         (modifier_rules(true, false, false, false), NoPromotion),
@@ -490,7 +509,7 @@ fn article_30_p4_go_between_last_rank_promotion_depends_on_p4() {
 
 // 第19条2・3項の移動不能は歩兵と香車に限る。
 #[test]
-fn articles_19_and_30_p4_unpromoted_go_between_can_leave_the_last_rank() {
+fn articles_19_and_30_go_between_last_rank_rescue_unpromoted_go_between_can_leave_the_last_rank() {
     let generator = MoveGenerator::new(modifier_rules(false, true, false, false));
     let unpromoted = position(
         Color::Black,
@@ -503,8 +522,8 @@ fn articles_19_and_30_p4_unpromoted_go_between_can_leave_the_last_rank() {
 }
 
 #[test]
-fn article_30_p5_deferred_pawn_cannot_promote_on_a_later_capture() {
-    // 第30条P5: 敵陣入りで不成を選んだ歩兵は、以後の敵陣内捕獲でも成れない。
+fn article_30_deferred_pawn_last_rank_only_deferred_pawn_cannot_promote_on_a_later_capture() {
+    // 第30条deferred-pawn-last-rank-only: 敵陣入りで不成を選んだ歩兵は、以後の敵陣内捕獲でも成れない。
     let rules = modifier_rules(false, false, true, false);
     let generator = MoveGenerator::new(rules);
     let mut board = position(
@@ -522,26 +541,27 @@ fn article_30_p5_deferred_pawn_cannot_promote_on_a_later_capture() {
 }
 
 #[test]
-fn article_30_p5_deferred_pawn_last_rank_promotion_depends_on_the_adopted_rule() {
+fn article_30_deferred_pawn_last_rank_only_deferred_pawn_last_rank_promotion_depends_on_the_adopted_rule()
+ {
     let cases = [
         (
-            "第30条P5: 標準規則の非捕獲では成れない",
+            "第30条deferred-pawn-last-rank-only: 標準規則の非捕獲では成れない",
             modifier_rules(false, false, true, false),
             None,
             (1, 0),
         ),
         (
-            "第30条P2・P5: 非捕獲でも強制成り",
+            "第30条promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: 非捕獲でも強制成り",
             MoveRules {
-                promotion: PromotionRule::P2,
-                p5: true,
+                promotion: PromotionRule::ZoneWithEntryDelay,
+                deferred_pawn_last_rank_only: true,
                 ..MoveRules::standard()
             },
             None,
             (0, 1),
         ),
         (
-            "第30条P5: 捕獲では強制成り",
+            "第30条deferred-pawn-last-rank-only: 捕獲では強制成り",
             modifier_rules(false, false, true, false),
             Some((msq(6, 1), Color::White, PieceKind::Lance)),
             (0, 1),
@@ -574,16 +594,19 @@ fn article_30_p5_deferred_pawn_last_rank_promotion_depends_on_the_adopted_rule()
 }
 
 #[test]
-fn article_30_p5_unmarked_pawn_has_no_quiet_last_rank_relief() {
-    // 第30条P5: 保留状態でない歩兵には第19条1項の最奥段救済を適用しない。
+fn article_30_deferred_pawn_last_rank_only_unmarked_pawn_has_no_quiet_last_rank_relief() {
+    // 第30条deferred-pawn-last-rank-only: 保留状態でない歩兵には第19条1項の最奥段救済を適用しない。
     let from = msq(6, 2);
     let to = msq(6, 1);
     let standard = MoveRules::standard();
-    let p5 = MoveRules {
-        p5: true,
+    let deferred_pawn_last_rank_only = MoveRules {
+        deferred_pawn_last_rank_only: true,
         ..standard
     };
-    for (rules, expected) in [(standard, PromotionOptional), (p5, NoPromotion)] {
+    for (rules, expected) in [
+        (standard, PromotionOptional),
+        (deferred_pawn_last_rank_only, NoPromotion),
+    ] {
         assert_eq!(
             rules.promotion_choice_for(
                 Color::Black,
@@ -601,11 +624,12 @@ fn article_30_p5_unmarked_pawn_has_no_quiet_last_rank_relief() {
 }
 
 #[test]
-fn article_30_p2_p5_deferred_pawn_stays_unpromotable_after_waiting_expires() {
-    // 第30条P2・P5: P2の待機が別駒の着手で満了しても、P5の歩兵保留は恒久に残る。
+fn article_30_zone_with_entry_delay_deferred_pawn_last_rank_only_deferred_pawn_stays_unpromotable_after_waiting_expires()
+ {
+    // 第30条promotion:zone-with-entry-delay・deferred-pawn-last-rank-only: promotion:zone-with-entry-delayの待機が別駒の着手で満了しても、deferred-pawn-last-rank-onlyの歩兵保留は恒久に残る。
     let rules = MoveRules {
-        promotion: PromotionRule::P2,
-        p5: true,
+        promotion: PromotionRule::ZoneWithEntryDelay,
+        deferred_pawn_last_rank_only: true,
         ..MoveRules::standard()
     };
     let generator = MoveGenerator::new(rules);
@@ -626,15 +650,16 @@ fn article_30_p2_p5_deferred_pawn_stays_unpromotable_after_waiting_expires() {
 }
 
 #[test]
-fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank() {
-    let p6 = modifier_rules(false, false, false, true);
-    let p2_p6 = MoveRules {
-        promotion: PromotionRule::P2,
-        ..p6
+fn article_30_forced_last_rank_promotion_forces_promotion_only_for_forward_only_pieces_on_the_last_rank()
+ {
+    let forced_last_rank_promotion = modifier_rules(false, false, false, true);
+    let zone_with_entry_delay_forced_last_rank_promotion = MoveRules {
+        promotion: PromotionRule::ZoneWithEntryDelay,
+        ..forced_last_rank_promotion
     };
     for (rules, kind, from, to, capture, expected) in [
         (
-            p6,
+            forced_last_rank_promotion,
             PieceKind::Lance,
             msq(6, 5),
             msq(6, 1),
@@ -642,7 +667,7 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
             PromotionForced,
         ),
         (
-            p6,
+            forced_last_rank_promotion,
             PieceKind::Lance,
             msq(6, 5),
             msq(6, 4),
@@ -650,7 +675,7 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
             PromotionOptional,
         ),
         (
-            p6,
+            forced_last_rank_promotion,
             PieceKind::Pawn,
             msq(6, 2),
             msq(6, 1),
@@ -658,7 +683,7 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
             PromotionForced,
         ),
         (
-            p6,
+            forced_last_rank_promotion,
             PieceKind::Lance,
             msq(6, 3),
             msq(6, 1),
@@ -666,7 +691,7 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
             NoPromotion,
         ),
         (
-            p2_p6,
+            zone_with_entry_delay_forced_last_rank_promotion,
             PieceKind::Lance,
             msq(6, 3),
             msq(6, 1),
@@ -674,7 +699,7 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
             PromotionForced,
         ),
         (
-            p6,
+            forced_last_rank_promotion,
             PieceKind::SilverGeneral,
             msq(6, 2),
             msq(5, 1),
@@ -691,7 +716,7 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
 }
 
 #[test]
-fn article_30_p6_generation_and_application_require_promotion() {
+fn article_30_forced_last_rank_promotion_generation_and_application_require_promotion() {
     let rules = modifier_rules(false, false, false, true);
     let from = msq(6, 5);
     let to = msq(6, 1);

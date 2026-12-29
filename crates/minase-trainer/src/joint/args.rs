@@ -19,7 +19,7 @@ pub struct Args {
     /// 教師の勝率尺度をcalibrateで推定するか、較正JSONのパスで指定する。
     #[arg(long, value_name = "calibrate|FILE")]
     pub teacher_cp_per_logit: crate::data::TeacherCpPerLogitSource,
-    /// 初期PST、探索用駒価値、勝率尺度（1ロジットあたりのcp）、規則名と次元32のFMを持つMNPT版3。
+    /// 初期PST、探索用駒価値、勝率尺度（1ロジットあたりのcp）、規則名と次元32のFMを持つMNPT版4。
     #[arg(long)]
     pub base: PathBuf,
     /// 初期の実数PST端点を持つnpz。
@@ -28,7 +28,7 @@ pub struct Args {
     /// 初期の実数V、a、maskを持つnpz。
     #[arg(long)]
     pub fm_init: PathBuf,
-    /// 縮小前のFMを持つMNPT版3。
+    /// 縮小前のFMを持つMNPT版4。
     #[arg(long)]
     pub fm_reference: PathBuf,
     /// 新規の空の出力ディレクトリ。再開時は--resumeと同じ場所。

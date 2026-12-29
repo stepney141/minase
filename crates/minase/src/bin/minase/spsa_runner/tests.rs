@@ -54,7 +54,7 @@ pub(super) fn manifest(s: Settings) -> Manifest {
         settings: s,
         each: "nodes=1".to_owned(),
         rules_source: "JCSA".to_owned(),
-        canonical_rules: vec!["L1".to_owned()],
+        canonical_rules: minase_core::Rules::JCSA.to_string(),
         max_ply: 4096,
         response_timeout_secs: 120,
     }
@@ -1608,6 +1608,162 @@ fn resume_rejects_manifest_missing_commit_startup_args() {
     let error = Store::resume(&directory.0).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().contains("missing field `args`"));
+}
+
+#[test]
+fn spsa_rules_file_run_saves_source_and_restores_engine_without_the_file() {
+    let jcsa =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+    let no_exhaustion =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+    for (contents, source, canonical, engine_text) in [
+        (
+            "# comment\n jCsA \n\n  exhaustion:none # change\n",
+            "jCsA+exhaustion:none",
+            no_exhaustion,
+            no_exhaustion,
+        ),
+        ("# comment\n jCsA \n", "jCsA", jcsa, "jCsA"),
+    ] {
+        let directory = Directory::new();
+        fs::create_dir(&directory.0).unwrap();
+        let engine = directory.0.join("tuning-engine");
+        let path = directory.0.join("rules.txt");
+        let run = directory.0.join("run");
+        fs::write(&engine, b"engine identity only").unwrap();
+        fs::write(&path, contents).unwrap();
+        let mut arguments = Arguments::try_parse_from([
+            "spsa",
+            "--run-dir",
+            run.to_str().unwrap(),
+            "--seed",
+            "42",
+            "--engine",
+            engine.to_str().unwrap(),
+            "--params",
+            "params.txt",
+            "--rules-file",
+            path.to_str().unwrap(),
+            "--each",
+            "nodes=1",
+            "--concurrency",
+            "1",
+            "--iterations",
+            "1",
+            "--pairs-per-iteration",
+            "1",
+        ])
+        .unwrap();
+        let rules = arguments.rule_input.load().unwrap();
+        let player = resolve_new_engine(&arguments, &[], &rules).unwrap();
+        assert_eq!(player.rule_set_text, engine_text);
+        let manifest = session_manifest(&arguments, &player, rules, settings(1, 1, 1)).unwrap();
+        drop(Store::create(&run, &manifest).unwrap());
+        let json: serde_json::Value =
+            serde_json::from_slice(&fs::read(run.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(json["rules_source"], source);
+        assert_eq!(json["canonical_rules"], canonical);
+
+        fs::remove_file(path).unwrap();
+        let (saved, _) = Store::resume(&run).unwrap();
+        let player = restore_engine(&saved.manifest).unwrap();
+        assert_eq!(player.rule_set_text, engine_text);
+    }
+}
+
+#[test]
+fn spsa_pair_record_uses_canonical_rules_even_for_a_standalone_preset() {
+    let mut saved = manifest(settings(1, 1, 1));
+    saved.max_ply = 1; // 開始手順だけで打ち切り、エンジンを起動しない。
+    let player = resolve_player(
+        parse_player_spec("random").unwrap(),
+        parse_search_limit("nodes=1").unwrap(),
+        None,
+        "JCSA",
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    let values = PairValues {
+        number: 1,
+        plus: vec![251],
+        minus: vec![249],
+    };
+    let pair = play_tuning_pair(
+        &saved,
+        &player,
+        Rules::JCSA,
+        &values,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+    .unwrap();
+    let rules: Vec<_> = pair
+        .output
+        .split_whitespace()
+        .filter_map(|word| word.strip_prefix("rules="))
+        .collect();
+    assert_eq!(rules, [saved.canonical_rules.as_str()]);
+    assert!(
+        pair.output
+            .lines()
+            .any(|line| line.starts_with("pair 1 game 1: "))
+    );
+    assert!(
+        pair.output
+            .lines()
+            .any(|line| line.starts_with("pair 1 game 2: "))
+    );
+}
+
+#[test]
+fn spsa_manifest_persists_rule_text_and_rejects_a_mismatch_before_engine_start() {
+    let directory = Directory::new();
+    let mut m = manifest(settings(1, 1, 1));
+    drop(Store::create(&directory.0, &m).unwrap());
+    let (store, _) = Store::resume(&directory.0).unwrap();
+    assert_eq!(
+        store.manifest.canonical_rules,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
+    );
+    drop(store);
+
+    m.canonical_rules = Rules::HACHU.to_string();
+    fs::write(
+        directory.0.join("manifest.json"),
+        serde_json::to_vec(&m).unwrap(),
+    )
+    .unwrap();
+    let arguments = Arguments::try_parse_from([
+        std::ffi::OsStr::new("spsa"),
+        std::ffi::OsStr::new("--resume"),
+        directory.0.as_os_str(),
+    ])
+    .unwrap();
+    let error = execute(arguments, &[]).unwrap_err();
+    let error = error.downcast_ref::<io::Error>().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(
+        error.to_string(),
+        "canonical_rules does not match rules_source"
+    );
+}
+
+#[test]
+fn resume_rejects_a_rule_array_before_restoring_an_engine() {
+    let directory = Directory::new();
+    let m = manifest(settings(1, 1, 1));
+    drop(Store::create(&directory.0, &m).unwrap());
+    let mut document = serde_json::to_value(m).unwrap();
+    document["canonical_rules"] = serde_json::json!(["lion-counter:protected"]);
+    fs::write(
+        directory.0.join("manifest.json"),
+        serde_json::to_vec(&document).unwrap(),
+    )
+    .unwrap();
+    let error = Store::resume(&directory.0).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.get_ref().unwrap().is::<serde_json::Error>());
 }
 
 #[test]

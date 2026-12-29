@@ -53,7 +53,7 @@ fn quiet_futility_prunes_even_when_the_position_is_improving() {
             test_network(),
             &board,
             engine_rules(),
-            SearchRepetition::R3,
+            SearchRepetition::ForbidFourth,
             &history,
             |searcher| {
                 searcher.tt.store(

@@ -71,10 +71,10 @@ fn empty_record_requires_enemy_falcon_or_eagle() {
     }
 }
 
-/// L1とL2の併用で、麒麟が獅子を取りながら成った升への取り返しを復元できる。
+/// lion-counter:unconditional-non-lionとkirin-promotion-recaptureの併用で、麒麟が獅子を取りながら成った升への取り返しを復元できる。
 #[test]
-fn articles_15_7_and_29_l2_allows_recapture_of_just_promoted_kirin() {
-    // chu-shogi.md第15条7項・第29条L2: 実際の麒麟成りから作った記録を復元する。
+fn articles_15_7_and_29_kirin_promotion_recapture_allows_recapture_of_just_promoted_kirin() {
+    // chu-shogi.md第15条7項・第29条kirin-promotion-recapture: 実際の麒麟成りから作った記録を復元する。
     let start = position(
         Color::White,
         &[
@@ -83,19 +83,22 @@ fn articles_15_7_and_29_l2_allows_recapture_of_just_promoted_kirin() {
             (sq(6, 1), Color::Black, PieceKind::Rook),
         ],
     );
-    let l1_rules = MoveRules {
-        lion: LionRule::L1,
+    let unconditional_non_lion_rules = MoveRules {
+        lion: LionRule::UnconditionalNonLion,
         ..MoveRules::standard()
     };
     let mut p = start;
-    p.try_make_move(mv(sq(5, 3), sq(5, 1), true), &MoveGenerator::new(l1_rules))
-        .unwrap();
+    p.try_make_move(
+        mv(sq(5, 3), sq(5, 1), true),
+        &MoveGenerator::new(unconditional_non_lion_rules),
+    )
+    .unwrap();
     assert_eq!(p.lion_capture_square(), Some(sq(5, 1)));
     assert!(p.piece_at(sq(5, 1)).unwrap().is_promoted());
     round_trip(
         MoveRules {
-            l2: true,
-            ..l1_rules
+            kirin_promotion_recapture: true,
+            ..unconditional_non_lion_rules
         },
         &p,
         mv(sq(6, 1), sq(5, 1), false),

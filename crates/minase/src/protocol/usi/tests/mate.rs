@@ -2,7 +2,7 @@ use std::sync::mpsc;
 
 use super::*;
 
-const RULES: &str = "setoption name RuleSet value L0,P0,R1,E2";
+const RULES: &str = "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
 const DISTANT_KINGS: &str = "11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1";
 const DISCLOSURE: &str =
     "info string mate search considers checks and captures of the last royal only";
@@ -64,8 +64,8 @@ impl MateLineReplay {
         let rules = Rules {
             moves: request.rules.moves,
             exhaustion: request.rules.exhaustion,
-            e1: request.rules.e1,
-            repetition: minase_core::RepetitionRule::R1,
+            royal_capture_only: request.rules.royal_capture_only,
+            repetition: minase_core::RepetitionRule::FourfoldDraw,
         };
         Self {
             game: Game::from_position(rules, request.position.clone()),
@@ -751,7 +751,9 @@ fn mate_check_nomate_scope_is_written_from_request_rules() {
 #[test]
 fn mate_check_setoption_snapshots_the_condition_for_go_mate() {
     use crate::search::mate::{MateCheck, MateResult};
-    let mut protocol = request_only_protocol("L0,P0,R1,E2");
+    let mut protocol = request_only_protocol(
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+    );
     assert_eq!(
         run(&mut protocol, &format!("position sfen {DISTANT_KINGS}")),
         ""
@@ -814,7 +816,9 @@ fn article_35_2_usi_replay_accepts_an_any_royal_checking_line() {
 #[cfg(feature = "native")]
 #[test]
 fn article_34_1_mate_diagram_is_the_current_position_with_both_temporary_rights() {
-    let mut protocol = request_only_protocol("L1,P1,R1,E2");
+    let mut protocol = request_only_protocol(
+        "lion-counter:unconditional-non-lion+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none",
+    );
     // A rook captures a lion in the promotion zone without promoting (articles 15 and 30).
     assert_eq!(
         run(
@@ -837,7 +841,9 @@ fn article_34_1_mate_diagram_is_the_current_position_with_both_temporary_rights(
 #[cfg(feature = "native")]
 #[test]
 fn article_34_2_and_6_mate_input_is_independent_of_prior_moves_and_repetition_rule() {
-    let mut protocol = request_only_protocol("L0,P0,R1,E2");
+    let mut protocol = request_only_protocol(
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+    );
     assert_eq!(
         run(
             &mut protocol,
@@ -847,8 +853,14 @@ fn article_34_2_and_6_mate_input_is_independent_of_prior_moves_and_repetition_ru
     );
     let baseline = mate_request(&mut protocol);
 
-    for repetition in ["R1", "R2", "R3"] {
-        let mut protocol = request_only_protocol(&format!("L0,P0,{repetition},E2"));
+    for repetition in [
+        "repetition:fourfold-draw",
+        "repetition:forbid-any",
+        "repetition:forbid-fourth",
+    ] {
+        let mut protocol = request_only_protocol(&format!(
+            "lion-counter:protected+promotion:standard+{repetition}+exhaustion:none"
+        ));
         for moves in ["12l11l 1a2a 11l12l", "12l12k 1a2a 12k12l"] {
             assert_eq!(
                 run(
@@ -870,8 +882,10 @@ fn article_34_2_and_6_mate_input_is_independent_of_prior_moves_and_repetition_ru
 
 #[cfg(feature = "native")]
 #[test]
-fn article_31_r2_ordinary_go_after_mate_request_retains_the_game_history() {
-    let mut protocol = request_only_protocol("L0,P0,R2,E2");
+fn article_31_forbid_any_ordinary_go_after_mate_request_retains_the_game_history() {
+    let mut protocol = request_only_protocol(
+        "lion-counter:protected+promotion:standard+repetition:forbid-any+exhaustion:none",
+    );
     assert_eq!(
         run(
             &mut protocol,
@@ -886,9 +900,12 @@ fn article_31_r2_ordinary_go_after_mate_request_retains_the_game_history() {
 
     inspect_go(&mut protocol, "go depth 1", |request| {
         assert_eq!(request.snapshot.position(), &diagram.position);
-        assert_eq!(request.snapshot.repetition(), search::SearchRepetition::R2);
+        assert_eq!(
+            request.snapshot.repetition(),
+            search::SearchRepetition::ForbidAny
+        );
         assert_eq!(request.snapshot.history_keys(), history);
-        // White would restore the game's initial position, so R2 prohibits the move.
+        // White would restore the game's initial position, so repetition:forbid-any prohibits the move.
         let return_move = usi::parse(request.snapshot.position(), "2a1a").unwrap();
         assert!(!request.snapshot.root_moves().contains(&return_move));
     });
@@ -1107,12 +1124,18 @@ fn article_8_1_verified_nomate_discloses_the_check_only_scope() {
 }
 
 #[test]
-fn articles_21_3_and_32_e1_rule_switch_changes_the_verified_sequence() {
+fn articles_21_3_and_32_royal_capture_only_rule_switch_changes_the_verified_sequence() {
     let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
     let mut protocol = configured();
     for (rules, expected) in [
-        ("L0,P0,R1,E0,E1", WinReason::RoyalCapture),
-        ("L0,P0,R1,E2", WinReason::Mate),
+        (
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard+royal-capture-only",
+            WinReason::RoyalCapture,
+        ),
+        (
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+            WinReason::Mate,
+        ),
     ] {
         assert_eq!(
             run(
@@ -1148,7 +1171,7 @@ fn articles_12_4_and_21_5_mate_reports_the_lions_two_royal_captures() {
 fn article_22_1_omitted_immediate_win_rejects_a_disproof() {
     let output = run(
         &mut ready(),
-        "setoption name RuleSet value L0,P0,R1,E0\nusinewgame\nposition sfen K11/12/12/12/12/12/12/7B4/12/9p2/12/11k b - 1\ngo mate infinite nodes 1000",
+        "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard\nusinewgame\nposition sfen K11/12/12/12/12/12/12/7B4/12/9p2/12/11k b - 1\ngo mate infinite nodes 1000",
     );
     assert!(
         assert_mate_reply(&output, "checkmate timeout").starts_with(
@@ -1606,7 +1629,7 @@ fn shortest_reports_multi_ply_mate_and_preserves_the_line_at_the_visit_limit() {
 }
 
 const STOP_AFTER_EXISTS_POSITION: &str = "9B2/8l2l/12/10k1/6Q5/12/12/12/12/12/12/K11 b - 1";
-const STOP_AFTER_EXISTS_RULES: &str = "setoption name RuleSet value L0,P0,R1,E1,E2";
+const STOP_AFTER_EXISTS_RULES: &str = "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only";
 
 #[test]
 fn shortest_stopped_at_first_accepted_mate_returns_that_proof() {

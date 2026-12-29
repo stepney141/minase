@@ -19,7 +19,7 @@
 本書の[評価関数の後続計画の順序](#評価関数の後続計画の順序)が定めた3計画も、2026年9月26日にすべて完了した。
 段階10が扱うNNUEは、本書の段階としてではなく別の計画[NNUEの共通土台と初代のネットによるPST＋FMの完全代替](archived/nnue-replacement.md)で、2026年10月12日に既定の評価関数として採用した。
 段階11（並列度、終盤処理）は未着手である。
-段階11の項目のうちR1の攻撃側敗北の扱いは、[探索部の反復負け回避と反復禁止](archived/search-repetition.md)により2026年10月15日に採用が確定した。[引き分けの評価値の設定](archived/draw-value.md)は、千日手の引き分けに返す評価値をUSIオプションで設定できるようにし、2026年10月23日に採用で完了した。探索部の次の対象と、評価関数の系列との測定時間の配分は、ROADMAPに従って決める。
+段階11の項目のうち`repetition:fourfold-draw`の攻撃側敗北の扱いは、[探索部の反復負け回避と反復禁止](archived/search-repetition.md)により2026年10月15日に採用が確定した。[引き分けの評価値の設定](archived/draw-value.md)は、千日手の引き分けに返す評価値をUSIオプションで設定できるようにし、2026年10月23日に採用で完了した。探索部の次の対象と、評価関数の系列との測定時間の配分は、ROADMAPに従って決める。
 
 ## 目的
 
@@ -315,7 +315,7 @@ aspiration windowsの再開条件は「深さ5以上が常用域になった時�
 項目は次のとおりである。
 
 - `Threads=4`対2の時間制御GSPRTをLazy SMP設計書の手順で実施し、並列度の有効範囲を測る。既定値1の維持はLazy SMP設計書の決定であり、変更するなら2対1の再測定とCPU使用量を含む判断基準を別に定めたうえで利用者が決める。2対1は固定局数Eloで+62（95%信頼区間+41.5〜+83.0）が確認済みである。
-- 木の中で近似している終局処理のうち、駒枯れ（chu-shogi.md第22条）とE3裸玉（第32条）の終局値を、終盤の勝ち切りに影響する範囲で厳密化する。厳密化の前に、現行の近似が敗着になった局を自己対局の記録から数え、発生頻度で要否を判断する。R1（同一局面の4回目の出現で攻撃的な着手だけを続けた側を負けとする反復規則、第31条）の攻撃側敗北は、[探索部の反復負け回避と反復禁止](archived/search-repetition.md)が根の候補手の選別と探索木の中の判定で確定した（2026年10月15日採用）。
+- 木の中で近似している終局処理のうち、駒枯れ（chu-shogi.md第22条）と`exhaustion:immediate-bare-king`裸玉（第32条）の終局値を、終盤の勝ち切りに影響する範囲で厳密化する。厳密化の前に、現行の近似が敗着になった局を自己対局の記録から数え、発生頻度で要否を判断する。`repetition:fourfold-draw`（同一局面の4回目の出現で攻撃的な着手だけを続けた側を負けとする反復規則、第31条）の攻撃側敗北は、[探索部の反復負け回避と反復禁止](archived/search-repetition.md)が根の候補手の選別と探索木の中の判定で確定した（2026年10月15日採用）。
 
 段階の完了条件は、各項目の採否または見送りの判断が記録されていることである。
 
@@ -399,7 +399,7 @@ FMの再利用は相対2駒表と比較する代替候補であり、NNUEの再�
 
 - 高速化の項目は、benchの総ノード数が段階開始時と一致することで探索挙動の不変を確認し、NPSは3回の中央値で比較する。
 - 探索挙動を変える項目は、実装前にbenchで標準時間制御の到達深さでの発動を確認し、時間制御GSPRTで判定する。
-- 段階の完了時に、段階開始コミットとの固定200ペアのEloと、HaChu比較の固定200ペアのEloを記録し、強さの積み上がりを系列として残す。HaChu比較は採否に使わない進捗指標であり、条件は [measurements/evaluation-gen1/hachu-pst-gen1.md](../measurements/evaluation-gen1/hachu-pst-gen1.md) と同じ規則`L1,L3,P0,P5,P6,R2,E1,E2`、時間制御`time=60000+1000`、シード固定とする。docs/guides/sprt-reference.md の外部エンジン比較のGSPRTは、採否の判断が必要になった場合にだけ使う。
+- 段階の完了時に、段階開始コミットとの固定200ペアのEloと、HaChu比較の固定200ペアのEloを記録し、強さの積み上がりを系列として残す。HaChu比較は採否に使わない進捗指標であり、条件は [measurements/evaluation-gen1/hachu-pst-gen1.md](../measurements/evaluation-gen1/hachu-pst-gen1.md) と同じ規則`lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only`、時間制御`time=60000+1000`、シード固定とする。docs/guides/sprt-reference.md の外部エンジン比較のGSPRTは、採否の判断が必要になった場合にだけ使う。
 - `attackers_to`、評価値の差分更新、および捕獲専用生成は、全升と全駒種について既存の生成と一致するテストで固定する。
 
 ## 完了条件

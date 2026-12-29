@@ -14,6 +14,7 @@ use clap::error::ErrorKind;
 pub(super) use cli::Arguments;
 pub(crate) use cli::parse_usi_option;
 use cli::time_seed;
+pub(crate) use cli::{RuleInput, RuleSetArgument};
 use manifest::run_manifest;
 use minase::harness::*;
 use minase::stats::{GSPRT_H1_ELO, GsprtDecision};
@@ -25,11 +26,78 @@ use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 pub(super) use storage::FORMAT_VERSION;
+
+#[derive(Debug)]
+struct CanonicalRulesMismatch;
+
+impl std::fmt::Display for CanonicalRulesMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("canonical_rules does not match rules_source")
+    }
+}
+
+impl std::error::Error for CanonicalRulesMismatch {}
+
+pub(super) fn checked_manifest_rules(source: &str, canonical: &str) -> std::io::Result<Rules> {
+    use std::io::{Error, ErrorKind};
+
+    let rules: Rules = source
+        .parse()
+        .map_err(|error| Error::new(ErrorKind::InvalidData, error))?;
+    if rules.to_string() != canonical {
+        return Err(Error::new(ErrorKind::InvalidData, CanonicalRulesMismatch));
+    }
+    Ok(rules)
+}
 use storage::{ManifestMode, RunStore};
 use summary::{integrate_pair_statistics, print_elo_summary, print_gsprt_summary};
 
+/// 単独のプリセットは規則コードの版とも共有できるので、入力時の綴りを保つ。
+/// それ以外は差分指定を持たない版でも読める正準文字列で送る。
+pub(super) fn rule_set_text<'a>(source: &'a str, canonical: &'a str) -> &'a str {
+    if source.contains('+') {
+        canonical
+    } else {
+        source
+    }
+}
+
+/// 新規実行の両エンジンの設定を、事前照会や対局の起動より前に解決する。
+fn resolve_new_players(
+    arguments: &Arguments,
+    rule_argument: &RuleSetArgument,
+) -> Result<(PlayerConfig, PlayerConfig), (EngineSide, std::io::Error)> {
+    let rule_set_text = rule_set_text(&rule_argument.source, &rule_argument.canonical);
+    let (candidate_limit, baseline_limit) = arguments.search_limits();
+    let candidate = resolve_player(
+        arguments.candidate.clone(),
+        candidate_limit,
+        arguments.candidate_hash,
+        rule_set_text,
+        arguments.options.candidate_option.clone(),
+        arguments
+            .candidate_args
+            .as_ref()
+            .map(|args| args.split_whitespace().map(str::to_owned).collect()),
+    )
+    .map_err(|error| (EngineSide::Candidate, error))?;
+    let baseline = resolve_player(
+        arguments.baseline.clone(),
+        baseline_limit,
+        arguments.baseline_hash,
+        rule_set_text,
+        arguments.options.baseline_option.clone(),
+        arguments
+            .baseline_args
+            .as_ref()
+            .map(|args| args.split_whitespace().map(str::to_owned).collect()),
+    )
+    .map_err(|error| (EngineSide::Baseline, error))?;
+    Ok((candidate, baseline))
+}
+
 /// 引数を検証し、ワーカープールでペア対局を実行して集計を出力する。
-pub(super) fn main(arguments: Arguments) {
+pub(super) fn main(mut arguments: Arguments) {
     if let Err(error) = arguments.validate_options() {
         error.exit();
     }
@@ -71,20 +139,11 @@ pub(super) fn main(arguments: Arguments) {
             });
         (store, records, rules, candidate, baseline)
     } else {
-        let Some(rule_argument) = &arguments.rules else {
-            crate::subcommand_command(&["match", "run"])
-                .error(
-                    ErrorKind::MissingRequiredArgument,
-                    "--rules is required for a new run",
-                )
-                .exit();
-        };
-        let rules = match Rules::from_codes(&rule_argument.codes) {
-            Ok(rules) => rules,
-            Err(error) => crate::subcommand_command(&["match", "run"])
-                .error(ErrorKind::ValueValidation, error.to_string())
-                .exit(),
-        };
+        let rule_argument = arguments.rule_input.load().unwrap_or_else(|error| {
+            eprintln!("failed to load rules: {error}");
+            process::exit(1);
+        });
+        let rules = rule_argument.rules;
         let base_seed = match arguments.seed {
             Some(seed) => seed,
             None => match time_seed() {
@@ -105,41 +164,11 @@ pub(super) fn main(arguments: Arguments) {
                     .error(ErrorKind::ValueValidation, error.to_string())
                     .exit()
             });
-        let (candidate_limit, baseline_limit) = arguments.search_limits();
-        let candidate = match resolve_player(
-            arguments.candidate.clone(),
-            candidate_limit,
-            arguments.candidate_hash,
-            &rule_argument.source,
-            arguments.options.candidate_option.clone(),
-            arguments
-                .candidate_args
-                .as_ref()
-                .map(|args| args.split_whitespace().map(str::to_owned).collect()),
-        ) {
-            Ok(player) => player,
-            Err(error) => {
-                eprintln!("failed to resolve candidate engine: {error}");
+        let (candidate, baseline) =
+            resolve_new_players(&arguments, &rule_argument).unwrap_or_else(|(side, error)| {
+                eprintln!("failed to resolve {side} engine: {error}");
                 process::exit(1);
-            }
-        };
-        let baseline = match resolve_player(
-            arguments.baseline.clone(),
-            baseline_limit,
-            arguments.baseline_hash,
-            &rule_argument.source,
-            arguments.options.baseline_option.clone(),
-            arguments
-                .baseline_args
-                .as_ref()
-                .map(|args| args.split_whitespace().map(str::to_owned).collect()),
-        ) {
-            Ok(player) => player,
-            Err(error) => {
-                eprintln!("failed to resolve baseline engine: {error}");
-                process::exit(1);
-            }
-        };
+            });
         let manifest = match run_manifest(
             &candidate,
             &baseline,
@@ -178,7 +207,7 @@ pub(super) fn main(arguments: Arguments) {
     let max_ply = manifest.max_ply;
     let ponder = manifest.ponder;
     let use_gsprt = matches!(manifest.mode, ManifestMode::Gsprt { .. });
-    let rules_text = manifest.canonical_rules.join(",");
+    let rules_text = &manifest.canonical_rules;
     let response_timeout = Duration::from_secs(manifest.response_timeout_secs);
     println!("run_dir: {}", store.path().display());
     println!("rules: {rules_text}");
@@ -257,7 +286,7 @@ pub(super) fn main(arguments: Arguments) {
         |pair_number, stop| {
             let pair = run_pair(
                 rules,
-                &rules_text,
+                rules_text,
                 base_seed,
                 pair_number,
                 max_ply,
@@ -361,4 +390,48 @@ pub(super) fn main(arguments: Arguments) {
 )]
 fn invocation_elapsed(start: Instant) -> std::time::Duration {
     start.elapsed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arguments, resolve_new_players, rule_set_text};
+    use clap::Parser;
+
+    #[test]
+    fn new_match_applies_rule_set_text_to_both_players() {
+        for (source, expected) in [
+            (
+                "jCsA+exhaustion:none",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+            ),
+            ("jCsA", "jCsA"),
+        ] {
+            let mut arguments =
+                Arguments::try_parse_from(["match_runner", "--run-dir", "run", "--rules", source])
+                    .unwrap();
+            let rules = arguments.rule_input.load().unwrap();
+            let (candidate, baseline) = resolve_new_players(&arguments, &rules).unwrap();
+            assert_eq!(candidate.rule_set_text, expected, "candidate: {source}");
+            assert_eq!(baseline.rule_set_text, expected, "baseline: {source}");
+        }
+    }
+
+    #[test]
+    fn engine_rule_set_text_keeps_only_standalone_presets_verbatim() {
+        let jcsa = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+        let no_exhaustion =
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+        for (source, canonical, expected) in [
+            ("JCSA", jcsa, "JCSA"),
+            ("jCsA", jcsa, "jCsA"),
+            ("JCSA+exhaustion:none", no_exhaustion, no_exhaustion),
+            (
+                "exhaustion:standard+repetition:fourfold-draw+lion-counter:protected+promotion:standard",
+                jcsa,
+                jcsa,
+            ),
+        ] {
+            assert_eq!(rule_set_text(source, canonical), expected, "{source}");
+        }
+    }
 }

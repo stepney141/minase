@@ -1,4 +1,4 @@
-//! 第31条R1による根の候補手の選別を、対局履歴と同期探索で検査する。
+//! 第31条repetition:fourfold-drawによる根の候補手の選別を、対局履歴と同期探索で検査する。
 //! 升は`sq`の0始まりの内部座標で示す。
 
 use super::*;
@@ -77,8 +77,8 @@ fn search_snapshot(nnue: &Network, snapshot: &SearchSnapshot, repeated: Move) ->
 }
 
 #[test]
-fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
-    // 第31条R1。黒飛の往復は白歩を攻撃し続け、白飛(5,9)が白歩(3,9)を守る。
+fn article_31_fourfold_search_avoids_the_unfiltered_repetition_losing_move() {
+    // 第31条repetition:fourfold-draw。黒飛の往復は白歩を攻撃し続け、白飛(5,9)が白歩(3,9)を守る。
     // 黒飛の往路直後から始め、次の黒の着手が4回目の出現を完成させる。
     let cycle = rook_cycle();
     let game = after_plies(
@@ -104,7 +104,7 @@ fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
         &nnue,
         &unfiltered_snapshot(
             &game,
-            SearchRepetition::R1 {
+            SearchRepetition::FourfoldDraw {
                 consecutive_attacking_moves: [0; 2],
             },
         ),
@@ -131,8 +131,8 @@ fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
 }
 
 #[test]
-fn article_31_r1_root_candidates_keep_only_the_repetition_winning_move() {
-    // 第31条R1。白金の戻りだけが黒の連続攻撃による反復負けを確定する。
+fn article_31_fourfold_root_candidates_keep_only_the_repetition_winning_move() {
+    // 第31条repetition:fourfold-draw。白金の戻りだけが黒の連続攻撃による反復負けを確定する。
     let cycle = rook_cycle();
     let game = after_plies(rook_cycle_position(Color::Black, sq(3, 3)), &cycle, 11);
     let winning = cycle[3];
@@ -151,8 +151,8 @@ fn article_31_r1_root_candidates_keep_only_the_repetition_winning_move() {
 }
 
 #[test]
-fn article_31_r1_root_candidates_keep_all_moves_when_every_move_loses() {
-    // 第31条R1。黒金は(0,11)→(1,11)→(1,10)→(0,11)で白酔象を追う。
+fn article_31_fourfold_root_candidates_keep_all_moves_when_every_move_loses() {
+    // 第31条repetition:fourfold-draw。黒金は(0,11)→(1,11)→(1,10)→(0,11)で白酔象を追う。
     // 白酔象は(2,11)→(2,10)→(1,11)→(2,11)と動き、最後の手は非攻撃的になる。
     // 黒王と歩兵を動けなくし、根の合法手を黒金(0,11)→(1,11)だけにする。
     // 全手が着手直後に負ける状態は第21条の詰みで終局するため、白の応手で負ける履歴を作る。
@@ -202,8 +202,8 @@ fn article_31_r1_root_candidates_keep_all_moves_when_every_move_loses() {
 }
 
 #[test]
-fn article_31_r1_root_candidates_keep_all_legal_moves_without_three_occurrences() {
-    // 第31条R1。初出だけの履歴と、2回出現した局面を含む履歴を両方検査する。
+fn article_31_fourfold_root_candidates_keep_all_legal_moves_without_three_occurrences() {
+    // 第31条repetition:fourfold-draw。初出だけの履歴と、2回出現した局面を含む履歴を両方検査する。
     for plies in [0, 7] {
         let game = after_plies(
             rook_cycle_position(Color::Black, sq(3, 3)),

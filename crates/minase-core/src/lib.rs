@@ -36,7 +36,7 @@
 //! | [`mv`] | Canonical representation of single-stage and two-stage moves ([`Move`]). |
 //! | [`position`] | Board state, incremental move application and undo, check queries, and builders ([`Position`], [`PositionBuilder`]). |
 //! | [`promotion`] | Promotion zones, eligibility, and deferred promotion choices ([`PromotionChoice`]). |
-//! | [`rules`] | Rule codes, presets ([`Rules::JCSA`], [`Rules::LISHOGI`]), and two-layer rule sets ([`MoveRules`], [`Rules`]). |
+//! | [`rules`] | Rule options, presets ([`RulePreset`]), two-layer rule sets ([`MoveRules`], [`Rules`]), and parsing of complete or preset-based specifications. |
 //! | [`movegen`] | Legal-move generation under a [`MoveRules`] configuration ([`MoveGenerator`]). |
 //! | [`game`] | Move history, repetition tracking, and game adjudication ([`Game`], [`GameStatus`], [`GameResult`]). |
 //! | [`predecessor`] | Reverse generation of positions that reach a target position in one legal move ([`PredecessorGenerator`]). |
@@ -45,16 +45,16 @@
 //! # Rule Sets
 //!
 //! The default rule preset, [`Rules::JCSA`], follows the Japan Chu Shogi Association rules
-//! (except for fourfold repetition, which uses lishogi-style adjudication `R1`). Local rules used
-//! by lishogi, HaChu, and historical sources can be selected via [`Rules::LISHOGI`] or by
-//! combining rule codes from four rule groups:
+//! (except for fourfold repetition, which uses lishogi-style adjudication `repetition:fourfold-draw`). Local rules used
+//! by lishogi, HaChu, and historical sources can be selected via [`Rules::LISHOGI`], [`Rules::HACHU`], or by
+//! combining options from four rule groups:
 //!
-//! - Lion capture restrictions (`L`, [`LionRule`])
-//! - Promotion and deferred promotion rules (`P`, [`PromotionRule`])
-//! - Repetition rules (`R`, [`RepetitionRule`])
-//! - Exhaustion and bare-king adjudication rules (`E`, [`ExhaustionRule`])
+//! - Lion capture restrictions (`lion-counter`, [`LionRule`])
+//! - Promotion and deferred promotion rules (`promotion`, [`PromotionRule`])
+//! - Repetition rules (`repetition`, [`RepetitionRule`])
+//! - Exhaustion and bare-king adjudication rules (`exhaustion`, [`ExhaustionRule`])
 //!
-//! The full rule specification defining each code and its primary sources is maintained in
+//! The full rule specification defining each option and its primary sources is maintained in
 //! [the chu shogi rule book](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md)
 //! (Japanese).
 //!
@@ -102,7 +102,7 @@ pub use crate::position::{Position, PositionBuildError, PositionBuilder, Positio
 pub use crate::predecessor::{PredecessorError, PredecessorGenerator};
 pub use crate::promotion::PromotionChoice;
 pub use crate::rules::{
-    ExhaustionRule, LionRule, MoveRules, PromotionRule, RepetitionRule, RuleCode,
-    RuleCodeParseError, RuleGroup, RuleSetParseError, Rules, RulesError,
+    ExhaustionRule, LionRule, MoveRules, PromotionRule, RepetitionRule, RuleGroup, RuleOption,
+    RulePreset, RuleSetParseError, Rules,
 };
 pub use notation::sfen::{SfenError, parse_sfen, to_sfen};

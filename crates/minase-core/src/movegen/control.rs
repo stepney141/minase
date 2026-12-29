@@ -54,7 +54,7 @@ impl Position {
         )
     }
 
-    // 根拠: 王手判定および審判層・R1の攻撃的着手判定が依存する疑似利きと合法捕獲の一致（chu-shogi.md 第8条）。
+    // 根拠: 王手判定および審判層・repetition:fourfold-drawの攻撃的着手判定が依存する疑似利きと合法捕獲の一致（chu-shogi.md 第8条）。
     /// Returns the squares of `color` pieces whose pseudo-attacks reach `square` under `occupied`.
     ///
     /// A square belongs to the returned [`Bitboard`] if and only if it holds a `color` piece in

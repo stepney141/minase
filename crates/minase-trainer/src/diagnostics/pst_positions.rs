@@ -35,11 +35,11 @@ pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// 診断用のMNSDを新規作成する。
-/// ヘッダは規則セット名`"L0,P0,R1,E0"`、生成コミット`"0"`×40、ノード上限0、シード0、αβ教師、渡された検査和である。
+/// ヘッダは規則セット名`"lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"`、生成コミット`"0"`×40、ノード上限0、シード0、αβ教師、渡された検査和である。
 /// 各成果物の記録順と検査和の選択は[`pst_positions`](self)のモジュールdocコメントに従う。
 pub(super) fn write_mnsd(path: &Path, records: &[Sample], checksum: [u8; 32]) -> Result<()> {
     let header = Header::new(
-        "L0,P0,R1,E0".into(),
+        minase_core::Rules::JCSA,
         "0".repeat(40),
         checksum,
         TeacherKind::AlphaBeta,
@@ -175,7 +175,7 @@ struct Promotion {
     after: AfterPosition,
 }
 
-/// 代表局面の合法な成り手を規則セット`JCSA`（`L0,P0,R1,E0`）で実際に適用し、[`Promotion`]を作る。
+/// 代表局面の合法な成り手を規則セット`JCSA`（`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`）で実際に適用し、[`Promotion`]を作る。
 /// 着手後の独立整数PST参照が`after_opposite`と異なる場合、または参照から求めた差が`delta`と異なる場合は失敗する。
 /// モデルごとの照合した手の総数を、呼び手が`rust_promotion_agreement`に数える。
 fn promotions(model: &Weights, record: &Sample) -> Result<Vec<Promotion>> {

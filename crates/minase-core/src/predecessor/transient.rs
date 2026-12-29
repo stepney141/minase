@@ -12,9 +12,9 @@ use crate::rules::{MoveRules, PromotionRule};
 /// 盤面を復元し、捕獲駒の保留と着手側の保留・待機を列挙する。
 ///
 /// 到達升のビットは直前の着手で新設された可能性があるので、対象局面から引き継がない。
-/// P1とP5では、移動元と捕獲升のうち保留可能な駒に、保留ありとなしを独立に割り当てる。
-/// P2の着手側では待機なしの1通りと、敵陣内の成れる不成駒のうち
-/// P5の歩兵を除く`k`個から1駒だけを待機させる`k`通りを列挙する。
+/// promotion:one-move-recoveryとdeferred-pawn-last-rank-onlyでは、移動元と捕獲升のうち保留可能な駒に、保留ありとなしを独立に割り当てる。
+/// promotion:zone-with-entry-delayの着手側では待機なしの1通りと、敵陣内の成れる不成駒のうち
+/// deferred-pawn-last-rank-onlyの歩兵を除く`k`個から1駒だけを待機させる`k`通りを列挙する。
 /// 計`k + 1`通りとし、2駒以上の待機は[`predecessor`](crate::predecessor)の集合Aに反するので作らない。
 pub(super) fn candidates(
     rules: MoveRules,
@@ -43,9 +43,9 @@ pub(super) fn candidates(
     let mut optional = Vec::new();
     let mut waiting = Vec::new();
     for &(square, piece) in &pieces {
-        let expiring = rules.promotion == PromotionRule::P2
+        let expiring = rules.promotion == PromotionRule::ZoneWithEntryDelay
             && piece.color() == Some(mover)
-            && !(rules.p5 && piece.kind() == Some(PieceKind::Pawn));
+            && !(rules.deferred_pawn_last_rank_only && piece.kind() == Some(PieceKind::Pawn));
         if expiring {
             inherited.clear(square);
         }
@@ -119,5 +119,6 @@ fn can_defer(rules: MoveRules, square: Square, piece: PieceCode) -> bool {
     !piece.is_promoted()
         && kind.can_promote()
         && in_promotion_zone(piece.color().expect("board piece has an owner"), square)
-        && (rules.promotion != PromotionRule::P0 || (rules.p5 && kind == PieceKind::Pawn))
+        && (rules.promotion != PromotionRule::Standard
+            || (rules.deferred_pawn_last_rank_only && kind == PieceKind::Pawn))
 }

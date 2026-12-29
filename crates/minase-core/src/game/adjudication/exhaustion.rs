@@ -119,7 +119,7 @@ pub(crate) fn piece_exhaustion_outcome(
     }
 }
 
-/// 駒枯れ判定の結果を裁定結果と猶予の次状態へ写す。E2採用時は判定自体を行わない。
+/// 駒枯れ判定の結果を裁定結果と猶予の次状態へ写す。exhaustion:none採用時は判定自体を行わない。
 pub(super) fn piece_exhaustion_transition(
     position: &Position,
     generator: &MoveGenerator,
@@ -158,7 +158,7 @@ pub(super) fn piece_exhaustion_transition(
     }
 }
 
-/// 最奥段で移動不能となった歩兵・香車の集合を返す（第22条第4項、第32条E3）。
+/// 最奥段で移動不能となった歩兵・香車の集合を返す（第22条第4項、第32条exhaustion:immediate-bare-king）。
 pub(super) fn dead_pieces(position: &Position, color: Color) -> Bitboard {
     Bitboard::from_squares(
         (position.pieces_of_kind(color, PieceKind::Pawn)

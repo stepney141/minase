@@ -629,7 +629,7 @@ mod tests {
             ),
             (
                 FormatVersion(serde_json::json!(7)),
-                "match_report requires format version 8, found 7",
+                "match_report requires format version 9, found 7",
             ),
             (EmptyInvocations, "invocations must not be empty"),
             (
@@ -777,7 +777,7 @@ mod tests {
                 },
                 "mode": {"kind": "elo"},
                 "rules_source": "JCSA",
-                "canonical_rules": ["L0", "P0", "R1", "E0"],
+                "canonical_rules": "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
                 "seed": 20260828_u64,
                 "max_ply": 4096,
                 "response_timeout_secs": 120,

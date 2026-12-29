@@ -2,7 +2,7 @@ use super::*;
 use crate::nnue::train::store::DatasetInfo;
 use crate::{
     nn::checkpoint::{Configuration, MismatchField},
-    test_support::{JCSA_CODES, TempDir, nnue_args, two_games, write_teacher},
+    test_support::{JCSA_RULE_TEXT, TempDir, nnue_args, two_games, write_teacher},
 };
 
 fn config(args: &Args, paths: Vec<&Path>) -> Configuration {
@@ -100,7 +100,12 @@ fn nnue_resume_settings_include_bucket_count_and_exclude_budget() {
         Err(crate::nn::Error::CheckpointMismatch(MismatchField::Inputs))
     ));
     let position = minase_core::Position::initial();
-    write_teacher(&teacher, JCSA_CODES, 12, &[(0, &position), (4, &position)]);
+    write_teacher(
+        &teacher,
+        JCSA_RULE_TEXT,
+        12,
+        &[(0, &position), (4, &position)],
+    );
     let difference = saved_teacher.check(&config(&args, vec![&teacher]));
     assert!(
         matches!(
@@ -112,15 +117,15 @@ fn nnue_resume_settings_include_bucket_count_and_exclude_budget() {
 }
 
 #[test]
-fn resume_configuration_normalizes_named_and_coded_rules() {
-    // Article 33(6): the named Lishogi set denotes this exact code set.
+fn resume_configuration_normalizes_presets_and_explicit_options() {
+    // Article 33(6): the named Lishogi set denotes this exact option list.
     let mut args = nnue_args();
     args.rules = "lishogi".into();
     let named = config(&args, vec![]);
-    args.rules = "L1,L2,P0,P3,R1,E1,E3".into();
-    let coded = config(&args, vec![]);
+    args.rules = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only".into();
+    let explicit = config(&args, vec![]);
     assert_eq!(named.settings["rules"], args.rules);
-    named.check(&coded).unwrap();
+    named.check(&explicit).unwrap();
     let jcsa = config(&nnue_args(), vec![]);
     assert!(matches!(
         named.check(&jcsa),

@@ -464,6 +464,7 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
         [
             "option name Threads ",
             "option name EvalFile ",
+            "option name RulesFile ",
             "option name Nn",
             "option name VerboseMoveStats ",
         ]
@@ -476,6 +477,7 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
         "setoption name USI_Hash value 5",
         "setoption name Threads value 2",
         "setoption name EvalFile value nonexistent",
+        "setoption name RulesFile value rules.txt",
         "setoption name USI_Ponder value true",
     ]);
     wait(&mut session, &host);
@@ -486,6 +488,7 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
             "info string error: USI_Hash must be an integer from 1 to 4",
             "info string error: unknown search option Threads",
             "info string error: unknown search option EvalFile",
+            "info string error: unknown search option RulesFile",
             "info string error: unknown search option USI_Ponder",
         ],
     );
@@ -593,7 +596,7 @@ fn mate_session(position: &str) -> (LocalUsiSession, FakeHost) {
     .unwrap();
     let host = FakeHost::new();
     host.enqueue(&[
-        "setoption name RuleSet value L0,P0,R1,E2",
+        "setoption name RuleSet value lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
         "isready",
         position,
     ]);
@@ -809,13 +812,16 @@ fn local_mate_uses_the_limit_that_expires_first() {
 #[test]
 fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
     use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
-    use minase_core::{Rules, notation::sfen::parse_extended_sfen, rules::parse_rule_set};
+    use minase_core::{Rules, notation::sfen::parse_extended_sfen};
     use std::{
         num::NonZeroU32,
         sync::atomic::{AtomicBool, Ordering},
     };
 
-    let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E2").unwrap()).unwrap();
+    let rules =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none"
+            .parse::<Rules>()
+            .unwrap();
     let sfen = DEEP_MATE_SEARCH.strip_prefix("position sfen ").unwrap();
     let position = parse_extended_sfen(sfen, rules.moves)
         .unwrap()

@@ -8,7 +8,7 @@
 
 | ディレクトリ | 置く文書と固有規則 |
 |---|---|
-| [rules/](rules/) | 中将棋の競技規則とローカルルールの規則書 [chu-shogi.md](rules/chu-shogi.md)（旧名 `RULES.md`）。条文番号と規則コードを他の文書と実装が参照するため、改版時は版数と変更点を本文に記す。 |
+| [rules/](rules/) | 中将棋の競技規則とローカルルールの規則書 [chu-shogi.md](rules/chu-shogi.md)（旧名 `RULES.md`）。条文番号と規則オプションを他の文書と実装が参照するため、改版時は版数と変更点を本文に記す。 |
 | [plans/](plans/README.md) | マイルストーンを進めるための一時的な設計書。完了時に有効な内容をコードのコメント、ADR、規則書、および手引きへ移したうえで、以後の更新を止めて凍結し、`plans/archived/` へ移す。 |
 | [adr/](adr/README.md) | 設計判断の記録（ADR）。1つの決定につき1ファイルで置き、置き換えられた旧ADRは `adr/archive/` へ移す。 |
 | [measurements/](measurements/) | 棋力測定、速度測定、学習、および診断について、1回ごとに作成して凍結する記録。計画した設計書ごとの `<設計書名>/` または単発用の `adhoc/` に置き、固有規則は [plans/README.md](plans/README.md#測定記録) で定める。 |

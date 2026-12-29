@@ -415,7 +415,6 @@ fn decode_rejects_invalid_header_fields() {
         Magic,
         Version(u32),
         FeatureCount,
-        RuleSet,
         CpPerLogit(f32),
     }
     use Field::*;
@@ -423,10 +422,9 @@ fn decode_rejects_invalid_header_fields() {
         ("magic", Magic),
         ("version=1", Version(1)),
         ("version=2", Version(2)),
-        ("version=4", Version(4)),
+        ("version=5", Version(5)),
         ("version=max", Version(u32::MAX)),
         ("feature_count", FeatureCount),
-        ("rule_set", RuleSet),
         ("cp_per_logit=0", CpPerLogit(0.0)),
         ("cp_per_logit=-1", CpPerLogit(-1.0)),
         ("cp_per_logit=NaN", CpPerLogit(f32::NAN)),
@@ -438,7 +436,6 @@ fn decode_rejects_invalid_header_fields() {
             Magic => bytes[0] ^= 1,
             Version(value) => bytes[4..8].copy_from_slice(&value.to_le_bytes()),
             FeatureCount => bytes[8] ^= 1,
-            RuleSet => bytes[47] = b'x',
             CpPerLogit(value) => bytes[12..16].copy_from_slice(&value.to_le_bytes()),
         }
         let error = Pst::decode(&bytes).err().expect(name);
@@ -448,11 +445,34 @@ fn decode_rejects_invalid_header_fields() {
                 matches!(error, Error::UnsupportedVersion { actual } if actual == value)
             }
             FeatureCount => matches!(error, Error::UnexpectedFeatureCount { .. }),
-            RuleSet => matches!(error, Error::InvalidRuleSet),
             CpPerLogit(_) => matches!(error, Error::InvalidCpPerLogit { .. }),
         };
         assert!(expected, "field={name}, error={error:?}");
     }
+}
+
+#[test]
+fn invalid_rule_section_preserves_detailed_errors() {
+    use minase_core::rules::RuleGroup;
+
+    let mut bytes = valid_bytes();
+    bytes[18] = 255;
+    assert!(matches!(
+        Pst::decode(&bytes),
+        Err(Error::InvalidRuleGroup(RuleGroup::Repetition, 255))
+    ));
+    bytes[18] = 1;
+    bytes[20] = 0xff;
+    assert!(matches!(
+        Pst::decode(&bytes),
+        Err(Error::InvalidRuleModifiers(0xff))
+    ));
+    bytes[20] = 0;
+    bytes[47] = b'x';
+    assert!(matches!(
+        Pst::decode(&bytes),
+        Err(Error::NonzeroReservedRuleByte(31, b'x'))
+    ));
 }
 
 /// v0初期重みが先獅子のない局面の駒価値差と一致することを検査する。
@@ -646,7 +666,7 @@ fn fixed_pst_matches_integer_reference_evaluation() {
         pst.weights(),
         pst.piece_values,
         pst.cp_per_logit(),
-        pst.rule_set(),
+        pst.rules(),
         FmWeights {
             embeddings: &vec![row; FEATURE_COUNT],
             signs: &signs,
@@ -835,7 +855,7 @@ mod fm_tests {
         bytes
     }
 
-    /// 未観測行も非零とし、全特徴の取り違えを検出できるv3重みを作る。
+    /// 未観測行も非零とし、全特徴の取り違えを検出できるMNPT版4の重みを作る。
     pub(super) fn synthetic_fm_pst() -> Pst {
         let mut bytes = valid_fm_bytes();
         let offset = HEADER_LENGTH + FEATURE_COUNT * 4 + PIECE_STATE_COUNT * 4;
@@ -1149,14 +1169,14 @@ mod fm_tests {
             synthetic_fm_pst().encode(),
             EMBEDDED.to_vec(),
         ] {
-            assert_eq!(&bytes[4..8], &3_u32.to_le_bytes());
+            assert_eq!(&bytes[4..8], &4_u32.to_le_bytes());
             assert_eq!(Pst::decode(&bytes).unwrap().encode(), bytes);
         }
     }
 
-    /// v3はFM節を必須とし、切断、余分なバイト、検査和の不一致を拒否する。
+    /// FM節の切断、余分なバイト、検査和の不一致を拒否する。
     #[test]
-    fn v3_rejects_invalid_length_and_checksum() {
+    fn rejects_invalid_fm_length_and_checksum() {
         let bytes = valid_fm_bytes();
         for length in [valid_bytes().len(), bytes.len() - 1] {
             assert!(matches!(
@@ -1192,7 +1212,7 @@ fn zero_rank_requires_zero_exponent_and_checksums_the_fm_section() {
         pst.weights(),
         pst.piece_values,
         pst.cp_per_logit(),
-        pst.rule_set(),
+        pst.rules(),
     )
     .unwrap()
     .encode();

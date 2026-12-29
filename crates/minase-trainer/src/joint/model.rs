@@ -62,7 +62,7 @@ pub(super) fn read_mask(arrays: &mut BTreeMap<String, npz::Array>) -> Result<Vec
     Ok(array.data.iter().map(|&b| b != 0).collect())
 }
 
-/// MNPT版3の基準と実数の初期値を照合し、鏡映共有と訓練集合のマスクを適用する。
+/// MNPT版4の基準と実数の初期値を照合し、鏡映共有と訓練集合のマスクを適用する。
 /// `--base`と`--fm-reference`はともに次元32のFMを要求する。
 /// `--pst-init`の量子化結果は基準のPSTに、`--fm-init`を基準の勝率尺度で量子化した結果は参照FMに完全一致しなければならない。
 /// PSTの鏡映対は平均し、FMは数え直したマスクで未観測の行を0に戻す。

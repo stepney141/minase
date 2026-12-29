@@ -1,4 +1,4 @@
-//! 規則コードの差を、条文が定める組どうしの関係で検査する。
+//! 規則オプションの差を、条文が定める組どうしの関係で検査する。
 //!
 //! 同じ局面の合法手を2つ以上の規則の組で生成し、集合の等式、包含、増減する着手の条件が条文に従うかを確かめる。
 //! `MoveRules` の型が表せる576通りをすべて列挙し、関係ごとに条文が定める組を比べる。
@@ -32,9 +32,9 @@
 //! `special_move_is_legal`、`lion_capturer_promoted_to_lion`、`attackers_to_by` は呼ばず、`promotion_choice_for` は `promotion.rs` だけが呼ぶ。
 //! 本番の判定を写すと、本番と期待値の両方に同じ誤りが入り、比較で見つけられないためである。
 //!
-//! 先獅子の記録と、P1およびP2の待機は、着手を指して作る。
+//! 先獅子の記録と、promotion:one-move-recoveryおよびpromotion:zone-with-entry-delayの待機は、着手を指して作る。
 //! 着手の列は規則の組ごとに別の `Position` で指し進める。
-//! P5を採らないP0では着手を適用しても保留の印を消さないので、局面を組の間で使い回すと別の組で付いた印が残る。
+//! deferred-pawn-last-rank-onlyを採らないpromotion:standardでは着手を適用しても保留の印を消さないので、局面を組の間で使い回すと別の組で付いた印が残る。
 //!
 //! 規則書が合法手の全体を決めていない入力では、決まらない主張だけを除外し、U1〜U6の名前、条番号、参照先を記す。
 //! 除外を広げると入力を調べずに関係が成立したように見えるため、件数や非空の検査で入力の欠落を防ぐ。
@@ -55,17 +55,19 @@ use std::sync::{LazyLock, OnceLock};
 
 use crate::notation::sfen::{SetupPosition, square_to_text, to_extended_sfen};
 use crate::rng::XorShift64;
-use crate::rules::{LionRule, MoveRules, PromotionRule, RuleCode, Rules};
+use crate::rules::{LionRule, MoveRules, PromotionRule, RuleOption, Rules};
 use crate::test_util::{capture_test_positions, reflect_ranks_and_swap_colors};
 use crate::{Move, MoveGenerator, PieceKind, Position, PositionBuilder, Square};
 
-const L0: LionRule = LionRule::L0 { l4: false };
-const L4: LionRule = LionRule::L0 { l4: true };
-const L1: LionRule = LionRule::L1;
-const P_BASES: [PromotionRule; 3] = [PromotionRule::P0, PromotionRule::P1, PromotionRule::P2];
+use LionRule::{Protected, ProtectedNonLion, UnconditionalNonLion};
+const P_BASES: [PromotionRule; 3] = [
+    PromotionRule::Standard,
+    PromotionRule::OneMoveRecovery,
+    PromotionRule::ZoneWithEntryDelay,
+];
 const P_RULE_COUNT: usize = 48;
 
-// 第33条の規則コード列を、正準順の集合として保持する。
+// 第33条の規則オプション列を、正準順の集合として保持する。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Codes(u16);
 
@@ -73,7 +75,7 @@ impl fmt::Debug for Codes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
             .entries(
-                RuleCode::ALL
+                RuleOption::ALL
                     .into_iter()
                     .filter(is_move_code)
                     .filter(|&code| self.0 & bit(code) != 0),
@@ -82,20 +84,21 @@ impl fmt::Debug for Codes {
     }
 }
 
-const fn bit(code: RuleCode) -> u16 {
+const fn bit(code: RuleOption) -> u16 {
     1 << code as u8
 }
 
-fn is_move_code(code: &RuleCode) -> bool {
-    *code as u8 <= RuleCode::P6 as u8
+fn is_move_code(code: &RuleOption) -> bool {
+    *code as u8 <= RuleOption::ForcedLastRankPromotion as u8
 }
 
 fn move_codes(rules: MoveRules) -> Codes {
     Codes(
-        Vec::<RuleCode>::from(Rules {
+        (Rules {
             moves: rules,
             ..Rules::JCSA
         })
+        .options()
         .into_iter()
         .filter(is_move_code)
         .fold(0, |bits, code| bits | bit(code)),
@@ -110,19 +113,19 @@ struct RuleCase {
 fn all_rules() -> &'static [RuleCase] {
     static RULES: LazyLock<Vec<RuleCase>> = LazyLock::new(|| {
         let mut all = Vec::with_capacity(576);
-        for lion in [L0, L4, L1] {
+        for lion in [Protected, ProtectedNonLion, UnconditionalNonLion] {
             for lm in 0..4 {
                 for promotion in P_BASES {
                     for pm in 0..16 {
                         let rules = MoveRules {
                             lion,
-                            l2: lm & 1 != 0,
-                            l3: lm & 2 != 0,
+                            kirin_promotion_recapture: lm & 1 != 0,
+                            per_step_protection: lm & 2 != 0,
                             promotion,
-                            p3: pm & 1 != 0,
-                            p4: pm & 2 != 0,
-                            p5: pm & 4 != 0,
-                            p6: pm & 8 != 0,
+                            lance_last_rank_rescue: pm & 1 != 0,
+                            go_between_last_rank_rescue: pm & 2 != 0,
+                            deferred_pawn_last_rank_only: pm & 4 != 0,
+                            forced_last_rank_promotion: pm & 8 != 0,
                         };
                         all.push(RuleCase {
                             rules,
@@ -148,11 +151,11 @@ fn rule_indices() -> &'static HashMap<MoveRules, usize> {
     &INDICES
 }
 
-fn promotion_code(base: PromotionRule) -> RuleCode {
+fn promotion_code(base: PromotionRule) -> RuleOption {
     match base {
-        PromotionRule::P0 => RuleCode::P0,
-        PromotionRule::P1 => RuleCode::P1,
-        PromotionRule::P2 => RuleCode::P2,
+        PromotionRule::Standard => RuleOption::PromotionStandard,
+        PromotionRule::OneMoveRecovery => RuleOption::PromotionOneMoveRecovery,
+        PromotionRule::ZoneWithEntryDelay => RuleOption::PromotionZoneWithEntryDelay,
     }
 }
 
@@ -160,12 +163,12 @@ fn promotion_code(base: PromotionRule) -> RuleCode {
 enum Change {
     LionBase(LionRule, LionRule),
     PromotionBase(PromotionRule, PromotionRule),
-    L2,
-    L3,
-    P3,
-    P4,
-    P5,
-    P6,
+    KirinPromotionRecapture,
+    PerStepProtection,
+    LanceLastRankRescue,
+    GoBetweenLastRankRescue,
+    DeferredPawnLastRankOnly,
+    ForcedLastRankPromotion,
 }
 
 impl Change {
@@ -173,12 +176,24 @@ impl Change {
         match self {
             Self::LionBase(from, to) if rules.lion == from => rules.lion = to,
             Self::PromotionBase(from, to) if rules.promotion == from => rules.promotion = to,
-            Self::L2 if !rules.l2 => rules.l2 = true,
-            Self::L3 if !rules.l3 => rules.l3 = true,
-            Self::P3 if !rules.p3 => rules.p3 = true,
-            Self::P4 if !rules.p4 => rules.p4 = true,
-            Self::P5 if !rules.p5 => rules.p5 = true,
-            Self::P6 if !rules.p6 => rules.p6 = true,
+            Self::KirinPromotionRecapture if !rules.kirin_promotion_recapture => {
+                rules.kirin_promotion_recapture = true
+            }
+            Self::PerStepProtection if !rules.per_step_protection => {
+                rules.per_step_protection = true
+            }
+            Self::LanceLastRankRescue if !rules.lance_last_rank_rescue => {
+                rules.lance_last_rank_rescue = true
+            }
+            Self::GoBetweenLastRankRescue if !rules.go_between_last_rank_rescue => {
+                rules.go_between_last_rank_rescue = true
+            }
+            Self::DeferredPawnLastRankOnly if !rules.deferred_pawn_last_rank_only => {
+                rules.deferred_pawn_last_rank_only = true
+            }
+            Self::ForcedLastRankPromotion if !rules.forced_last_rank_promotion => {
+                rules.forced_last_rank_promotion = true
+            }
             _ => return None,
         }
         Some(rules)
@@ -186,19 +201,19 @@ impl Change {
 
     fn code_delta(self) -> (u16, u16) {
         let lion_base = |base| match base {
-            L0 => bit(RuleCode::L0),
-            L4 => bit(RuleCode::L0) | bit(RuleCode::L4),
-            L1 => bit(RuleCode::L1),
+            Protected => bit(RuleOption::LionCounterProtected),
+            ProtectedNonLion => bit(RuleOption::LionCounterProtectedNonLion),
+            UnconditionalNonLion => bit(RuleOption::LionCounterUnconditionalNonLion),
         };
         let (before, after) = match self {
             Self::LionBase(from, to) => (lion_base(from), lion_base(to)),
             Self::PromotionBase(from, to) => (bit(promotion_code(from)), bit(promotion_code(to))),
-            Self::L2 => (0, bit(RuleCode::L2)),
-            Self::L3 => (0, bit(RuleCode::L3)),
-            Self::P3 => (0, bit(RuleCode::P3)),
-            Self::P4 => (0, bit(RuleCode::P4)),
-            Self::P5 => (0, bit(RuleCode::P5)),
-            Self::P6 => (0, bit(RuleCode::P6)),
+            Self::KirinPromotionRecapture => (0, bit(RuleOption::KirinPromotionRecapture)),
+            Self::PerStepProtection => (0, bit(RuleOption::PerStepProtection)),
+            Self::LanceLastRankRescue => (0, bit(RuleOption::LanceLastRankRescue)),
+            Self::GoBetweenLastRankRescue => (0, bit(RuleOption::GoBetweenLastRankRescue)),
+            Self::DeferredPawnLastRankOnly => (0, bit(RuleOption::DeferredPawnLastRankOnly)),
+            Self::ForcedLastRankPromotion => (0, bit(RuleOption::ForcedLastRankPromotion)),
         };
         (before & !after, after & !before)
     }
@@ -219,9 +234,9 @@ fn pair_codes(rules: &[RuleCase], (left, right): (usize, usize)) -> (Codes, Code
 // relations.md「比べる規則の組」の直積。実際の MoveRules の列や対は使わない。
 fn declared_codes(promotion_only: bool) -> BTreeSet<Codes> {
     const L_BASES: [u16; 3] = [
-        bit(RuleCode::L0),
-        bit(RuleCode::L0) | bit(RuleCode::L4),
-        bit(RuleCode::L1),
+        bit(RuleOption::LionCounterProtected),
+        bit(RuleOption::LionCounterProtectedNonLion),
+        bit(RuleOption::LionCounterUnconditionalNonLion),
     ];
     let l_bases = if promotion_only {
         &L_BASES[..1]
@@ -232,10 +247,16 @@ fn declared_codes(promotion_only: bool) -> BTreeSet<Codes> {
     let mut codes = BTreeSet::new();
     for &l in l_bases {
         for lm in l_modifiers.clone() {
-            for p in [RuleCode::P0, RuleCode::P1, RuleCode::P2] {
+            for p in [
+                RuleOption::PromotionStandard,
+                RuleOption::PromotionOneMoveRecovery,
+                RuleOption::PromotionZoneWithEntryDelay,
+            ] {
                 for pm in 0..16 {
                     codes.insert(Codes(
-                        l | (lm * bit(RuleCode::L2)) | bit(p) | (pm * bit(RuleCode::P3)),
+                        l | (lm * bit(RuleOption::KirinPromotionRecapture))
+                            | bit(p)
+                            | (pm * bit(RuleOption::LanceLastRankRescue)),
                     ));
                 }
             }
@@ -500,13 +521,13 @@ fn without_piece(position: &Position, removed: Square) -> Position {
     rebuilt
 }
 
-// U1 (L-H): 第15条第8〜10項、第16条第1・7・11項。第1段階の獅子自体が L0 で
+// U1 (L-H): 第15条第8〜10項、第16条第1・7・11項。第1段階の獅子自体が lion-counter:protected で
 // 先獅子に守られるときの付け喰いだけを除外。docs/proposals/rulebook-readings.md「付け喰いの優先が及ぶ範囲」。
-// U2 (L-G): 第13条第9項、第15条第9項、第16条第8〜10・13項、第29条L3。
+// U2 (L-G): 第13条第9項、第15条第9項、第16条第8〜10・13項、第29条per-step-protection。
 // 非獅子の2段階着手と記録ありの隣接獅子の足の断定を除外。設計書「規則書が決めない場合」。
-// U5 (P-E): 第18条第1項、第30条P5。D0の印なし歩兵の入陣履歴を仮定しない。
+// U5 (P-E): 第18条第1項、第30条deferred-pawn-last-rank-only。D0の印なし歩兵の入陣履歴を仮定しない。
 // 設計書「局面の供給」「規則書が決めない場合」。
-// U6 (T-C): 第2条第4項、第19条、第30条P1/P3/P4。P1待機中に取らない救済を
+// U6 (T-C): 第2条第4項、第19条、第30条promotion:one-move-recovery/lance-last-rank-rescue/go-between-last-rank-rescue。promotion:one-move-recovery待機中に取らない救済を
 // 断った後の待機の再開は断定しない。設計書「規則書が決めない場合」。
 
 type MoveCache = Box<[OnceLock<Box<NormalMoves>>]>;
@@ -706,7 +727,7 @@ fn samples() -> &'static [PositionMoves] {
                     .try_make_move(swap_move(mv), &generator)
                     .unwrap_or_else(|err| {
                         panic!(
-                            "D2 sample {seed:#x} ply {ply} L0,P0: {err}; SFEN {}",
+                            "D2 sample {seed:#x} ply {ply} lion-counter:protected+promotion:standard: {err}; SFEN {}",
                             extended_sfen(&swapped)
                         );
                     });

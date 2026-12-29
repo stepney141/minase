@@ -62,7 +62,7 @@ fn record(number: u32, start_ply: u16, plies: usize, outcome: Outcome) -> GameRe
 
 fn write_games(path: &Path, records: &[GameRecord]) {
     let header = Header::new(
-        "JCSA".into(),
+        minase_core::Rules::JCSA,
         "0123456789abcdef0123456789abcdef01234567".into(),
         [0; 32],
         TeacherKind::AlphaBeta,

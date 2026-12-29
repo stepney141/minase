@@ -66,8 +66,7 @@ impl Store {
             Self::Spill(d) => d.headers().collect(),
         };
         for header in headers {
-            let codes = minase_core::rules::parse_rule_set(header.rule_set())?;
-            if minase_core::rules::Rules::from_codes(&codes)? != rules {
+            if header.rules() != rules {
                 return Err(Error::Invalid("MNSD rule set differs from --rules").into());
             }
         }

@@ -19,7 +19,7 @@ impl MoveRules {
     /// 1手で獅子を2枚取る場合、いずれかの捕獲が付け喰いなら着手全体を先獅子の禁止から除く
     /// （chu-shogi.md第15条第8項、第16条第7項）。
     /// 付け喰いでなければ、いずれか1枚が先獅子の禁止に該当するだけで着手全体を禁じる。
-    /// L2の例外は、記録された捕獲升と取る獅子の升が一致し、その升の獅子が同じ着手で成った獅子の場合に限る。
+    /// kirin-promotion-recaptureの例外は、記録された捕獲升と取る獅子の升が一致し、その升の獅子が同じ着手で成った獅子の場合に限る。
     pub(crate) fn special_move_is_legal(self, position: &Position, mv: Move) -> bool {
         let captured_lions = captured_lions(position, mv);
         if captured_lions.into_iter().all(|lion| lion.is_none()) {
@@ -46,18 +46,18 @@ impl MoveRules {
         if !move_is_tsukegui
             && let Some(trigger) = position.lion_capture_square()
             && captured_lions.into_iter().flatten().any(|lion_square| {
-                // L2採用時、麒麟が成った獅子への直後の取り返しは禁止しない(第29条L2)。
-                let l2_exemption =
-                    self.l2 && lion_square == trigger && position.lion_capturer_promoted_to_lion();
-                // L1は足の有無にかかわらず非獅子による取り返しを禁じ、
-                // 標準規則(L0)は獅子のいた升への利きで足を判定し、足がある場合だけ禁じる(第13条・第15条)。
-                !l2_exemption
+                // kirin-promotion-recapture採用時、麒麟が成った獅子への直後の取り返しは禁止しない(第29条kirin-promotion-recapture)。
+                let kirin_recapture_exception = self.kirin_promotion_recapture
+                    && lion_square == trigger
+                    && position.lion_capturer_promoted_to_lion();
+                // lion-counter:unconditional-non-lionは足の有無にかかわらず非獅子による取り返しを禁じ、
+                // 標準規則(lion-counter:protected)は獅子のいた升への利きで足を判定し、足がある場合だけ禁じる(第13条・第15条)。
+                !kirin_recapture_exception
                     && match self.lion {
-                        LionRule::L1 => moving_kind != Some(PieceKind::Lion),
-                        LionRule::L0 { l4 } => {
-                            // L4は禁止を非獅子の駒による捕獲に限定する(第29条L4)。
-                            !(l4 && moving_kind == Some(PieceKind::Lion))
-                                && lion_has_foot_after_capture(self, position, mv, lion_square)
+                        LionRule::UnconditionalNonLion => moving_kind != Some(PieceKind::Lion),
+                        LionRule::ProtectedNonLion if moving_kind == Some(PieceKind::Lion) => false,
+                        LionRule::Protected | LionRule::ProtectedNonLion => {
+                            lion_has_foot_after_capture(self, position, mv, lion_square)
                         }
                     }
             })
@@ -145,7 +145,7 @@ fn lion_capture_is_legal(
 /// 獅子を取った駒を移動元から`lion_square`へ移し、その段階までに取られた駒を除く（第13条第4項と第9項）。
 /// 獅子を取った後の移動と捕獲は反映しない。
 ///
-/// L3を採用しない場合、到達升で獅子を取る手では、経由升で取った歩兵または仲人が
+/// per-step-protectionを採用しない場合、到達升で獅子を取る手では、経由升で取った歩兵または仲人が
 /// 取られる前の升から`lion_square`へ利いていたことも足とみなす（第16条第8項から第10項と第13項）。
 /// この場合は`mv.to`と`lion_square`が一致する。
 /// 占有を戻す方式を採らない理由は`docs/adr/judge-pawn-foot-by-control-before-capture.md`にある。
@@ -165,7 +165,7 @@ fn lion_has_foot_after_capture(
         VirtualBoard::after_move(position, mv)
     };
 
-    let captured_pawn_or_go_between_had_foot = if rules.l3 {
+    let captured_pawn_or_go_between_had_foot = if rules.per_step_protection {
         false
     } else {
         let [mid_capture, destination_capture] = position.captured_squares(mv);

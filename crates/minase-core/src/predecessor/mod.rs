@@ -16,9 +16,9 @@
 //!    the local consistency rules below.
 //!
 //! For deferred promotion flags, every set square must hold an unpromoted, promotable piece inside
-//! its owner's promotion zone. Under `P0` without `P5`, the set must be empty; under `P0` with
-//! `P5`, only pawns may be marked; under `P2`, each side may have at most one waiting piece
-//! excluding `P5` deferred pawns.
+//! its owner's promotion zone. Under `promotion:standard` without `deferred-pawn-last-rank-only`, the set must be empty; under `promotion:standard` with
+//! `deferred-pawn-last-rank-only`, only pawns may be marked; under `promotion:zone-with-entry-delay`, each side may have at most one waiting piece
+//! excluding `deferred-pawn-last-rank-only` deferred pawns.
 //!
 //! When a lion capture trigger square is recorded, all three conditions must hold:
 //!
@@ -76,7 +76,7 @@ pub struct PredecessorGenerator {
 }
 
 impl PredecessorGenerator {
-    /// Creates a generator using the standard move rules (`L0` and `P0`).
+    /// Creates a generator using the standard move rules (`lion-counter:protected` and `promotion:standard`).
     pub fn standard() -> Self {
         Self::new(MoveRules::standard())
     }
@@ -130,11 +130,11 @@ pub enum PredecessorError {
         /// The maximum allowed count from the starting position.
         maximum: u8,
     },
-    // 成り権保留集合の不整合（第30条 P0・P1・P2・P5）。
+    // 成り権保留集合の不整合（第30条 promotion:standard・promotion:one-move-recovery・promotion:zone-with-entry-delay・deferred-pawn-last-rank-only）。
     /// The deferred promotion set is inconsistent with the active [`MoveRules`].
     ///
-    /// Returned when the set is non-empty under `P0` without `P5`, contains a non-pawn under
-    /// `P0` with `P5`, or has two or more non-`P5`-pawn waiting pieces for one side under `P2`.
+    /// Returned when the set is non-empty under `promotion:standard` without `deferred-pawn-last-rank-only`, contains a non-pawn under
+    /// `promotion:standard` with `deferred-pawn-last-rank-only`, or has two or more non-`deferred-pawn-last-rank-only`-pawn waiting pieces for one side under `promotion:zone-with-entry-delay`.
     RuleStateMismatch,
     // 先獅子の記録升の局所条件違反（第15条）。
     /// The recorded lion capture trigger square violates one of the three local conditions
@@ -208,10 +208,10 @@ fn base_membership(
         let piece = position.piece_at(square).expect("validated deferred piece");
         let pawn = piece.kind() == Some(PieceKind::Pawn);
         match rules.promotion {
-            PromotionRule::P0 if !rules.p5 || !pawn => {
+            PromotionRule::Standard if !rules.deferred_pawn_last_rank_only || !pawn => {
                 return Err(PredecessorError::RuleStateMismatch);
             }
-            PromotionRule::P2 if !(rules.p5 && pawn) => {
+            PromotionRule::ZoneWithEntryDelay if !(rules.deferred_pawn_last_rank_only && pawn) => {
                 let count = &mut waiting[piece.color().expect("validated owner").index()];
                 *count += 1;
                 if *count > 1 {

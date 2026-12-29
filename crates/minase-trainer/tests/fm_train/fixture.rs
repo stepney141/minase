@@ -43,7 +43,7 @@ impl Fixture {
             &weights,
             v0_piece_values().map(|value| value * 2),
             317.25,
-            "L0,P0,R1,E0",
+            minase_core::Rules::JCSA,
         )
         .unwrap()
         .encode();
@@ -52,7 +52,7 @@ impl Fixture {
                 &weights,
                 v0_piece_values().map(|value| value * 2),
                 317.25,
-                "L0,P0,R1,E0",
+                minase_core::Rules::JCSA,
                 minase::eval::pst::FmWeights {
                     embeddings: &vec![[771; FM_RANK]; FEATURE_COUNT],
                     signs: &[1; FM_RANK],

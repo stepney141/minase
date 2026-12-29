@@ -7,7 +7,7 @@ use minase_core::PieceKind::{
 };
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rng::XorShift64;
-use minase_core::rules::{ExhaustionRule, parse_rule_set};
+use minase_core::rules::ExhaustionRule;
 use minase_core::test_util::{position, position_from_codes, sq};
 use minase_core::{Game, GameResult, GameStatus, PieceCode, Rules, WinReason};
 
@@ -17,7 +17,7 @@ use crate::search::mate::{MateStats, ZeroClock};
 
 #[test]
 fn article_12_4_advice_restores_both_captures_before_probing_a_sibling() {
-    let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+    let rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only".parse::<Rules>().unwrap();
     let position = parse_extended_sfen(
         "10k1/12/12/6p5/7p4/6N5/12/12/12/12/12/K11 b - 1",
         rules.moves,
@@ -334,7 +334,10 @@ fn solved_heights_use_the_shortest_witness_or_the_longest_required_child() {
 }
 
 fn capture_referee(sfen: &str) -> MateReferee {
-    referee_with_rules(sfen, "L0,P0,R1,E1,E2")
+    referee_with_rules(
+        sfen,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+    )
 }
 
 fn referee_with_rules(sfen: &str, codes: &str) -> MateReferee {
@@ -343,7 +346,7 @@ fn referee_with_rules(sfen: &str, codes: &str) -> MateReferee {
 }
 
 fn diagram(sfen: &str, codes: &str) -> (Position, Rules) {
-    let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
+    let rules = codes.parse::<Rules>().unwrap();
     let position = parse_extended_sfen(sfen, rules.moves)
         .unwrap()
         .restore_position()
@@ -369,8 +372,8 @@ fn play_check(referee: &mut MateReferee, text: &str) -> Status {
 }
 
 const REPLAY_CAPTURE_RULES: Rules = Rules {
-    e1: true,
-    exhaustion: ExhaustionRule::E2,
+    royal_capture_only: true,
+    exhaustion: ExhaustionRule::None,
     ..Rules::JCSA
 };
 
@@ -456,7 +459,7 @@ fn article_35_dfpn_expands_the_any_royal_candidate_set() {
         max_ply: 4,
         move_rules: rules.moves,
         check: rules.check,
-        e1: rules.e1,
+        royal_capture_only: rules.royal_capture_only,
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,
         captures: &mut Vec::new(),
@@ -491,7 +494,7 @@ fn capture_probe_tree<'a>(
         max_ply: 3,
         move_rules: game.rules().moves,
         check: MateCheck::AllRoyals,
-        e1: game.rules().e1,
+        royal_capture_only: game.rules().royal_capture_only,
         generator: MoveGenerator::new(game.rules().moves),
         path,
         captures,
@@ -933,7 +936,10 @@ fn articles_18_and_21_disproof_advice_probes_promoted_and_existing_second_royals
 
 #[test]
 fn article_21_disproof_advice_prefers_reverse_capture_to_unanswered_check() {
-    let (position, rules) = diagram(DEFENDER_CAPTURE, "L0,P0,R1,E1,E2");
+    let (position, rules) = diagram(
+        DEFENDER_CAPTURE,
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+    );
     let game = Game::from_position(rules, position);
     let reply = usi::parse(game.position(), "12l12a").unwrap();
     assert_eq!(disproof_candidate_height(&game, reply), Some(0));
@@ -975,7 +981,8 @@ fn article_15_disproof_advice_agrees_with_referee_on_royal_capture_under_lion_re
 
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
 const ESCAPABLE_CHECK: &str = "11k/12/11R/12/12/12/12/12/12/12/12/K11 w - 1";
-const MATE_ON_CHECK: &str = "L0,P0,R1,E2";
+const MATE_ON_CHECK: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
 
 fn bounded_request(referee: &MateReferee, ply: u32, max_ply: u32) -> Research<'_> {
     Research::new(referee, Color::Black, ply, max_ply, true, true)
@@ -995,7 +1002,7 @@ fn bounded_core(referee: &MateReferee, ply: u32, max_ply: u32) -> (Report, MateS
 }
 
 #[test]
-fn article_32_e1_bounded_search_counts_replies_and_capture_only_when_required() {
+fn article_32_royal_capture_only_bounded_search_counts_replies_and_capture_only_when_required() {
     let (report, _) = bounded_core(&referee_with_rules(BOUNDARY, MATE_ON_CHECK), 0, 1);
     assert_eq!(report.claim(), Some(Claim::Proof));
     assert_eq!(report.value.height, Some(1));
@@ -1136,7 +1143,7 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
         max_ply: 3,
         move_rules: rules.moves,
         check: rules.check,
-        e1: rules.e1,
+        royal_capture_only: rules.royal_capture_only,
         generator,
         path: &mut path,
         captures: &mut Vec::new(),
@@ -1284,7 +1291,7 @@ fn store_loop_disproof(cutoff: bool) -> Table {
         max_ply: 5,
         move_rules: rules.moves,
         check: rules.check,
-        e1: rules.e1,
+        royal_capture_only: rules.royal_capture_only,
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,
         captures: &mut Vec::new(),
@@ -1644,8 +1651,14 @@ fn articles_21_3_and_34_a_repeating_escape_is_a_disproof_child() {
     // Only 1a1b evades capture. By returning to ply 2 it disproves mate
     // in one ply, even though the attacker could continue without the history.
     for (codes, bounded) in [
-        ("L0,P0,R1,E1,E2", false),
-        ("L0,P0,R1,E1,E2", true),
+        (
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+            false,
+        ),
+        (
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+            true,
+        ),
         (MATE_ON_CHECK, true),
     ] {
         let mut referee =
@@ -1683,7 +1696,10 @@ fn articles_21_3_and_34_a_repeating_escape_is_a_disproof_child() {
 #[test]
 fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
     let sfen = "11k/12/10R1/9K1R/12/12/12/12/12/12/12/12 b - 1";
-    for codes in ["L0,P0,R1,E1,E2", MATE_ON_CHECK] {
+    for codes in [
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+        MATE_ON_CHECK,
+    ] {
         let mut referee = referee_with_rules(sfen, codes);
         let diagram = referee.position().clone();
         assert_eq!(play_check(&mut referee, "2c3c"), Status::Ongoing);
@@ -1691,7 +1707,7 @@ fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
         let status = play_check(&mut referee, "3c2c");
         assert_eq!(
             status,
-            if referee.rules().e1 {
+            if referee.rules().royal_capture_only {
                 Status::Ongoing
             } else {
                 Status::Finished(GameResult::Win {
@@ -1706,7 +1722,7 @@ fn article_34_a_capturable_defender_return_still_disproves_mate_in_the_core() {
         let capture = usi::parse(&after_return, "1d1a").unwrap();
         assert!(captures_last_royal(&after_return, capture));
 
-        // Article 34 ends the played return before the capture. Without E1
+        // Article 34 ends the played return before the capture. Without royal-capture-only
         // the referee already calls mate, but the core keeps its approximation.
         for bounded in [false, true] {
             let mut table = Table::new(1).unwrap();

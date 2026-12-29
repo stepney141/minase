@@ -8,7 +8,7 @@ English is the default language for issues, pull requests, commit messages, and 
 Contributions generally fall into three categories.
 
 - **Bug reports**: Open an issue with the Minase version or commit hash, the rule set in use, minimal reproduction steps, and any relevant protocol transcripts or position strings in Shogi Forsyth-Edwards Notation (SFEN).
-- **Rules and protocol fixes**: Report or fix discrepancies against supported chu shogi rules, the Universal Shogi Interface (USI), or the Chess Engine Communication Protocol (CECP). The rule definitions and rule codes supported by Minase are documented in [docs/rules/chu-shogi.md](docs/rules/chu-shogi.md) (Japanese).
+- **Rules and protocol fixes**: Report or fix discrepancies against supported chu shogi rules, the Universal Shogi Interface (USI), or the Chess Engine Communication Protocol (CECP). The rule definitions and rule options supported by Minase are documented in [docs/rules/chu-shogi.md](docs/rules/chu-shogi.md) (Japanese).
 - **Code improvements and features**: Submit pull requests for bug fixes, performance improvements, library enhancements, or engine features. For large architectural changes or modifications to search, evaluation, or time management, open an issue first to agree on the approach and testing requirements before starting major work.
 
 ## Repository layout and licensing
@@ -92,7 +92,7 @@ The `bench-unchanged` CI job runs [scripts/bench/check_bench_unchanged.py](scrip
 
 ### Breaking changes
 
-Backward compatibility applies to USI options, engine startup arguments (`--protocol`, `--search`, and `--io-log`), rule codes, and the public Rust API of `minase-core` and `minase`.
+Backward compatibility applies to USI options, engine startup arguments (`--protocol`, `--search`, and `--io-log`), rule options, and the public Rust API of `minase-core` and `minase`.
 Mark any commit that breaks compatibility in those interfaces by appending `!` immediately after the type or scope and adding a `BREAKING CHANGE:` footer to the commit body.
 Developer subcommands of the `minase` binary (such as `minase match run`) and their flags are not covered by compatibility guarantees.
 

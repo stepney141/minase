@@ -3,9 +3,7 @@ use std::{collections::BTreeMap, fs::File, io::BufReader, path::PathBuf};
 
 use clap::Args;
 use minase::{eval::pst, training::records::Reader};
-use minase_core::{
-    Color, Game, MoveGenerator, Position, Rules, notation::usi, rules::parse_rule_set,
-};
+use minase_core::{Color, Game, MoveGenerator, Position, Rules, notation::usi};
 use serde::Serialize;
 
 use super::{
@@ -34,7 +32,7 @@ pub struct MovesArgs {
     /// 比較するエンジンが読める整数NNUE。
     #[arg(long)]
     net: PathBuf,
-    /// 基準とする、次元32のFMを持つMNPT版3。
+    /// 基準とする、次元32のFMを持つMNPT版4。
     #[arg(long)]
     base: PathBuf,
     /// 全合法手を調べるMNSD局面。合成の由来も受理する。
@@ -195,7 +193,7 @@ fn unmatched_error(candidate_only: usize, baseline_only: usize) -> Option<String
     })
 }
 
-/// `--positions`の全局面の全合法手について、エンジンが読める整数NNUEとMNPT版3の着手前後の評価差を比べる。
+/// `--positions`の全局面の全合法手について、エンジンが読める整数NNUEとMNPT版4の着手前後の評価差を比べる。
 /// 合成の由来を含むMNSDも受理する。
 /// ヘッダの規則セットを解釈して`lishogi`との一致を要求し、不一致と記録数0を拒否する。
 /// [`Reader::read_game`]で各対局を復元し、その最初の局面から[`Game`]を作って[`move_rows`]で各手を評価する。
@@ -203,7 +201,7 @@ pub(super) fn run(args: &MovesArgs) -> Result<Report> {
     let net = IntegerNetwork::read(&args.net)?;
     let baseline = read_baseline(&args.base)?;
     let mut reader = Reader::new(BufReader::new(File::open(&args.positions)?))?;
-    let rules = Rules::from_codes(&parse_rule_set(reader.header().rule_set())?)?;
+    let rules = reader.header().rules();
     if rules != Rules::LISHOGI {
         return Err(ContractError::NondefaultRules.into());
     }
@@ -377,7 +375,7 @@ mod tests {
             &vec![[0; 2]; FEATURE_COUNT],
             crate::pst::v0_piece_values(),
             1000.0,
-            "lishogi",
+            minase_core::Rules::LISHOGI,
             FmWeights {
                 embeddings: &vec![[1; FM_RANK]; FEATURE_COUNT],
                 signs: &[1; FM_RANK],
@@ -386,7 +384,12 @@ mod tests {
         )
         .unwrap();
         fs::write(&args.base, baseline.encode()).unwrap();
-        write_teacher(&args.positions, "L1,L2,P0,P3,R1,E1,E3", 11, &[(0, &board)]);
+        write_teacher(
+            &args.positions,
+            "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
+            11,
+            &[(0, &board)],
+        );
 
         let report = run(&args).expect("terminal moves must not reach the Simple evaluator");
         assert_eq!(report.terminal_count, terminal);

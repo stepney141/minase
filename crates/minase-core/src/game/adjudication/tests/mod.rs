@@ -24,6 +24,6 @@ fn step(from: Square, to: Square) -> Move {
     }
 }
 
-fn r1_state(position: &Position) -> AdjudicationState {
-    AdjudicationState::new(RepetitionRule::R1, position)
+fn fourfold_state(position: &Position) -> AdjudicationState {
+    AdjudicationState::new(RepetitionRule::FourfoldDraw, position)
 }

@@ -1,12 +1,11 @@
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
-use minase_core::rules::parse_rule_set;
 use minase_core::{Game, GameStatus, Rules};
 
 use super::super::reference::{Line, attack_candidates};
 use super::*;
 
 fn diagram(sfen: &str, codes: &str) -> Game {
-    let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
+    let rules = codes.parse::<Rules>().unwrap();
     let root = parse_extended_sfen(sfen, rules.moves)
         .unwrap()
         .restore_position()
@@ -95,7 +94,10 @@ fn articles_8_and_35_any_royal_checks_use_the_board_after_the_move() {
             &[("2d1d", true)],
         ),
     ] {
-        let mut game = diagram(sfen, "L0,P0,R1,E1,E2");
+        let mut game = diagram(
+            sfen,
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+        );
         if let Some(text) = transits {
             let mv = usi::parse(game.position(), text).unwrap();
             assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
@@ -126,7 +128,7 @@ fn articles_8_and_35_any_royal_checks_use_the_board_after_the_move() {
 fn article_35_single_royal_keeps_the_standard_generation_path() {
     let game = diagram(
         "11k/12/12/10R1/12/12/12/12/12/12/12/K11 b - 1",
-        "L0,P0,R1,E1,E2",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
     );
     assert!(!uses_any_royal(game.position(), MateCheck::AnyRoyal));
     assert!(compare_all(&game) > 0);
@@ -136,7 +138,7 @@ fn article_35_single_royal_keeps_the_standard_generation_path() {
 fn article_21_5_any_royal_generation_keeps_dual_royal_capture() {
     let game = diagram(
         "K9R1/12/12/12/12/12/12/12/11+e/10Nk/12/12 b - 1",
-        "L0,P0,R1,E1,E2",
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
     );
     let mv = usi::parse(game.position(), "2j1i1j").unwrap();
     let rules = MateRules {
@@ -175,7 +177,10 @@ fn article_35_fixed_seed_playouts_match_the_full_width_candidate_filter() {
     let mut random = 0x0123_4567_89ab_cdef_u64;
     let mut tested_positions = 0;
     let mut tested_moves = 0;
-    for codes in ["L0,P0,R1,E1,E2", "L1,P1,R1,E1,E2"] {
+    for codes in [
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+        "lion-counter:unconditional-non-lion+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+    ] {
         for _ in 0..3 {
             let mut game = diagram(sfen, codes);
             for _ in 0..12 {

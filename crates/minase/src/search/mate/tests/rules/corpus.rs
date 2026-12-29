@@ -1,6 +1,7 @@
 use super::*;
 
-const SELF_PLAY: &str = "L0,P0,R1,E0";
+const SELF_PLAY: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 const LISHOGI: &str = "lishogi";
 
 struct Fixture {
