@@ -584,7 +584,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             alphazero_root=self.az,
             source_series="cycles-rl2-az",
             parent_run_dir=self.parent,
-            target_base_dir="cycles-loop-rl3-base",
+            target_base_dir="cycles-loop-rl3-base-v4",
             last_cycle=3,
         )
 
@@ -2020,7 +2020,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         settings = lr.kind_defs["training"].settings["control_settings"]
         c4_bytes = b"c4-onnx" * 20
         c4_sha = hashlib.sha256(c4_bytes).hexdigest()
-        base_sha = hashlib.sha256((self.az / "cycles-loop-rl3-base/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
+        base_sha = hashlib.sha256((self.az / "cycles-loop-rl3-base-v4/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
         (c4_dir / "train/model.onnx").write_bytes(c4_bytes)
         (c4_dir / "train/checkpoint.pt").write_bytes(b"c4-ckpt" * 30)
         (c4_dir / "train/summary.json").write_text(
@@ -2034,7 +2034,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         (self.az / f"{c2_label}.jsonl").write_text(
             json.dumps({
                 **settings, "cycle": 4, "cycles_dir": c2_label,
-                "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                "base_cycles_dir": "cycles-loop-rl3-base-v4", "branch_from": 3,
                 "generation_commit": lr.config["start_commit"], "trainer_commit": lr.config["start_commit"],
                 "generation_seed_offset": 5_000_000,
                 "generation": {"seed": 4 * 10**9 + 5_000_000, "network_sha256": base_sha},
@@ -2171,7 +2171,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         for early in ("strength", "speed", "cleanup"):
             lr.run_ledger.append({"event_type": "kind_completed", "kind": early})
         settings = lr.kind_defs["training"].settings["control_settings"]
-        base_sha = hashlib.sha256((self.az / "cycles-loop-rl3-base/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
+        base_sha = hashlib.sha256((self.az / "cycles-loop-rl3-base-v4/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
 
         c1_net = self.root / "ext401-c1.onnx"
         c1_net.write_bytes(b"c1-onnx")
@@ -2202,7 +2202,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             with (self.az / f"{c2_label}.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps({
                     **settings, "cycle": cyc, "cycles_dir": c2_label,
-                    "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                    "base_cycles_dir": "cycles-loop-rl3-base-v4", "branch_from": 3,
                     "generation_commit": lr.config["start_commit"], "trainer_commit": lr.config["start_commit"],
                     "generation_seed_offset": 5_000_000,
                     "generation": {"seed": cyc * 10**9 + 5_000_000, "network_sha256": prev_sha},

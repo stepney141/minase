@@ -77,12 +77,15 @@
 
 ### 学習系列の基礎データの版
 
-学習系列の種別の実行は、`scripts/loop/kinds/training.toml`の`base_cycles_dir`が指すNASの`cycles-loop-rl3-base`を基礎のデータとして使う。
-この基礎に含まれる教師ファイル1,966本は、2回目の強化学習の`cycles-rl2-az`とハードリンクで内容を共有しており、ヘッダの版は3である。
-[規則オプションへの移行](archived/english-rule-options.md)より後のコミットの学習器は版3の教師ファイルを読めないので、移行より後のコミットで学習系列を回すと、基礎の教師の読み込みで止まる。
-版4へ変換した教師は`cycles-rl2-az-v4`にあるが（[変換の記録](../measurements/english-rule-options/english-rule-options-mnsd-conversion.md)）、`.mnsd`だけを持ち、基礎が含むネットや集計は持たない。
-移行より後のコミットで学習系列を回す前に、版4の教師と、基礎が含むネットおよび集計をそろえて、基礎を組み直す必要がある。
-基礎をどこに組み直すか、および種別の定義を変えるかどうかは、利用者の判断を待っている。
+学習系列の各分岐は、出発点にする親のネットと教師データの一式（以下、基礎）として、`scripts/loop/kinds/training.toml`の`base_cycles_dir`が指すNAS上のディレクトリ`cycles-loop-rl3-base-v4`を使う。
+2026年12月29日までは、`cycles-loop-rl3-base`を基礎にしていた。
+`cycles-loop-rl3-base`に含まれる教師ファイル1,966本は、2回目の強化学習のディレクトリ`cycles-rl2-az`にあるファイルへのハードリンクであり、教師ファイルのヘッダの版は3である。
+[規則オプションへの移行](archived/english-rule-options.md)より後のコミットの学習器は版3の教師ファイルを読めないので、利用者の決定により、2026年12月29日に版4の教師ファイルを収めた`cycles-loop-rl3-base-v4`を別に作り、`base_cycles_dir`の参照先をそこへ切り替えた。
+`cycles-loop-rl3-base-v4`は`cycles-loop-rl3-base`と同じ4,161個のファイルを持つ。
+そのうち教師ファイル1,966本は、版4へ変換したディレクトリ`cycles-rl2-az-v4`にあるファイル（[変換の記録](../measurements/english-rule-options/english-rule-options-mnsd-conversion.md)）へのハードリンクであり、各ファイルのSHA-256は変換の台帳が記録した出力の値と一致する。
+残りのうち、自己対局の集計など2,166個は`cycles-rl2-az`にあるファイルへのハードリンク、サイクル100のネットおよび照合の結果の29個は`cycles-loop-rl3-base`からの複製であり、どちらもSHA-256は`cycles-loop-rl3-base`の`reference-manifest.json`にある値と一致する。
+`cycles-loop-rl3-base-v4`の`reference-manifest.json`は、この4,161個のSHA-256を記したファイルであり、このファイル自体のSHA-256は`3216922126488e83e5757b0cf23aa08114a49a1bad630009548ea0db21ebdc5a`である。
+`cycles-loop-rl3-base`は書き換えずに残してあり、規則オプションへの移行より前のコミットでループを動かす場合と、過去の実行の記録を照合する場合に使える。
 
 ### 採否の測定
 

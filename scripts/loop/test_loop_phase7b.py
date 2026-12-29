@@ -554,7 +554,7 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         az, parent_run = build_mini_alphazero_root(self.root / "az-switch")
         zero_vast.prepare_parent_reference(
             alphazero_root=az, source_series="cycles-rl2-az", parent_run_dir=parent_run,
-            target_base_dir="cycles-loop-rl3-base", last_cycle=3,
+            target_base_dir="cycles-loop-rl3-base-v4", last_cycle=3,
         )
         offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001)
         backends_used = []
@@ -1362,7 +1362,8 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
 
     def test_colab_branch_resumes_from_completed_nas_cycles_and_switches_on_pre_session_refusals(self):
         az, parent = build_mini_alphazero_root(self.root / "az-colab-resume", cycles=3)
-        zero_vast.prepare_parent_reference(alphazero_root=az, parent_run_dir=parent, last_cycle=3)
+        zero_vast.prepare_parent_reference(alphazero_root=az, parent_run_dir=parent,
+                                           target_base_dir="cycles-loop-rl3-base-v4", last_cycle=3)
         training_kind = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
         settings = {
             **training_kind.settings,
@@ -1390,7 +1391,7 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         )
         c4_bytes = b"c4-onnx" * 20
         c4_sha = hashlib.sha256(c4_bytes).hexdigest()
-        base_sha = hashlib.sha256((az / "cycles-loop-rl3-base/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
+        base_sha = hashlib.sha256((az / "cycles-loop-rl3-base-v4/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
         (c4 / "train/model.onnx").write_bytes(c4_bytes)
         (c4 / "train/checkpoint.pt").write_bytes(b"c4-ckpt" * 30)
         (c4 / "train/summary.json").write_text(
@@ -1406,7 +1407,7 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         (az / f"{label}.jsonl").write_text(
             json.dumps({
                 **branch.settings, "cycle": 4, "cycles_dir": label,
-                "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                "base_cycles_dir": "cycles-loop-rl3-base-v4", "branch_from": 3,
                 "generation_commit": COMMIT, "trainer_commit": COMMIT,
                 "generation_seed_offset": branch.generation_seed_offset,
                 "generation": {"seed": 4 * 10**9 + branch.generation_seed_offset, "network_sha256": base_sha},
@@ -1492,7 +1493,7 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
             with (az / f"{label}.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps({
                     **branch.settings, "cycle": cycle, "cycles_dir": label,
-                    "base_cycles_dir": "cycles-loop-rl3-base", "branch_from": 3,
+                    "base_cycles_dir": "cycles-loop-rl3-base-v4", "branch_from": 3,
                     "generation_commit": COMMIT, "trainer_commit": COMMIT,
                     "generation_seed_offset": branch.generation_seed_offset,
                     "generation": {"seed": cycle * 10**9 + branch.generation_seed_offset, "network_sha256": c4_sha},
