@@ -46,20 +46,22 @@ fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
     };
     let cache_option = format!("option name NnCacheDir type string default {cache_default}");
     let lines: Vec<_> = output.lines().collect();
+    let first_search_option = lines
+        .iter()
+        .position(|line| line.starts_with("option name USI_Hash "))
+        .expect("missing USI_Hash declaration");
+    let expected = [
+        "option name USI_Hash type spin default 256 min 1 max 65536",
+        "option name Threads type spin default 1 min 1 max 1",
+        "option name NnModel type string default <empty>",
+        "option name NnCpPerLogit type string default <empty>",
+        "option name NnBackend type combo default tensorrt var tensorrt var cuda var cpu",
+        cache_option.as_str(),
+        "option name NnBatchSize type spin default 256 min 1 max 1024",
+    ];
     assert_eq!(
-        lines.get(4..11),
-        Some(
-            [
-                "option name USI_Hash type spin default 256 min 1 max 65536",
-                "option name Threads type spin default 1 min 1 max 1",
-                "option name NnModel type string default <empty>",
-                "option name NnCpPerLogit type string default <empty>",
-                "option name NnBackend type combo default tensorrt var tensorrt var cuda var cpu",
-                cache_option.as_str(),
-                "option name NnBatchSize type spin default 256 min 1 max 1024",
-            ]
-            .as_slice()
-        )
+        lines.get(first_search_option..first_search_option + expected.len()),
+        Some(expected.as_slice())
     );
     let white = lines
         .iter()

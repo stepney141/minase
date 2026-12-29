@@ -96,7 +96,7 @@
 // 別の実行ファイルの試験から使う補助は、`test-util` フィーチャの `nn::test_util` のように公開する。
 // 理由は `docs/adr/keep-test-only-code-out-of-production-types-and-functions.md` にある。
 //
-// `datagen`、`diagnostics`、`harness`、`stats`、`training` は実行ファイル・学習器向けの内部層として `#[doc(hidden)]` で公開する。
+// `datagen`、`diagnostics`、`harness`、`rules_file`、`stats`、`training` は実行ファイル・学習器向けの内部層として `#[doc(hidden)]` で公開する。
 // 規則ライブラリの型は `minase_core::` から参照し、本 crate から再公開しない。
 // 理由は `docs/adr/do-not-re-export-moved-items-at-old-paths.md` にある。
 // `native` フィーチャによるホスト依存の分離は `docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md`、
@@ -118,6 +118,9 @@ pub mod harness;
 #[cfg(feature = "native")]
 pub mod nn;
 pub mod protocol;
+#[cfg(feature = "native")]
+#[doc(hidden)]
+pub mod rules_file;
 pub mod search;
 #[cfg(feature = "native")]
 #[doc(hidden)]

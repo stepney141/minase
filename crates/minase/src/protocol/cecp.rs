@@ -17,7 +17,7 @@
 //! | `setboard`, `usermove` | Loads a board position or applies a player move, starting a search automatically if it becomes the engine's turn. |
 //! | `ping N` | Replies with `pong N`. |
 //! | `result` | Dispatches [`EngineCommand::EndGame`] to return to [`EngineLifecycle::AwaitingStart`] without disputing host adjudication. |
-//! | `option`, `memory`, `cores` | Validates and applies `RuleSet`, `EvalFile`, transposition table capacity (up to 65,536 MiB), and thread count (1 to 256). `option EvalFile=<path>` defers loading until the next preparation step. |
+//! | `option`, `memory`, `cores` | Validates and applies `RuleSet`, `RulesFile`, `EvalFile`, transposition table capacity (up to 65,536 MiB), and thread count (1 to 256). `option RulesFile=<path>` reads the file immediately; `option EvalFile=<path>` defers loading until the next preparation step. |
 //! | `time`, `otim`, `level`, `st`, `sd` | Updates both clocks and search depth or fixed move-time limits. |
 //! | `?` | Ignored while idle; while searching, stops the search and plays the current best move. |
 //! | `quit` | Ends the session without output. |
@@ -25,12 +25,12 @@
 //! | `undo`, `remove`, `analyze` | Emits `Error (command not supported): <command>` because ignoring them would desynchronize board state or mode. |
 //! | Anything else | Emits `Error (unknown command): <first token>`. |
 //!
-//! Before a valid `option RuleSet=` is configured, `new`, `go`, `setboard`, and `usermove` emit
-//! `Error (required option RuleSet is not set): <command>` ahead of command-specific checks, and
-//! `new` also flushes and returns an error wrapping [`RuleSetNotSet`]. The first valid
-//! `option RuleSet=` configures both active and pending rules, and subsequent valid values update
-//! only pending rules for the next game. `result` and `quit` remain silent even before rules are
-//! set, while game-independent options are validated and applied immediately.
+//! Until rules have been set through `RuleSet` or `RulesFile`, `new`, `go`, `setboard`, and
+//! `usermove` emit `Error (required option RuleSet is not set): <command>` ahead of
+//! command-specific checks, and `new` also flushes and returns an error wrapping [`RuleSetNotSet`].
+//! The first valid setting configures both active and pending rules. Later successful settings
+//! through either option replace the pending rules for the next game. `result` and `quit` remain
+//! silent before rules are set, while game-independent options are applied immediately.
 //!
 //! Pondering, draw offers, thinking output, and interactive XBoard highlighting are not
 //! implemented.
@@ -38,9 +38,11 @@
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
 use std::num::NonZeroUsize;
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
+use crate::rules_file;
 use crate::search::{
     self, ClockLimits, SearchEvent, SearchHandle, SearchLimits, SearchOptionValue, SearchSnapshot,
     Searcher,
@@ -329,8 +331,8 @@ impl CecpProtocol {
 
     /// Processes CECP commands from a reader-thread channel concurrently with search events.
     ///
-    /// Each channel item is a command line without its line terminator. The `RuleSet` value is
-    /// parsed verbatim, including any trailing spaces. While a search is active, stop and abort
+    /// Each channel item is a command line without its line terminator. `RuleSet` and `RulesFile`
+    /// values are used verbatim, including any trailing spaces. While a search is active, stop and abort
     /// commands (`?`, `force`, `result`, `new`, and `quit`) are
     /// checked before polling search completion, whereas other commands (including `ping`) are
     /// queued and processed in arrival order after the search finishes. When the channel sender is
@@ -611,6 +613,7 @@ impl CecpProtocol {
     /// feature draw=0
     /// feature option="RuleSet -string "
     /// feature option="EvalFile -file "
+    /// feature option="RulesFile -file "
     /// feature smp=1
     /// feature done=1
     /// ```
@@ -637,6 +640,7 @@ impl CecpProtocol {
         writeln!(output, "feature draw=0")?;
         writeln!(output, "feature option=\"RuleSet -string \"")?;
         writeln!(output, "feature option=\"EvalFile -file \"")?;
+        writeln!(output, "feature option=\"RulesFile -file \"")?;
         writeln!(output, "feature smp=1")?;
         writeln!(output, "feature done=1")
     }
@@ -781,12 +785,11 @@ impl CecpProtocol {
         }
     }
 
-    /// `RuleSet`と`EvalFile`の`option`を処理し、他のオプション名は無視する。
+    /// `RuleSet`、`RulesFile`、`EvalFile`の`option`を処理し、他のオプション名は無視する。
     ///
     /// `EvalFile`はパスを保存し、ネットを破棄する。読み取りは準備時に行う。
     /// 確保済みの置換表とhistory表は、確保した領域を残して内容を消す。
-    /// `RuleSet`との指定順は自由である。
-    /// 規則の値はUSIと同じ[`Rules`]の文法で読む。
+    /// `RuleSet`は値を[`Rules`]として解析し、`RulesFile`は最初の`=`より後をパスとしてここで1回だけ読む。
     /// 最初の有効な指定で対局状態を生成し、以後は次局の規則だけを更新する。受理時は置換表とhistory表を空にする。
     /// 不正なら`Error (invalid option value): <受信行>`を返す。
     fn handle_option(&mut self, line: &str, output: &mut dyn Write) -> io::Result<()> {
@@ -808,11 +811,15 @@ impl CecpProtocol {
                 )
                 .map_err(io::Error::other);
         }
-        if name != "RuleSet" {
-            return Ok(());
-        }
-
-        let Ok(rules) = value.parse::<Rules>() else {
+        let rules = match name {
+            "RuleSet" => value.parse::<Rules>().ok(),
+            "RulesFile" if value.is_empty() => None,
+            "RulesFile" => rules_file::read(Path::new(value))
+                .map(|(_, rules)| rules)
+                .ok(),
+            _ => return Ok(()),
+        };
+        let Some(rules) = rules else {
             return writeln!(output, "Error (invalid option value): {line}");
         };
         if let Some(engine) = &mut self.engine {
@@ -991,7 +998,11 @@ impl Protocol for CecpProtocol {
                 if input.read_line(&mut line)? == 0 {
                     break;
                 }
-                line.trim_end_matches(['\r', '\n']).to_owned()
+                let received = match line.strip_suffix('\n') {
+                    Some(body) => body.strip_suffix('\r').unwrap_or(body),
+                    None => &line,
+                };
+                received.to_owned()
             };
 
             if active.is_some() {
@@ -1327,6 +1338,110 @@ mod tests {
     }
 
     #[test]
+    fn rules_file_sets_pending_rules_without_preparing_search() {
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let path = directory.path().join("custom  rules=1.txt");
+        std::fs::write(&path, "JCSA\nexhaustion:none\n").unwrap();
+        let mut protocol = test_protocol();
+
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("option RulesFile={}\r\n", path.display())
+            ),
+            ""
+        );
+        assert_eq!(
+            protocol
+                .engine
+                .as_ref()
+                .unwrap()
+                .pending_rules()
+                .to_string(),
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none"
+        );
+        assert_unprepared(&protocol);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rules_file_path_keeps_trailing_whitespace_before_crlf() {
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let path = directory.path().join("rules \t\r");
+        std::fs::write(&path, "JCSA\n").unwrap();
+        let mut protocol = test_protocol();
+
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("option RulesFile={}\r\n", path.display())
+            ),
+            ""
+        );
+        assert_eq!(
+            protocol.engine.as_ref().unwrap().pending_rules(),
+            Rules::JCSA
+        );
+        assert_unprepared(&protocol);
+    }
+
+    #[test]
+    fn rules_file_rejections_echo_the_command_and_keep_pending_rules() {
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let valid = directory.path().join("valid.txt");
+        let invalid = directory.path().join("invalid.txt");
+        std::fs::write(&valid, "hachu\n").unwrap();
+        std::fs::write(&invalid, "made-up\n").unwrap();
+        let mut protocol = test_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("option RulesFile={}\n", valid.display())
+            ),
+            ""
+        );
+
+        for line in [
+            "option RulesFile=".to_owned(),
+            format!("option RulesFile= {}", valid.display()),
+            format!(
+                "option RulesFile={}",
+                directory.path().join("missing.txt").display()
+            ),
+            format!("option RulesFile={}", invalid.display()),
+        ] {
+            assert_eq!(
+                run(&mut protocol, &format!("{line}\r\n")),
+                format!("Error (invalid option value): {line}\n")
+            );
+            assert_eq!(
+                protocol.engine.as_ref().unwrap().pending_rules(),
+                Rules::HACHU
+            );
+        }
+        assert_unprepared(&protocol);
+    }
+
+    #[test]
+    fn rules_file_and_ruleset_use_the_last_accepted_value_in_either_order() {
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let path = directory.path().join("rules.txt");
+        std::fs::write(&path, "lishogi\n").unwrap();
+        let file = format!("option RulesFile={}\n", path.display());
+        let inline = "option RuleSet=JCSA\n";
+
+        for (commands, rules) in [
+            (format!("{inline}{file}"), Rules::LISHOGI),
+            (format!("{file}{inline}"), Rules::JCSA),
+        ] {
+            let mut protocol = test_protocol();
+            assert_eq!(run(&mut protocol, &commands), "");
+            assert_eq!(protocol.engine.as_ref().unwrap().pending_rules(), rules);
+            assert_unprepared(&protocol);
+        }
+    }
+
+    #[test]
     fn article_33_first_ruleset_applies_lishogi_to_the_first_new() {
         let mut protocol = test_protocol();
         configure_search(&mut protocol);
@@ -1535,6 +1650,7 @@ mod tests {
             "feature draw=0",
             "feature option=\"RuleSet -string \"",
             "feature option=\"EvalFile -file \"",
+            "feature option=\"RulesFile -file \"",
             "feature smp=1",
         ] {
             assert!(lines.contains(&expected), "missing: {expected}");

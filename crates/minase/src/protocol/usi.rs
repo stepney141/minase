@@ -8,6 +8,7 @@
 //! | `usi` | Emits engine identification (`id name`, `id author`), supported options, and `usiok`. |
 //! | `isready` | Verifies `RuleSet`, prepares the searcher, reports the full-file SHA-256 of the loaded evaluation network as `info string network_sha256 <hex>` when applicable, and replies `readyok`. Missing rules, missing network, or preparation failures emit an error and end the session. |
 //! | `setoption name EvalFile value <path>` | Selects the NNUE (Efficiently Updatable Neural Network) file for alpha-beta search. Even when given the same path, it discards the loaded network and search tables and reloads on the next `isready`. |
+//! | `setoption name RulesFile value <path>` | Reads a rules file and sets its rules for the next game. Available with `native` in non-local sessions; path words are joined with single spaces as for `EvalFile`. |
 //! | `setoption name NnCpPerLogit value <scale>` | Sets the centipawn-per-logit win-rate scale for MCTS (Monte Carlo Tree Search); `isready` verifies that it is finite and positive. |
 //! | `setoption` | Validates and applies supported USI options (`RuleSet`, `USI_Variant`, `USI_Hash`, `Threads`, `ResignValue`, `ByoyomiMargin`, `DrawValueBlack`, `DrawValueWhite`, `MultiPV`, and searcher-specific options). |
 //! | `usinewgame` | Dispatches [`EngineCommand::NewGame`]. |
@@ -27,12 +28,12 @@
 //! | `ponderhit` | Emits `info string error: ponderhit requires an active ponder search`. |
 //! | Anything else | Emits `info string error: unknown command <first token>`. |
 //!
-//! Before a valid `RuleSet` option has been set, `usinewgame`, `position`, `go` (including
-//! `go mate`), `gameover`, `moves`, `state`, `d`, `eval`, `tt`, `perft`, and `random-play` emit
-//! `info string error: required option RuleSet is not set` before command-specific validation while
-//! keeping the session open. The first valid `RuleSet` constructs the [`Engine`] and initializes
-//! both active and pending rules. Game-independent options are validated and applied even before
-//! `RuleSet` is set.
+//! Until rules have been set through `RuleSet` or `RulesFile`, `usinewgame`, `position`, `go`
+//! (including `go mate`), `gameover`, `moves`, `state`, `d`, `eval`, `tt`, `perft`, and
+//! `random-play` emit `info string error: required option RuleSet is not set` before
+//! command-specific validation while keeping the session open. The first valid setting constructs
+//! the [`Engine`] and initializes both active and pending rules. Later successful settings through
+//! either option replace the pending rules. Game-independent options can be set before the rules.
 //!
 //! Command rejections emit a single `info string error: <message>` line without mutating game or
 //! option state, except that a rejected `position` clears the synchronized-position state. Because
@@ -862,6 +863,15 @@ impl UsiProtocol {
         depth >= 1 && score <= -self.resign_value && !search::in_repetition_band(score)
     }
 
+    fn set_rules(&mut self, rules: Rules, output: &mut dyn Write) -> io::Result<()> {
+        if self.engine.is_some() {
+            self.apply_silent(EngineCommand::SetRules(rules), output)
+        } else {
+            self.engine = Some(Engine::new(rules));
+            Ok(())
+        }
+    }
+
     /// 規則の未設定を表す握手列を、次の順に出力する。
     ///
     /// ```text
@@ -885,6 +895,7 @@ impl UsiProtocol {
     /// `NnModel`、`NnBackend`、`NnCacheDir`、`NnBatchSize`、通常ビルドの`PolicyTemperature`、
     /// およびcheck型で既定値がfalseの`VerboseMoveStats`を続ける。
     /// 空の文字列は`<empty>`と表記する。
+    /// `native`の非ローカルセッションでは`RuleSet`の直後に`RulesFile`を宣言する。
     /// `tuning`ビルドは起動した探索方式の係数表の順に`option name Tune_<名前> type spin default <既定値> min <最小> max <最大>`を続け、
     /// 最後に`usiok`を出す。オプション名と範囲の変更は互換性を壊す変更として扱う。
     /// 時間予算が値に依存しないため`USI_Ponder`は宣言しない。
@@ -893,6 +904,10 @@ impl UsiProtocol {
         writeln!(output, "id name minase {}", env!("CARGO_PKG_VERSION"))?;
         writeln!(output, "id author stepney141")?;
         writeln!(output, "option name RuleSet type string default <empty>")?;
+        #[cfg(feature = "native")]
+        if !self.local {
+            writeln!(output, "option name RulesFile type string default <empty>")?;
+        }
         writeln!(
             output,
             "option name USI_Variant type string default chushogi"
@@ -999,7 +1014,8 @@ impl UsiProtocol {
     /// 各キーワードの直後の1語を名前と値として読み、名前がなければ無応答で無視する。
     /// 探索器のstringオプションでは`value`以降を1つの空白でつなぎ、`<empty>`は空文字列にする。
     /// `RuleSet`は`name RuleSet value <規則>`の4語に限り、値を[`Rules`]として解析する。
-    /// 最初の指定は現局と次局の規則になり、以後は次局の規則だけを変える。
+    /// `RulesFile`は`name RulesFile value`に続く語を1つの空白でつなぎ、そのパスをここで1回だけ読む。
+    /// どちらのオプションでも、最初の指定は現局と次局の規則になり、以後は次局の規則だけを変える。
     /// 受理時の置換表、history表、および局面トークン履歴の消去は[`Self::apply_silent`]に従う。
     /// `USI_Variant`は大小文字を区別せず`chushogi`だけを受理する。
     /// `USI_Hash`は1〜65,536 MiBで置換表を確保または作り直し、history表を空にする。
@@ -1030,6 +1046,7 @@ impl UsiProtocol {
     /// | オプション | 欠落時 | 不正時 |
     /// | --- | --- | --- |
     /// | `RuleSet` | `RuleSet requires a value`を返す。 | 規則パーサまたは状態機械の拒否理由を返す。 |
+    /// | `RulesFile` | `RulesFile requires a value`を返す。 | ファイル読み込み、規則パーサ、または状態機械の拒否理由を返す。 |
     /// | `USI_Variant` | `USI_Variant requires a value`を返す。 | `unsupported USI_Variant value '<値>'`を返す。 |
     /// | `USI_Hash` | `USI_Hash requires a value`を返す。 | `USI_Hash must be an integer from 1 to 65536`を返す。 |
     /// | `Threads` | `Threads requires a value`を返す。 | `Threads must be an integer from 1 to <上限>`を返す。上限はαβ探索で256、MCTSで1。 |
@@ -1092,6 +1109,31 @@ impl UsiProtocol {
             };
         }
 
+        #[cfg(feature = "native")]
+        if !self.local && name.eq_ignore_ascii_case("RulesFile") {
+            use std::{borrow::Cow, path::Path};
+
+            let path = match tokens {
+                [_, _] => &[][..],
+                [name_key, _, value_key, path @ ..]
+                    if name_key.eq_ignore_ascii_case("name")
+                        && value_key.eq_ignore_ascii_case("value") =>
+                {
+                    path
+                }
+                _ => return write_error(output, "expected 'name RulesFile value <path>'"),
+            };
+            let path = match path {
+                [] | ["<empty>"] => return write_error(output, "RulesFile requires a value"),
+                [path] => Cow::Borrowed(*path),
+                words => Cow::Owned(words.join(" ")),
+            };
+            return match crate::rules_file::read(Path::new(path.as_ref())) {
+                Ok((_, rules)) => self.set_rules(rules, output),
+                Err(error) => writeln!(output, "info string error: {error}"),
+            };
+        }
+
         if name.eq_ignore_ascii_case("RuleSet") {
             if value.is_none() || value == Some("<empty>") {
                 return write_error(output, "RuleSet requires a value");
@@ -1109,12 +1151,7 @@ impl UsiProtocol {
                 Ok(rules) => rules,
                 Err(error) => return write_error(output, &error.to_string()),
             };
-            if self.engine.is_some() {
-                self.apply_silent(EngineCommand::SetRules(rules), output)
-            } else {
-                self.engine = Some(Engine::new(rules));
-                Ok(())
-            }
+            self.set_rules(rules, output)
         } else if name.eq_ignore_ascii_case("USI_Variant") {
             match value {
                 Some(value) if value.eq_ignore_ascii_case("chushogi") => Ok(()),
@@ -2509,6 +2546,8 @@ mod tests {
     mod multipv;
     #[cfg(feature = "native")]
     mod nn_diagnostics;
+    #[cfg(feature = "native")]
+    mod rules_file;
     mod tuning;
     use std::collections::HashSet;
 
