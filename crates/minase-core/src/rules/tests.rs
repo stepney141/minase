@@ -462,6 +462,13 @@ fn article_33_preset_deltas_reach_every_rules_value_in_both_orders() {
 }
 
 #[test]
+fn article_33_rule_presets_match_the_rulebook_options() {
+    for (name, preset, base) in PRESETS {
+        assert_eq!(preset.rules().options(), base, "{name}");
+    }
+}
+
+#[test]
 fn article_33_preset_delta_rejects_exactly_the_options_that_do_not_change_the_base() {
     for (name, preset, base) in PRESETS {
         assert_eq!(preset.to_string(), name);
@@ -488,12 +495,21 @@ fn article_33_preset_delta_rejects_exactly_the_options_that_do_not_change_the_ba
 
 #[test]
 fn article_33_preset_delta_accepts_mixed_ascii_case() {
-    let expected: Rules = concat!(
-        "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard",
-        "+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:none",
-    )
-    .parse()
-    .unwrap();
+    let expected = Rules {
+        moves: MoveRules {
+            lion: LionRule::UnconditionalNonLion,
+            kirin_promotion_recapture: true,
+            per_step_protection: false,
+            promotion: PromotionRule::Standard,
+            lance_last_rank_rescue: true,
+            go_between_last_rank_rescue: false,
+            deferred_pawn_last_rank_only: false,
+            forced_last_rank_promotion: false,
+        },
+        repetition: RepetitionRule::FourfoldDraw,
+        exhaustion: ExhaustionRule::None,
+        royal_capture_only: false,
+    };
     assert_eq!(
         "LiShOgI+NO-ROYAL-CAPTURE-ONLY+ExHaUsTiOn:NoNe".parse(),
         Ok(expected)
@@ -549,6 +565,10 @@ fn article_33_preset_delta_rejection_examples() {
         ),
         (
             "JCSA+royal-capture-only+no-royal-capture-only",
+            Duplicate(RoyalCaptureOnly),
+        ),
+        (
+            "lishogi+no-royal-capture-only+royal-capture-only",
             Duplicate(RoyalCaptureOnly),
         ),
         (
@@ -653,6 +673,16 @@ fn article_33_preset_delta_validation_prioritizes_stages_and_input_order() {
             },
         ),
         (
+            concat!(
+                "lishogi+exhaustion:none+exhaustion:standard",
+                "+repetition:forbid-fourth+repetition:forbid-any",
+            ),
+            Conflicting {
+                first: RepetitionForbidAny,
+                second: RepetitionForbidFourth,
+            },
+        ),
+        (
             "lishogi+promotion:standard+royal-capture-only",
             NoChange {
                 preset: Lishogi,
@@ -662,6 +692,44 @@ fn article_33_preset_delta_validation_prioritizes_stages_and_input_order() {
     ] {
         assert_eq!(input.parse::<Rules>(), Err(error), "{input}");
     }
+}
+
+#[test]
+fn article_33_duplicate_priority_follows_the_second_occurrence() {
+    let inputs = [
+        "JCSA+per-step-protection+royal-capture-only+no-royal-capture-only+no-per-step-protection",
+        concat!(
+            "JCSA+royal-capture-only+no-royal-capture-only",
+            "+per-step-protection+no-per-step-protection+royal-capture-only",
+        ),
+    ];
+    assert_eq!(
+        inputs.map(str::parse::<Rules>),
+        [
+            Err(Duplicate(RoyalCaptureOnly)),
+            Err(Duplicate(RoyalCaptureOnly))
+        ],
+        "{inputs:?}"
+    );
+}
+
+#[test]
+fn article_33_negated_group_choices_without_a_preset_are_unknown_options() {
+    let inputs = [
+        "no-exhaustion:none",
+        concat!(
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw",
+            "+exhaustion:standard+no-exhaustion:none",
+        ),
+    ];
+    let expected = Err(UnknownOption {
+        input: "no-exhaustion:none".to_owned(),
+    });
+    assert_eq!(
+        inputs.map(str::parse::<Rules>),
+        [expected.clone(), expected],
+        "{inputs:?}"
+    );
 }
 
 #[test]
