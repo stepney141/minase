@@ -18,7 +18,7 @@
 本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
 状態は完了（採用）であり、2026年12月29日に起案し、同日に利用者の指示で着手して、フェーズ0からフェーズ4までを完了した。
 規則セットの入力に、プリセットの後ろに変える点だけを続ける差分指定と、1行に1要素を書く規則ファイルを加え、エンジンが出力し保存する表記は変えなかった。
-[実機確認の記録](../../measurements/rule-set-input-forms/rule-set-input-forms-engine-and-xboard.md)にまとめた実機確認で、対局ハーネスが差分指定と規則ファイルのどちらでも両方のエンジンへ正準文字列（規則オプションを決まった順に並べた完全指定の文字列）を送り、差分指定を持たない版を相手に対局でき、中断した実行を再開できること、ならびにXBoard 4.9.1で差分指定を`-firstInitString`から渡して対局を進められることを確かめた。
+[実機確認の記録](../../measurements/rule-set-input-forms/rule-set-input-forms-engine-and-xboard.md)にまとめた実機確認で、対局ハーネスが差分指定と規則ファイルのどちらでも両方のエンジンへ正準文字列（規則オプションを決まった順に並べた完全指定の文字列）を送り、差分指定を持たない版を相手に対局できること、ならびにXBoard 4.9.1で差分指定を`-firstInitString`から渡して対局を進められることを確かめた。対局の途中で止めた実行を再開できることは、[中断と再開の記録](../../measurements/rule-set-input-forms/rule-set-input-forms-interrupted-resume.md)で確かめた。
 XBoardの起動引数`-firstOptions`に`RulesFile`を書く経路は、局ごとにエンジンを再起動する設定で再起動したエンジンに規則が届かなかったので、手引きに加えなかった。
 本書では、この設定で届かないのは2局目からと見込んでいたが、実機では、続けて対局させる設定で1局目の前にもXBoardがエンジンを起動し直し、1局目から届かなかった。
 設計判断は[入力形式のADR（設計判断の記録）](../../adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)へ移し、「プリセットは単独でのみ指定できる」と定めていた[規則オプションのADR](../../adr/archive/express-rule-sets-as-english-options-over-three-way-exclusive-groups.md)を置き換えた。
