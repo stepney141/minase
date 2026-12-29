@@ -244,6 +244,92 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, sections["終わり方"])
 
+    def test_summarize_training_branches_for_prompt_strips_pairs_and_raw_offer_without_mutating_state(self):
+        state = ledger.RunState()
+        screening_pairs = [{"pair_number": i, "opening": {"seed": i, "moves": ["7g7f"]}, "score": 0.5} for i in range(1, 5)]
+        ranking_pairs = [{"pair_number": i, "opening": {"seed": 100 + i, "moves": ["2g2f"]}, "score": 1.0} for i in range(1, 5)]
+        raw_offer = {"id": 999, "dph_total": 0.25, "inet_down": 8000.0, "extra_blob": "x" * 2048}
+        state.training_branches["b0006"] = ledger.TrainingBranch(
+            branch_id="b0006",
+            settings={"replay_buffer_games": 40000, "value_lambda": 0.667},
+            generation_seed_offset=10_000_000,
+            train_seed_base=3_000_000,
+            perspective="2",
+            claim="narrower window plus higher lambda",
+            diagnosis={"condition": "100 pairs", "observed": "0.551", "reason": "less stale data"},
+            verdict="screened",
+            reason=None,
+            final_network_path="/nas/b0006/model.onnx",
+            result={"completed_cycles": 10, "all_cycles_complete": True, "actual_cost_usd": 1.78},
+            screening={
+                "summary": {
+                    "pairs": screening_pairs,
+                    "attempted_pairs": 100,
+                    "valid_pairs": 99,
+                    "discarded_pairs": 1,
+                    "engine_failures": 0,
+                    "score_rate": 0.5505,
+                    "held": False,
+                    "hold_reason": None,
+                },
+                "comparison": {"valid_both": {"pair_count": 99, "mean": 0.4394, "lower": 0.3586, "upper": 0.5177}},
+            },
+            ranking={
+                "summary": {
+                    "pairs": ranking_pairs,
+                    "attempted_pairs": 400,
+                    "valid_pairs": 399,
+                    "discarded_pairs": 1,
+                    "engine_failures": 0,
+                    "score_rate": 0.54,
+                    "held": False,
+                    "hold_reason": None,
+                },
+                "comparison": {"valid_both": {"pair_count": 399, "mean": 0.38, "lower": 0.33, "upper": 0.43}},
+            },
+            rental={
+                "backend": "vast",
+                "gpu": "RTX 5080",
+                "phase": "destroyed",
+                "actual_cost_usd": 1.78,
+                "offer": raw_offer,
+            },
+        )
+        summary_text = session.summarize_training_branches_for_prompt(state)
+        parsed = json.loads(summary_text)
+        self.assertEqual(set(parsed.keys()), {"b0006"})
+        entry = parsed["b0006"]
+        self.assertEqual(entry["settings"], {"replay_buffer_games": 40000, "value_lambda": 0.667})
+        self.assertEqual(entry["claim"], "narrower window plus higher lambda")
+        self.assertEqual(entry["verdict"], "screened")
+        self.assertEqual(entry["screening"]["summary"]["score_rate"], 0.5505)
+        self.assertEqual(entry["screening"]["comparison"]["valid_both"]["mean"], 0.4394)
+        self.assertNotIn("pairs", entry["screening"]["summary"])
+        self.assertEqual(entry["ranking"]["summary"]["score_rate"], 0.54)
+        self.assertNotIn("pairs", entry["ranking"]["summary"])
+        self.assertEqual(entry["rental"]["gpu"], "RTX 5080")
+        self.assertEqual(entry["rental"]["actual_cost_usd"], 1.78)
+        self.assertNotIn("offer", entry["rental"])
+        self.assertNotIn("extra_blob", summary_text)
+        # Original state must not be mutated in place.
+        self.assertEqual(state.training_branches["b0006"].screening["summary"]["pairs"], screening_pairs)
+        self.assertEqual(state.training_branches["b0006"].ranking["summary"]["pairs"], ranking_pairs)
+        self.assertEqual(state.training_branches["b0006"].rental["offer"], raw_offer)
+
+        # Non-dict malformed evaluation/rental fields must fail fast instead of passing through silently.
+        for bad_kwargs in (
+            {"screening": "not-a-dict"},
+            {"screening": {"summary": "not-a-dict"}},
+            {"rental": "not-a-dict"},
+        ):
+            with self.subTest(bad_kwargs=bad_kwargs):
+                bad_state = ledger.RunState()
+                bad_state.training_branches["b0001"] = ledger.TrainingBranch(
+                    branch_id="b0001", settings={}, generation_seed_offset=1, train_seed_base=1, **bad_kwargs,
+                )
+                with self.assertRaises(TypeError):
+                    session.summarize_training_branches_for_prompt(bad_state)
+
 
 class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
     def _setup_env(self, root: Path) -> tuple[Path, str, Path, dict[str, str]]:
@@ -353,6 +439,7 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
             "    except FileNotFoundError:\n"
             "        pass\n"
             "data['calls'].append(['omp', *args])\n"
+            "data.setdefault('omp_prompts', []).append(sys.stdin.read())\n"
             "assert '-p' in args or '--print' in args, args\n"
             "def flag_val(name):\n"
             "    for i, a in enumerate(args):\n"
@@ -633,10 +720,13 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
         with self._started_run_with_two_session_responses(replace_perspectives=True) as (_, _, after):
             omp_calls = [c for c in after["calls"] if c[0] == "omp"]
             self.assertEqual(len(omp_calls), 2)
-            self.assertNotIn("書き換えられた観点", " ".join(omp_calls[0]))
+            self.assertEqual(len(after["omp_prompts"]), 2)
+            prompt_text = after["omp_prompts"][0]
+            self.assertNotIn("書き換えられた観点", prompt_text)
             for perspective in EXPECTED_PERSPECTIVES:
                 with self.subTest(perspective=perspective):
-                    self.assertIn(perspective, " ".join(omp_calls[0]))
+                    self.assertIn(perspective, prompt_text)
+                    self.assertNotIn(perspective, " ".join(omp_calls[0]))
 
     def test_session_scope_stops_detached_children(self):
         with self._started_run_with_two_session_responses(spawn_sleeper=True) as (_, _, after):
@@ -1218,6 +1308,50 @@ class SessionExecutionAndRunnerIntegrationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), "SessionInterrupted")
                 self.assertIn("minase-loop-sigtermtest.scope", json.loads(st_path.read_text())["stopped_units"])
+
+    def test_run_omp_session_delivers_oversized_prompt_via_stdin_without_e2big(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self._session_test_env(root) as (repo, _, _, st_path):
+                data = json.loads(st_path.read_text())
+                data["omp_queue"] = [
+                    {
+                        "cost_usd": 0.01,
+                        "stdout": json.dumps(
+                            {
+                                "outcome": "exhausted",
+                                "parent_proposal_id": None,
+                                "perspective": None,
+                                "claim": None,
+                                "diagnosis": None,
+                                "reason": "done",
+                                "out_of_scope_ideas": None,
+                            }
+                        ),
+                    }
+                ]
+                st_path.write_text(json.dumps(data))
+                # Exceed Linux MAX_ARG_STRLEN (131,072 bytes) and start with flag/file-like prefixes.
+                oversized_prompt = "-@prompt-header\n" + ("あ" * 70_000) + "\nEND-MARKER"
+                self.assertGreater(len(oversized_prompt.encode("utf-8")), 200_000)
+                session_dir = root / "oversized-sdir"
+                res = session.run_omp_session(
+                    worktree=repo,
+                    session_dir=session_dir,
+                    prompt=oversized_prompt,
+                    max_time=10,
+                    max_cost=0.5,
+                    scope="minase-loop-oversized.scope",
+                )
+                self.assertIsNone(res.failure)
+                self.assertIsNotNone(res.output)
+                self.assertEqual(res.output.outcome, "exhausted")
+                self.assertEqual((session_dir / "prompt.txt").read_text(encoding="utf-8"), oversized_prompt)
+                after = json.loads(st_path.read_text())
+                self.assertEqual(after["omp_prompts"], [oversized_prompt])
+                for call in after["calls"]:
+                    if call[0] in ("systemd-run", "omp"):
+                        self.assertNotIn("END-MARKER", " ".join(call))
 
 
 if __name__ == "__main__":
