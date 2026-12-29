@@ -14,8 +14,8 @@
 
 参照日はすべて2026年12月10日である。手元に複製があるリポジトリは`git status --short`で追跡対象ファイルに未コミットの改変がないことを確認したうえで引用した。
 
-- ［X1］GNU XBoard タグ`v4.9.1`（コミット`2baeb7af1e0bc2b3bf6139ca83b318490eba4bcd`、2016年7月31日）。`https://git.savannah.gnu.org/cgit/xboard.git/tree/?h=v4.9.1`。各Cソースファイル（`backend.c`、`dialogs.c`、`args.h`、`common.h`、`parser.c`、`engineoutput.c`、`moves.c`、`winboard/winboard.c`、`winboard/woptions.c`、`winboard/wsettings.c`）のライセンスはDigital Equipment Corporationの許諾文つきGPL-3.0-or-laterである。以下の`backend.c`の行番号はすべてこのタグ（全19,136行）を基準とする。
-- ［X3］XBoard Debian収録版（`https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`）。`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、および`common.h`を2026年12月29日に参照した。ライセンスは［X1］と同じである。第3章で文字列型オプションの値の保存を扱う記述の行番号は、この版による。
+- ［X1］GNU XBoard タグ`v4.9.1`（コミット`2baeb7af1e0bc2b3bf6139ca83b318490eba4bcd`、2016年7月31日）。`https://git.savannah.gnu.org/cgit/xboard.git/tree/?h=v4.9.1`。各Cソースファイル（`backend.c`、`dialogs.c`、`args.h`、`common.h`、`parser.c`、`engineoutput.c`、`moves.c`、`winboard/winboard.c`、`winboard/woptions.c`、`winboard/wsettings.c`）のライセンスはGPL-3.0-or-laterである。Digital Equipment Corporationの許諾文が付くファイルと付かないファイルがあり、［X3］で確かめた範囲は［X3］の項に記す。［X3］による箇所を除き、以下の`backend.c`の行番号はこのタグ（全19,136行）を基準とする。
+- ［X3］XBoard Debian収録版（`https://salsa.debian.org/games-team/xboard`、タグ`upstream/4.9.1`、コミット`346867ba8253b949d393f64ebb0d509adde68bac`）。`backend.c`、`dialogs.c`、`gtk/xoptions.c`、`winboard/wsettings.c`、`args.h`、および`common.h`を2026年12月29日に参照した。ライセンスはGPL-3.0-or-laterである。このうち`backend.c`、`args.h`、および`common.h`の冒頭にはDigital Equipment Corporationの許諾文があり、`dialogs.c`、`gtk/xoptions.c`、および`winboard/wsettings.c`の冒頭にはFree Software Foundationの著作権表示とGPLの告知だけがある。第3章で文字列型オプションとファイル名型オプションの値の保存を扱う記述の行番号は、この版による。
 - ［W1］UCI2WB（`https://sources.debian.org/src/uci2wb/4.1%2Bgit200714-1/`、版`4.1+git200714`）。単一ファイル`UCI2WB.c`（全779行）を2026年12月29日に参照した。ライセンスはGPL-3.0-or-laterである。
 - ［X2］CECP仕様書`engine-intf.html`（［X1］のタグ`v4.9.1`同梱版）。`https://git.savannah.gnu.org/cgit/xboard.git/plain/engine-intf.html?h=v4.9.1`。ファイル内にライセンス表記はない（GNU公式サイト掲載版にはCC BY-ND 4.0の表記がある。詳細は[cecp.md](cecp.md)第2章）。
 - ［H1］HaChu Debianパッケージ版（`https://salsa.debian.org/debian/hachu`、タグ`debian/0.21-29-gdf26f4a-4`、コミット`822d512180b7d94bb85a55f871445b30393f7f8a`、上流コミット`df26f4a7493554971440503ae788686fdcd4cf75`、版数0.21）。単一ファイル`hachu.c`（全3,125行）。パブリックドメイン（`hachu.c`5行目および`debian/copyright`）。
@@ -119,7 +119,28 @@ GTK版のEngine Settingsダイアログには、これとは別に入力欄の�
 
 一方、ファイル名型（`-file`）のオプションを`-firstOptions`の経路で指定した場合は、`opt->textValue`へ値が書き込まれない。
 `ParseOption`の`switch (opt->type)`（17,259〜17,272行）には`ComboBox`、`TextBox`、`Spin`、および`CheckBox`の分岐しかなく、`FileName`は`default`の分岐へ進むため、`option 名前=値`の送信だけが行われる。
-`-firstInitString`の文字列も、`InitChessProgram`がそのままエンジンへ送る（10,852行）だけで、`ParseOption`も`opt->textValue`も通らないため、領域を越える書き込みは生じない。
+ただし、Engine Settingsダイアログの経路では、ファイル名型でも文字列型と同じ書き込み越えが生じる。
+`dialogs.c`の該当の処理は`TextBox`（文字列型）、`FileName`（ファイル名型）、および`PathName`（ディレクトリ名型）を同じ分岐で扱い（166〜168行）、`safeStrCpy(*dest, val, MSG_SIZ - (*dest - opts[i].name))`で書き込む（179行）。エンジンのオプションでは、この`*dest`が`opt->textValue`である（170行）。
+WinBoardの`GetOptionValues`も、この3つの型を同じ分岐で扱う（`winboard/wsettings.c`401〜403行）。
+GTK版の入力欄の上限は、ファイル名型では150文字である（`gtk/xoptions.c`1,459行）。
+
+`-firstOptions`の中のオプション名は、完全一致ではなく前方一致で探される。
+`ParseOption`は、`-firstOptions`の文字列全体から、エンジンが宣言したオプション名を`strstr`で探し、見つかった位置が文字列の先頭かコンマの直後であれば、そこから次のコンマの手前までを取り出し、`option `に続けて送る（17,254〜17,258行）。
+一致した文字列の直後でオプション名が終わっているかどうかは調べない。
+このため、エンジンが文字列型のオプション`RuleSet`を宣言していると、`-firstOptions "RuleSetFile=/path"`の`RuleSetFile=/path`は、エンジンが`RuleSetFile`を宣言しているかどうかによらず、`RuleSet`の指定として処理される。
+`ParseOption`は、送る行`option RuleSetFile=/path`の中の最初の`=`より後ろを`RuleSet`の値として`opt->textValue`へ書き込むので、上の書き込み越えが起こる。
+書き込み越えを避けるには、エンジンに別のオプションを加えるときに、既存の文字列型のオプションの名前で始まる名前を避ける必要がある。
+
+`-firstInitString`の文字列は、`InitChessProgram`がそのままエンジンへ送る（10,852行）だけで、`ParseOption`も`opt->textValue`も通らないため、オプションの値を保存する領域を越える書き込みは生じない。
+起動引数の値を読む領域は1つの131,072バイト（128×1,024）の配列であり（`args.h`70行と963行）、`SendToProgram`は受け取った文字列を別の領域へ複写せずに、その長さのまま書き出す（16,880〜16,881行）。
+したがって、起動引数として直接渡した`-firstInitString`には、オプションの値の保存にかかる512バイト（`MSG_SIZ`）のような上限はかからない。
+512バイトの領域を通るのは、エンジンを起動するコマンドの文字列の中に、目印の語`WBopt`に続けて埋め込んだXBoardの引数であり（`args.h`1,453〜1,465行）、この書き方で`-firstInitString`を渡すと512バイトで切り詰められる。
+
+局ごとにエンジンを再起動する設定（`-xreuse`）では、2局目以降に再起動したエンジンに対して`-firstOptions`は解釈し直されず、保存してあるオプションの値が送り直される。
+再起動したエンジンが送る`feature option=`は読み飛ばされ（17,355行）、`ParseOption`が呼ばれないからである。
+代わりに`ResendOptions`（10,926〜10,949行）が、保存してあるオプションの値を`option 名前=値`として送り直す。
+文字列型とファイル名型のオプションでは、送り直す値は`opt->textValue`である。
+`-firstOptions`の経路はファイル名型の`opt->textValue`を更新しないので、送り直される値は、エンジンが宣言した既定値のままになる。
 
 GUIが送った行を受け取る側にも、行の長さの制限を持つものがある。
 UCI（Universal Chess Interface）またはUSIのエンジンをCECPへ仲介するアダプターUCI2WB 4.1［W1］は、GUIから受け取る行を254バイトで切り詰める。
