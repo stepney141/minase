@@ -46,11 +46,12 @@ fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
     };
     let cache_option = format!("option name NnCacheDir type string default {cache_default}");
     let lines: Vec<_> = output.lines().collect();
-    let first_search_option = lines
-        .iter()
-        .position(|line| line.starts_with("option name USI_Hash "))
-        .expect("missing USI_Hash declaration");
     let expected = [
+        concat!("id name minase ", env!("CARGO_PKG_VERSION")),
+        "id author stepney141",
+        "option name RuleSet type string default <empty>",
+        "option name RulesFile type string default <empty>",
+        "option name USI_Variant type string default chushogi",
         "option name USI_Hash type spin default 256 min 1 max 65536",
         "option name Threads type spin default 1 min 1 max 1",
         "option name NnModel type string default <empty>",
@@ -59,10 +60,7 @@ fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
         cache_option.as_str(),
         "option name NnBatchSize type spin default 256 min 1 max 1024",
     ];
-    assert_eq!(
-        lines.get(first_search_option..first_search_option + expected.len()),
-        Some(expected.as_slice())
-    );
+    assert_eq!(lines.get(..expected.len()), Some(expected.as_slice()));
     let white = lines
         .iter()
         .position(|line| line.starts_with("option name DrawValueWhite "))

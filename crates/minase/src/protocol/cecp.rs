@@ -1393,6 +1393,7 @@ mod tests {
         std::fs::write(&valid, "hachu\n").unwrap();
         std::fs::write(&invalid, "made-up\n").unwrap();
         let mut protocol = test_protocol();
+        assert_eq!(run(&mut protocol, "option RuleSet=JCSA\n"), "");
         assert_eq!(
             run(
                 &mut protocol,
@@ -1419,6 +1420,22 @@ mod tests {
                 Rules::HACHU
             );
         }
+        assert_unprepared(&protocol);
+    }
+
+    #[test]
+    fn rejected_first_rules_file_leaves_rules_unset() {
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let path = directory.path().join("invalid.txt");
+        std::fs::write(&path, "made-up\n").unwrap();
+        let line = format!("option RulesFile={}", path.display());
+        let mut protocol = test_protocol();
+
+        assert_eq!(
+            run(&mut protocol, &format!("{line}\n")),
+            format!("Error (invalid option value): {line}\n")
+        );
+        assert!(protocol.engine.is_none());
         assert_unprepared(&protocol);
     }
 

@@ -67,7 +67,7 @@ impl Error for RulesFileError {
 
 /// LF・CRLFで区切り、コメントと両端の半角空白・タブを除いた非空行を`+`でつなぐ。
 /// 行に元から`+`があれば最初の該当行を拒否し、それ以外の要素の検査は規則の解析器に任せる。
-pub fn parse(path: &Path, text: &str) -> Result<(String, Rules), RulesFileError> {
+fn parse(path: &Path, text: &str) -> Result<(String, Rules), RulesFileError> {
     let mut source = String::new();
     for line in text.lines() {
         let element = line

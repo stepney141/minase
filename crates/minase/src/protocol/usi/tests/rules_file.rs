@@ -17,19 +17,6 @@ fn initial_state(rules: &str) -> String {
 }
 
 #[test]
-fn rules_file_is_declared_as_an_empty_string_option() {
-    let output = run(&mut test_protocol(), "usi\nquit\n");
-    let declarations: Vec<_> = output
-        .lines()
-        .filter(|line| line.starts_with("option name RulesFile "))
-        .collect();
-    assert_eq!(
-        declarations,
-        ["option name RulesFile type string default <empty>"]
-    );
-}
-
-#[test]
 fn rules_file_joins_path_words_and_sets_canonical_rules_at_the_first_position() {
     let directory = TempDir::new();
     fs::write(
@@ -48,6 +35,24 @@ fn rules_file_joins_path_words_and_sets_canonical_rules_at_the_first_position() 
             )
         ),
         initial_state(NO_EXHAUSTION)
+    );
+}
+
+#[test]
+fn rules_file_option_keywords_ignore_ascii_case() {
+    let directory = TempDir::new();
+    let path = directory.path().join("rules.txt");
+    fs::write(&path, "JCSA\n").unwrap();
+
+    assert_eq!(
+        run(
+            &mut test_protocol(),
+            &format!(
+                "setoption NAME rulesfile VALUE {}\nposition startpos\nstate\n",
+                path.display()
+            )
+        ),
+        initial_state(JCSA)
     );
 }
 
@@ -85,6 +90,13 @@ fn rules_file_rejections_report_the_cause_without_changing_pending_rules() {
     fs::write(&valid, "JCSA\nexhaustion:none\n").unwrap();
     fs::write(&invalid, "JCSA\nmade-up\n").unwrap();
     let mut protocol = test_protocol();
+    assert_eq!(
+        run(
+            &mut protocol,
+            "setoption name RuleSet value JCSA\nposition startpos\nstate\n"
+        ),
+        initial_state(JCSA)
+    );
     assert_eq!(run(&mut protocol, &set_rules_file(&valid)), "");
 
     let output = run(&mut protocol, &set_rules_file(&missing));
@@ -102,8 +114,25 @@ fn rules_file_rejections_report_the_cause_without_changing_pending_rules() {
         )
     );
     assert_eq!(
-        run(&mut protocol, "position startpos\nstate\n"),
+        run(&mut protocol, "gameover win\nposition startpos\nstate\n"),
         initial_state(NO_EXHAUSTION)
+    );
+}
+
+#[test]
+fn rejected_first_rules_file_leaves_rules_unset() {
+    let directory = TempDir::new();
+    let path = directory.path().join("invalid.txt");
+    fs::write(&path, "made-up\n").unwrap();
+    assert_eq!(
+        run(
+            &mut test_protocol(),
+            &format!("{}position startpos\n", set_rules_file(&path))
+        ),
+        format!(
+            "info string error: invalid rules file {path:?}: unknown rule option: \"made-up\"\n\
+             info string error: required option RuleSet is not set\n"
+        )
     );
 }
 

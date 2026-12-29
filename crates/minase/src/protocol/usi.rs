@@ -3103,6 +3103,8 @@ mod tests {
         assert_eq!(lines.last().copied(), Some("usiok"));
         let ordered = [
             "option name RuleSet type string default <empty>",
+            #[cfg(feature = "native")]
+            "option name RulesFile type string default <empty>",
             "option name USI_Variant type string default chushogi",
             "option name USI_Hash type spin default 256 min 1 max 65536",
             "option name Threads type spin default 1 min 1 max 256",
@@ -3130,6 +3132,11 @@ mod tests {
                 })
                 .collect::<Vec<_>>(),
             ordered
+        );
+        #[cfg(feature = "native")]
+        assert!(
+            lines.windows(2).any(|pair| pair == &ordered[..2]),
+            "{output}"
         );
         // EvalFileは宣言内容だけが規定されている。
         assert_eq!(

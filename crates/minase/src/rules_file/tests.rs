@@ -31,6 +31,10 @@ fn parse_rejects_files_without_an_effective_line() {
         let error = parse(path, text).unwrap_err();
         assert_eq!(error.path, path);
         assert!(matches!(error.kind, RulesFileErrorKind::Empty), "{error:?}");
+        assert_eq!(
+            error.to_string(),
+            format!("rules file {path:?} has no rule options")
+        );
     }
 }
 
@@ -83,7 +87,10 @@ fn parse_does_not_trim_inner_space_or_other_edge_whitespace() {
 fn parse_rejects_and_displays_a_leading_bom() {
     let path = Path::new("rules.txt");
     let error = parse(path, "\u{feff}JCSA\n").unwrap_err();
-    assert!(error.to_string().contains(r"\u{feff}JCSA"), "{error}");
+    assert_eq!(
+        error.to_string(),
+        format!("invalid rules file {path:?}: unknown rule option: \"\\u{{feff}}JCSA\"")
+    );
     let RulesFileErrorKind::Parse(error) = error.kind else {
         panic!("expected a rule parse error, got {error:?}");
     };
@@ -101,9 +108,13 @@ fn read_reports_io_errors_for_a_missing_path_and_a_directory() {
     let missing = directory.path().join("missing.txt");
     let error = read(&missing).unwrap_err();
     assert_eq!(error.path, missing);
-    assert!(
-        matches!(&error.kind, RulesFileErrorKind::Io(cause) if cause.kind() == io::ErrorKind::NotFound),
-        "{error:?}"
+    let RulesFileErrorKind::Io(cause) = &error.kind else {
+        panic!("expected an I/O error, got {error:?}");
+    };
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
+    assert_eq!(
+        error.to_string(),
+        format!("could not read rules file {missing:?}: {cause}")
     );
 
     let error = read(directory.path()).unwrap_err();
@@ -118,9 +129,12 @@ fn read_rejects_invalid_utf8_even_in_comments() {
     fs::write(&path, b"JCSA\n#\xff").unwrap();
     let error = read(&path).unwrap_err();
     assert_eq!(error.path, path);
-    assert!(
-        matches!(error.kind, RulesFileErrorKind::Utf8(_)),
-        "{error:?}"
+    let RulesFileErrorKind::Utf8(cause) = &error.kind else {
+        panic!("expected a UTF-8 error, got {error:?}");
+    };
+    assert_eq!(
+        error.to_string(),
+        format!("could not read rules file {path:?}: {cause}")
     );
 }
 
@@ -140,6 +154,10 @@ fn read_accepts_65536_bytes_and_rejects_one_more_byte() {
     assert!(
         matches!(error.kind, RulesFileErrorKind::TooLarge),
         "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!("rules file {path:?} exceeds 65536 bytes")
     );
 }
 

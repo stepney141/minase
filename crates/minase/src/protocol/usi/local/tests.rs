@@ -443,30 +443,6 @@ fn hash_capacity(session: &LocalUsiSession) -> Option<usize> {
 }
 
 #[test]
-fn local_session_does_not_declare_or_accept_rules_file() {
-    let mut session = LocalUsiSession::new(config()).unwrap();
-    let host = FakeHost::new();
-    host.enqueue(&["usi"]);
-    wait(&mut session, &host);
-
-    let output = host.output();
-    assert!(output.iter().any(|line| line == "usiok"));
-    assert!(
-        !output
-            .iter()
-            .any(|line| line.starts_with("option name RulesFile "))
-    );
-
-    host.clear_trace();
-    host.enqueue(&["setoption name RulesFile value rules.txt"]);
-    wait(&mut session, &host);
-    assert_replies(
-        &host,
-        &["info string error: unknown search option RulesFile"],
-    );
-}
-
-#[test]
 fn local_options_use_configured_declarations_and_reject_undeclared_options() {
     let mut session = LocalUsiSession::new(config()).unwrap();
     let host = FakeHost::new();
@@ -488,6 +464,7 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
         [
             "option name Threads ",
             "option name EvalFile ",
+            "option name RulesFile ",
             "option name Nn",
             "option name VerboseMoveStats ",
         ]
@@ -500,6 +477,7 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
         "setoption name USI_Hash value 5",
         "setoption name Threads value 2",
         "setoption name EvalFile value nonexistent",
+        "setoption name RulesFile value rules.txt",
         "setoption name USI_Ponder value true",
     ]);
     wait(&mut session, &host);
@@ -510,6 +488,7 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
             "info string error: USI_Hash must be an integer from 1 to 4",
             "info string error: unknown search option Threads",
             "info string error: unknown search option EvalFile",
+            "info string error: unknown search option RulesFile",
             "info string error: unknown search option USI_Ponder",
         ],
     );
