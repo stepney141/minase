@@ -1698,18 +1698,21 @@ fn spsa_pair_record_uses_canonical_rules_even_for_a_standalone_preset() {
     )
     .unwrap()
     .unwrap();
-    let rules = pair
+    let rules: Vec<_> = pair
         .output
-        .lines()
-        .next()
-        .unwrap()
         .split_whitespace()
-        .find_map(|word| word.strip_prefix("rules="));
-    assert_eq!(
-        rules,
-        Some(
-            "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard"
-        )
+        .filter_map(|word| word.strip_prefix("rules="))
+        .collect();
+    assert_eq!(rules, [saved.canonical_rules.as_str()]);
+    assert!(
+        pair.output
+            .lines()
+            .any(|line| line.starts_with("pair 1 game 1: "))
+    );
+    assert!(
+        pair.output
+            .lines()
+            .any(|line| line.starts_with("pair 1 game 2: "))
     );
 }
 

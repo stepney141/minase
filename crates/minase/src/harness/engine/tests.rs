@@ -768,7 +768,7 @@ for _ in sys.stdin:
         .unwrap();
 }
 
-// CECPのfeature宣言だけに基づき、規則の原文をnewより前に渡す。
+// CECPのfeature宣言にRuleSetがある場合だけ、PlayerConfig::rule_set_textをnewより前に送る。
 #[test]
 fn cecp_initialization_sends_ruleset_only_when_declared() {
     for (features, supported) in [

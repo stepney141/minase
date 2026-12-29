@@ -192,7 +192,7 @@ fn restored_hash(recorded: Option<u64>, default: Option<u64>) -> Result<Option<u
 mod tests {
     use super::*;
     use crate::match_runner::{
-        Arguments, run_manifest,
+        Arguments, resolve_new_players, run_manifest,
         storage::{RunStore, tests::temporary_directory},
     };
     use clap::Parser;
@@ -226,18 +226,10 @@ mod tests {
             ])
             .unwrap();
             let rules = arguments.rule_input.load().unwrap();
-            let random = resolve_player(
-                arguments.candidate,
-                arguments.each,
-                None,
-                engine_text,
-                Vec::new(),
-                None,
-            )
-            .unwrap();
+            let (candidate, baseline) = resolve_new_players(&arguments, &rules).unwrap();
             let manifest = run_manifest(
-                &random,
-                &random,
+                &candidate,
+                &baseline,
                 rules,
                 ManifestMode::Elo,
                 1,

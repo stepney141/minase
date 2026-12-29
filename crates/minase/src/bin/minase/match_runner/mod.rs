@@ -62,6 +62,40 @@ pub(super) fn rule_set_text<'a>(source: &'a str, canonical: &'a str) -> &'a str 
     }
 }
 
+/// 新規実行の両エンジンの設定を、事前照会や対局の起動より前に解決する。
+fn resolve_new_players(
+    arguments: &Arguments,
+    rule_argument: &RuleSetArgument,
+) -> Result<(PlayerConfig, PlayerConfig), (EngineSide, std::io::Error)> {
+    let rule_set_text = rule_set_text(&rule_argument.source, &rule_argument.canonical);
+    let (candidate_limit, baseline_limit) = arguments.search_limits();
+    let candidate = resolve_player(
+        arguments.candidate.clone(),
+        candidate_limit,
+        arguments.candidate_hash,
+        rule_set_text,
+        arguments.options.candidate_option.clone(),
+        arguments
+            .candidate_args
+            .as_ref()
+            .map(|args| args.split_whitespace().map(str::to_owned).collect()),
+    )
+    .map_err(|error| (EngineSide::Candidate, error))?;
+    let baseline = resolve_player(
+        arguments.baseline.clone(),
+        baseline_limit,
+        arguments.baseline_hash,
+        rule_set_text,
+        arguments.options.baseline_option.clone(),
+        arguments
+            .baseline_args
+            .as_ref()
+            .map(|args| args.split_whitespace().map(str::to_owned).collect()),
+    )
+    .map_err(|error| (EngineSide::Baseline, error))?;
+    Ok((candidate, baseline))
+}
+
 /// 引数を検証し、ワーカープールでペア対局を実行して集計を出力する。
 pub(super) fn main(mut arguments: Arguments) {
     if let Err(error) = arguments.validate_options() {
@@ -110,7 +144,6 @@ pub(super) fn main(mut arguments: Arguments) {
             process::exit(1);
         });
         let rules = rule_argument.rules;
-        let rule_set_text = rule_set_text(&rule_argument.source, &rule_argument.canonical);
         let base_seed = match arguments.seed {
             Some(seed) => seed,
             None => match time_seed() {
@@ -131,41 +164,11 @@ pub(super) fn main(mut arguments: Arguments) {
                     .error(ErrorKind::ValueValidation, error.to_string())
                     .exit()
             });
-        let (candidate_limit, baseline_limit) = arguments.search_limits();
-        let candidate = match resolve_player(
-            arguments.candidate.clone(),
-            candidate_limit,
-            arguments.candidate_hash,
-            rule_set_text,
-            arguments.options.candidate_option.clone(),
-            arguments
-                .candidate_args
-                .as_ref()
-                .map(|args| args.split_whitespace().map(str::to_owned).collect()),
-        ) {
-            Ok(player) => player,
-            Err(error) => {
-                eprintln!("failed to resolve candidate engine: {error}");
+        let (candidate, baseline) =
+            resolve_new_players(&arguments, &rule_argument).unwrap_or_else(|(side, error)| {
+                eprintln!("failed to resolve {side} engine: {error}");
                 process::exit(1);
-            }
-        };
-        let baseline = match resolve_player(
-            arguments.baseline.clone(),
-            baseline_limit,
-            arguments.baseline_hash,
-            rule_set_text,
-            arguments.options.baseline_option.clone(),
-            arguments
-                .baseline_args
-                .as_ref()
-                .map(|args| args.split_whitespace().map(str::to_owned).collect()),
-        ) {
-            Ok(player) => player,
-            Err(error) => {
-                eprintln!("failed to resolve baseline engine: {error}");
-                process::exit(1);
-            }
-        };
+            });
         let manifest = match run_manifest(
             &candidate,
             &baseline,
@@ -391,7 +394,27 @@ fn invocation_elapsed(start: Instant) -> std::time::Duration {
 
 #[cfg(test)]
 mod tests {
-    use super::rule_set_text;
+    use super::{Arguments, resolve_new_players, rule_set_text};
+    use clap::Parser;
+
+    #[test]
+    fn new_match_applies_rule_set_text_to_both_players() {
+        for (source, expected) in [
+            (
+                "jCsA+exhaustion:none",
+                "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none",
+            ),
+            ("jCsA", "jCsA"),
+        ] {
+            let mut arguments =
+                Arguments::try_parse_from(["match_runner", "--run-dir", "run", "--rules", source])
+                    .unwrap();
+            let rules = arguments.rule_input.load().unwrap();
+            let (candidate, baseline) = resolve_new_players(&arguments, &rules).unwrap();
+            assert_eq!(candidate.rule_set_text, expected, "candidate: {source}");
+            assert_eq!(baseline.rule_set_text, expected, "baseline: {source}");
+        }
+    }
 
     #[test]
     fn engine_rule_set_text_keeps_only_standalone_presets_verbatim() {

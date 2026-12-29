@@ -208,7 +208,7 @@ pub(super) struct RunManifest {
     pub(super) candidate: EngineRecord,
     /// 基準エンジンの設定。
     pub(super) baseline: EngineRecord,
-    /// エンジンへ渡した規則指定。
+    /// 利用者が指定した規則の原文。ファイルなら有効な行を`+`でつないだ文字列。
     pub(super) rules_source: String,
     /// 審判層が使う正準規則オプション列。
     pub(super) canonical_rules: String,

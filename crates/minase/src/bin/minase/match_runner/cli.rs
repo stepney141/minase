@@ -897,9 +897,11 @@ mod tests {
 
     #[test]
     fn rules_file_argument_preserves_the_typed_read_error() {
+        use crate::match_runner::storage::tests::temporary_directory;
         use minase::rules_file::RulesFileErrorKind;
 
-        let dir = minase::test_util::create_temp_dir("minase-match-rules-error");
+        let dir = temporary_directory("missing-rules");
+        std::fs::create_dir(&dir).unwrap();
         let path = dir.join("missing.txt");
         let mut arguments = Arguments::try_parse_from([
             std::ffi::OsStr::new("match_runner"),
@@ -909,7 +911,6 @@ mod tests {
             path.as_os_str(),
         ])
         .unwrap();
-        std::fs::remove_dir(dir).unwrap();
 
         let Err(RuleSetArgumentError::File(error)) = arguments.rule_input.load() else {
             panic!("expected a typed rules file error");

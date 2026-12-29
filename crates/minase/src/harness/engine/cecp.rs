@@ -1,7 +1,7 @@
 //! CECP（XBoard）セッションの初期化、送信、および応答の解釈。
 //!
 //! 起動後に`xboard`と`protover 2`を送り、`feature done=1`を待つ。
-//! `RuleSet`オプションの宣言があれば、`new`より前に規則の原文を`option RuleSet=`で送る。
+//! `RuleSet`オプションの宣言があれば、`new`より前に`PlayerConfig::rule_set_text`を`option RuleSet=`で送る。
 //! 宣言と照合した追加オプションを指定順に`option <名前>=<値>`として送り、続けて`memory`、`new`、`variant chu`、`easy`、`nopost`、`force`を送り、
 //! 深さ固定なら`sd`、秒読みだけの固定時間なら`st`、それ以外の時間制御なら`level`を送る。
 //! 最後に`ping 0`を送り、応答期限内に`pong 0`を受けて初期化を完了する。
