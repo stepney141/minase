@@ -315,6 +315,12 @@ class RunLedger(EventLog):
                     streaks[name] = streaks.get(name, 0) + 1 if event["outcome"] == "failed" else 0
                     if streaks[name] >= 2:
                         state.disabled_kinds.add(name)
+                elif kind == "kind_enabled":
+                    name = event["kind"]
+                    if not isinstance(name, str) or not name:
+                        raise LedgerError("invalid kind_enabled kind")
+                    state.disabled_kinds.discard(name)
+                    streaks[name] = 0
                 elif kind == "match_time_recorded":
                     proposal = state.proposals[event["proposal_id"]]
                     if event["stage"] != proposal.stage:

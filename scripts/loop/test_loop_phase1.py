@@ -1030,6 +1030,41 @@ class LedgerAndSharedLedgerTests(unittest.TestCase):
                     run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": outcome})
                     self.assertEqual("strength" in run_ledger.derive_state().disabled_kinds, disabled)
 
+    def test_kind_enabled_clears_disabled_kind_and_resets_failure_streak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_ledger = ledger.RunLedger(Path(tmp) / "ledger.jsonl")
+            run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+            run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+            run_ledger.append({"event_type": "session_finished", "kind": "strength", "outcome": "exhausted"})
+            run_ledger.append({"event_type": "kind_completed", "kind": "speed", "decision": "done"})
+            self.assertIn("training", run_ledger.derive_state().disabled_kinds)
+
+            run_ledger.append({"event_type": "kind_enabled", "kind": "training"})
+            enabled_state = run_ledger.derive_state()
+            self.assertNotIn("training", enabled_state.disabled_kinds)
+            self.assertIn("strength", enabled_state.exhausted_kinds)
+            self.assertIn("speed", enabled_state.completed_kinds)
+
+            # Failure streak must reset so a single subsequent failure does not immediately re-disable.
+            run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+            self.assertNotIn("training", run_ledger.derive_state().disabled_kinds)
+            run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+            self.assertIn("training", run_ledger.derive_state().disabled_kinds)
+
+    def test_kind_enabled_rejects_missing_empty_or_non_string_kind(self):
+        for bad_event in (
+            {"event_type": "kind_enabled"},
+            {"event_type": "kind_enabled", "kind": ""},
+            {"event_type": "kind_enabled", "kind": 123},
+            {"event_type": "kind_enabled", "kind": None},
+        ):
+            with self.subTest(bad_event=bad_event):
+                with tempfile.TemporaryDirectory() as tmp:
+                    run_ledger = ledger.RunLedger(Path(tmp) / "ledger.jsonl")
+                    run_ledger.append(bad_event)
+                    with self.assertRaises(ledger.LedgerError):
+                        run_ledger.derive_state()
+
     def test_shared_ledger_allocates_disjoint_seed_intervals_after_reload(self):
         with tempfile.TemporaryDirectory() as tmp:
             shared = ledger.SharedLedger(Path(tmp) / "shared-ledger.jsonl")

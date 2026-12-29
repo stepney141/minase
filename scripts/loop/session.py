@@ -1,7 +1,7 @@
 """Assemble and execute an omp proposal session."""
 
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
@@ -199,12 +199,13 @@ def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=
         "output_schema.json" if training_kind is None else "training_output_schema.json"
     )
     session_dir.mkdir(parents=True)
-    (session_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    prompt_path = session_dir / "prompt.txt"
+    prompt_path.write_text(prompt, encoding="utf-8")
     command = [
         "systemd-run", "--user", "--scope", "--slice=compute.slice", f"--unit={scope}",
         "--", "omp", "-p", "--auto-approve", "--cwd", str(worktree),
         "--session-dir", str(session_dir), "--output-schema", str(schema),
-        "--max-time", str(max_time), "--max-cost", str(max_cost), prompt,
+        "--max-time", str(max_time), "--max-cost", str(max_cost),
     ]
     stdout_path = session_dir / "stdout.txt"
     stderr_path = session_dir / "stderr.txt"
@@ -219,10 +220,10 @@ def run_omp_session(*, worktree, session_dir, prompt, max_time, max_cost, scope=
     deadline = time.monotonic() + timeout
     previous = signal.signal(signal.SIGTERM, request_stop)
     try:
-        with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
+        with prompt_path.open("rb") as stdin, stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
             try:
                 process = subprocess.Popen(
-                    command, cwd=worktree, stdin=subprocess.DEVNULL,
+                    command, cwd=worktree, stdin=stdin,
                     env=os.environ,
                     stdout=stdout, stderr=stderr, start_new_session=True,
                 )
@@ -330,6 +331,34 @@ def parse_training_session_output(stdout, *, kind):
         return TrainingSessionOutput(outcome, tuple(parsed), reason, ideas)
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
         raise SessionOutputError(str(error)) from error
+
+
+def _summarize_eval_stage(stage):
+    if stage is None:
+        return None
+    if not isinstance(stage, dict):
+        raise TypeError(f"expected evaluation stage dict or None, got {type(stage).__name__}")
+    result = dict(stage)
+    summary = result.get("summary")
+    if summary is not None:
+        if not isinstance(summary, dict):
+            raise TypeError(f"expected evaluation summary dict, got {type(summary).__name__}")
+        result["summary"] = {key: value for key, value in summary.items() if key != "pairs"}
+    return result
+
+
+def summarize_training_branches_for_prompt(state):
+    summarized = {}
+    for key, branch in state.training_branches.items():
+        entry = asdict(branch)
+        entry["screening"] = _summarize_eval_stage(entry["screening"])
+        entry["ranking"] = _summarize_eval_stage(entry["ranking"])
+        rental = entry["rental"]
+        if not isinstance(rental, dict):
+            raise TypeError(f"expected rental dict, got {type(rental).__name__}")
+        entry["rental"] = {k: v for k, v in rental.items() if k != "offer"}
+        summarized[key] = entry
+    return json.dumps(summarized, ensure_ascii=False)
 
 
 def build_training_session_prompt(*, kind, ledger_summary, perspectives_text):

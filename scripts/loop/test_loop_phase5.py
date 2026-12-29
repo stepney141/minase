@@ -2415,6 +2415,136 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertIn("| vast | RTX 5070 Ti | screened |", retro_text)
         self.assertIn("| estimated_branch_hours | training | 9 | 1 |", retro_text)
 
+    def _register_screened_controls_with_raw_blobs(self, lr, run_name):
+        training_kind = lr.kind_defs["training"]
+        raw_pairs = [{"pair_number": i, "opening": {"seed": i, "moves": ["7g7f"]}, "score": 0.5} for i in range(1, 11)]
+        for bid, score_rate in (("control-1", 0.15), ("control-2", 0.20)):
+            model_path = self.az / f"minase-loop-{run_name}-{bid}" / "cycle-0005" / "train" / "model.onnx"
+            model_path.parent.mkdir(parents=True, exist_ok=True)
+            model_path.write_bytes(b"fake-onnx")
+            lr.run_ledger.append({
+                "event_type": "training_branch_registered",
+                "branch_id": bid,
+                "settings": training_kind.settings["control_settings"],
+                "generation_seed_offset": 10_000_000 if bid == "control-1" else 20_000_000,
+                "train_seed_base": 1_000_000 if bid == "control-1" else 2_000_000,
+                "verdict": "screened",
+                "final_network_path": str(model_path),
+                "rental": {
+                    "backend": "vast",
+                    "gpu": "RTX 5080",
+                    "phase": "destroyed",
+                    "actual_cost_usd": 1.8,
+                    "offer": {"id": 42, "dph_total": 0.25, "raw_offer_sentinel": "MUST_NOT_APPEAR"},
+                },
+                "screening": {
+                    "summary": {
+                        "pairs": raw_pairs,
+                        "attempted_pairs": 100,
+                        "valid_pairs": 100,
+                        "discarded_pairs": 0,
+                        "engine_failures": 0,
+                        "score_rate": score_rate,
+                        "held": False,
+                        "hold_reason": None,
+                    },
+                    "comparison": {"valid_both": {"pair_count": 100, "mean": 0.05, "lower": 0.0, "upper": 0.1}},
+                },
+            })
+
+    def test_training_session_prompt_summarizes_branches_without_raw_pairs_or_offer(self):
+        lr = self._build_started_training_loop_runner("prompt-sum-ws", "run-prompt-sum")
+        for early in ("strength", "speed", "cleanup"):
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": early})
+        self._register_screened_controls_with_raw_blobs(lr, "run-prompt-sum")
+
+        observed_prompts = []
+
+        def capture_omp(*, prompt, **_kwargs):
+            observed_prompts.append(prompt)
+            return session.SessionResult(
+                output=session.TrainingSessionOutput(outcome="exhausted", branches=(), reason="done", out_of_scope_ideas=None),
+                cost_usd=0.05, failure=None, cost_verified=True,
+            )
+
+        fake_bin = self.root / "prompt-sum-bin"
+        fake_bin.mkdir()
+        (fake_bin / "compute").write_text("#!/bin/sh\nexec \"$@\"\n", encoding="utf-8")
+        (fake_bin / "compute").chmod(0o755)
+        with (
+            self._no_external_measurement(fake_bin),
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch("scripts.vast.zero.rental.list_offers", return_value=[]),
+            mock.patch("scripts.loop.session.run_omp_session", side_effect=capture_omp),
+        ):
+            lr.run()
+
+        self.assertEqual(len(observed_prompts), 1)
+        prompt_text = observed_prompts[0]
+        self.assertIn("RTX 5080", prompt_text)
+        self.assertIn("0.15", prompt_text)
+        self.assertNotIn("MUST_NOT_APPEAR", prompt_text)
+        self.assertNotIn('"opening"', prompt_text)
+        final_state = lr.run_ledger.derive_state()
+        self.assertEqual(len(final_state.training_branches["control-1"].screening["summary"]["pairs"]), 10)
+        self.assertEqual(final_state.training_branches["control-1"].rental["offer"]["raw_offer_sentinel"], "MUST_NOT_APPEAR")
+
+    def test_extend_reenables_disabled_training_even_after_control_ranking_and_respects_exclusions(self):
+        lr = self._build_started_training_loop_runner("ext-reenable-ws", "run-ext-reenable")
+        # Real kinds only: strength has zero limit, speed is exhausted (positive limit), cleanup is completed (positive limit).
+        lr.config["kind_limits"] = {"strength": 0.0, "speed": 4.0, "cleanup": 4.0, "training": 24.0}
+        (lr.directory / "config.json").write_text(json.dumps(lr.config) + "\n", encoding="utf-8")
+        self._register_screened_controls_with_raw_blobs(lr, "run-ext-reenable")
+        # Control-1 having completed ranking must NOT block re-enabling training because no candidate has ranked yet.
+        lr.run_ledger.append({
+            "event_type": "training_branch_updated",
+            "branch_id": "control-1",
+            "ranking": {"summary": {"pairs": [], "attempted_pairs": 400, "valid_pairs": 400,
+                                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.16,
+                                    "held": False, "hold_reason": None}},
+        })
+        lr.run_ledger.append({"event_type": "kind_completed", "kind": "cleanup", "decision": "done"})
+        for kind_name in ("training", "strength", "speed", "cleanup"):
+            lr.run_ledger.append({"event_type": "session_finished", "kind": kind_name, "outcome": "failed"})
+            lr.run_ledger.append({"event_type": "session_finished", "kind": kind_name, "outcome": "failed"})
+        lr.run_ledger.append({"event_type": "session_finished", "kind": "speed", "outcome": "exhausted"})
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+
+        # Failed Vast recovery during extend() must NOT re-enable disabled kinds.
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(False, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+        self.assertIn("training", lr.run_ledger.derive_state().disabled_kinds)
+
+        # Successful extend() re-enables only training, keeping zero-limit, exhausted, and completed kinds disabled.
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+        after_extend = lr.run_ledger.derive_state()
+        self.assertNotIn("training", after_extend.disabled_kinds)
+        self.assertEqual(after_extend.disabled_kinds, {"strength", "speed", "cleanup"})
+
+    def test_extend_does_not_reenable_training_after_candidate_ranking_started(self):
+        lr = self._build_started_training_loop_runner("ext-ranked-ws", "run-ext-ranked")
+        self._register_screened_controls_with_raw_blobs(lr, "run-ext-ranked")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0001",
+            "settings": lr.kind_defs["training"].settings["control_settings"],
+            "generation_seed_offset": 30_000_000,
+            "train_seed_base": 3_000_000,
+            "verdict": "ranked",
+            "final_network_path": str(self.az / "b0001.onnx"),
+            "ranking": {"summary": {"pairs": [], "attempted_pairs": 400, "valid_pairs": 400,
+                                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.50,
+                                    "held": False, "hold_reason": None}},
+        })
+        lr.run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+        lr.run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+        self.assertIn("training", lr.run_ledger.derive_state().disabled_kinds)
+
 
 if __name__ == "__main__":
     unittest.main()

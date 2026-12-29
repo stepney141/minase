@@ -1369,8 +1369,7 @@ class LoopRunner:
                 directory = self.directory / "sessions" / session_id
                 text = session.build_training_session_prompt(
                     kind=definition,
-                    ledger_summary=json.dumps({key: asdict(branch) for key, branch in state.training_branches.items()},
-                                              ensure_ascii=False),
+                    ledger_summary=session.summarize_training_branches_for_prompt(state),
                     perspectives_text=(self.directory / "perspectives.md").read_text(encoding="utf-8"),
                 )
                 scope = f"minase-loop-{session_id}.scope"
@@ -1737,6 +1736,16 @@ class LoopRunner:
                 self._event("vast_rental_enabled")
             if current.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
                 self._event("colab_rental_enabled")
+            candidate_ranking_started = any(
+                key not in ("control-1", "control-2") and branch.ranking is not None
+                for key, branch in current.training_branches.items()
+            )
+            for kind_name in sorted(current.disabled_kinds):
+                if (kind_name not in current.completed_kinds
+                        and kind_name not in current.exhausted_kinds
+                        and self.config["kind_limits"].get(kind_name, float("inf")) > 0
+                        and not (kind_name == "training" and candidate_ranking_started)):
+                    self._event("kind_enabled", kind=kind_name)
             for branch_id in ("control-1", "control-2"):
                 branch = current.training_branches.get(branch_id)
                 if branch is not None and branch.verdict == "held" and branch.screening is None:
