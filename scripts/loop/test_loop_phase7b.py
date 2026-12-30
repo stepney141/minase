@@ -1573,6 +1573,84 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         coord_part._train(b_part)
         self.assertEqual(rented_quotes, [10.0])
 
+    def test_run_colab_branch_preserves_completion_and_final_network_when_cleanup_fails(self):
+        az = self.root / "az-colab-unclean"
+        build_mini_alphazero_root(az)
+        run_ledger = ledger.RunLedger(self.root / "run-colab-unclean.jsonl")
+        kind = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
+        settings = {
+            **kind.settings,
+            "branch_from": 3,
+            "cycles_per_branch": 1,
+            "control_settings": {**kind.settings["control_settings"], "replay_buffer_games": 300},
+        }
+        branch = ledger.TrainingBranch(
+            branch_id="b0008",
+            settings=settings["control_settings"],
+            generation_seed_offset=10_000_000,
+            train_seed_base=1_000_000,
+        )
+        run_ledger.append({"event_type": "training_branch_registered", **vars(branch)})
+        now = [10_000.0]
+        active = set()
+
+        def fake_query():
+            return colab_ops.ColabStateSnapshot(
+                account_email="pinned@example.com",
+                consumption=colab_ops.ColabConsumption(400.0, 8.9 if active else 0.0, len(active)),
+                assignments=tuple(colab_ops.ColabAssignment(ep, "G4", "GPU", "STANDARD") for ep in sorted(active)),
+            )
+
+        def fake_create(*, config_path, session_name, gpu, **_kw):
+            ep = "m-s-unclean"
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            config_path.write_text(json.dumps({session_name: {"endpoint": ep}}), encoding="utf-8")
+            active.add(ep)
+            return ep
+
+        def fake_cycle(*, cycle, label, **_kw):
+            now[0] += 600.0
+            out = az / label / f"cycle-{cycle:04d}"
+            for rel, body in (
+                ("train/model.onnx", b"onnx-model"),
+                ("train/checkpoint.pt", b"ckpt"),
+                ("train/summary.json", b"{}"),
+                ("check/pytorch.json", b"{}"),
+                ("selfplay/summary.json", json.dumps({"games": 100, "chunks": 1, "training_files": ["chunk-00000.mnsd"]}).encode()),
+                ("selfplay/chunk-00000.mnsd", b"mnsd"),
+            ):
+                p = out / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(body)
+            with (az / f"{label}.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"cycle": cycle, "machine": {"kind": "colab"}}) + "\n")
+            return True, None
+
+        with (
+            mock.patch("scripts.colab.colab_ops.check_cli_version", return_value="0.7.5"),
+            mock.patch("scripts.colab.colab_ops.query_state", side_effect=fake_query),
+            mock.patch("scripts.colab.colab_ops.create_session", side_effect=fake_create),
+            mock.patch("scripts.colab.colab_ops.unassign_and_verify", side_effect=colab_ops.ColabError("unassign timeout")),
+            mock.patch("scripts.vast.zero.zero_vast.verify_parent_reference", return_value={"last_cycle": 3, "files": {}}),
+            mock.patch("scripts.vast.zero.zero_vast.ensure_source_archive", return_value=az / "src" / f"minase-{COMMIT}.tar"),
+            mock.patch("scripts.loop.colab_rental.time.time", side_effect=lambda: now[0]),
+        ):
+            res = colab_rental.run_colab_branch(
+                repo=REPO_ROOT, root=az, directory=self.root / "training/b0008-unclean",
+                run_name="r-unclean", commit=COMMIT, kind=settings, branch=branch, gpu="G4",
+                run_ledger=run_ledger, run_colab_budget_cu=300.0, harness=Path("/bin/true"),
+                record=lambda info: None, notify=lambda msg: None,
+                run_deadline=now[0] + 100_000.0, may_continue=lambda: True,
+                expected_account_email="pinned@example.com",
+                prepare_session_fn=lambda **_kw: ("NVIDIA RTX PRO 6000 Blackwell Server Edition", "97887 MiB"),
+                run_cycle_fn=fake_cycle, salvage_fn=lambda **_kw: None,
+            )
+
+        self.assertTrue(res.all_cycles_complete)
+        self.assertEqual(res.final_network_path, str(az / "minase-loop-r-unclean-b0008/cycle-0004/train/model.onnx"))
+        self.assertFalse(res.cleaned_up)
+        self.assertTrue(res.needs_investigation)
+
 
 if __name__ == "__main__":
     unittest.main()

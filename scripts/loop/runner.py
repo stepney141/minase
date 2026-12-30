@@ -1691,6 +1691,23 @@ class LoopRunner:
                     self._status("needs_investigation", reason=str(error))
                 raise
 
+    def _candidate_ranking_started(self, state):
+        ranking_pairs = (
+            self.kind_defs["training"].settings["ranking_pairs"]
+            if "training" in self.kind_defs else None
+        )
+        for key, branch in state.training_branches.items():
+            if key in ("control-1", "control-2"):
+                continue
+            if branch.ranking is not None:
+                return True
+            invocations_path = self.directory / "training" / key / "evaluation" / "invocations.json"
+            if ranking_pairs is not None and invocations_path.is_file():
+                history = json.loads(invocations_path.read_text(encoding="utf-8"))
+                if any(item.get("target_pairs", 0) >= ranking_pairs for item in history):
+                    return True
+        return False
+
     def extend(self, *, deadline=None, add_workstation_budget_hours=0, add_vast_budget_usd=0,
                add_session_budget_usd=0, add_colab_budget_cu=0):
         with acquire_loop_lock(self.data_loop_dir):
@@ -1736,24 +1753,28 @@ class LoopRunner:
                 self._event("vast_rental_enabled")
             if current.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
                 self._event("colab_rental_enabled")
-            candidate_ranking_started = any(
-                key not in ("control-1", "control-2") and branch.ranking is not None
-                for key, branch in current.training_branches.items()
-            )
+            candidate_ranking_started = self._candidate_ranking_started(current)
             for kind_name in sorted(current.disabled_kinds):
                 if (kind_name not in current.completed_kinds
                         and kind_name not in current.exhausted_kinds
                         and self.config["kind_limits"].get(kind_name, float("inf")) > 0
                         and not (kind_name == "training" and candidate_ranking_started)):
                     self._event("kind_enabled", kind=kind_name)
-            for branch_id in ("control-1", "control-2"):
-                branch = current.training_branches.get(branch_id)
-                if branch is not None and branch.verdict == "held" and branch.screening is None:
+            for branch_id, branch in current.training_branches.items():
+                if branch.verdict != "held" or branch.screening is not None:
+                    continue
+                if branch_id in ("control-1", "control-2"):
                     if branch.final_network_path is None:
                         self._event("training_branch_updated", branch_id=branch_id, verdict="queued",
                                     rental={}, result=None, reason=None)
                     else:
                         self._event("training_branch_updated", branch_id=branch_id, verdict="queued", reason=None)
+                elif ("training" not in current.completed_kinds
+                      and branch.final_network_path is not None
+                      and isinstance(branch.result, dict)
+                      and branch.result.get("all_cycles_complete") is True
+                      and not candidate_ranking_started):
+                    self._event("training_branch_updated", branch_id=branch_id, verdict="queued", reason=None)
             if state.run_status == "needs_investigation":
                 for proposal in state.proposals.values():
                     if proposal.status == "needs_investigation":

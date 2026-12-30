@@ -653,8 +653,8 @@ def run_colab_branch(*, repo, root, directory, run_name, commit, kind, branch, g
             break
     if reason and not cleaned:
         notify(reason)
-    complete = cleaned and completed == target and reason is None
-    return BranchRunResult(completed, complete, str(final) if complete else None,
+    cycles_complete = completed == target
+    return BranchRunResult(completed, cycles_complete, str(final) if cycles_complete else None,
                            spent if cleaned else None, cleaned, reason, "colab", gpu,
                            needs_investigation=not cleaned, switch_backend=switch)
 
