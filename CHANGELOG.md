@@ -1,3 +1,46 @@
+## v4.0.0-alpha.1 (2026-12-30)
+
+minase 4.0.0-alpha.1 is a prerelease for adapting GUIs and bots to the new rule-set input, and its options, output, and library API may still change before 4.0.0.
+`RuleSet` and `--rules` no longer accept rule codes such as `L0,P0,R1,E0`: write a preset (`JCSA`, `lishogi`, or the new `hachu`), a preset followed by `+`-separated changes (for example, `lishogi+exhaustion:none`), or a complete `+`-separated option list, or put one element per line in a file and pass it with the new `RulesFile` option or `--rules-file`.
+For `go mate`, the `MateGoal` value `shortest_and_cooks` is replaced by `examine`, which reports alternatives as `mate-note` and `mate-notes` lines instead of `mate-cook`; the `MateCookFinalMove` option is removed, and the new `MateCheck` option selects which attacks on the defender's royals count as check.
+PV-MCTS computes first-play urgency from each visited child's prior once and chooses the final move by a lower confidence bound.
+MNSD and MNPT version 3 files and match run directories with manifest version 8 are rejected, and the engine depends on `minase-core` 0.7.0.
+
+### Features
+
+- **spsa:** Pass launch arguments to commit engines with --engine-args
+- **mcts:** Sum FPU priors once per visited child and pick the final move by LCB (**breaking**)
+- **search:** Replace the mate cook check with an examination of every attacking alternative (**breaking**)
+- **search:** Examine the defender's replies on the provisional mate line
+- **search:** Build the best-line graph of a mate and classify branches by merging
+- **search:** Select the mate main line by the finishing position
+- **search:** Add the any-royal check condition to the mate search
+- **rules:** Replace rule codes with English rule options (**breaking**)
+- **rules:** Accept a leading preset followed by changes in rule-set strings (**breaking**)
+- **protocol:** Read a rule set from a file through the RulesFile option
+- **match:** Take the rule set from a file and send canonical rule strings to engines
+
+### Bug fixes
+
+- **match:** Validate GSPRT hypotheses and bound time controls to u32 (**breaking**)
+- **zero:** Return a typed error when saved self-play counts overflow
+- **search:** Observe external stop at iteration boundaries
+- **cecp:** Reject zero st and reset clocks and depth on new
+- **usi:** Refuse go in usi-random when the position is not synchronized
+- **match:** Restore engine display names in the same form as new runs
+- **zero:** Report zero positions per second when no time has elapsed
+- **harness:** Skip the directory sync on platforms that cannot open directories
+- **harness:** Sync temporary files through a writable handle on Windows and make path-dependent tests portable
+
+### Refactoring
+
+- **mcts:** Give TreeViolation::PendingPath a typed reason (**breaking**)
+- **search:** Remove the iteration hook and test-only readers and extract ponder, history-loan, and cache-home decisions
+- **match:** Type the option-probe and report errors and extract protocol and harness decisions
+- **selfplay:** Type the sparse-search options, narrow the search seam, and separate chunk assembly and the summary sink
+- **training:** Store rule sets as five binary bytes in MNSD and MNPT version 4 (**breaking**)
+- **rules:** Name rule types by behaviour and make the lion rule a three-way choice (**breaking**)
+
 ## v3.9.0 (2026-12-25)
 
 minase 3.9.0 changes how `go mate` and `MateSolver` treat repeated positions: if a position recurs at or after the position where the mate search starts, by either side's move, that line ends as the attacker's failure (rulebook article 34), whichever repetition rule (`R1`, `R2`, or `R3`) `RuleSet` selects and whatever moves preceded the starting position.
