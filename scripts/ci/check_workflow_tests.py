@@ -87,7 +87,7 @@ def shell_command_with_env(words: list[str]) -> Iterator[tuple[dict[str, str], l
 
 
 def shell_command(words: list[str]) -> Iterator[list[str]]:
-    for _, cmd in shell_command_with_env(words):
+    for _, cmd in _shell_commands_with_env(words):
         yield cmd
 
 
@@ -154,14 +154,33 @@ def run_steps(lines: list[str]) -> Iterator[str]:
                     yield value
 
 
-def check_workflow(text: str, *, require_lishogi_bot_tests: bool = False) -> list[str]:
+def _strip_quotes(value: str) -> str:
+    if len(value) >= 2 and value[0] in {"'", '"'} and value[-1] == value[0]:
+        return value[1:-1]
+    return value
+
+
+def check_workflow(
+    text: str,
+    *,
+    require_lishogi_bot_tests: bool = False,
+    require_test_runners: bool = True,
+    required_reusable_workflows: tuple[str, ...] = (),
+) -> list[str]:
     # The workflows use block mappings and a block sequence of steps.
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     jobs = next((block for key, _, block in fields(lines) if key == "jobs"), [])
     errors = []
     runners = set()
+    called_workflows = set()
     for job, _, block in fields(jobs):
         properties = {key: (value, nested) for key, value, nested in fields(block)}
+        uses = properties.get("uses")
+        if uses is not None:
+            if "steps" in properties:
+                errors.append(f"job {job} cannot specify both uses and steps")
+            called_workflows.add(_strip_quotes(uses[0]))
+            continue
         timeout = properties.get("timeout-minutes")
         if timeout is None or not re.fullmatch(r"[1-9][0-9]*(?:\s+#.*)?", timeout[0]):
             errors.append(f"job {job} must set a positive timeout-minutes")
@@ -169,10 +188,12 @@ def check_workflow(text: str, *, require_lishogi_bot_tests: bool = False) -> lis
             job_runners, violations = check_commands(run_steps(properties["steps"][1]))
             runners.update(job_runners)
             errors.extend(violations)
-    required_runners = [
-        "cargo nextest run --workspace",
-        "scripts/ci/run_feature_only_tests.sh",
-    ]
+    required_runners: list[str] = []
+    if require_test_runners:
+        required_runners.extend((
+            "cargo nextest run --workspace",
+            "scripts/ci/run_feature_only_tests.sh",
+        ))
     if require_lishogi_bot_tests:
         required_runners.extend((
             "python3 tools/lishogi-bot/tests/strict_run.py unit",
@@ -181,6 +202,9 @@ def check_workflow(text: str, *, require_lishogi_bot_tests: bool = False) -> lis
     for required in required_runners:
         if required not in runners:
             errors.append(f"no step runs {required}")
+    for reusable in required_reusable_workflows:
+        if reusable not in called_workflows:
+            errors.append(f"no job calls reusable workflow {reusable}")
     return errors
 
 
@@ -211,12 +235,29 @@ def main() -> int:
     root = Path(__file__).resolve().parents[2]
     ci = root / "scripts/ci"
     feature_runner = ci / "run_feature_only_tests.sh"
+    verify_workflow = "./.github/workflows/_release-verify.yml"
     checks = [
         (
             root / ".github/workflows/ci.yml",
             lambda text: check_workflow(text, require_lishogi_bot_tests=True),
         ),
-        (root / ".github/workflows/release.yml", check_workflow),
+        (root / ".github/workflows/_release-verify.yml", check_workflow),
+        (
+            root / ".github/workflows/release-minase.yml",
+            lambda text: check_workflow(
+                text,
+                require_test_runners=False,
+                required_reusable_workflows=(verify_workflow,),
+            ),
+        ),
+        (
+            root / ".github/workflows/release-minase-core.yml",
+            lambda text: check_workflow(
+                text,
+                require_test_runners=False,
+                required_reusable_workflows=(verify_workflow,),
+            ),
+        ),
         (root / ".config/nextest.toml", check_nextest_config),
     ]
     failed = False

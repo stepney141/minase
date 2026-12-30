@@ -165,10 +165,11 @@ git push origin v3.0.0
 
 この分離が要るのは、エンジンのワークフローが行う`cargo package -p minase`が、`--no-verify`を付けても依存をcrates.ioの版で解決するため、未公開のライブラリ版を要求すると失敗するからである（2026年11月27日のv3.1.1で起きた）。
 
-`v[0-9]*`または`minase-core-v[0-9]*`のタグをpushすると、[.github/workflows/release.yml](../../.github/workflows/release.yml)が自動で起動する（[GitHub Actionsでの検証と下書きリリースのADR](../adr/verify-commits-and-draft-releases-in-github-actions.md)）。
-ワークフローは5段階の検査を実行し、エンジンのタグではこれと並行して[ビルド済みバイナリ](#ビルド済みバイナリの生成と確認)の生成と実行検証を行う。
-これらがすべて成功すると、最後のジョブがGitHubリリースの下書きを作成し、エンジンのタグでは配布アーカイブと`SHA256SUMS.txt`を添付する。
-5段階の検査の内容は次のとおりである。
+`v[0-9]*`のタグをpushすると[.github/workflows/release-minase.yml](../../.github/workflows/release-minase.yml)が、`minase-core-v[0-9]*`のタグをpushすると[.github/workflows/release-minase-core.yml](../../.github/workflows/release-minase-core.yml)が自動で起動する（[GitHub Actionsでの検証と下書きリリースのADR](../adr/verify-commits-and-draft-releases-in-github-actions.md)）。
+両ワークフローは、共通の検査を再利用ワークフロー[.github/workflows/_release-verify.yml](../../.github/workflows/_release-verify.yml)で実行する。
+ワークフローは最初の4段階の検査を実行し、エンジンのタグではこれと並行して[ビルド済みバイナリ](#ビルド済みバイナリの生成と確認)の生成と実行検証を行う。
+これらがすべて成功すると、最後のジョブが5段階目としてGitHubリリースの下書きを作成し、エンジンのタグでは配布アーカイブと`SHA256SUMS.txt`を添付する。
+各段階の内容は次のとおりである。
 
 1. タグ名と対象クレートの`Cargo.toml`の版数の一致を検査する。
 2. `cargo fmt`、`cargo clippy`、テストランナーcargo-nextestによるワークスペースのテスト`cargo nextest run --workspace`、およびフィーチャ付きテスト`scripts/ci/run_feature_only_tests.sh`を実行する。

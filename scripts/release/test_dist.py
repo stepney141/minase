@@ -47,13 +47,9 @@ class TargetTests(unittest.TestCase):
     def test_matrix_and_names(self):
         expected = []
         for target_id, triple, _, runner, extension in ROWS:
-            image = ""
-            if target_id.startswith("linux"):
-                arch = "aarch64" if target_id.endswith("aarch64") else "x86_64"
-                image = f"quay.io/pypa/manylinux_2_28_{arch}"
             qemu = {"linux-x86_64-sse42": "Nehalem", "linux-x86_64-avx2": "Haswell-noTSX"}.get(target_id, "")
-            expected.append(dict(id=target_id, rust_target=triple, build_runner=runner, verify_runner=runner,
-                                 image=image, qemu_cpu=qemu, exe_name="minase.exe" if target_id.startswith("windows") else "minase"))
+            expected.append(dict(id=target_id, rust_target=triple, build_runner=runner,
+                                 verify_runner=runner, qemu_cpu=qemu))
             self.assertEqual(dist.archive_name(target_id, VERSION), f"minase-v{VERSION}-{target_id}.{extension}")
         self.assertEqual(sorted(dist.matrix()["include"], key=lambda row: row["id"]),
                          sorted(expected, key=lambda row: row["id"]))
@@ -61,7 +57,7 @@ class TargetTests(unittest.TestCase):
     def test_unknown_target(self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as exc:
-            dist.main(["build-env", "linux-unknown"])
+            dist.main(["build-archive", "linux-unknown", "--version", VERSION, "--out-dir", "out"])
         self.assertNotEqual(exc.exception.code, 0)
         self.assertIn("linux-unknown", stderr.getvalue())
 
@@ -84,55 +80,177 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual(dist.main(list(args)), 0)
         return output.getvalue().strip()
 
-    def test_matrix_command_outputs_build_and_verify_entries(self):
+    def test_matrix_command_outputs_stdout_and_github_output(self):
         matrix = json.loads(self.run_dist("matrix"))
         self.assertEqual({target["id"] for target in matrix["include"]}, {row[0] for row in ROWS})
-
-    def test_build_env_accepts_target_before_output_option(self):
         with tempfile.TemporaryDirectory() as tmp:
-            envfile = Path(tmp) / "github-env"
-            with patch.dict(os.environ, clear=True):
-                self.run_dist("build-env", "linux-aarch64", "--github-env", str(envfile))
-            self.assertIn("RUST_TARGET=aarch64-unknown-linux-gnu\n", envfile.read_text())
+            gh_output = Path(tmp) / "github-output"
+            self.assertEqual(self.run_dist("matrix", "--github-output", str(gh_output)), "")
+            line = gh_output.read_text(encoding="utf-8")
+            self.assertTrue(line.startswith("matrix="))
+            self.assertEqual(json.loads(line.removeprefix("matrix=")), matrix)
 
-    def test_check_deps_accepts_target_before_binary(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            missing = Path(tmp) / "missing.exe"
-            for args in (
-                ("linux-aarch64", str(missing)),
-                ("windows-aarch64", str(missing), "--dumpbin", str(Path(tmp) / "dumpbin.exe")),
-            ):
-                with self.subTest(args=args):
-                    error = io.StringIO()
-                    with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as exc:
-                        dist.main(["check-deps", *args])
-                    self.assertNotEqual(exc.exception.code, 0)
-                    self.assertIn("missing.exe", error.getvalue())
-                    self.assertNotIn("invalid choice", error.getvalue())
-
-    def test_package_and_verify_commands_accept_workflow_arguments(self):
+    def test_build_archive_cli_writes_github_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            binary, licenses = root / "binary", root / "licenses"
-            binary.write_bytes(b"exe")
-            licenses.write_bytes(b"licenses")
-            archive = self.run_dist(
-                "package", "linux-aarch64", "--version", VERSION, "--binary", str(binary),
-                "--third-party-licenses", str(licenses), "--out-dir", str(root / "archives"),
-            )
-            executable = self.run_dist(
-                "verify-archive", "linux-aarch64", "--version", VERSION, "--archive", archive,
-                "--extract-to", str(root / "extracted"),
-            )
-            self.assertEqual(Path(executable).read_bytes(), b"exe")
+            out_dir = root / "artifacts"
+            gh_output = root / "github-output"
+            fake_archive = out_dir / f"minase-v{VERSION}-linux-aarch64.tar.gz"
+            with patch.object(dist, "build_archive", return_value=fake_archive) as mock_build:
+                self.run_dist(
+                    "build-archive", "linux-aarch64", "--version", VERSION,
+                    "--out-dir", str(out_dir), "--github-output", str(gh_output),
+                )
+            mock_build.assert_called_once_with("linux-aarch64", VERSION, out_dir)
+            self.assertEqual(gh_output.read_text(encoding="utf-8"), f"archive={fake_archive}\n")
 
-    def test_checksums_accepts_directory_before_version(self):
+    def test_smoke_cli_invokes_run_smoke(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for target, _, _, _, extension in ROWS:
-                (root / f"minase-v{VERSION}-{target}.{extension}").write_bytes(b"abc")
-            self.run_dist("checksums", str(root), "--version", VERSION)
-            self.assertIn(f"  minase-v{VERSION}-linux-aarch64.tar.gz\n", (root / "SHA256SUMS.txt").read_text())
+            with patch.object(dist, "run_smoke") as mock_smoke:
+                self.run_dist(
+                    "smoke", "linux-x86_64-sse42", "--version", VERSION,
+                    "--artifacts-dir", str(root / "artifacts"),
+                    "--extract-to", str(root / "unpacked"),
+                    "--net", str(root / "net.bin"),
+                )
+            mock_smoke.assert_called_once_with(
+                "linux-x86_64-sse42", VERSION, root / "artifacts", root / "unpacked", root / "net.bin",
+            )
+
+
+class BuildAndSmokeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_find_dumpbin_discovers_executable_and_rejects_missing_parts(self):
+        with self.assertRaisesRegex(ValueError, "ProgramFiles\\(x86\\)"):
+            dist.find_dumpbin({})
+
+        pf = self.root / "ProgramFilesX86"
+        with self.assertRaisesRegex(ValueError, "vswhere.exe not found"):
+            dist.find_dumpbin({"ProgramFiles(x86)": str(pf)})
+
+        vswhere = pf / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+        vswhere.parent.mkdir(parents=True)
+        vswhere.write_bytes(b"vswhere")
+
+        with self.assertRaisesRegex(ValueError, "did not find dumpbin.exe"):
+            dist.find_dumpbin({"ProgramFiles(x86)": str(pf)}, runner=lambda *_: "\n")
+
+        missing_dumpbin = self.root / "missing-dumpbin.exe"
+        with self.assertRaisesRegex(ValueError, "not a file"):
+            dist.find_dumpbin({"ProgramFiles(x86)": str(pf)}, runner=lambda *_: f"{missing_dumpbin}\n")
+
+        real_dumpbin = self.root / "dumpbin.exe"
+        real_dumpbin.write_bytes(b"dumpbin")
+        seen = []
+
+        def fake_runner(*args):
+            seen.append(args)
+            return f"  {real_dumpbin}  \r\nsecond.exe\r\n"
+
+        found = dist.find_dumpbin({"ProgramFiles(x86)": str(pf)}, runner=fake_runner)
+        self.assertEqual(found, real_dumpbin)
+        self.assertEqual(seen[0][0], vswhere)
+        self.assertIn("-find", seen[0])
+
+    def test_build_binary_uses_docker_for_linux_and_cargo_for_host_targets(self):
+        calls = []
+
+        def recorder(cmd, *, cwd=None, env=None):
+            calls.append(([str(x) for x in cmd], cwd, env))
+
+        linux_bin = dist.build_binary(dist.TARGETS["linux-x86_64-avx2"], {"PATH": "/bin"}, runner=recorder)
+        self.assertEqual(linux_bin, dist.ROOT / "target/x86_64-unknown-linux-gnu/release/minase")
+        linux_cmd, linux_cwd, linux_env = calls[-1]
+        self.assertEqual(linux_cmd[:3], ["docker", "run", "--rm"])
+        self.assertIn("quay.io/pypa/manylinux_2_28_x86_64", linux_cmd)
+        self.assertIsNone(linux_cwd)
+        self.assertEqual(linux_env["RUST_TARGET"], "x86_64-unknown-linux-gnu")
+        self.assertIn("-C target-cpu=x86-64-v3", linux_env["RUSTFLAGS"])
+
+        win_bin = dist.build_binary(dist.TARGETS["windows-aarch64"], {"PATH": "/bin"}, runner=recorder)
+        self.assertEqual(win_bin, dist.ROOT / "target/aarch64-pc-windows-msvc/release/minase.exe")
+        win_cmd, win_cwd, win_env = calls[-1]
+        self.assertEqual(
+            win_cmd,
+            ["cargo", "build", "--locked", "--release", "-p", "minase", "--bin", "minase",
+             "--target", "aarch64-pc-windows-msvc"],
+        )
+        self.assertEqual(win_cwd, dist.ROOT)
+        self.assertIn("-C target-feature=+crt-static", win_env["RUSTFLAGS"])
+
+    def test_build_archive_signs_only_macos_and_packages_output(self):
+        for target_id, expect_codesign in (("macos-aarch64", True), ("linux-aarch64", False)):
+            with self.subTest(target=target_id):
+                events = []
+                fake_binary = self.root / f"bin-{target_id}"
+                fake_binary.write_bytes(b"exe")
+
+                def fake_runner(cmd, *, cwd=None, env=None):
+                    cmd_str = [str(x) for x in cmd]
+                    events.append(cmd_str[0])
+                    if cmd_str[:3] == ["cargo", "about", "generate"]:
+                        out_index = cmd_str.index("-o") + 1
+                        Path(cmd_str[out_index]).write_text("licenses\n", encoding="utf-8")
+
+                def fake_dep_check(target, binary):
+                    events.append(f"deps:{target.rust_target}:{binary.name}")
+
+                with patch.object(dist, "build_binary", return_value=fake_binary):
+                    archive = dist.build_archive(
+                        target_id, VERSION, self.root / f"out-{target_id}",
+                        environ={}, runner=fake_runner, dep_checker=fake_dep_check,
+                    )
+
+                self.assertTrue(archive.is_file())
+                if expect_codesign:
+                    self.assertEqual(events, ["codesign", "codesign", "deps:aarch64-apple-darwin:bin-macos-aarch64", "cargo"])
+                else:
+                    self.assertEqual(events, ["deps:aarch64-unknown-linux-gnu:bin-linux-aarch64", "cargo"])
+
+    def test_run_smoke_validates_single_archive_and_runs_qemu_only_when_configured(self):
+        binary = self.root / "minase"
+        licenses = self.root / "licenses.txt"
+        net = self.root / "net.bin"
+        binary.write_bytes(b"exe")
+        licenses.write_bytes(b"lic")
+        net.write_bytes(b"net")
+
+        empty_dir = self.root / "empty"
+        empty_dir.mkdir()
+        with self.assertRaisesRegex(ValueError, "exactly one distribution archive"):
+            dist.run_smoke("linux-aarch64", VERSION, empty_dir, self.root / "ex0", net)
+
+        two_files = self.root / "two"
+        two_files.mkdir()
+        (two_files / "a.tar.gz").write_bytes(b"a")
+        (two_files / "b.tar.gz").write_bytes(b"b")
+        with self.assertRaisesRegex(ValueError, "exactly one distribution archive"):
+            dist.run_smoke("linux-aarch64", VERSION, two_files, self.root / "ex2", net)
+
+        only_subdir = self.root / "subdir-only"
+        (only_subdir / "nested").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "exactly one distribution archive"):
+            dist.run_smoke("linux-aarch64", VERSION, only_subdir, self.root / "ex-dir", net)
+
+        for target_id, expected_qemu in (("linux-x86_64-sse42", "Nehalem"), ("linux-aarch64", None)):
+            with self.subTest(target=target_id):
+                artifacts = self.root / f"art-{target_id}"
+                dist.package(target_id, VERSION, binary, licenses, artifacts)
+                commands = []
+                dist.run_smoke(
+                    target_id, VERSION, artifacts, self.root / f"unpacked-{target_id}", net,
+                    runner=lambda cmd: commands.append([str(x) for x in cmd]),
+                )
+                if expected_qemu is None:
+                    self.assertEqual(len(commands), 1)
+                    self.assertNotIn("--", commands[0])
+                else:
+                    self.assertEqual(len(commands), 2)
+                    self.assertNotIn("--", commands[0])
+                    self.assertEqual(commands[1][-4:], ["--", "qemu-x86_64", "-cpu", expected_qemu])
 
 
 class ArchiveTests(unittest.TestCase):
@@ -307,6 +425,31 @@ class DependencyTests(unittest.TestCase):
                     "Mystery.dll", "api-ms-win-core-file-l1-1-0.dll", "api-ms-win-core-onnxruntime.dll",
                     "bcrypt.dll", "userenv.dll", "ws2_32.dll"):
             self.assertEqual(dist.windows_violations(output.format(f"    {dll}")), [dll])
+
+    def test_check_deps_auto_discovers_dumpbin_on_windows_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "minase.exe"
+            exe.write_bytes(b"mz")
+            pf = root / "pf"
+            vswhere = pf / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+            vswhere.parent.mkdir(parents=True)
+            vswhere.write_bytes(b"vs")
+            dumpbin = root / "dumpbin.exe"
+            dumpbin.write_bytes(b"db")
+            seen = []
+
+            def fake_runner(*args):
+                seen.append(args)
+                if args[0] == vswhere:
+                    return f"{dumpbin}\n"
+                return "Image has the following dependencies:\n    kernel32.dll\nSummary\n"
+
+            dist.check_deps(
+                dist.TARGETS["windows-aarch64"], exe,
+                environ={"ProgramFiles(x86)": str(pf)}, runner=fake_runner,
+            )
+            self.assertEqual(seen[1], (dumpbin, "/dependents", exe.resolve()))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,141 @@
+name: Release minase
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Resolve tag and target matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      matrix: ${{ steps.dist.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify tag matches Cargo.toml
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: >-
+          python3 scripts/release/release_checks.py resolve-tag "$TAG"
+          --expected-crate minase --github-output "$GITHUB_OUTPUT"
+      - name: Resolve distribution matrix
+        id: dist
+        run: python3 scripts/release/dist.py matrix --github-output "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    uses: ./.github/workflows/_release-verify.yml
+    with:
+      crate: minase
+      tag: ${{ github.ref_name }}
+
+  build:
+    name: Build ${{ matrix.id }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.build_runner }}
+    timeout-minutes: 45
+    env:
+      TARGET_ID: ${{ matrix.id }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Build, check dependencies, and package archive
+        id: package
+        run: >-
+          python scripts/release/dist.py build-archive "$TARGET_ID"
+          --version "$VERSION" --out-dir release-artifacts --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.id }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    name: Smoke test ${{ matrix.id }}
+    needs: [prepare, build]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.verify_runner }}
+    timeout-minutes: 15
+    env:
+      TARGET_ID: ${{ matrix.id }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ matrix.id }}
+          path: release-artifacts
+      - name: Install QEMU user-mode emulator
+        if: matrix.qemu_cpu != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+      - name: Verify archive and run smoke tests
+        run: >-
+          python scripts/release/dist.py smoke "$TARGET_ID"
+          --version "$VERSION" --artifacts-dir release-artifacts
+          --extract-to release-unpacked --net crates/minase/nets/test-layer-stack.bin
+
+  publish:
+    name: Prepare draft GitHub Release
+    needs: [prepare, verify, smoke]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: release-artifacts
+      - name: Create or update draft GitHub Release
+        run: >-
+          python3 scripts/release/release_checks.py publish-draft "$TAG"
+          --expected-crate minase --repo "$REPO" --artifacts-dir release-artifacts

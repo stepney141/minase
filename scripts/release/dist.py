@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build settings, dependency policy and archive handling for binary releases."""
+"""Build settings, dependency policy, archive handling and smoke test runner for binary releases."""
 
 from __future__ import annotations
 
@@ -15,14 +15,22 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 import zlib
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = Path(__file__).with_name("dist")
+MANYLINUX_BUILD_SCRIPT = (
+    'curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs | '
+    'sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path --target "$RUST_TARGET"\n'
+    'export PATH="$HOME/.cargo/bin:$PATH"\n'
+    'cargo build --locked --release -p minase --bin minase --target "$RUST_TARGET"\n'
+)
 
 
 @dataclass(frozen=True)
@@ -77,12 +85,12 @@ def parse_version(version: str) -> str:
 
 
 def matrix() -> dict:
-    fields = ("rust_target", "build_runner", "verify_runner", "image", "qemu_cpu", "exe_name")
+    fields = ("rust_target", "build_runner", "verify_runner", "qemu_cpu")
     return {"include": [dict(id=key, **{field: getattr(target, field) for field in fields})
                         for key, target in TARGETS.items()]}
 
 
-def build_env(target: Target, environ) -> dict[str, str]:
+def build_env(target: Target, environ: Mapping[str, str]) -> dict[str, str]:
     if "CARGO_ENCODED_RUSTFLAGS" in environ:
         raise ValueError("CARGO_ENCODED_RUSTFLAGS must not be set")
     flags = [f"-C target-cpu={target.cpu}", "-C llvm-args=-inline-threshold=1000"]
@@ -92,6 +100,46 @@ def build_env(target: Target, environ) -> dict[str, str]:
     if target.deployment_target:
         env["MACOSX_DEPLOYMENT_TARGET"] = target.deployment_target
     return env
+
+
+def run_checked(
+    command: Sequence[str | Path],
+    *,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> None:
+    result = subprocess.run([str(arg) for arg in command], cwd=cwd, env=env)
+    if result.returncode:
+        raise ValueError(f"{command[0]} exited with status {result.returncode}")
+
+
+def tool_output(*command: str | Path) -> str:
+    result = subprocess.run([str(arg) for arg in command], capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError(f"{command[0]} exited with status {result.returncode}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def find_dumpbin(
+    environ: Mapping[str, str],
+    *,
+    runner: Callable[..., str] = tool_output,
+) -> Path:
+    program_files = environ.get("ProgramFiles(x86)")
+    if not program_files:
+        raise ValueError("ProgramFiles(x86) is not set")
+    vswhere = Path(program_files) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if not vswhere.is_file():
+        raise ValueError(f"vswhere.exe not found: {vswhere}")
+    pattern = r"VC\Tools\MSVC\**\bin\Host*\*\dumpbin.exe"
+    output = runner(vswhere, "-latest", "-products", "*", "-find", pattern)
+    matches = [line.strip() for line in output.splitlines() if line.strip()]
+    if not matches:
+        raise ValueError("vswhere did not find dumpbin.exe")
+    dumpbin = Path(matches[0])
+    if not dumpbin.is_file():
+        raise ValueError(f"dumpbin.exe is not a file: {dumpbin}")
+    return dumpbin
 
 
 def forbidden_dependency(name: str) -> bool:
@@ -157,25 +205,82 @@ def windows_violations(output: str) -> list[str]:
     return [name for name in names if forbidden_dependency(name) or name.lower() not in WINDOWS_DLLS]
 
 
-def tool_output(*command: str | Path) -> str:
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode:
-        raise ValueError(f"{command[0]} exited with status {result.returncode}: {result.stderr.strip()}")
-    return result.stdout
-
-
-def check_deps(target: Target, binary: Path, dumpbin: Path | None) -> None:
+def check_deps(
+    target: Target,
+    binary: Path,
+    dumpbin: Path | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    runner: Callable[..., str] = tool_output,
+) -> None:
     binary = binary.resolve(strict=True)
     if target.exe_name == "minase.exe":
-        if dumpbin is None:
-            raise ValueError("--dumpbin is required for Windows targets")
-        violations = windows_violations(tool_output(dumpbin.resolve(strict=True), "/dependents", binary))
+        resolved_dumpbin = (
+            find_dumpbin(os.environ if environ is None else environ, runner=runner)
+            if dumpbin is None
+            else dumpbin.resolve(strict=True)
+        )
+        violations = windows_violations(runner(resolved_dumpbin, "/dependents", binary))
     elif target.deployment_target:
-        violations = macos_violations(tool_output("otool", "-L", binary))
+        violations = macos_violations(runner("otool", "-L", binary))
     else:
-        violations = linux_violations(tool_output("objdump", "-p", binary), tool_output("objdump", "-T", binary))
+        violations = linux_violations(runner("objdump", "-p", binary), runner("objdump", "-T", binary))
     if violations:
         raise ValueError("disallowed dependencies: " + ", ".join(violations))
+
+
+def build_binary(
+    target: Target,
+    environ: Mapping[str, str],
+    *,
+    runner: Callable[..., None] = run_checked,
+) -> Path:
+    env = {**environ, **build_env(target, environ)}
+    if target.image:
+        runner(
+            [
+                "docker", "run", "--rm",
+                "--user", f"{os.getuid()}:{os.getgid()}",
+                "--volume", f"{ROOT}:/work",
+                "--workdir", "/work",
+                "--env", "HOME=/tmp",
+                "--env", "RUSTFLAGS",
+                "--env", "RUST_TARGET",
+                target.image,
+                "bash", "-euo", "pipefail", "-c", MANYLINUX_BUILD_SCRIPT,
+            ],
+            env=env,
+        )
+    else:
+        runner(
+            ["cargo", "build", "--locked", "--release", "-p", "minase", "--bin", "minase", "--target", target.rust_target],
+            cwd=ROOT,
+            env=env,
+        )
+    return ROOT / "target" / target.rust_target / "release" / target.exe_name
+
+
+def sign_macos(binary: Path, *, runner: Callable[..., None] = run_checked) -> None:
+    runner(["codesign", "--force", "-s", "-", binary])
+    runner(["codesign", "--verify", "--strict", binary])
+
+
+def generate_third_party_licenses(
+    target: Target,
+    output: Path,
+    *,
+    runner: Callable[..., None] = run_checked,
+) -> None:
+    runner(
+        [
+            "cargo", "about", "generate", "--locked", "--fail",
+            "--target", target.rust_target,
+            "--manifest-path", ROOT / "crates/minase/Cargo.toml",
+            "-c", TEMPLATES / "about.toml", TEMPLATES / "about.hbs",
+            "-o", output,
+        ],
+        cwd=ROOT,
+    )
 
 
 def archive_base(target_id: str, version: str) -> str:
@@ -243,6 +348,26 @@ def package(target_id: str, version: str, binary: Path, licenses: Path, out_dir:
     return archive
 
 
+def build_archive(
+    target_id: str,
+    version: str,
+    out_dir: Path,
+    *,
+    environ: Mapping[str, str] | None = None,
+    runner: Callable[..., None] = run_checked,
+    dep_checker: Callable[[Target, Path], None] = check_deps,
+) -> Path:
+    target = TARGETS[target_id]
+    binary = build_binary(target, os.environ if environ is None else environ, runner=runner)
+    if target.deployment_target:
+        sign_macos(binary, runner=runner)
+    dep_checker(target, binary)
+    with tempfile.TemporaryDirectory() as tmp:
+        licenses = Path(tmp) / THIRD_PARTY
+        generate_third_party_licenses(target, licenses, runner=runner)
+        return package(target_id, version, binary, licenses, out_dir)
+
+
 def verify_members(entries, base: str, exe_name: str) -> None:
     expected = {f"{base}/{name}" for name in (exe_name, COPYING, CORE_LICENSE, NOTICE, THIRD_PARTY, README)}
     actual = set()
@@ -304,6 +429,37 @@ def verify_archive(target_id: str, version: str, archive: Path, extract_to: Path
     return root / target.exe_name
 
 
+def single_archive(artifacts_dir: Path) -> Path:
+    entries = list(artifacts_dir.iterdir())
+    if len(entries) != 1 or entries[0].is_symlink() or not entries[0].is_file():
+        raise ValueError(f"expected exactly one distribution archive in {artifacts_dir}")
+    return entries[0]
+
+
+def run_smoke(
+    target_id: str,
+    version: str,
+    artifacts_dir: Path,
+    extract_to: Path,
+    net: Path,
+    *,
+    runner: Callable[..., None] = run_checked,
+) -> None:
+    target = TARGETS[target_id]
+    archive = single_archive(artifacts_dir)
+    engine = verify_archive(target_id, version, archive, extract_to)
+    base_cmd = [
+        sys.executable,
+        Path(__file__).with_name("smoke_test.py"),
+        "--engine", engine,
+        "--net", net,
+        "--version", version,
+    ]
+    runner(base_cmd)
+    if target.qemu_cpu:
+        runner([*base_cmd, "--", "qemu-x86_64", "-cpu", target.qemu_cpu])
+
+
 def checksums(directory: Path, version: str) -> None:
     expected = {archive_name(target_id, version) for target_id in TARGETS}
     entries = list(directory.iterdir())
@@ -318,6 +474,14 @@ def checksums(directory: Path, version: str) -> None:
     (directory / "SHA256SUMS.txt").write_text("".join(lines), encoding="ascii", newline="\n")
 
 
+def write_output(github_output: Path | None, key: str, value: str) -> None:
+    if github_output is None:
+        print(value)
+    else:
+        with github_output.open("a", encoding="utf-8", newline="\n") as file:
+            file.write(f"{key}={value}\n")
+
+
 class ArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, f"{self.prog}: error: {message}\n")
@@ -326,45 +490,33 @@ class ArgumentParser(argparse.ArgumentParser):
 def main(argv: list[str] | None = None) -> int:
     parser = ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("matrix")
-    env = commands.add_parser("build-env")
-    env.add_argument("--github-env", type=Path)
-    deps = commands.add_parser("check-deps")
-    pack = commands.add_parser("package")
-    pack.add_argument("--binary", type=Path, required=True)
-    pack.add_argument("--third-party-licenses", type=Path, required=True)
-    pack.add_argument("--out-dir", type=Path, required=True)
-    verify = commands.add_parser("verify-archive")
-    verify.add_argument("--archive", type=Path, required=True)
-    verify.add_argument("--extract-to", type=Path, required=True)
-    sums = commands.add_parser("checksums")
-    sums.add_argument("directory", type=Path)
-    for command in (env, deps, pack, verify):
-        command.add_argument("target_id", choices=TARGETS)
-    deps.add_argument("binary", type=Path)
-    deps.add_argument("--dumpbin", type=Path)
-    for command in (pack, verify, sums):
-        command.add_argument("--version", type=parse_version, required=True)
+
+    matrix_cmd = commands.add_parser("matrix")
+    matrix_cmd.add_argument("--github-output", type=Path)
+
+    build_cmd = commands.add_parser("build-archive")
+    build_cmd.add_argument("target_id", choices=TARGETS)
+    build_cmd.add_argument("--version", type=parse_version, required=True)
+    build_cmd.add_argument("--out-dir", type=Path, required=True)
+    build_cmd.add_argument("--github-output", type=Path)
+
+    smoke_cmd = commands.add_parser("smoke")
+    smoke_cmd.add_argument("target_id", choices=TARGETS)
+    smoke_cmd.add_argument("--version", type=parse_version, required=True)
+    smoke_cmd.add_argument("--artifacts-dir", type=Path, required=True)
+    smoke_cmd.add_argument("--extract-to", type=Path, required=True)
+    smoke_cmd.add_argument("--net", type=Path, required=True)
+
     args = parser.parse_args(argv)
     try:
         match args.command:
             case "matrix":
-                print(json.dumps(matrix()))
-            case "build-env":
-                text = "".join(f"{k}={v}\n" for k, v in build_env(TARGETS[args.target_id], os.environ).items())
-                if args.github_env is None:
-                    print(text, end="")
-                else:
-                    with args.github_env.open("a", encoding="utf-8", newline="\n") as file:
-                        file.write(text)
-            case "check-deps":
-                check_deps(TARGETS[args.target_id], args.binary, args.dumpbin)
-            case "package":
-                print(package(args.target_id, args.version, args.binary, args.third_party_licenses, args.out_dir))
-            case "verify-archive":
-                print(verify_archive(args.target_id, args.version, args.archive, args.extract_to))
-            case "checksums":
-                checksums(args.directory, args.version)
+                write_output(args.github_output, "matrix", json.dumps(matrix()))
+            case "build-archive":
+                archive = build_archive(args.target_id, args.version, args.out_dir)
+                write_output(args.github_output, "archive", str(archive))
+            case "smoke":
+                run_smoke(args.target_id, args.version, args.artifacts_dir, args.extract_to, args.net)
     except (ValueError, OSError, EOFError, RuntimeError, tarfile.TarError, zipfile.BadZipFile, zlib.error) as exc:
         parser.error(" ".join(str(exc).splitlines()))
     return 0

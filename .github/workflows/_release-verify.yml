@@ -1,0 +1,77 @@
+name: Verify release crate
+
+on:
+  workflow_call:
+    inputs:
+      crate:
+        description: Release crate name (minase or minase-core)
+        required: true
+        type: string
+      tag:
+        description: Release tag name
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify ${{ inputs.crate }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: always
+      # Override .cargo/config.toml's target-cpu=native so cached dependencies run on any runner CPU.
+      RUSTFLAGS: "-C target-cpu=x86-64"
+      CRATE: ${{ inputs.crate }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify tag matches Cargo.toml
+        run: python3 scripts/release/release_checks.py resolve-tag "$TAG" --expected-crate "$CRATE"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run workspace tests
+        run: cargo nextest run --workspace
+      - name: Run feature-gated engine tests
+        run: scripts/ci/run_feature_only_tests.sh
+      - name: Check rustdoc for published crates
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --no-deps -p minase-core
+          cargo doc --no-deps -p minase
+          cargo doc --no-deps -p minase --lib --no-default-features
+          cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
+          cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
+      - name: Run doctests
+        run: |
+          cargo test --workspace --doc
+          cargo test --doc -p minase --no-default-features
+          cargo test --doc -p minase --no-default-features --features embedded-pst-search
+          cargo test --doc -p minase --features embedded-pst-search,search-stats
+      - name: Check MSRV for the release crate
+        run: scripts/ci/check_msrv.sh "$CRATE"
+      - name: Verify crate package
+        run: python3 scripts/release/release_checks.py verify-package "$CRATE"

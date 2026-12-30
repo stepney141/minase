@@ -118,8 +118,8 @@ CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプト�
 
 `scripts/ci/check_workflow_tests.py`は、次の5点を検査する。
 
-- CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`と`release.yml`）の全ジョブに時間の上限`timeout-minutes`があること。
-- 両方のワークフローがワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること。
+- CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`、`_release-verify.yml`、`release-minase.yml`、および`release-minase-core.yml`）で、再利用ワークフローを呼び出すジョブを除く全ジョブに時間の上限`timeout-minutes`があること。
+- `release-minase.yml`と`release-minase-core.yml`が共通の再利用ワークフロー`_release-verify.yml`を呼び出しており、`ci.yml`と`_release-verify.yml`がワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること。
 - `ci.yml`が、オンライン対局サイトlishogiのBot用ブリッジ（`tools/lishogi-bot/`）のユニットテスト（`python3 tools/lishogi-bot/tests/strict_run.py unit`）と、実際の`minase`を起動する統合テスト（`python3 tools/lishogi-bot/tests/strict_run.py integration`）を実行していること。
 - ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと。
 - `.config/nextest.toml`の上限が60秒と120秒であること。

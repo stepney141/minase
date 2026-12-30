@@ -1,0 +1,47 @@
+name: Release minase-core
+
+on:
+  push:
+    tags:
+      - "minase-core-v[0-9]*"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/_release-verify.yml
+    with:
+      crate: minase-core
+      tag: ${{ github.ref_name }}
+
+  publish:
+    name: Prepare draft GitHub Release
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Create draft GitHub Release
+        run: >-
+          python3 scripts/release/release_checks.py publish-draft "$TAG"
+          --expected-crate minase-core --repo "$REPO"

@@ -26,6 +26,73 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("python", errors[0])
         self.assertIn("timeout-minutes", errors[0])
 
+    def test_reusable_workflow_call_job_needs_no_timeout_but_must_be_present(self) -> None:
+        reusable = "./.github/workflows/_release-verify.yml"
+        valid = dedent(f'''\
+            jobs:
+              verify:
+                uses: {reusable}
+              publish:
+                timeout-minutes: 10
+                steps:
+                  - run: python3 scripts/release/release_checks.py publish-draft
+            ''')
+        self.assertEqual(
+            check_workflow(
+                valid,
+                require_test_runners=False,
+                required_reusable_workflows=(reusable,),
+            ),
+            [],
+        )
+
+        missing_call = dedent('''\
+            jobs:
+              publish:
+                timeout-minutes: 10
+                steps:
+                  - run: python3 scripts/release/release_checks.py publish-draft
+            ''')
+        errors = check_workflow(
+            missing_call,
+            require_test_runners=False,
+            required_reusable_workflows=(reusable,),
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn(reusable, errors[0])
+
+        both_uses_and_steps = dedent(f'''\
+            jobs:
+              verify:
+                uses: {reusable}
+                steps:
+                  - run: echo nope
+            ''')
+        errors = check_workflow(
+            both_uses_and_steps,
+            require_test_runners=False,
+            required_reusable_workflows=(reusable,),
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("both uses and steps", errors[0])
+
+        cargo_test_in_caller = dedent(f'''\
+            jobs:
+              verify:
+                uses: {reusable}
+              publish:
+                timeout-minutes: 10
+                steps:
+                  - run: cargo test --workspace
+            ''')
+        errors = check_workflow(
+            cargo_test_in_caller,
+            require_test_runners=False,
+            required_reusable_workflows=(reusable,),
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("cargo test --workspace:", errors[0])
+
     def test_step_name_does_not_count_as_test_execution(self) -> None:
         errors = check_workflow(dedent('''\
             jobs:
