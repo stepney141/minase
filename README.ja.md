@@ -77,36 +77,17 @@ Minase v3.2.0に標準のNNUEネットワーク（[stepney141/minase-nets](https
 | クレート | ディレクトリ | 内容 |
 |---|---|---|
 | `minase-core` | [crates/minase-core](crates/minase-core) | 盤面、駒、局面、合法手生成、規則セット、勝敗裁定、SFEN読み込み、外部通信(USI、CECP)を提供するライブラリ |
-| `minase` | [crates/minase](crates/minase) | 探索、評価関数、USIとCECPのフロントエンド、後述の[付属ツール](#付属ツール)を含むエンジン本体 |
+| `minase` | [crates/minase](crates/minase) | 探索、評価関数、USIとCECPのフロントエンド、開発用サブコマンドを含むエンジン本体 |
 
-競技規則書をはじめとする開発ドキュメントは、[docs/](docs/)配下に日本語でまとめています。
+利用者向けのガイドは[docs/user/ja/](docs/user/ja/README.md)（英語版は[docs/user/en/](docs/user/en/README.md)）に、競技規則書をはじめとする日本語の開発ドキュメントは[docs/](docs/)配下にまとめています。
 
 ## ビルド済みバイナリ
 
-[GitHub Releases](https://github.com/stepney141/minase/releases)の各リリースページで、9種類のターゲット向けビルド済みバイナリを配布しています。お使いのOSとCPUに合うアーカイブを選んでください。
-
-| OS | x86-64（標準ビルド） | x86-64（AVX2ビルド） | ARM64（aarch64） |
-|---|---|---|---|
-| Windows 10以降（ARM64版はWindows 11で動作確認済み） | `windows-x86_64-sse42` | `windows-x86_64-avx2` | `windows-aarch64` |
-| macOS 11以降 | `macos-x86_64-sse42`（Intel） | `macos-x86_64-avx2`（Intel） | `macos-aarch64`（Apple Silicon） |
-| Linux（glibc 2.28以降） | `linux-x86_64-sse42` | `linux-x86_64-avx2` | `linux-aarch64` |
-
-x86-64環境では、CPUがx86-64-v3命令セット（AVX2、BMI1、BMI2、FMA）に対応していれば`avx2`を、非対応の場合や分からない場合は`sse42`を選んでください。`sse42`ビルドはx86-64-v2水準（SSE4.2、POPCNT）を対象にしています。[実測記録](docs/measurements/cross-platform-binary-release/x86-64-v2-v3-bench-speed.md)では`avx2`ビルドと`sse42`ビルドの探索速度の差は約2%なので、`sse42`を選んでも速度面の損はほとんどありません。
-
-アーカイブをダウンロードしたら、同じリリースにある`SHA256SUMS.txt`でチェックサムを確認してから展開してください。各アーカイブには、細かいCPU要件とエンジン起動に必要な最小設定をまとめた`README-BINARY.txt`を同梱しています。なお、アーカイブに評価ネットワークは入っていないので、[エンジンの起動](#エンジンの起動)の手順に従って別途ダウンロードしてください。
-
-WindowsやmacOSでは初回起動時に警告が出ることがあります。
-
-- WindowsのSmartScreenで「認識されないアプリ」と警告が出た場合は、「詳細情報」を選んでから「実行」を押してください。
-- macOSでは、展開したディレクトリで`xattr -d com.apple.quarantine ./minase`を実行するか、システム設定の「プライバシーとセキュリティ」から実行を許可してください。
-
-ビルド済みバイナリのリリース時テストは、USIとCECP経由でNNUEネットワークを使う既定のαβ探索だけを対象にしています。バイナリにはAlphaZero型の探索（実行時にONNX Runtimeを読み込みます）や[付属ツール](#付属ツール)のサブコマンドも含まれていますが、これらはリリース試験の対象外なので注意してください。
-
-## ビルド要件
-
-両クレートともRust 2024エディションを使っており、`minase`エンジンにはRust 1.92以降、`minase-core`ライブラリにはRust 1.88以降が必要です。
+[GitHub Releases](https://github.com/stepney141/minase/releases)の各リリースページで、Windows・macOS・Linux向けの9種類のビルド済みバイナリを配布しています。ターゲット一覧、`avx2`と`sse42`の選び方、チェックサム確認、初回起動時の警告対処、リリース時テストの対象範囲については[ビルド済みバイナリ](docs/user/ja/prebuilt-binaries.md)を参照してください。
 
 ## ビルド手順
+
+両クレートともRust 2024エディションを使っており、`minase`エンジンにはRust 1.92以降、`minase-core`ライブラリにはRust 1.88以降が必要です。
 
 ```bash
 git clone https://github.com/stepney141/minase.git
@@ -118,20 +99,11 @@ cargo build --release
 
 ## 使い方
 
-### エンジンの起動
-
-`--protocol`オプションでUSIかCECPを指定して起動します。
+`--protocol usi`（または`--protocol cecp`）で起動し、規則セット（`RuleSet`）と、[stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)からダウンロードした評価ネットワーク（`EvalFile`）の両方を設定します（USIでは`isready`の前に送ります）。
 
 ```bash
 ./target/release/minase --protocol usi
-./target/release/minase --protocol cecp
 ```
-
-ビルド済みバイナリを使う場合は、上の`./target/release/minase`を展開した`minase`または`minase.exe`に読み替えて実行してください。
-
-既定のαβ探索を動かすには、プロトコルオプションとして規則セットの`RuleSet`と、ローカルの評価ネットワークを指定する`EvalFile`の両方を設定する必要があります。まず、お使いのMinaseに対応する[公開ネットワーク](https://huggingface.co/stepney141/minase-nets)をダウンロードしてください。探索のベンチマークに使っている標準のネットワークについては、[評価関数の手引き](docs/guides/evaluation-nnue.md#探索の測定に使う標準のネット)を参照してください。以下の例にある`/path/to/network.nnue`は、実際のファイルへの絶対パスに書き換えてください。Minaseはファイルの中身から形式を自動判別するので、`.nnue`ファイルだけでなく、変換済みの`.bin`ファイルがある場合もそのまま指定できます。
-
-USIセッションでは、`usi`を送って`usiok`が返ってきたあと、`isready`の前に両方のオプションを設定します。
 
 ```text
 usi
@@ -140,46 +112,7 @@ setoption name EvalFile value /path/to/network.nnue
 isready
 ```
 
-`isready`を受け取ると、MinaseはファイルのSHA-256ダイジェストを`info string network_sha256`行として出力し、続けて`readyok`を返します。
-
-CECPクライアントでは、`new`の前に`option RuleSet=JCSA`と`option EvalFile=/path/to/network.nnue`を送ります。XBoardを使う場合は、評価ネットワークを`-firstOptions "EvalFile=/path/to/network.nnue"`で、規則セットを`-firstInitString $'option RuleSet=JCSA\nnew\n'`で渡してください。なお、`RuleSet`は`-firstOptions`やEngine Settingsダイアログからは設定しないでください。XBoard 4.9.1やWinBoard 4.9.1には、文字列オプションの値をバッファ末尾を越えて書き込んでしまう不具合があるためです。また、プロトコル変換アダプタのUCI2WBは行を254バイトで切り詰めてしまうため、UCI2WB経由の接続には対応していません。
-
-どちらのプロトコルでも、必須オプションが足りない場合やネットワークを読み込めない場合は、Minaseはエラーを出して終了します。
-
-`RuleSet`には、プリセット名、プリセットに`+`区切りで差分を付けた形式、または`+`区切りの完全な規則オプション列を指定できます。プリセット名とオプション名は、どちらもASCIIの大文字と小文字を区別しません。
-
-- `JCSA`は、日本中将棋連盟の競技規則のうち、千日手規則を4回出現引き分け（`repetition:fourfold-draw`）に置き換えた構成です。
-- `lishogi`は、lishogiで使われている規則です。
-- `hachu`は、HaChuの既定設定に合わせた規則です。
-
-規則セットはどれも、`lion-counter:`、`promotion:`、`repetition:`、`exhaustion:`の4群から1つずつ選んだオプションと、必要に応じて加える修飾規則で構成されます。プリセットの一部だけ変えたいときは、先頭にプリセット名を置き、変える部分だけを`+`でつないで書いてください。4群のいずれかに属するオプションを書くとその群の選択が置き換わり、修飾規則を書くとそれが有効になり、`no-`を付けて書くとその修飾規則が外れます。たとえば、`lishogi+exhaustion:none`はlishogi規則から裸玉の裁定を外した構成に、`lishogi+no-kirin-promotion-recapture`は修飾規則を1つ外した構成になります。すでに有効な修飾規則をもう一度足す`lishogi+royal-capture-only`のように、プリセットの内容を変えない指定はエラーになるので注意してください。
-
-プリセットを使わない完全指定では、4群それぞれからオプションをちょうど1つずつ指定する必要があり、修飾規則もあわせて書けます。たとえば、`lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard`は`JCSA`と同じ意味になります。すべての規則オプションと修飾規則の一覧は、[中将棋統合競技規則案](docs/rules/chu-shogi.md)の第33条に載っています。
-
-`+`でつなぐ代わりに、1行に1項目（プリセット、規則オプション、修飾規則のいずれか）を書いたテキストファイルで規則セットを定義することもできます。ファイル内では`#`以降がコメントになります。このファイルを使うときは、`RuleSet`の代わりに、USIでは`setoption name RulesFile value /path/to/rules.txt`を、CECPでは`option RulesFile=/path/to/rules.txt`を指定してください。
-
-```text
-# lishogiから裸玉の裁定を除く
-lishogi
-exhaustion:none
-```
-
-### 秒読みの持ち時間設定
-
-持ち時間を使い切ったあとの秒読みでは、秒読み時間からUSIオプション`ByoyomiMargin`（ミリ秒単位、既定値は30）を引いた時間を上限として探索します。既定値は、負荷の低いマシンでローカルGUIから対局する用途に向いています。ネットワーク経由で対局する場合やマシンの負荷が高い場合、特に先読み（ponder）を併用する場合は、この値を大きめに設定してください。lishogiのBot運用では3000（3秒）を使っています。
-
-```text
-setoption name ByoyomiMargin value 3000
-```
-
-### 引き分けの評価値
-
-反復規則に`repetition:fourfold-draw`を選んでいる場合、千日手による引き分けの評価値はUSIオプション`DrawValueBlack`と`DrawValueWhite`（センチポーン単位、既定値は0、範囲は-28999〜28999）で決まります。探索開始時のルート局面の手番に対応するオプション（先手なら`DrawValueBlack`、後手なら`DrawValueWhite`）が選ばれ、やねうら王と同じように、ルート手番側にはそのままの値、相手側には符号を反転した値が適用されます。負の値を設定すると、その値を上回る評価値の指し手を千日手引き分けより優先するようになります。lishogiのBot運用では、互角の局面で引き分けを避けるために-1を使っています。既定値の0のままなら、引き分けを特別に避けたり狙ったりはせず、通常の探索と変わりません。
-
-```text
-setoption name DrawValueBlack value -1
-setoption name DrawValueWhite value -1
-```
+ビルド済みバイナリでの起動方法、CECP（XBoard）での接続、秒読み設定、引き分けの評価値については[エンジンの使い方](docs/user/ja/engine-usage.md)を参照してください。プリセットや`RuleSet`・`RulesFile`の書き方、すべての規則オプションと修飾規則の一覧は[規則セット](docs/user/ja/rule-sets.md)にまとめています。
 
 ## ライブラリとしての利用
 
@@ -208,40 +141,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
-
-## 付属ツール
-
-`minase`クレートから作られる実行ファイルは`minase`の1つだけです。`--protocol`を付けて起動すると対局エンジンとして動き、測定やデータ生成のための各種ツールはサブコマンドとして使えます。
-
-| コマンド | 用途 |
-|---|---|
-| `minase --protocol <usi\|cecp>` | 対局エンジンとして起動します |
-| `minase match run` | 自己対局や外部エンジンとの対局によるSPRT試験を実行します |
-| `minase match report` | 保存済みの対局記録からEloレートと統計量を再計算します |
-| `minase spsa` | SPSA（同時摂動確率近似）で探索や時間管理のパラメータを調整します |
-| `minase data selfplay` | 評価関数の学習用に自己対局データを生成します |
-| `minase data lishogi` | lishogiの棋譜を学習データへ変換します |
-| `minase dev usi-random` | 対局試験環境の校正に使うランダム着手エンジンとして起動します |
-
-エンジン自体の診断機能はサブコマンドではなく、起動済みエンジンへ送るUSIコマンドとして用意しています。
-
-| USIコマンド | 用途 |
-|---|---|
-| `bench [depth <N>] [threads <N>] [repetitions <N>]` | 固定局面で探索のベンチマークを実行します |
-| `perft <depth> [divide]` | 現在局面からの合法手の経路数を数えます |
-| `random-play [games <N>] [seed <S>] ...` | セッションに設定した規則のもとでランダム対局を行い、不変条件を検証します |
-| `nn-eval out <path>`, `nn-fixture out <path>` | 固定局面に対するネットワーク出力と、固定局面データ自体をそれぞれ書き出します |
-| `d`, `eval`, `tt` | 盤面、評価値、置換表のエントリを表示します |
-
-以下は、対局に使うネットワークと同じファイルで深さ5のベンチマークを実行する例です。
-
-```bash
-net=/path/to/network.nnue
-printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nbench depth 5\nquit\n' "$net" \
-  | ./target/release/minase --protocol usi
-```
-
-`readyok`のあと、Minaseはベンチマーク結果の各行の先頭に`info string`を付けて出力します。`info string end`の行が出れば、ベンチマークは正常に完了しています。各コマンドの詳細は、[docs/guides/usi-commands.md](docs/guides/usi-commands.md)と[docs/guides/usi-extensions.md](docs/guides/usi-extensions.md)を参照してください。
 
 ## ライセンス
 

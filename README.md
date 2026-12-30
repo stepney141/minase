@@ -82,42 +82,18 @@ The repository is a Cargo workspace with two crates.
 | Crate | Directory | Contents |
 |---|---|---|
 | `minase-core` | [crates/minase-core](crates/minase-core) | The rules library: board, pieces, positions, legal-move generation, rule sets, game adjudication, and SFEN/USI/CECP notation |
-| `minase` | [crates/minase](crates/minase) | The engine: search, evaluation, the USI and CECP front ends, and the development tools listed below |
+| `minase` | [crates/minase](crates/minase) | The engine: search, evaluation, the USI and CECP front ends, and developer subcommands |
 
-Development documents, including the rule book, live in [docs/](docs/) and are written in Japanese.
+User guides live in [docs/user/en/](docs/user/en/README.md) (Japanese in [docs/user/ja/](docs/user/ja/README.md)), and Japanese development documents, including the rulebook, live in [docs/](docs/).
 
 ## Prebuilt binaries
 
-Each engine release on the [GitHub Releases page](https://github.com/stepney141/minase/releases) carries prebuilt binaries for nine targets.
-Pick the archive that matches your OS and CPU.
-
-| OS | x86-64, baseline build | x86-64, AVX2 build | ARM64 (aarch64) |
-|---|---|---|---|
-| Windows 10 or later (on ARM64, tested on Windows 11) | `windows-x86_64-sse42` | `windows-x86_64-avx2` | `windows-aarch64` |
-| macOS 11 or later | `macos-x86_64-sse42` (Intel) | `macos-x86_64-avx2` (Intel) | `macos-aarch64` (Apple Silicon) |
-| Linux with glibc 2.28 or later | `linux-x86_64-sse42` | `linux-x86_64-avx2` | `linux-aarch64` |
-
-On x86-64, choose `avx2` if your CPU supports the x86-64-v3 feature set (AVX2, BMI1, BMI2, and FMA); otherwise, or if you are unsure, choose `sse42`.
-The `sse42` builds target the x86-64-v2 level (SSE4.2 and POPCNT).
-In [our measurement](docs/measurements/cross-platform-binary-release/x86-64-v2-v3-bench-speed.md) (Japanese), the `avx2` build was about 2% faster in search speed than the `sse42` build, so choosing `sse42` sacrifices little.
-
-After downloading an archive, verify its checksum against `SHA256SUMS.txt` from the same release and extract it.
-Each archive includes `README-BINARY.txt`, which lists the exact CPU requirements and the minimal settings needed to run the engine.
-The archives do not include an evaluation network, so download one separately as described in [Running the engine](#running-the-engine).
-
-Windows and macOS may display a warning on first launch.
-
-- On Windows, when SmartScreen reports an unrecognized app, select "More info" and then "Run anyway".
-- On macOS, run `xattr -d com.apple.quarantine ./minase` in the extracted directory, or allow the app under "Privacy & Security" in System Settings.
-
-Release testing for the prebuilt binaries covers only the default alpha-beta search with an NNUE network over USI and CECP.
-The binaries also contain the AlphaZero-style search (which loads ONNX Runtime at runtime) and the subcommands listed in [Bundled tools](#bundled-tools), but those are not covered by the release tests.
-
-## Build requirements
-
-Both crates use the Rust 2024 edition: Rust 1.92 or later is required for the `minase` engine, and Rust 1.88 or later for the `minase-core` library.
+Each engine release on the [GitHub Releases page](https://github.com/stepney141/minase/releases) carries prebuilt binaries for nine targets across Windows, macOS, and Linux.
+See [Prebuilt binaries](docs/user/en/prebuilt-binaries.md) for the target list, choosing between `avx2` and `sse42`, checksum verification, first-launch OS warnings, and release test scope.
 
 ## Build
+
+Both crates use the Rust 2024 edition: Rust 1.92 or later is required for the `minase` engine, and Rust 1.88 or later for the `minase-core` library.
 
 ```bash
 git clone https://github.com/stepney141/minase.git
@@ -129,20 +105,11 @@ The engine binary is written to `target/release/minase`.
 
 ## Usage
 
-### Running the engine
-
-Start Minase with `--protocol` to select the Universal Shogi Interface (USI) or the Chess Engine Communication Protocol (CECP).
+Start Minase with `--protocol usi` (or `--protocol cecp`), and set both a rule set (`RuleSet`) and a local evaluation network (`EvalFile`) downloaded from [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) (in USI, send both before `isready`).
 
 ```bash
 ./target/release/minase --protocol usi
-./target/release/minase --protocol cecp
 ```
-
-With the default alpha-beta search, you must supply both a rule set (`RuleSet`) and a local evaluation network (`EvalFile`).
-Download a compatible [published network](https://huggingface.co/stepney141/minase-nets) or consult the [network guide](docs/guides/evaluation-nnue.md#探索の測定に使う標準のネット) (Japanese) for the network used in search benchmarks.
-Replace `/path/to/network.nnue` in the examples with the absolute path to the file. Minase identifies the format from the file contents, so a converted `.bin` network also works.
-
-In a USI session, send `usi`, wait for `usiok`, then set both options before `isready`.
 
 ```text
 usi
@@ -151,63 +118,12 @@ setoption name EvalFile value /path/to/network.nnue
 isready
 ```
 
-In response to `isready`, Minase prints the file's SHA-256 digest on the `info string network_sha256` line, then sends `readyok`.
-
-A CECP client sends `option RuleSet=JCSA` and `option EvalFile=/path/to/network.nnue` before `new`.
-In XBoard, pass the network with `-firstOptions "EvalFile=/path/to/network.nnue"` and the rule set with `-firstInitString $'option RuleSet=JCSA\nnew\n'`.
-Do not set `RuleSet` through `-firstOptions` or the Engine Settings dialog: XBoard 4.9.1 and WinBoard 4.9.1 can write string option values past the end of their buffer.
-Connecting through the UCI2WB protocol adapter is not supported because it truncates lines at 254 bytes.
-
-In both protocols, Minase reports an error and exits if either setting is missing or the network cannot be loaded.
-
-`RuleSet` accepts a preset, a preset with `+`-separated changes, or a complete `+`-separated list of rule options. Preset and option names are ASCII case-insensitive.
-
-- `JCSA`: the rules of the Japan Chu Shogi Association, with its repetition rule replaced by fourfold-repetition adjudication (`repetition:fourfold-draw`).
-- `lishogi`: the rules used on lishogi.
-- `hachu`: HaChu's default settings.
-
-Every rule set selects one option from each of four groups (`lion-counter:`, `promotion:`, `repetition:`, and `exhaustion:`) and may add modifier flags.
-To change part of a preset, start with its name and append only the changes, separated by `+`.
-An option from one of the four groups replaces the preset's choice in that group, a modifier flag enables that modifier, and a modifier flag prefixed with `no-` removes it.
-For example, `lishogi+exhaustion:none` is lishogi without the bare-king adjudication, and `lishogi+no-kirin-promotion-recapture` drops one modifier.
-A change that leaves the preset unchanged is rejected (for example, `lishogi+royal-capture-only`, because `lishogi` already enables that modifier).
-
-A complete list has no preset and must contain exactly one option from each of the four groups. It may also include modifier flags. For example, `lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard` is equivalent to `JCSA`. See Article 33 of the [rulebook](docs/rules/chu-shogi.md) (Japanese) for the full list of options and modifier flags.
-
-You can also write a rule set in a text file with one item (a preset, option, or modifier) per line instead of joining them with `+`, using `#` to start a comment.
-Pass its path with `setoption name RulesFile value /path/to/rules.txt` in USI or `option RulesFile=/path/to/rules.txt` in CECP instead of setting `RuleSet`.
-
-```text
-# lishogi without the bare-king adjudication
-lishogi
-exhaustion:none
-```
-
-### Byoyomi clocks
-
-Once its main time is used up, the engine searches each move until the byoyomi minus the USI option `ByoyomiMargin` (milliseconds, default 30).
-The default suits a local GUI on an idle machine.
-Raise it when the move travels over a network or the machine is busy, especially with pondering; the lishogi bot uses 3000.
-
-```text
-setoption name ByoyomiMargin value 3000
-```
-
-### Draw value
-
-Under the repetition rule `repetition:fourfold-draw`, the search scores a repetition draw with the USI options `DrawValueBlack` and `DrawValueWhite` (centipawns, default 0, range -28999 to 28999).
-The option for the side to move at the root is selected when a search starts, and the value applies with a positive sign to that side and a negative sign to the opponent, as in YaneuraOu.
-A negative value makes the engine prefer any move scored above it over a repetition draw; the lishogi bot uses -1 so that only ties are broken against the draw.
-The default leaves the search unchanged.
-
-```text
-setoption name DrawValueBlack value -1
-setoption name DrawValueWhite value -1
-```
+For running a prebuilt binary, CECP (XBoard) setup, byoyomi margins, and draw values, see [Engine usage](docs/user/en/engine-usage.md).
+For presets, `RuleSet` and `RulesFile` syntax, and the full list of rule options and modifiers, see [Rule sets](docs/user/en/rule-sets.md).
 
 ## Using Minase as a library
 
-Add `minase-core` to Cargo.toml to use position handling and legal-move generation from Rust. The library does not depend on the engine.
+Add `minase-core` to `Cargo.toml` to use position handling and legal-move generation from Rust. The library does not depend on the engine.
 
 ```rust
 use minase_core::{Game, MoveGenerator, Position, Rules};
@@ -232,43 +148,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
-
-## Bundled tools
-
-The crate builds a single executable, `minase`.
-Started with `--protocol`, it runs the engine; the measurement and data tools run as its subcommands.
-
-| Command | Purpose |
-|---|---|
-| `minase --protocol <usi\|cecp>` | The engine |
-| `minase match run` | SPRT harness for self-play and matches against external engines |
-| `minase match report` | Recomputes Elo and statistics from saved match records |
-| `minase spsa` | Tunes search and time-management parameters with SPSA |
-| `minase data selfplay` | Generates self-play data for evaluation training |
-| `minase data lishogi` | Converts lishogi game records into training data |
-| `minase dev usi-random` | Random-move engine for calibrating the harness |
-
-Diagnostics of the engine itself are USI commands of the running engine, not subcommands.
-
-| USI command | Purpose |
-|---|---|
-| `bench [depth <N>] [threads <N>] [repetitions <N>]` | Benchmarks the search on fixed positions |
-| `perft <depth> [divide]` | Counts legal-move paths from the current position |
-| `random-play [games <N>] [seed <S>] ...` | Checks invariants with random play under the session's rules |
-| `nn-eval out <path>`, `nn-fixture out <path>` | Write the network's outputs on fixed positions, and the fixed positions themselves |
-| `d`, `eval`, `tt` | Show the position, the evaluation, and transposition-table entries |
-
-This example runs a depth-5 benchmark with the same network used for play.
-
-```bash
-net=/path/to/network.nnue
-printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nbench depth 5\nquit\n' "$net" \
-  | ./target/release/minase --protocol usi
-```
-
-After `readyok`, Minase prefixes each benchmark line with `info string`.
-The line `info string end` indicates that the benchmark completed successfully.
-The commands are described in [docs/guides/usi-commands.md](docs/guides/usi-commands.md) and [docs/guides/usi-extensions.md](docs/guides/usi-extensions.md) (Japanese).
 
 ## License
 
