@@ -4,6 +4,8 @@
 [![crates.io: minase](https://img.shields.io/crates/v/minase?label=minase)](https://crates.io/crates/minase)
 [![crates.io: minase-core](https://img.shields.io/crates/v/minase-core?label=minase-core)](https://crates.io/crates/minase-core)
 
+English | [日本語](README.ja.md)
+
 Minase is a legal-move generation library and playing engine for chu shogi, written in Rust.
 It supports the rules of the [Japan Chu Shogi Association](https://www.chushogi-renmei.com/), the online playing site lishogi, and engines such as [HaChu](https://salsa.debian.org/debian/hachu).
 The supported rules and their sources are documented in [chu-shogi.md](docs/rules/chu-shogi.md) (Japanese).
@@ -17,11 +19,11 @@ These facts are documented in Japanese by the [Japanese Wikipedia article on Kan
 
 ## Overview
 
-- Rules: The implementation covers the lion's two-step move (igui and jitto), the sente-lion restriction, protection of the lion (including indirect protection through a discovered attack), promotion rights, repetition, and bare-king endings. Local rules are selected with rule codes (groups L, P, R, and E) or with the presets `JCSA` and `lishogi`.
+- Rules: The implementation covers the lion's two-step move (igui and jitto), the sente-lion restriction, protection of the lion (including indirect protection through a discovered attack), promotion rights, repetition, and bare-king endings. Local rules are selected with rule options (the `lion-counter:`, `promotion:`, `repetition:`, and `exhaustion:` groups plus modifier flags) or with the presets `JCSA`, `lishogi`, and `hachu`.
 - Protocols: The engine speaks USI (including the lishogi extensions) and CECP (XBoard).
 - Search and evaluation: The search uses alpha-beta, quiescence search, iterative deepening, a transposition table, and Lazy SMP for parallel search. The evaluation uses an NNUE (efficiently updatable neural network) loaded from an external network file.
-- Verification: The repository includes unit tests, perft, replay checks against real game records, and an SPRT self-play harness.
-- `unsafe` code is forbidden in both crates through the workspace lint settings in Cargo.toml.
+- Verification: The repository includes unit tests, perft, and a Sequential Probability Ratio Test (SPRT) self-play harness.
+- `unsafe` code is forbidden in both the library crate (`minase-core`) and the engine crate (`minase`).
 
 ## Benchmarks
 
@@ -46,7 +48,7 @@ At equal time (60 s + 1 s per move, 1 thread), Minase won all 200 games against 
 
 ### Search speed (nodes per second)
 
-Search speed in nodes per second (NPS) was measured on 15 canonical positions (the `bench` test set described in "Bundled tools" below, normalized to Black (sente) to move) with a 256 MB transposition table. On 1 thread, Minase evaluates an NNUE per node and runs at about 70% of HaChu's handcrafted-evaluation speed. Because Minase supports Lazy SMP while HaChu is single-threaded, throughput scales to 12.27M NPS (13.49x) on 16 threads.
+Search speed in nodes per second (NPS) was measured with a 256 MB transposition table. On 1 thread, Minase evaluates an NNUE per node and runs at about 70% of HaChu's handcrafted-evaluation speed. While HaChu is single-threaded, Minase supports Lazy SMP and scales to 12.27M NPS (13.49x) on 16 threads.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-hachu-nps-dark.svg">
@@ -70,8 +72,6 @@ Search speed in nodes per second (NPS) was measured on 15 canonical positions (t
 - HaChu: Debian package version `0.21-29-gdf26f4a-4` (upstream commit `df26f4a`), built with `gcc -O2`, connected via CECP with default rule options.
 - Rules and transposition table: HaChu's default rule set (the `hachu` preset), with a 256 MB transposition table for each engine.
 - Match protocol: 100 paired openings (200 games) per time-odds condition, running 16 games in parallel with 1 thread per engine and a maximum game length of 4096 plies (half-moves). Minase had 0 illegal moves, crashes, timeouts, or time forfeits in all 800 games; HaChu had 3 illegal moves in the 1/64 condition (re-scoring all 3 as HaChu wins still leaves Minase at 113-0-87, 56.5%).
-- Node-count definitions: Minase counts moves applied to the board during search (matching Stockfish and YaneuraOu), which agrees closely with HaChu's search-entry counter; see [node-count-definition-2026-09-19.md](docs/audits/node-count-definition-2026-09-19.md) (Japanese).
-- Full record and scripts: [hachu-v320-benchmark.md](docs/measurements/adhoc/hachu-v320-benchmark.md) (Japanese).
 
 </details>
 
@@ -88,9 +88,8 @@ Development documents, including the rule book, live in [docs/](docs/) and are w
 
 ## Prebuilt binaries
 
-Each engine release on the [GitHub Releases page](https://github.com/stepney141/minase/releases) carries prebuilt binaries for nine targets, so you can run Minase without a Rust toolchain.
+Each engine release on the [GitHub Releases page](https://github.com/stepney141/minase/releases) carries prebuilt binaries for nine targets.
 Pick the archive that matches your OS and CPU.
-Most Windows and Linux PCs use x86-64, which is also called x64 or amd64.
 
 | OS | x86-64, baseline build | x86-64, AVX2 build | ARM64 (aarch64) |
 |---|---|---|---|
@@ -106,7 +105,7 @@ After downloading an archive, verify its checksum against `SHA256SUMS.txt` from 
 Each archive includes `README-BINARY.txt`, which lists the exact CPU requirements and the minimal settings needed to run the engine.
 The archives do not include an evaluation network, so download one separately as described in [Running the engine](#running-the-engine).
 
-Because the binaries are not signed with a developer certificate or notarized, Windows and macOS display a warning on first launch.
+Windows and macOS may display a warning on first launch.
 
 - On Windows, when SmartScreen reports an unrecognized app, select "More info" and then "Run anyway".
 - On macOS, run `xattr -d com.apple.quarantine ./minase` in the extracted directory, or allow the app under "Privacy & Security" in System Settings.
@@ -114,9 +113,9 @@ Because the binaries are not signed with a developer certificate or notarized, W
 Release testing for the prebuilt binaries covers only the default alpha-beta search with an NNUE network over USI and CECP.
 The binaries also contain the AlphaZero-style search (which loads ONNX Runtime at runtime) and the subcommands listed in [Bundled tools](#bundled-tools), but those are not covered by the release tests.
 
-## Requirements
+## Build requirements
 
-A Rust toolchain is required only when building from source: Rust 1.92 or later for the `minase` engine, and Rust 1.88 or later for the `minase-core` library (2024 edition).
+Both crates use the Rust 2024 edition: Rust 1.92 or later is required for the `minase` engine, and Rust 1.88 or later for the `minase-core` library.
 
 ## Build
 
@@ -273,4 +272,6 @@ The commands are described in [docs/guides/usi-commands.md](docs/guides/usi-comm
 
 ## License
 
-`crates/minase-core` is licensed under the [MIT License](crates/minase-core/LICENSE-MIT), and `crates/minase` is licensed under the [GNU General Public License, version 3 or later](crates/minase/COPYING). The engine binaries link the library, and their combination is distributed under GPL-3.0-or-later. The evaluation networks published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) on Hugging Face Hub are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). All other files in this repository, including `docs/` and `scripts/`, are not licensed, and the copyright holder reserves all rights to them.
+`crates/minase-core` is licensed under the [MIT License](crates/minase-core/LICENSE-MIT), and `crates/minase` is licensed under the [GNU General Public License, version 3 or later (GPL-3.0-or-later)](crates/minase/COPYING). The engine binaries link the library, and their combination is distributed under GPL-3.0-or-later.
+
+The evaluation networks published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) on Hugging Face Hub are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). All other files in this repository, including `docs/` and `scripts/`, are not licensed, and the copyright holder reserves all rights to them.
