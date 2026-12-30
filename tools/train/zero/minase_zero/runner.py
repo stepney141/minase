@@ -130,6 +130,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import errno
 from fnmatch import fnmatchcase
 from functools import cached_property
 import hashlib
@@ -831,6 +832,24 @@ while True:
             self.shell(script, 120)
 
 
+def _remove_staging_dir(staging: Path, *, attempts: int = 6, delay: float = 0.5) -> None:
+    """共有ストレージ上の削除や時間切れ後の後始末で起きる一時的なENOTEMPTY/EBUSYを再試行する。"""
+    for attempt in range(attempts):
+        try:
+            shutil.rmtree(staging)
+            return
+        except FileNotFoundError:
+            if not staging.exists():
+                return
+            if attempt + 1 == attempts:
+                raise
+            time.sleep(delay * (2 ** attempt))
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.EBUSY) or attempt + 1 == attempts:
+                raise
+            time.sleep(delay * (2 ** attempt))
+
+
 def receive_many(remote: Remote, root: Path, files: list[str]) -> int:
     """全件の照合が済んだ後に、書き換わらないファイルを列の順に確定する。"""
     with Trace.span(remote.trace, "receive", str(len(files))):
@@ -851,6 +870,7 @@ def receive_many(remote: Remote, root: Path, files: list[str]) -> int:
         if not pending:
             return 0
         staging = Path(tempfile.mkdtemp(dir=root, prefix=".receive-"))
+        succeeded = False
         try:
             remote.download_many(pending, staging, 120 + total_bytes / MIN_TRANSFER_BYTES_PER_SECOND)
             for name in pending:
@@ -860,8 +880,13 @@ def receive_many(remote: Remote, root: Path, files: list[str]) -> int:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 _sync_replace(staging / name, path)
+            succeeded = True
         finally:
-            shutil.rmtree(staging)
+            try:
+                _remove_staging_dir(staging)
+            except OSError:
+                if succeeded:
+                    raise
         return len(pending)
 
 
@@ -879,13 +904,19 @@ def receive(remote: Remote, root: Path, relative: str) -> bool:
             path.parent.mkdir(parents=True, exist_ok=True)
             staging = Path(tempfile.mkdtemp(dir=path.parent, prefix=f".{path.name}-"))
             temporary = staging / path.name
+            succeeded = False
             try:
                 remote.download(source, temporary, timeout)
                 if sha256(temporary) != expected:
                     raise ValueError(f"checksum mismatch: {relative}")
                 _sync_replace(temporary, path)
+                succeeded = True
             finally:
-                shutil.rmtree(staging)
+                try:
+                    _remove_staging_dir(staging)
+                except OSError:
+                    if succeeded:
+                        raise
             return True
         finally:
             remote.remove(source)

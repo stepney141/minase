@@ -12,6 +12,7 @@ docs/plans/alphazero-rl-gpu-speedup.mdに従い、一括受信の確定順、遠
 from contextlib import redirect_stdout
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import errno
 import hashlib
 import io
 import json
@@ -747,6 +748,148 @@ class StorageTests(RunnerCase):
         self.assert_received_prefix(files, len(files))
         self.assertEqual(committed, files[2:])
         self.assertEqual([names for names, _ in self.remote.download_batches], [files[2:], files[3:]])
+
+    def test_receive_many_retries_transient_staging_cleanup_errors(self):
+        for err_no, failures, expected_sleeps in (
+            (errno.ENOTEMPTY, 2, [0.5, 1.0]),
+            (errno.EBUSY, 1, [0.5]),
+        ):
+            with self.subTest(err_no=err_no, failures=failures):
+                files = [f"retry-{err_no}/chunk-00000.mnsd", f"retry-{err_no}/chunk-00000.json"]
+                for name in files:
+                    write(self.remote_root / name, name.encode())
+                real_rmtree = shutil.rmtree
+                calls = 0
+                sleeps = []
+
+                def flaky_rmtree(path, *args, **kwargs):
+                    nonlocal calls
+                    calls += 1
+                    if calls <= failures:
+                        raise OSError(err_no, os.strerror(err_no), str(path))
+                    return real_rmtree(path, *args, **kwargs)
+
+                with patch.object(runner_module.shutil, "rmtree", side_effect=flaky_rmtree), \
+                        patch.object(runner_module.time, "sleep", side_effect=sleeps.append):
+                    self.assertEqual(receive_many(self.remote, self.root, files), 2)
+                self.assertEqual(calls, failures + 1)
+                self.assertEqual(sleeps, expected_sleeps)
+                for name in files:
+                    self.assertEqual((self.root / name).read_bytes(), name.encode())
+                self.assertEqual(list(self.root.glob(".receive-*")), [])
+
+    def test_receive_retries_transient_staging_cleanup_error(self):
+        relative = "cycle-0001/train/checkpoint.pt"
+        write(self.remote_root / relative, b"checkpoint-v2")
+        real_rmtree = shutil.rmtree
+        calls = 0
+        sleeps = []
+
+        def flaky_rmtree(path, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), str(path))
+            return real_rmtree(path, *args, **kwargs)
+
+        with patch.object(runner_module.shutil, "rmtree", side_effect=flaky_rmtree), \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps.append):
+            self.assertTrue(receive(self.remote, self.root, relative))
+        self.assertEqual(calls, 2)
+        self.assertEqual(sleeps, [0.5])
+        self.assertEqual((self.root / relative).read_bytes(), b"checkpoint-v2")
+        self.assertEqual(list((self.root / relative).parent.glob(".checkpoint.pt-*")), [])
+
+    def test_receive_many_fails_fast_on_non_transient_cleanup_error_and_after_retry_exhaustion(self):
+        # Non-transient EACCES must raise immediately without sleeping.
+        files_perm = ["perm/chunk-00000.mnsd"]
+        write(self.remote_root / files_perm[0], b"perm-data")
+        sleeps_perm = []
+        with patch.object(runner_module.shutil, "rmtree", side_effect=OSError(errno.EACCES, "denied")), \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps_perm.append):
+            with self.assertRaises(OSError) as ctx:
+                receive_many(self.remote, self.root, files_perm)
+        self.assertEqual(ctx.exception.errno, errno.EACCES)
+        self.assertEqual(sleeps_perm, [])
+
+        # Persistent ENOTEMPTY must exhaust all 6 attempts (5 sleeps) and raise ENOTEMPTY.
+        files_busy = ["persist/chunk-00000.mnsd"]
+        write(self.remote_root / files_busy[0], b"persist-data")
+        sleeps_busy = []
+        with patch.object(runner_module.shutil, "rmtree", side_effect=OSError(errno.ENOTEMPTY, "not empty")) as rmtree_mock, \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps_busy.append):
+            with self.assertRaises(OSError) as ctx:
+                receive_many(self.remote, self.root, files_busy)
+        self.assertEqual(ctx.exception.errno, errno.ENOTEMPTY)
+        self.assertEqual(rmtree_mock.call_count, 6)
+        self.assertEqual(sleeps_busy, [0.5, 1.0, 2.0, 4.0, 8.0])
+
+    def test_receive_many_preserves_primary_error_when_staging_cleanup_also_fails(self):
+        files = ["mask/chunk-00000.mnsd"]
+        write(self.remote_root / files[0], b"good-data")
+        download = self.remote.download_many
+
+        def corrupt(names, target, timeout):
+            download(names, target, timeout)
+            write(target / files[0], b"bad-data")
+
+        sleeps = []
+        with patch.object(self.remote, "download_many", side_effect=corrupt), \
+                patch.object(runner_module.shutil, "rmtree", side_effect=OSError(errno.ENOTEMPTY, "not empty")), \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps.append), \
+                self.assertRaisesRegex(ValueError, f"checksum mismatch: {files[0]}"):
+            receive_many(self.remote, self.root, files)
+        self.assertEqual(sleeps, [0.5, 1.0, 2.0, 4.0, 8.0])
+
+    def test_receive_fails_fast_preserves_primary_error_and_retries_midwalk_file_not_found(self):
+        # Non-transient EACCES in receive() raises immediately without sleeping.
+        rel_perm = "cycle-0001/train/checkpoint-perm.pt"
+        write(self.remote_root / rel_perm, b"ckpt-perm")
+        sleeps_perm = []
+        with patch.object(runner_module.shutil, "rmtree", side_effect=OSError(errno.EACCES, "denied")), \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps_perm.append):
+            with self.assertRaises(OSError) as ctx:
+                receive(self.remote, self.root, rel_perm)
+        self.assertEqual(ctx.exception.errno, errno.EACCES)
+        self.assertEqual(sleeps_perm, [])
+
+        # Primary checksum error in receive() must not be masked by staging cleanup failure.
+        rel_mask = "cycle-0001/train/checkpoint-mask.pt"
+        write(self.remote_root / rel_mask, b"ckpt-good")
+        orig_download = self.remote.download
+
+        def corrupt_single(source, target, timeout):
+            orig_download(source, target, timeout)
+            write(target, b"ckpt-corrupt")
+
+        sleeps_mask = []
+        with patch.object(self.remote, "download", side_effect=corrupt_single), \
+                patch.object(runner_module.shutil, "rmtree", side_effect=OSError(errno.ENOTEMPTY, "not empty")), \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps_mask.append), \
+                self.assertRaisesRegex(ValueError, f"checksum mismatch: {rel_mask}"):
+            receive(self.remote, self.root, rel_mask)
+        self.assertEqual(sleeps_mask, [0.5, 1.0, 2.0, 4.0, 8.0])
+
+        # FileNotFoundError raised while staging itself still exists (vanished child entry) must retry, not leave staging behind.
+        rel_fnf = "cycle-0001/train/checkpoint-fnf.pt"
+        write(self.remote_root / rel_fnf, b"ckpt-fnf")
+        real_rmtree = shutil.rmtree
+        fnf_calls = 0
+        sleeps_fnf = []
+
+        def midwalk_fnf(path, *args, **kwargs):
+            nonlocal fnf_calls
+            fnf_calls += 1
+            if fnf_calls == 1:
+                raise FileNotFoundError(errno.ENOENT, "child vanished", str(Path(path) / ".nfs0001"))
+            return real_rmtree(path, *args, **kwargs)
+
+        with patch.object(runner_module.shutil, "rmtree", side_effect=midwalk_fnf), \
+                patch.object(runner_module.time, "sleep", side_effect=sleeps_fnf.append):
+            self.assertTrue(receive(self.remote, self.root, rel_fnf))
+        self.assertEqual(fnf_calls, 2)
+        self.assertEqual(sleeps_fnf, [0.5])
+        self.assertEqual(list((self.root / rel_fnf).parent.glob(".checkpoint-fnf.pt-*")), [])
 
     def test_batch_upload_only_sends_missing_files_and_checks_every_file_once(self):
         files = ["old/chunk-00000.mnsd", "new/chunk-00000.mnsd", "new/chunk-00001.mnsd"]
