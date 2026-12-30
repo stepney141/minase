@@ -1,3 +1,25 @@
+## minase-core-v0.7.0 (2026-12-30)
+
+minase-core 0.7.0 replaces rule codes such as `L0,P0,R1,E0` with English rule options: a rule-set string is now a preset (`JCSA`, `lishogi`, or the new `hachu`), a preset followed by `+`-separated changes (for example, `lishogi+exhaustion:none`), or a complete `+`-separated option list.
+Parse it with `str::parse::<Rules>()`, whose only error type is `RuleSetParseError`; `RuleCode`, `RuleCodeParseError`, `RulesError`, `parse_rule_set`, and `Rules::from_codes` are removed, `RulePreset` and `Rules::HACHU` are added, and `Rules` always displays the canonical option list.
+The variants of the rule enums and of `SearchRepetition`, and the fields of `MoveRules` and `Rules`, are renamed after the behavior they describe, and `LionRule` gains `ProtectedNonLion` in place of the former `L4` flag.
+`Position::validate` now also rejects overlapping kind bitboards and a lion-capture square occupied by the side to move, and the SFEN and USI move parsers return the documented errors for malformed promotion markers.
+
+### Features
+
+- **rules:** Replace rule codes with English rule options (**breaking**)
+- **rules:** Accept a leading preset followed by changes in rule-set strings (**breaking**)
+
+### Bug fixes
+
+- **core:** Reject overlapping kind bitboards and a lion-capture square held by the side to move in validate
+- **notation:** Classify promotion marker errors as documented
+
+### Refactoring
+
+- **movegen:** Remove the unused CaptureCache::capacity (**breaking**)
+- **rules:** Name rule types by behaviour and make the lion rule a three-way choice (**breaking**)
+
 ## minase-core-v0.6.1 (2026-12-24)
 
 minase-core 0.6.1 adds `MoveGenerator::generate_checking_moves`, which appends only the position-legal moves that give check or capture all remaining opponent royals, in the same order as `MoveGenerator::generate_moves`.
