@@ -43,7 +43,10 @@ pub enum EngineError {
     #[error("reader thread panicked")]
     ReaderPanic,
     #[error("console probe expected exit code {expected}, got {actual}")]
-    ConsoleProbe { expected: i32, actual: ExitStatus },
+    ConsoleProbe {
+        expected: &'static str,
+        actual: ExitStatus,
+    },
     #[error("child process has {0} visible windows")]
     VisibleWindows(usize),
 }
@@ -246,8 +249,23 @@ impl EngineProcess {
     }
 
     #[cfg(windows)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the console probe must exit within a wall-clock deadline"
+    )]
     pub fn verify_no_console(&self) -> Result<(), EngineError> {
-        check_console(self.child.id(), 0)
+        let status = run_console_probe(self.child.id(), Instant::now() + Duration::from_secs(15))?;
+        if status
+            .code()
+            .is_some_and(|code| classify_console_probe_code(code).is_hwnd_absent())
+        {
+            Ok(())
+        } else {
+            Err(EngineError::ConsoleProbe {
+                expected: "0 or 10",
+                actual: status,
+            })
+        }
     }
 
     #[expect(
@@ -365,6 +383,36 @@ fn terminate_child(child: &mut Child, deadline: Instant) -> Result<ReclaimKind, 
     Ok(ReclaimKind::ForcedKill)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum ConsoleProbeState {
+    Absent = 0,
+    Error = 1,
+    Headless = 10,
+    HiddenWindow = 20,
+    VisibleWindow = 21,
+}
+
+impl ConsoleProbeState {
+    pub fn is_hwnd_absent(self) -> bool {
+        matches!(self, Self::Absent | Self::Headless)
+    }
+
+    pub fn has_hwnd(self) -> bool {
+        matches!(self, Self::HiddenWindow | Self::VisibleWindow)
+    }
+}
+
+pub fn classify_console_probe_code(code: i32) -> ConsoleProbeState {
+    match code {
+        0 => ConsoleProbeState::Absent,
+        10 => ConsoleProbeState::Headless,
+        20 => ConsoleProbeState::HiddenWindow,
+        21 => ConsoleProbeState::VisibleWindow,
+        _ => ConsoleProbeState::Error,
+    }
+}
+
 #[cfg(windows)]
 #[expect(
     unsafe_code,
@@ -378,13 +426,22 @@ pub fn probe_child_console(pid: u32) -> i32 {
     unsafe {
         if AttachConsole(pid) != 0 {
             let hwnd = GetConsoleWindow();
-            let visible = !hwnd.is_null() && IsWindowVisible(hwnd) != 0;
-            FreeConsole();
-            if visible { 2 } else { 0 }
+            let state = if hwnd.is_null() {
+                ConsoleProbeState::Headless
+            } else if IsWindowVisible(hwnd) == 0 {
+                ConsoleProbeState::HiddenWindow
+            } else {
+                ConsoleProbeState::VisibleWindow
+            };
+            if FreeConsole() == 0 {
+                ConsoleProbeState::Error as i32
+            } else {
+                state as i32
+            }
         } else if GetLastError() == ERROR_INVALID_HANDLE {
-            0
+            ConsoleProbeState::Absent as i32
         } else {
-            1
+            ConsoleProbeState::Error as i32
         }
     }
 }
@@ -394,27 +451,22 @@ pub fn probe_child_console(pid: u32) -> i32 {
     clippy::disallowed_methods,
     reason = "the console probe process must exit within a wall-clock deadline"
 )]
-fn check_console(pid: u32, expected: i32) -> Result<(), EngineError> {
+fn run_console_probe(pid: u32, deadline: Instant) -> Result<ExitStatus, EngineError> {
     use std::os::windows::process::CommandExt;
     let mut child = Command::new(std::env::current_exe()?)
         .args(["--probe-child-console", &pid.to_string()])
         .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
         .spawn()?;
-    let deadline = Instant::now() + Duration::from_secs(15);
     let result = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                break if status.code() == Some(expected) {
-                    Ok(())
-                } else {
-                    Err(EngineError::ConsoleProbe {
-                        expected,
-                        actual: status,
-                    })
-                };
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break Err(EngineError::Timeout);
+                }
+                thread::sleep(remaining.min(Duration::from_millis(10)));
             }
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-            Ok(None) => break Err(EngineError::Timeout),
             Err(error) => break Err(error.into()),
         }
     };
@@ -433,7 +485,34 @@ pub fn verify_console_positive_control() -> Result<(), EngineError> {
         .args(["-n", "30", "127.0.0.1"])
         .creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE)
         .spawn()?;
-    let result = check_console(child.id(), 2);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // The new console window may not exist until conhost finishes initialization.
+    let result = (|| {
+        let mut status = run_console_probe(child.id(), deadline)?;
+        loop {
+            if status
+                .code()
+                .is_some_and(|code| classify_console_probe_code(code).has_hwnd())
+            {
+                return Ok(());
+            }
+            thread::sleep(
+                Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),
+            );
+            if Instant::now() >= deadline {
+                break;
+            }
+            match run_console_probe(child.id(), deadline) {
+                Ok(next) => status = next,
+                Err(EngineError::Timeout) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(EngineError::ConsoleProbe {
+            expected: "20 or 21",
+            actual: status,
+        })
+    })();
     terminate_child(&mut child, Instant::now() + Duration::from_secs(2))?;
     result
 }
@@ -482,5 +561,32 @@ mod win32_console {
             return Err(io::Error::last_os_error());
         }
         Ok(counter.count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConsoleProbeState, classify_console_probe_code};
+
+    #[test]
+    fn console_probe_codes_distinguish_absent_headless_hidden_visible_and_error() {
+        use ConsoleProbeState::*;
+        for (code, expected, absent, present) in [
+            (0, Absent, true, false),
+            (10, Headless, true, false),
+            (20, HiddenWindow, false, true),
+            (21, VisibleWindow, false, true),
+            (1, Error, false, false),
+            (2, Error, false, false),
+            (-1, Error, false, false),
+        ] {
+            let state = classify_console_probe_code(code);
+            assert_eq!(state, expected, "exit code {code}");
+            if matches!(code, 0 | 1 | 10 | 20 | 21) {
+                assert_eq!(state as i32, code);
+            }
+            assert_eq!(state.is_hwnd_absent(), absent, "exit code {code}");
+            assert_eq!(state.has_hwnd(), present, "exit code {code}");
+        }
     }
 }

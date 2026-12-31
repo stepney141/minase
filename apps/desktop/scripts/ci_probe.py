@@ -179,14 +179,14 @@ def build_sidecars(targets, base_env, record):
             "build_env": dist.build_env(target, base_env),
         }
         with tempfile.TemporaryDirectory(prefix=f"minase-probe-{target_id}-") as directory:
-            target_dir = Path(directory)
+            target_dir = Path(directory).resolve()
 
             if target.image:
                 build_linux_sidecar(target, target_dir, base_env, item)
             else:
                 def runner(args, *, cwd=None, env):
                     item["build_sec"] = command(
-                        args, cwd=cwd, env={**env, "CARGO_TARGET_DIR": directory}
+                        args, cwd=cwd, env={**env, "CARGO_TARGET_DIR": str(target_dir)}
                     )["elapsed_sec"]
 
                 dist.build_binary(target, base_env, runner=runner)
@@ -270,10 +270,11 @@ def smoke(executable, cwd, os_name, variants, report_dir, records, *,
             if variant:
                 args.extend(["--engine-variant", variant])
             with tempfile.TemporaryDirectory(prefix="minase-probe-smoke-") as directory:
+                smoke_dir = Path(directory).resolve()
                 smoke_env = env.copy()
                 if os_name == "linux":
                     for key in ("DATA", "CACHE", "CONFIG", "RUNTIME"):
-                        home = Path(directory) / key.lower()
+                        home = smoke_dir / key.lower()
                         home.mkdir(mode=0o700)
                         smoke_env[f"XDG_{key}_HOME" if key != "RUNTIME" else "XDG_RUNTIME_DIR"] = str(home)
                 item = records[label] = command(args, cwd=cwd, env=smoke_env, check=False, timeout=420)
@@ -293,9 +294,10 @@ def smoke(executable, cwd, os_name, variants, report_dir, records, *,
     if "auto" in variants:
         for language in languages:
             # Successful explicit v3 proves the runner supports it.
+            # Direct AppImage executions use different FUSE mount directories.
             auto = records[f"{language}-auto"]["report"]["engine"]["binary"]
             v3 = records[f"{language}-v3"]["report"]["engine"]["binary"]
-            if auto != v3:
+            if Path(auto).name != Path(v3).name:
                 raise RuntimeError(f"auto did not select v3: {auto}")
 
 
@@ -547,7 +549,7 @@ def run_probe(runner_id, record, checkpoint=lambda: None):
             item = tests[name] = {"passed": False}
             try:
                 with tempfile.TemporaryDirectory(prefix=f"minase-probe-{stage}-{name}-") as directory:
-                    env = gui_environment(gui_target, Path(directory), base_env)
+                    env = gui_environment(gui_target, Path(directory).resolve(), base_env)
                     args = [*base_args, "--target", gui_target.rust_target]
                     if stage == "clippy" or name != "B":
                         args += ["--no-default-features", "--features", features]
@@ -577,7 +579,8 @@ def run_probe(runner_id, record, checkpoint=lambda: None):
                 finally:
                     checkpoint()
             with tempfile.TemporaryDirectory(prefix=f"minase-probe-{name}-") as directory:
-                build_mode(name, targets, gui_target, os_name, arch, base_env, Path(directory), item)
+                build_mode(name, targets, gui_target, os_name, arch, base_env,
+                           Path(directory).resolve(), item)
             item["total_build_sec"] = (
                 record["frontend_build"]["elapsed_sec"] + item["gui_build"]["elapsed_sec"]
                 + (sum(engine["build_sec"] for engine in record["sidecars"].values())

@@ -77,6 +77,36 @@ class ClearBinariesTests(unittest.TestCase):
 
 
 class SidecarBuildTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "creating symlinks requires Windows privileges")
+    def test_sidecar_build_uses_resolved_target_directory(self):
+        target_id = "macos-aarch64"
+        target = ci_probe.dist.TARGETS[target_id]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            real = root / "real"
+            real.mkdir()
+            link = root / "link"
+            link.symlink_to(real, target_is_directory=True)
+
+            def build(args, *, cwd, env):
+                target_dir = Path(env["CARGO_TARGET_DIR"])
+                self.assertEqual(target_dir.parent, real)
+                binary = target_dir / target.rust_target / "release" / target.exe_name
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"engine")
+                return {"elapsed_sec": 2.0}
+
+            with (patch.object(tempfile, "tempdir", str(link)),
+                  patch.object(ci_probe, "BINARIES", root / "binaries"),
+                  patch.object(ci_probe, "command", side_effect=build),
+                  patch.object(ci_probe.dist, "check_deps") as check_deps,
+                  patch.object(ci_probe.dist, "sign_macos")):
+                record = {}
+                ci_probe.build_sidecars([(target_id, target)], {}, record)
+            binary = check_deps.call_args.args[1]
+            self.assertEqual(binary.parents[3], real)
+            self.assertTrue(record[target_id]["dependencies_passed"])
+
     def test_windows_dumpbin_receives_case_insensitive_environment(self):
         # A Windows os._Environ iterates uppercase keys but looks them up case-insensitively.
         class WindowsEnvironment(Mapping):
@@ -235,6 +265,34 @@ class ProbeTests(unittest.TestCase):
     def successful_mode(name, targets, gui_target, os_name, arch, base_env, workspace, item):
         item["gui_build"] = {"elapsed_sec": 2.0}
         item["tar_gz"] = {"expanded_bytes": 100, "passed": True}
+
+    @unittest.skipIf(os.name == "nt", "creating symlinks requires Windows privileges")
+    def test_probe_uses_resolved_workspaces_and_test_target_directories(self):
+        root = ci_probe.NET.parent.resolve()
+        real = root / "real"
+        real.mkdir()
+        link = root / "link"
+        link.symlink_to(real, target_is_directory=True)
+        workspaces = []
+        test_targets = []
+
+        def build(name, targets, gui_target, os_name, arch, base_env, workspace, item):
+            workspaces.append(workspace)
+            self.successful_mode(name, targets, gui_target, os_name, arch, base_env, workspace, item)
+
+        def command(args, **kwargs):
+            if args[0] == "cargo":
+                test_targets.append(Path(kwargs["env"]["CARGO_TARGET_DIR"]))
+            return self.fake_command(args, **kwargs)
+
+        self.command.side_effect = command
+        with (patch.object(tempfile, "tempdir", str(link)),
+              patch.object(ci_probe, "build_mode", side_effect=build)):
+            ci_probe.run_probe("linux-x86_64", {})
+        self.assertEqual(len(workspaces), len(ci_probe.MODES))
+        self.assertEqual(len(test_targets), 2 * len(ci_probe.MODES))
+        for path in workspaces + test_targets:
+            self.assertEqual(path.parent, real)
 
     def test_failed_mode_does_not_prevent_later_modes(self):
         def build(name, *args):
@@ -421,6 +479,49 @@ class ProbeTests(unittest.TestCase):
 
 
 class LinuxSmokeTests(unittest.TestCase):
+    def test_auto_selects_v3_across_different_appimage_mounts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            for auto_variant in ("v3", "v2"):
+                with self.subTest(auto_variant=auto_variant):
+                    def command(args, **kwargs):
+                        variant = args[args.index("--engine-variant") + 1]
+                        selected = auto_variant if variant == "auto" else variant
+                        binary = f"/tmp/.mount_Minase-{variant}/usr/bin/minase-{selected}"
+                        report = args[args.index("--report-out") + 1]
+                        report.write_text(json.dumps({"passed": True, "engine": {"binary": binary}}),
+                                          encoding="utf-8")
+                        return {"returncode": 0}
+
+                    with patch.object(ci_probe, "command", side_effect=command):
+                        if auto_variant == "v3":
+                            ci_probe.smoke(workspace / "Minase.AppImage", workspace, "linux",
+                                           ("auto", "v2", "v3"), workspace, {})
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, "auto did not select v3"):
+                                ci_probe.smoke(workspace / "Minase.AppImage", workspace, "linux",
+                                               ("auto", "v2", "v3"), workspace, {})
+
+    @unittest.skipIf(os.name == "nt", "creating symlinks requires Windows privileges")
+    def test_smoke_uses_resolved_temporary_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            real = root / "real"
+            real.mkdir()
+            link = root / "link"
+            link.symlink_to(real, target_is_directory=True)
+
+            def command(args, *, env, **kwargs):
+                for key in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"):
+                    self.assertEqual(Path(env[key]).parents[1], real)
+                report = args[args.index("--report-out") + 1]
+                report.write_text(json.dumps({"passed": True, "engine": {}}), encoding="utf-8")
+                return {"returncode": 0}
+
+            with (patch.object(tempfile, "tempdir", str(link)),
+                  patch.object(ci_probe, "command", side_effect=command)):
+                ci_probe.smoke(root / "minase-desktop", root, "linux", (None,), root, {})
+
     def test_each_smoke_has_its_own_xdg_directories(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
