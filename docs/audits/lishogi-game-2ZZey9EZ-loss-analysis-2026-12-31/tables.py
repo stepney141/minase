@@ -85,3 +85,35 @@ rules = {
 for name, rule in rules.items():
     print(name, sum(rule(workers)["move"] == "3c4d" for _, workers in runs), sep="\t")
 print("現行の規則とエンジンの着手が一致した回数", sum(deepest(workers)["move"] == move for move, workers in runs))
+
+print("\n# 減深を変えた探索")
+reductions = defaultdict(list)
+for r in read("reductions.tsv"):
+    reductions[r["position"], r["reduction"]].append(r)
+for (position, reduction), rows in reductions.items():
+    if position == "ply-452":
+        print("452手目", reduction, Counter(r["move"] for r in rows).most_common())
+    else:
+        last = next((i for i in range(len(rows), 0, -1) if rows[i - 1]["move"] != "3e4d+"), 0)
+        found = f"深さ{rows[last]['depth']}、{rows[last]['million_nodes']}M局面から最後まで3e4d+が最善" if last < len(rows) else "最後の最善手は" + rows[-1]["move"]
+        print("6g8hの後", reduction, found)
+
+print("\n# 自己対局300局で、指した直後に相手の詰みを許した手")
+mates = read("allowed-mates.tsv")
+unseen = [int(m["score"]) for m in mates if m["score"] != "mated"]
+print("計", len(mates), "自分の詰みを読んでいた手", len(mates) - len(unseen), "残り", len(unseen), "うち評価値が−1000を上回る手", sum(s > -1000 for s in unseen))
+print("許した側が負けなかった局の手", sum(m["result"] != "loss" for m in mates))
+
+print("\n# Botの10局の中盤")
+midgames = read("bot-midgames.tsv")
+rates = []
+for m in midgames:
+    result = [int(m[k]) for k in ("win", "loss", "draw", "limit")]
+    rates.append((result[0] + (result[2] + result[3]) / 2) / sum(result))
+    low, high = wilson(rates[-1] * sum(result), sum(result))
+    print(m["game"], m["plies"], m["in_game"], m["standard"], m["uncorrected"], "、".join(map(str, result)), f"{100 * rates[-1]:.0f}% [{low:.0f}, {high:.0f}]", sep="\t")
+half = 2.262 * statistics.stdev(rates) / len(rates) ** 0.5
+print("得点率の平均", f"{100 * statistics.mean(rates):.0f}% [{100 * (statistics.mean(rates) - half):.0f}, {100 * (statistics.mean(rates) + half):.0f}]")
+for key in ("in_game", "standard", "uncorrected", "gen3", "halfkp_vm", "correction_60", "correction_124", "correction_188"):
+    values = [int(m[key]) for m in midgames if m[key] != "-"]
+    print(key, "平均", round(statistics.mean(values)), "範囲", min(values), max(values), "局数", len(values))

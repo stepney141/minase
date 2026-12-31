@@ -1,0 +1,142 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -27,6 +27,7 @@
+     NULL_MOVE_VERIFICATION_PLY_DENOMINATOR, NULL_MOVE_VERIFICATION_PLY_NUMERATOR,
+     NullMoveCoefficients, REVERSE_FUTILITY_MAX_DEPTH, SEEK_MATE_REVERSE_FUTILITY_MAX_DEPTH,
+     applies_lmr, capture_futility_value, continuation_history_prunes, corrected_static_eval,
++    diag_reduction,
+     futility_pruning_value, history_pruning_lmr_depth, is_improving, is_opponent_worsening,
+     late_move_limit, lmr_depth, lmr_history_value, lmr_reduction, lmr_research_depth,
+     non_lmr_depth, pruning_eval, pruning_lmr_depth, quiet_see_margin, razoring_margin,
+@@ -644,6 +645,8 @@
+                         .then(|| check_context.gives_check(position, &self.generator, mv)),
+                 });
+                 if lmr {
++                    let reduction =
++                        diag_reduction(reduction, mv.promote && !capture, false, position, mv.to);
+                     lmr_depth(depth, reduction, pv_node, ply, self.root_depth)
+                 } else {
+                     non_lmr_depth(depth - 1, reduction, tt_capture.is_some())
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -21,6 +21,7 @@
+     ContinuationHistory, HISTORY_LIMIT, HistoryTable, LOW_PLY_HISTORY_LIMIT,
+     LOW_PLY_HISTORY_PLY_COUNT, LowPlyHistory, PawnHistory, history_gravity,
+ };
++use super::pruning::diag;
+ use super::quiesce::CaptureRanks;
+ use super::royal::captures_last_royal;
+ use super::searcher::{KILLER_COUNT, MoveRecord, PathMove, Searcher};
+@@ -197,7 +198,8 @@
+     } else {
+         moving_kind
+     };
+-    direct_checks.contains(kind_after_move, mv.to)
++    (direct_checks.contains(kind_after_move, mv.to)
++        || (diag()[1] == 1 && position.gives_check(generator, mv)))
+         && !see_prunes(
+             position,
+             generator.rules(),
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -1,6 +1,6 @@
+ //! 枝刈りと探索深さの削減の式。
+ 
+-use std::sync::OnceLock;
++use std::sync::{LazyLock, OnceLock};
+ 
+ use crate::eval::nnue::EVALUATION_LIMIT;
+ use crate::search::{MAX_PLY, REPETITION_BAND_START, in_repetition_band};
+@@ -8,6 +8,50 @@
+ use super::tt::Bound;
+ use crate::search::params;
+ 
++/// 診断用の切り替え（環境変数DIAGの整数3つ）。順に、成る静かな手の減深、空き王手の加点、根の記録。
++static DIAG: LazyLock<[i32; 3]> = LazyLock::new(|| {
++    let value = std::env::var("DIAG").expect("DIAG must be set");
++    let parts: Vec<i32> = value
++        .split(',')
++        .map(|part| part.parse().expect("DIAG must hold integers"))
++        .collect();
++    parts.try_into().expect("DIAG needs three integers")
++});
++
++pub(super) fn diag() -> [i32; 3] {
++    *DIAG
++}
++
++/// 成る静かな手の減深。1は根と内部で減深なし、2は上限2手、3は根だけ減深なし。
++/// 4と5は、相手の王駒から縦横2升以内への成りに限って1と2を適用する。
++pub(super) fn diag_reduction(
++    reduction: i32,
++    quiet_promotion: bool,
++    root: bool,
++    position: &minase_core::position::Position,
++    to: minase_core::board::Square,
++) -> i32 {
++    if !quiet_promotion {
++        return reduction;
++    }
++    let near = || {
++        position
++            .royal_pieces(position.side_to_move().opposite())
++            .into_iter()
++            .any(|royal| {
++                royal.file().abs_diff(to.file()) <= 2 && royal.rank().abs_diff(to.rank()) <= 2
++            })
++    };
++    match diag()[0] {
++        1 => reduction.min(0),
++        2 => reduction.min(200),
++        3 if root => reduction.min(0),
++        4 if near() => reduction.min(0),
++        5 if near() => reduction.min(200),
++        _ => reduction,
++    }
++}
++
+ /// 詰みを探す局面の閾値の切片。歩兵価値に対する百分率。
+ /// Stockfishの750を歩兵価値208で換算した固定値（src/search.cpp:394-395）。
+ const SEEK_MATE_BASE: i64 = 361;
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -11,8 +11,8 @@
+ use super::negamax::{SEARCHED_LIST_CAPACITY, should_record_searched_move};
+ use super::ordering::{HistoryUpdateCoefficients, move_order_key};
+ use super::pruning::{
+-    LmrContext, applies_lmr, corrected_static_eval, is_seek_mate, lmr_depth, lmr_history_value,
+-    lmr_reduction, pruning_eval,
++    LmrContext, applies_lmr, corrected_static_eval, diag, diag_reduction, is_seek_mate, lmr_depth,
++    lmr_history_value, lmr_reduction, pruning_eval,
+ };
+ use super::searcher::Searcher;
+ use super::tt::{Bound, Hit};
+@@ -650,6 +650,8 @@
+                     correction_weighted_sum,
+                     seek_mate_gives_check: self.lmr_seek_mate_gives_check(&position, mv),
+                 });
++                let reduction =
++                    diag_reduction(reduction, mv.promote && !capture, true, &position, mv.to);
+                 lmr_depth(window_depth, reduction, true, 0, self.root_depth)
+             } else {
+                 window_depth - 1
+@@ -675,6 +677,19 @@
+                 self.current_root_nodes.push((mv, nodes));
+             }
+             let score = score?;
++            if diag()[2] == 1 && mv.promote && !capture {
++                eprintln!(
++                    "ROOT rd={} wd={} idx={} first={} a={} s={} n={} {}",
++                    self.root_depth,
++                    window_depth,
++                    index,
++                    first_depth,
++                    alpha_before,
++                    score,
++                    nodes,
++                    minase_core::notation::usi::text_generated(&position, mv)
++                );
++            }
+             if reference.is_none() && index > 0 && score > alpha_before {
+                 self.shared.record_best_move_change();
+             }
