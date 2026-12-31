@@ -385,7 +385,7 @@ minase-trainer diag nnue-distribution \
   --output <報告.json>
 ```
 
-- 基準には次元32のFMを持つMNPT版3を、候補には量子化した整数のネット（LayerStack、Simple、または直接出力）を指定する。
+- 基準には次元32のFMを持つMNPT版4を、候補には量子化した整数のネット（LayerStack、Simple、または直接出力）を指定する。
 - 標本は全局面から抽出し、`--sample`は2以上で全局面数以下とする。
 - `--pair`は複数回指定でき、すべての組を同じ標本で比べる。
 - 報告の`pairs`の`verdict`で、標準偏差の比が0.9以上1.1以下に収まるかをまず確かめる。
@@ -421,7 +421,7 @@ minase-trainer diag nnue-moves \
   --positions <局面のMNSD> --output <報告.json>
 ```
 
-- `--base`には、次元32のFMを持つMNPT版3を与える。
+- `--base`には、次元32のFMを持つMNPT版4を与える。
 - `--positions`には、ヘッダの規則セットが`lishogi`（`lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only`）と同じ規則であるMNSDを指定し、由来が合成のMNSDも指定できる。
 - 終局する着手は静的評価に渡さず、終局として`terminal_count`に数え、差分の集計から除く。
 - 片方のモデルにしかない合法手があると、`error`を含む報告を保存して終了コード1で終わる。その場合は規則か局面の復元の不一致として調べる。
