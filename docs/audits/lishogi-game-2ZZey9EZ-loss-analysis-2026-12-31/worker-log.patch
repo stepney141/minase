@@ -1,0 +1,24 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -481,9 +481,21 @@
+                     window.beta,
+                     reference,
+                 ) else {
++                    eprintln!(
++                        "WLOG w={} it={} wd={} a={} b={} mv=- s=ABORT n={} t={}",
++                        self.worker_index, iteration_depth, window_depth, window.alpha, window.beta,
++                        self.nodes, self.shared.clock.elapsed().as_millis()
++                    );
+                     self.current_root_nodes.clear();
+                     return None;
+                 };
++                eprintln!(
++                    "WLOG w={} it={} wd={} a={} b={} mv={} s={} n={} t={} {}",
++                    self.worker_index, iteration_depth, window_depth, window.alpha, window.beta,
++                    minase_core::notation::usi::text_generated(position, best_move), score,
++                    self.nodes, self.shared.clock.elapsed().as_millis(),
++                    if score <= window.alpha { "LOW" } else if score >= window.beta { "HIGH" } else { "IN" }
++                );
+                 if score <= window.alpha {
+                     reduction = reduction.after_fail_low();
+                     window.widen_low(score);
