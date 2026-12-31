@@ -1,0 +1,68 @@
+name: Desktop architecture probe
+
+on:
+  push:
+    branches: [desktop-architecture-verification]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-x86_64
+            runner: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+          - id: windows-aarch64
+            runner: windows-11-arm
+            rust_target: aarch64-pc-windows-msvc
+          - id: macos-aarch64
+            runner: macos-15
+            rust_target: aarch64-apple-darwin
+          - id: macos-x86_64
+            runner: macos-15-intel
+            rust_target: x86_64-apple-darwin
+          - id: linux-x86_64
+            runner: ubuntu-24.04
+            rust_target: x86_64-unknown-linux-gnu
+          - id: linux-aarch64
+            runner: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+          components: clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Install Linux system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xauth dbus-x11 file libfuse2t64
+      - name: Run script unit tests
+        run: python apps/desktop/scripts/test_scripts.py
+      - name: Build and probe all architectures
+        run: python apps/desktop/scripts/ci_probe.py --runner-id "${{ matrix.id }}" --out "probe-summary-${{ matrix.id }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-summary-${{ matrix.id }}
+          path: probe-summary-${{ matrix.id }}.json
+          if-no-files-found: error

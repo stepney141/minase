@@ -1,0 +1,23 @@
+{
+  "name": "minase-desktop",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@stepney141/minase-chushogi-ui": "github:stepney141/minase-chushogi-ui#dcaaf1a40d00c40a2f358dbe5af2e1602ea0afbd",
+    "@tauri-apps/api": "^2.5.0",
+    "chart.js": "4.5.1",
+    "shogiground": "0.10.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/node": "24.13.3",
+    "typescript": "7.0.2",
+    "vite": "8.2.1"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "tauri": "tauri"
+  }
+}

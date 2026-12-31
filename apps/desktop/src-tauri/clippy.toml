@@ -1,0 +1,13 @@
+disallowed-methods = [
+    "std::thread::sleep",
+    "std::thread::park_timeout",
+    "std::time::Instant::now",
+    "std::time::Instant::elapsed",
+    "std::time::SystemTime::now",
+    "std::time::SystemTime::elapsed",
+    "std::sync::mpsc::Receiver::recv_timeout",
+    "std::sync::Condvar::wait_timeout",
+    "std::sync::Condvar::wait_timeout_ms",
+    "std::sync::Condvar::wait_timeout_while",
+    "minase::search::clock::MonotonicClock::new",
+]
