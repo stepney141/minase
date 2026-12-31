@@ -183,8 +183,8 @@
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
 | 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/archived/mate-search-defence-graphs.md](plans/archived/mate-search-defence-graphs.md) | 完了（一部不採用） | 2026年12月20日 |
 | 反復規則R1で2回目と3回目の同一局面を勝ちと見込んだ手の応手を探索する | [plans/archived/r1-root-return.md](plans/archived/r1-root-return.md) | 完了（不採用） | 2026年12月17日 |
-| 中将棋デスクトップアプリとクロスプラットフォーム配布の統括 | [plans/desktop-distribution.md](plans/desktop-distribution.md) | 起案 | |
-| デスクトップアプリの技術構成の確定と事前検証（トラック0） | [plans/desktop-architecture-verification.md](plans/desktop-architecture-verification.md) | 起案 | |
+| 中将棋デスクトップアプリとクロスプラットフォーム配布の統括 | [plans/desktop-distribution.md](plans/desktop-distribution.md) | 進行中 | |
+| デスクトップアプリの技術構成の確定と事前検証（トラック0） | [plans/desktop-architecture-verification.md](plans/desktop-architecture-verification.md) | 進行中 | |
 | minase本体のクロスプラットフォーム配布バイナリ整備（トラック1） | [plans/archived/cross-platform-binary-release.md](plans/archived/cross-platform-binary-release.md) | 完了（採用） | 2026年12月28日 |
 | デスクトップアプリ基盤と最初の公開版（トラック2） | [plans/desktop-app-mvp.md](plans/desktop-app-mvp.md) | 起案 | |
 | デスクトップアプリの棋譜編集・検討・解析・対局操作の充実（トラック3） | [plans/desktop-app-study-and-play.md](plans/desktop-app-study-and-play.md) | 起案 | |
@@ -309,7 +309,7 @@ AlphaZero型探索は、各合法手を選ぶ確率である方策と、手番�
 ### 配備
 
 - [XBoardでの人間対局に向けたCECP機能追加と文書整備](plans/cecp-xboard-human-play.md)は起案の段階であり、利用者の着手指示を待っている。Chess Engine Communication Protocol（CECP）アダプターの状態機械と駆動部を分離したうえで、2段階移動の1行`move`送信、`feature highlight=1`と同一升1レグ表記による「じっと」のマウス入力、開始局面と着手列の再生による手戻し（`undo`と`remove`）、および`post`と`nopost`による思考出力を実装し、操作手引き`docs/guides/cecp-xboard.md`を新設する。着手の前提になる作業はない。
-- [中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](plans/desktop-distribution.md)および配下の6トラックは2026年12月18日に起案した。トラック1は2026年12月28日に完了し、作業用ブランチ`cross-platform-binary-release`の`master`へのマージを利用者の許可を待っている。残りの5トラックは利用者の承認と着手指示を待っている。内訳は、[トラック0：技術構成の確定と事前検証](plans/desktop-architecture-verification.md)、[トラック1：クロスプラットフォーム配布バイナリ整備](plans/archived/cross-platform-binary-release.md)、[トラック2：デスクトップアプリ基盤と最初の公開版](plans/desktop-app-mvp.md)、[トラック3：棋譜編集・検討・解析・対局操作の充実](plans/desktop-app-study-and-play.md)、[トラック4：エンジン管理・連続対局・カスタマイズ](plans/desktop-app-engines-and-customization.md)、および[トラック5：定跡と外部棋譜連携](plans/desktop-app-book-and-interchange.md)である。一般向けデスクトップアプリは、Rust＋WebView基盤のTauri v2と共通UI部品`minase-chushogi-ui`を用い、本リポジトリ内の`apps/desktop/`（ルートCargoワークスペースから分離した単一リポジトリ構成）に構築する。開発用の`minase-gui`は非公開のまま残す。エンジン単体バイナリは、Windows、macOS、およびLinux向けの計9系統をタグのpushで自動生成して下書きリリースへ添付し、確認後に手動公開する（[リリースの手引き](guides/release.md#ビルド済みバイナリの生成と確認)）。一方、アプリへ同梱する`minase`の組み込み方式（単一バイナリ内包か、外部実行ファイル同梱のTauri sidecarか）は、トラック0の実機検証とCI検証で確定する。トラック0には着手の前提になる未完了の計画がない。
+- [中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](plans/desktop-distribution.md)は進行中である。同計画と配下の6トラックは2026年12月18日に起案し、トラック1は2026年12月28日に完了して`master`へマージ済みであり、トラック0には2026年12月31日に着手した。残りの4トラックはトラック0の完了と利用者の着手指示を待っている。内訳は、[トラック0：技術構成の確定と事前検証](plans/desktop-architecture-verification.md)、[トラック1：クロスプラットフォーム配布バイナリ整備](plans/archived/cross-platform-binary-release.md)、[トラック2：デスクトップアプリ基盤と最初の公開版](plans/desktop-app-mvp.md)、[トラック3：棋譜編集・検討・解析・対局操作の充実](plans/desktop-app-study-and-play.md)、[トラック4：エンジン管理・連続対局・カスタマイズ](plans/desktop-app-engines-and-customization.md)、および[トラック5：定跡と外部棋譜連携](plans/desktop-app-book-and-interchange.md)である。一般向けデスクトップアプリは、RustとOS標準のブラウザ描画部品であるWebViewを組み合わせるTauri v2および共通の画面部品`minase-chushogi-ui`を用い、本リポジトリ内の`apps/desktop/`（ルートCargoワークスペースから分離した単一リポジトリ構成）に構築する。開発用の`minase-gui`は非公開のまま残す。エンジン単体バイナリは、Windows、macOS、およびLinux向けの計9系統をタグのpushで自動生成してGitHub Releaseの下書きへ添付し、確認後に手動公開する（[リリースの手引き](guides/release.md#ビルド済みバイナリの生成と確認)）。一方、アプリへ同梱する`minase`の組み込み方式（単一バイナリ内包か、外部実行ファイル同梱のTauri sidecarか）、正準棋譜形式、ならびに永続化、アプリの識別情報、およびライセンス構成は、進行中のトラック0で実測と利用者の承認により確定する。
 
 ### 開発の進め方
 
