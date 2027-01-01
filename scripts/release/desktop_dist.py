@@ -18,18 +18,62 @@ import urllib.request
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
 
 import dist
 from release_checks import parse_release_state
 
+
+def read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@dataclass(frozen=True)
+class StandardNet:
+    hf_repo: str
+    hf_revision: str
+    hf_path: str
+    filename: str
+    bytes: int
+    sha256: str
+
+    @property
+    def url(self) -> str:
+        return f"https://huggingface.co/{self.hf_repo}/resolve/{self.hf_revision}/{self.hf_path}"
+
+
+def load_standard_net(path: Path) -> StandardNet:
+    payload = read_json(path)
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    strings = {"hf_repo", "hf_revision", "hf_path", "filename", "sha256"}
+    expected = strings | {"bytes"}
+    missing = expected - payload.keys()
+    unexpected = payload.keys() - expected
+    if missing or unexpected:
+        raise ValueError(f"{path}: invalid keys (missing {sorted(missing)}, unexpected {sorted(unexpected)})")
+    for key in sorted(strings):
+        if not isinstance(payload[key], str) or not payload[key]:
+            raise ValueError(f"{path}: {key} must be a nonempty string")
+    if type(payload["bytes"]) is not int or payload["bytes"] <= 0:
+        raise ValueError(f"{path}: bytes must be a positive integer")
+    if not re.fullmatch(r"[0-9a-f]{64}", payload["sha256"]):
+        raise ValueError(f"{path}: sha256 must be 64 lowercase hexadecimal digits")
+    if payload["filename"] != payload["hf_path"].rsplit("/", 1)[-1]:
+        raise ValueError(f"{path}: filename must match the last component of hf_path")
+    return StandardNet(**payload)
+
+
 ROOT = Path(__file__).resolve().parents[2]
-STANDARD_NET_FILENAME = "minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue"
-STANDARD_NET_HF_REPO = "stepney141/minase-nets"
-STANDARD_NET_HF_REVISION = "c26d6297bfec48871bbba835caf912d7fa35216d"
-STANDARD_NET_SIZE_BYTES = 1_811_602
-STANDARD_NET_SHA256 = "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7"
+DESKTOP_WORKSPACE = "apps/desktop"
+STANDARD_NET = load_standard_net(ROOT / "apps/standard-net.json")
+STANDARD_NET_FILENAME = STANDARD_NET.filename
+STANDARD_NET_HF_REPO = STANDARD_NET.hf_repo
+STANDARD_NET_HF_REVISION = STANDARD_NET.hf_revision
+STANDARD_NET_SIZE_BYTES = STANDARD_NET.bytes
+STANDARD_NET_SHA256 = STANDARD_NET.sha256
+STANDARD_NET_URL = STANDARD_NET.url
 
 
 @dataclass(frozen=True)
@@ -50,9 +94,7 @@ DESKTOP_TARGETS: Mapping[str, DesktopTarget] = MappingProxyType({
     "linux-x86_64": DesktopTarget("x86_64-unknown-linux-gnu", "x86-64", "ubuntu-24.04", ("linux-x86_64-sse42", "linux-x86_64-avx2")),
     "linux-aarch64": DesktopTarget("aarch64-unknown-linux-gnu", "generic", "ubuntu-24.04-arm", ("linux-aarch64",)),
 })
-STANDARD_NET_URL = f"https://huggingface.co/{STANDARD_NET_HF_REPO}/resolve/{STANDARD_NET_HF_REVISION}/nnue/a/{STANDARD_NET_FILENAME}"
-DESKTOP = ROOT / "apps/desktop"
-TAURI = DESKTOP / "src-tauri"
+TAURI = ROOT / DESKTOP_WORKSPACE / "src-tauri"
 TEMPLATES = Path(__file__).with_name("desktop_dist")
 LICENSE_NAMES = (
     "COPYING", "LICENSE-MIT-minase-core", "NOTICE.txt", "README-DESKTOP.txt",
@@ -76,19 +118,23 @@ def matrix() -> dict:
                         for k, t in DESKTOP_TARGETS.items()]}
 
 
-def read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
+def npm_lock_packages(lock_path: Path) -> dict[str, dict]:
+    packages = read_json(lock_path)["packages"]
+    if DESKTOP_WORKSPACE not in packages:
+        raise ValueError(f"missing {DESKTOP_WORKSPACE} workspace in {lock_path}")
+    return packages
 
 
 def resolve_desktop_release(repo_root: Path, *, tag: str | None = None) -> dict[str, str]:
-    desktop = repo_root / "apps/desktop"
+    desktop = repo_root / DESKTOP_WORKSPACE
     tauri = desktop / "src-tauri"
-    lock = read_json(desktop / "package-lock.json")
+    lock_path = repo_root / "package-lock.json"
+    lock_version = npm_lock_packages(lock_path)[DESKTOP_WORKSPACE].get("version")
+    if not isinstance(lock_version, str):
+        raise ValueError(f"missing or invalid {DESKTOP_WORKSPACE} version in {lock_path}")
     versions = [read_json(tauri / "tauri.conf.json")["version"],
                 tomllib.loads((tauri / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"],
-                read_json(desktop / "package.json")["version"], lock["version"]]
-    if "" in lock["packages"]:
-        versions.append(lock["packages"][""]["version"])
+                read_json(desktop / "package.json")["version"], lock_version]
     if any(not isinstance(value, str) for value in versions):
         raise ValueError(f"invalid desktop manifest versions: {versions}")
     version = dist.parse_version(versions[0])
@@ -120,10 +166,10 @@ def file_sha256(path: Path) -> str:
 
 
 def verify_net_file(path: Path, *, expected_sha256: str = STANDARD_NET_SHA256,
-                    expected_size: int | None = STANDARD_NET_SIZE_BYTES) -> str:
+                    expected_size: int = STANDARD_NET_SIZE_BYTES) -> str:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"network is not a regular file: {path}")
-    if expected_size is not None and path.stat().st_size != expected_size:
+    if path.stat().st_size != expected_size:
         raise ValueError(f"network size mismatch: {path}")
     digest = file_sha256(path)
     if digest != expected_sha256:
@@ -170,20 +216,62 @@ def valid_license(expression: str) -> bool:
     return not need_operand and depth == 0
 
 
+def resolve_npm_dependency(packages: Mapping[str, dict], from_key: str, name: str) -> str:
+    from_dir = PurePosixPath(from_key)
+    for directory in (from_dir, *from_dir.parents):
+        if directory.name != "node_modules":
+            candidate = (directory / "node_modules" / name).as_posix()
+            if candidate in packages:
+                return candidate
+    raise ValueError(f"unresolved npm dependency {name!r} from {from_key}")
+
+
+def npm_runtime_packages(lock_path: Path) -> list[tuple[str, str, dict]]:
+    """Return (real directory, package name, metadata) for desktop runtime dependencies."""
+    packages = npm_lock_packages(lock_path)
+    visited = {DESKTOP_WORKSPACE}
+    runtime = []
+    pending = [DESKTOP_WORKSPACE]
+    while pending:
+        from_key = pending.pop()
+        info = packages[from_key]
+        if "optionalDependencies" in info:
+            raise ValueError(f"unexpected optionalDependencies in {from_key}")
+        for dependencies in (info.get("dependencies", {}), info.get("peerDependencies", {})):
+            for name in dependencies:
+                key = resolve_npm_dependency(packages, from_key, name)
+                entry = packages[key]
+                if entry.get("link") is True:
+                    workspace = entry.get("resolved")
+                    if (
+                        not isinstance(workspace, str)
+                        or not workspace
+                        or workspace not in packages
+                        or packages[workspace].get("link") is True
+                    ):
+                        raise ValueError(f"invalid npm workspace target for {key}: {workspace!r}")
+                    key = workspace
+                    entry = packages[key]
+                if key not in visited:
+                    visited.add(key)
+                    runtime.append((key, entry.get("name", name), entry))
+                    pending.append(key)
+    return sorted(runtime)
+
+
 def generate_npm_third_party_licenses(package_lock_path: Path, node_modules_dir: Path,
                                       output_path: Path) -> None:
     if not node_modules_dir.is_dir():
         raise ValueError(f"missing npm modules directory: {node_modules_dir}")
     sections = ["Third-party licenses for Minase Desktop (npm)\n"]
-    for key, info in sorted(read_json(package_lock_path)["packages"].items()):
-        if not key or info.get("dev", False):
-            continue
+    for key, name, info in npm_runtime_packages(package_lock_path):
         license_expr = info.get("license")
         if not isinstance(license_expr, str) or not valid_license(license_expr):
             raise ValueError(f"unsupported npm license for {key}: {license_expr!r}")
-        relative = key.removeprefix("node_modules/")
-        package_dir = node_modules_dir / relative
-        name = info.get("name", relative.rsplit("node_modules/", 1)[-1])
+        if key.startswith("node_modules/"):
+            package_dir = node_modules_dir / key.removeprefix("node_modules/")
+        else:
+            package_dir = package_lock_path.parent / key
         sections.append(f"{'=' * 79}\n{name} {info['version']}\nLicense: {license_expr}\n")
         if not package_dir.is_dir():
             raise ValueError(f"missing npm package directory: {package_dir}")
@@ -191,11 +279,14 @@ def generate_npm_third_party_licenses(package_lock_path: Path, node_modules_dir:
         for path in sorted(package_dir.iterdir()):
             if path.is_file() and path.name.upper().startswith(("LICENSE", "COPYING")):
                 license_text = path.read_text(encoding="utf-8")
-                if license_text.strip():
-                    licenses[path] = license_text
+                if not license_text.strip():
+                    raise ValueError(f"missing nonempty npm license: {path}")
+                licenses[path] = license_text
         if not licenses:
             raise ValueError(f"missing nonempty npm license for {key}")
         if name == "@stepney141/minase-chushogi-ui":
+            if package_dir / "LICENSE" not in licenses:
+                raise ValueError(f"missing npm LICENSE for {key}")
             asset_license = package_dir / "pieces/ryoko_1kanji/LICENSE.md"
             if not asset_license.is_file():
                 raise ValueError(f"missing piece license: {asset_license}")
@@ -204,7 +295,7 @@ def generate_npm_third_party_licenses(package_lock_path: Path, node_modules_dir:
                 raise ValueError(f"empty piece license: {asset_license}")
             licenses[asset_license] = license_text
         for path, license_text in sorted(licenses.items()):
-            sections.append(f"{path.relative_to(package_dir)}\n{license_text}\n")
+            sections.append(f"{path.relative_to(package_dir).as_posix()}\n{license_text}\n")
     output_path.write_text("\n".join(sections), encoding="utf-8")
 
 
@@ -428,9 +519,8 @@ def build_desktop_archive(target_id: str, version: str, out_dir: Path, *, net_so
             sidecars[name] = sidecar
         net = prepare_standard_net(staging / STANDARD_NET_FILENAME, net_source=net_source)
         npm = "npm.cmd" if os.name == "nt" else "npm"
-        if "CI" in os.environ or not (DESKTOP / "node_modules").is_dir():
-            dist.run_checked([npm, "--prefix", DESKTOP, "ci"], cwd=ROOT)
-        dist.run_checked([npm, "--prefix", DESKTOP, "run", "build"], cwd=ROOT)
+        dist.run_checked([npm, "ci"], cwd=ROOT)
+        dist.run_checked([npm, "run", "build", "--workspace", DESKTOP_WORKSPACE], cwd=ROOT)
         dist.run_checked(["cargo", "build", "--locked", "--release", "--manifest-path", TAURI / "Cargo.toml",
                           "--features", "tauri/custom-protocol", "--target", target.rust_target],
                          cwd=ROOT, env={**os.environ, **gui_build_env(target, os.environ)})
@@ -444,7 +534,7 @@ def build_desktop_archive(target_id: str, version: str, out_dir: Path, *, net_so
         npm_licenses = staging / "npm-licenses.txt"
         generate_desktop_cargo_licenses(target, desktop_licenses)
         dist.generate_third_party_licenses(dist.TARGETS[target.engine_targets[0]], engine_licenses)
-        generate_npm_third_party_licenses(DESKTOP / "package-lock.json", DESKTOP / "node_modules", npm_licenses)
+        generate_npm_third_party_licenses(ROOT / "package-lock.json", ROOT / "node_modules", npm_licenses)
         return package_desktop_zip(target_id, version, gui_artifact=gui, sidecars=sidecars, net_file=net,
                                    desktop_rust_licenses=desktop_licenses, engine_rust_licenses=engine_licenses,
                                    npm_licenses=npm_licenses, out_dir=out_dir)

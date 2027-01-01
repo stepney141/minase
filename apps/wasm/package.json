@@ -1,0 +1,33 @@
+{
+  "name": "minase-wasm",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "fetch:net": "node scripts/fetch-net.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "pages:artifact": "node scripts/pages-artifact.mjs",
+    "check:browsers": "node scripts/check-browsers.mjs",
+    "e2e:play": "node scripts/e2e-play.mjs",
+    "replay:video": "node scripts/replay-video.mjs"
+  },
+  "dependencies": {
+    "@stepney141/minase-chushogi-ui": "0.0.0",
+    "chart.js": "4.5.1",
+    "shogiground": "0.10.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "jsdom": "29.1.1",
+    "puppeteer-core": "25.19.0",
+    "typescript": "7.0.2",
+    "vite": "8.2.1",
+    "vitest": "4.1.10"
+  }
+}

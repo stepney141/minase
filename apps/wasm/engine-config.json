@@ -1,0 +1,6 @@
+{
+  "hashDefaultMib": 16,
+  "hashMaxMib": 32,
+  "pollIntervalMs": 20,
+  "byoyomiMarginMs": 100
+}

@@ -62,58 +62,178 @@ def _write_fake_desktop_manifests(
         json.dumps({"name": "minase-desktop", "version": pkg_ver}),
         encoding="utf-8",
     )
-    (root / "apps/desktop/package-lock.json").write_text(
-        json.dumps(
-            {
-                "name": "minase-desktop",
-                "version": lock_ver,
-                "lockfileVersion": 3,
-                "packages": {"": {"name": "minase-desktop", "version": lock_ver}},
-            }
-        ),
-        encoding="utf-8",
-    )
+    _write_npm_lock(root, {"apps/desktop": {"name": "minase-desktop", "version": lock_ver}})
 
 
-def _write_synthetic_npm_tree(root: pathlib.Path, *, include_piece_license: bool = True) -> tuple[pathlib.Path, pathlib.Path]:
-    lock_path = root / "package-lock.json"
-    nm = root / "node_modules"
-    lock_path.write_text(
-        json.dumps(
-            {
-                "name": "minase-desktop",
-                "version": "0.1.0",
-                "packages": {
-                    "": {"name": "minase-desktop", "version": "0.1.0"},
-                    "node_modules/@stepney141/minase-chushogi-ui": {
-                        "name": "@stepney141/minase-chushogi-ui",
-                        "version": "0.1.0",
-                        "license": "(GPL-3.0-or-later AND CC-BY-SA-4.0)",
-                    },
-                    "node_modules/chart.js": {
-                        "version": "4.5.1",
-                        "license": "MIT",
-                    },
-                    "node_modules/vitest": {
-                        "version": "4.0.0",
-                        "dev": True,
-                        "license": "PROPRIETARY-DEV-ONLY",
-                    },
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    ui_dir = nm / "@stepney141/minase-chushogi-ui"
-    (ui_dir / "pieces/ryoko_1kanji").mkdir(parents=True, exist_ok=True)
-    (ui_dir / "COPYING").write_text("GPLv3 UI text\n", encoding="utf-8")
-    if include_piece_license:
-        (ui_dir / "pieces/ryoko_1kanji/LICENSE.md").write_text("ryoko_1kanji CC BY-SA 4.0 by nexxogen\n", encoding="utf-8")
-    chart_dir = nm / "chart.js"
-    chart_dir.mkdir(parents=True, exist_ok=True)
-    # Lowercase filename verifies case-insensitive discovery on Linux.
-    (chart_dir / "license.md").write_text("MIT License for chart.js\n", encoding="utf-8")
-    return lock_path, nm
+UI_NAME = "@stepney141/minase-chushogi-ui"
+UI_LICENSE = "(GPL-3.0-or-later AND CC-BY-SA-4.0)"
+
+
+def _write_npm_lock(root: pathlib.Path, packages: dict) -> pathlib.Path:
+    lock = root / "package-lock.json"
+    lock.write_text(json.dumps({"lockfileVersion": 3, "packages": {"": {}, **packages}}), encoding="utf-8")
+    return lock
+
+
+class NpmLicenseTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+        self.nm = self.root / "node_modules"
+        self.nm.mkdir()
+
+    def write_license(self, path: str, text: str) -> None:
+        license_path = self.root / path
+        license_path.parent.mkdir(parents=True, exist_ok=True)
+        license_path.write_text(text, encoding="utf-8")
+
+    def generate(self, packages: dict) -> str:
+        output = self.root / "licenses.txt"
+        desktop_dist.generate_npm_third_party_licenses(_write_npm_lock(self.root, packages), self.nm, output)
+        return output.read_text(encoding="utf-8")
+
+    def test_real_lock_runtime_closure_and_licenses(self) -> None:
+        packages = desktop_dist.npm_runtime_packages(REPO_ROOT / "package-lock.json")
+        licenses = {name: info.get("license") for _, name, info in packages}
+        self.assertCountEqual(
+            [name for _, name, _ in packages],
+            [UI_NAME, "@tauri-apps/api", "chart.js", "shogiground", "@kurkle/color"],
+        )
+        self.assertEqual(licenses[UI_NAME], UI_LICENSE)
+        for _, name, info in packages:
+            expression = info.get("license")
+            with self.subTest(package=name):
+                self.assertIsInstance(expression, str)
+                self.assertTrue(desktop_dist.valid_license(expression), expression)
+
+    def test_workspace_link_uses_real_metadata_files_and_peer_dependencies(self) -> None:
+        packages = {
+            "apps/desktop": {"dependencies": {UI_NAME: "0.0.0"}},
+            f"node_modules/{UI_NAME}": {"link": True, "resolved": "packages/chushogi-ui"},
+            "packages/chushogi-ui": {
+                "name": UI_NAME,
+                "version": "0.0.0",
+                "license": UI_LICENSE,
+                "peerDependencies": {"chart.js": "4.5.1"},
+            },
+            "node_modules/chart.js": {"version": "4.5.1", "license": "MIT"},
+        }
+        self.write_license("packages/chushogi-ui/LICENSE", "GPLv3 UI text\n")
+        self.write_license("packages/chushogi-ui/pieces/ryoko_1kanji/LICENSE.md", "ryoko_1kanji CC BY-SA 4.0 by nexxogen\n")
+        self.write_license("node_modules/chart.js/license.md", "MIT License for chart.js\n")
+        text = self.generate(packages)
+        self.assertIn(f"{'=' * 79}\n{UI_NAME} 0.0.0\nLicense: {UI_LICENSE}\n", text)
+        self.assertIn("LICENSE\nGPLv3 UI text", text)
+        self.assertIn("pieces/ryoko_1kanji/LICENSE.md\nryoko_1kanji CC BY-SA 4.0 by nexxogen", text)
+        self.assertIn("chart.js 4.5.1\nLicense: MIT\n\nlicense.md\nMIT License for chart.js", text)
+
+        (self.root / "packages/chushogi-ui/pieces/ryoko_1kanji/LICENSE.md").unlink()
+        with self.assertRaisesRegex(ValueError, "piece license"):
+            self.generate(packages)
+
+    def test_workspace_link_rejects_missing_empty_unknown_or_link_targets(self) -> None:
+        for target in ({}, {"resolved": ""}, {"resolved": "packages/missing"}, {"resolved": "node_modules/indirect"}):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "invalid npm workspace target"):
+                desktop_dist.npm_runtime_packages(_write_npm_lock(self.root, {
+                    "apps/desktop": {"dependencies": {UI_NAME: "0.0.0"}},
+                    f"node_modules/{UI_NAME}": {"link": True, **target},
+                    "node_modules/indirect": {"link": True, "resolved": "packages/chushogi-ui"},
+                    "packages/chushogi-ui": {"name": UI_NAME, "version": "0.0.0", "license": UI_LICENSE},
+                }))
+
+    def test_workspace_copying_does_not_replace_required_license(self) -> None:
+        self.write_license("packages/chushogi-ui/COPYING", "GPLv3 UI text\n")
+        self.write_license("packages/chushogi-ui/pieces/ryoko_1kanji/LICENSE.md", "Piece license\n")
+        with self.assertRaisesRegex(ValueError, "missing npm LICENSE"):
+            self.generate({
+                "apps/desktop": {"dependencies": {UI_NAME: "0.0.0"}},
+                f"node_modules/{UI_NAME}": {"link": True, "resolved": "packages/chushogi-ui"},
+                "packages/chushogi-ui": {"name": UI_NAME, "version": "0.0.0", "license": UI_LICENSE},
+            })
+
+    def test_nested_dependency_shadows_root_unless_root_is_also_reached(self) -> None:
+        for direct_b in (False, True):
+            with self.subTest(direct_b=direct_b):
+                dependencies = {"a": "1.0.0"}
+                if direct_b:
+                    dependencies["b"] = "1.0.0"
+                packages = {
+                    "apps/desktop": {"dependencies": dependencies},
+                    "node_modules/a": {"version": "1.0.0", "license": "MIT", "dependencies": {"b": "2.0.0"}},
+                    "node_modules/b": {"version": "1.0.0", "license": "MIT"},
+                    "node_modules/a/node_modules/b": {"version": "2.0.0", "license": "ISC"},
+                }
+                self.write_license("node_modules/a/LICENSE", "A license")
+                self.write_license("node_modules/b/LICENSE", "Root B license")
+                self.write_license("node_modules/a/node_modules/b/LICENSE", "Nested B license")
+                text = self.generate(packages)
+                self.assertIn("b 2.0.0\nLicense: ISC\n\nLICENSE\nNested B license", text)
+                if direct_b:
+                    self.assertIn("b 1.0.0\nLicense: MIT\n\nLICENSE\nRoot B license", text)
+                else:
+                    self.assertNotIn("b 1.0.0", text)
+
+    def test_dependency_resolution_searches_parent_before_root(self) -> None:
+        packages = {
+            "apps/desktop": {"dependencies": {"a": "1.0.0"}},
+            "node_modules/a": {"version": "1.0.0", "dependencies": {"b": "1.0.0"}},
+            "node_modules/a/node_modules/b": {"version": "1.0.0", "dependencies": {"c": "2.0.0"}},
+            "node_modules/a/node_modules/c": {"version": "2.0.0"},
+            "node_modules/c": {"version": "1.0.0"},
+        }
+        closure = desktop_dist.npm_runtime_packages(_write_npm_lock(self.root, packages))
+        self.assertEqual([info["version"] for _, name, info in closure if name == "c"], ["2.0.0"])
+
+    def test_development_and_wasm_only_dependencies_are_not_reached(self) -> None:
+        packages = {
+            "apps/desktop": {"dependencies": {"api": "1.0.0"}, "devDependencies": {"vitest": "4.0.0"}},
+            "apps/wasm": {"dependencies": {"wasm-only": "1.0.0"}},
+            "node_modules/api": {"version": "1.0.0", "license": "MIT"},
+            "node_modules/vitest": {"version": "4.0.0", "license": "UNLICENSED"},
+            "node_modules/wasm-only": {"version": "1.0.0", "license": "UNLICENSED"},
+        }
+        self.write_license("node_modules/api/LICENSE", "API license")
+        closure = desktop_dist.npm_runtime_packages(_write_npm_lock(self.root, packages))
+        self.assertEqual({name for _, name, _ in closure}, {"api"})
+        text = self.generate(packages)
+        self.assertIn("api 1.0.0", text)
+        self.assertNotIn("vitest", text)
+        self.assertNotIn("wasm-only", text)
+
+    def test_optional_and_unresolved_dependencies_fail_fast(self) -> None:
+        packages = {"apps/desktop": {"dependencies": {"api": "1.0.0"}}}
+        with self.assertRaisesRegex(ValueError, "unresolved.*api"):
+            desktop_dist.npm_runtime_packages(_write_npm_lock(self.root, packages))
+        packages["node_modules/api"] = {"version": "1.0.0", "optionalDependencies": {"opt": "1.0.0"}}
+        with self.assertRaisesRegex(ValueError, "optionalDependencies"):
+            desktop_dist.npm_runtime_packages(_write_npm_lock(self.root, packages))
+
+    def test_missing_or_unsupported_license_expression_is_rejected(self) -> None:
+        self.write_license("node_modules/api/LICENSE", "API license")
+        for metadata in ({}, {"license": "UNLICENSED"}):
+            with self.subTest(metadata=metadata), self.assertRaisesRegex(ValueError, "unsupported npm license"):
+                self.generate({
+                    "apps/desktop": {"dependencies": {"api": "1.0.0"}},
+                    "node_modules/api": {"version": "1.0.0", **metadata},
+                })
+
+    def test_missing_or_empty_license_file_is_rejected(self) -> None:
+        packages = {
+            "apps/desktop": {"dependencies": {"api": "1.0.0"}},
+            "node_modules/api": {"version": "1.0.0", "license": "MIT"},
+        }
+        (self.nm / "api").mkdir()
+        with self.assertRaisesRegex(ValueError, "missing nonempty npm license"):
+            self.generate(packages)
+        self.write_license("node_modules/api/LICENSE", "   \n")
+        with self.assertRaisesRegex(ValueError, "missing nonempty npm license"):
+            self.generate(packages)
+
+    def test_missing_node_modules_is_rejected(self) -> None:
+        self.nm.rmdir()
+        with self.assertRaisesRegex(ValueError, "missing npm modules directory"):
+            self.generate({"apps/desktop": {}})
 
 
 class DesktopReleaseTests(unittest.TestCase):
@@ -150,8 +270,67 @@ class DesktopReleaseTests(unittest.TestCase):
                 kwargs = {"tauri_ver": "0.1.0", "cargo_ver": "0.1.0", "pkg_ver": "0.1.0", "lock_ver": "0.1.0"}
                 kwargs[field] = "0.1.1"
                 _write_fake_desktop_manifests(root, **kwargs)
-                with self.subTest(mismatch=field), self.assertRaises(ValueError):
+                with self.subTest(mismatch=field), self.assertRaisesRegex(ValueError, "manifest versions differ"):
                     desktop_dist.resolve_desktop_release(root, tag="desktop-v0.1.0")
+
+    def test_resolve_desktop_release_rejects_missing_workspace_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write_fake_desktop_manifests(root)
+            _write_npm_lock(root, {})
+            with self.assertRaisesRegex(ValueError, "missing.*apps/desktop"):
+                desktop_dist.resolve_desktop_release(root)
+
+    def test_resolve_desktop_release_rejects_missing_workspace_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write_fake_desktop_manifests(root)
+            _write_npm_lock(root, {"apps/desktop": {"name": "minase-desktop"}})
+            with self.assertRaisesRegex(ValueError, "missing.*apps/desktop version"):
+                desktop_dist.resolve_desktop_release(root)
+
+    def test_standard_net_metadata_and_derived_url(self) -> None:
+        net = json.loads((REPO_ROOT / "apps/standard-net.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(net), {"hf_repo", "hf_revision", "hf_path", "filename", "bytes", "sha256"})
+        self.assertEqual(net["filename"], net["hf_path"].rsplit("/", 1)[-1])
+        self.assertRegex(net["sha256"], r"\A[0-9a-f]{64}\Z")
+        self.assertIs(type(net["bytes"]), int)
+        self.assertGreater(net["bytes"], 0)
+        self.assertEqual(
+            desktop_dist.STANDARD_NET_URL,
+            "https://huggingface.co/stepney141/minase-nets/resolve/c26d6297bfec48871bbba835caf912d7fa35216d/"
+            "nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue",
+        )
+
+    def test_load_standard_net_validates_schema_and_derives_url(self) -> None:
+        valid = {
+            "hf_repo": "owner/repository",
+            "hf_revision": "revision",
+            "hf_path": "subdirectory/standard.nnue",
+            "filename": "standard.nnue",
+            "bytes": 123,
+            "sha256": "a" * 64,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "standard-net.json"
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            net = desktop_dist.load_standard_net(path)
+            self.assertEqual(net.url, "https://huggingface.co/owner/repository/resolve/revision/subdirectory/standard.nnue")
+            self.assertEqual(net.bytes, 123)
+
+            for payload, diagnostic in (
+                *[({**valid, "bytes": size}, "bytes.*positive integer") for size in (None, 0, -1, True, "123")],
+                ({key: value for key, value in valid.items() if key != "hf_repo"}, "missing.*hf_repo"),
+                ({**valid, "url": net.url}, "unexpected.*url"),
+                ({**valid, "hf_revision": ""}, "hf_revision.*nonempty string"),
+                ({**valid, "hf_path": 42}, "hf_path.*nonempty string"),
+                ({**valid, "sha256": "A" * 64}, "sha256.*lowercase"),
+                ({**valid, "sha256": "a" * 63}, "sha256.*64"),
+                ({**valid, "filename": "different.nnue"}, "filename.*hf_path"),
+            ):
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, diagnostic):
+                    desktop_dist.load_standard_net(path)
 
     def test_target_matrix_archive_names_and_gui_build_env_flags(self) -> None:
         self.assertEqual(set(desktop_dist.DESKTOP_TARGETS), {row[0] for row in EXPECTED_ROWS})
@@ -197,96 +376,34 @@ class DesktopReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 desktop_dist.verify_net_file(net, expected_sha256="0" * 64, expected_size=len(payload))
 
-    def test_npm_license_generator_and_notices_enforce_license_bodies_and_include_pentanomial_mit(self) -> None:
-        # Verify real lockfile SPDX expressions without requiring node_modules in ci.yml's python job.
-        real_lock = json.loads((REPO_ROOT / "apps/desktop/package-lock.json").read_text(encoding="utf-8"))
-        runtime_pkgs = [
-            (key, info)
-            for key, info in real_lock["packages"].items()
-            if key and not info.get("dev", False)
-        ]
-        self.assertGreaterEqual(len(runtime_pkgs), 4)
-        for key, info in runtime_pkgs:
-            self.assertTrue(desktop_dist.valid_license(info["license"]), f"disallowed SPDX in {key}: {info}")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_dir = pathlib.Path(tmp)
-            lock_path, nm_dir = _write_synthetic_npm_tree(tmp_dir)
-            out_npm = tmp_dir / "THIRD-PARTY-LICENSES-NPM.txt"
-            desktop_dist.generate_npm_third_party_licenses(lock_path, nm_dir, out_npm)
-            npm_text = out_npm.read_text(encoding="utf-8")
-            for expected_text in (
-                "@stepney141/minase-chushogi-ui 0.1.0",
-                "GPLv3 UI text",
-                "ryoko_1kanji CC BY-SA 4.0 by nexxogen",
-                "chart.js 4.5.1",
-                "MIT License for chart.js",
-            ):
-                self.assertIn(expected_text, npm_text)
-            self.assertNotIn("vitest", npm_text)
-
-            # Missing node_modules or missing package license text must fail fast.
-            with self.assertRaises(ValueError):
-                desktop_dist.generate_npm_third_party_licenses(lock_path, tmp_dir / "absent-nm", tmp_dir / "out.txt")
-
-            (nm_dir / "chart.js/license.md").write_text("   \n", encoding="utf-8")
-            with self.assertRaises(ValueError):
-                desktop_dist.generate_npm_third_party_licenses(lock_path, nm_dir, tmp_dir / "empty.txt")
-            (nm_dir / "chart.js/license.md").unlink()
-            with self.assertRaises(ValueError):
-                desktop_dist.generate_npm_third_party_licenses(lock_path, nm_dir, tmp_dir / "missing.txt")
-
-            # Missing ryoko_1kanji/LICENSE.md must fail fast even if top-level COPYING exists.
-            no_piece_dir = tmp_dir / "no-piece"
-            no_piece_dir.mkdir()
-            lock2, nm2 = _write_synthetic_npm_tree(no_piece_dir, include_piece_license=False)
-            with self.assertRaises(ValueError):
-                desktop_dist.generate_npm_third_party_licenses(lock2, nm2, no_piece_dir / "out.txt")
-
-            bad_lock = tmp_dir / "bad-package-lock.json"
-            bad_lock.write_text(
-                json.dumps(
-                    {
-                        "name": "minase-desktop",
-                        "version": "0.1.0",
-                        "packages": {
-                            "": {"name": "minase-desktop", "version": "0.1.0"},
-                            "node_modules/proprietary-pkg": {"version": "1.0.0", "license": "UNLICENSED"},
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            with self.assertRaises(ValueError):
-                desktop_dist.generate_npm_third_party_licenses(bad_lock, nm_dir, tmp_dir / "bad.txt")
-
-            notices = desktop_dist.render_desktop_notices("0.1.0", "linux-x86_64")
-            notice_text = notices["NOTICE.txt"].decode("utf-8")
-            readme_text = notices["README-DESKTOP.txt"].decode("utf-8")
-            for required in (
-                "Copyright (c)",
-                "stepney141",
-                "GPL-3.0-or-later",
-                "https://github.com/stepney141/minase/tree/desktop-v0.1.0",
-                "LICENSE-MIT-minase-core",
-                "THIRD-PARTY-LICENSES-DESKTOP.txt",
-                "THIRD-PARTY-LICENSES-ENGINE.txt",
-                "THIRD-PARTY-LICENSES-NPM.txt",
-                "https://github.com/vdbergh/pentanomial",
-                "Michel Van den Bergh",
-                "Permission is hereby granted, free of charge",
-                "nexxogen",
-                "CC BY-SA 4.0",
-                "Lishogi",
-                "file names were changed",
-                desktop_dist.STANDARD_NET_FILENAME,
-                desktop_dist.STANDARD_NET_SHA256,
-                desktop_dist.STANDARD_NET_HF_REVISION,
-                "CC BY 4.0",
-            ):
-                self.assertIn(required, notice_text)
-            for guidance in ("SmartScreen", "WebView2", "Gatekeeper", "/Applications", "symlinks", "bin/minase-desktop", "2.39"):
-                self.assertIn(guidance, readme_text)
+    def test_notices_include_attributions_and_platform_guidance(self) -> None:
+        notices = desktop_dist.render_desktop_notices("0.1.0", "linux-x86_64")
+        notice_text = notices["NOTICE.txt"].decode("utf-8")
+        readme_text = notices["README-DESKTOP.txt"].decode("utf-8")
+        for required in (
+            "Copyright (c)",
+            "stepney141",
+            "GPL-3.0-or-later",
+            "https://github.com/stepney141/minase/tree/desktop-v0.1.0",
+            "LICENSE-MIT-minase-core",
+            "THIRD-PARTY-LICENSES-DESKTOP.txt",
+            "THIRD-PARTY-LICENSES-ENGINE.txt",
+            "THIRD-PARTY-LICENSES-NPM.txt",
+            "https://github.com/vdbergh/pentanomial",
+            "Michel Van den Bergh",
+            "Permission is hereby granted, free of charge",
+            "nexxogen",
+            "CC BY-SA 4.0",
+            "Lishogi",
+            "file names were changed",
+            desktop_dist.STANDARD_NET_FILENAME,
+            desktop_dist.STANDARD_NET_SHA256,
+            desktop_dist.STANDARD_NET_HF_REVISION,
+            "CC BY 4.0",
+        ):
+            self.assertIn(required, notice_text)
+        for guidance in ("SmartScreen", "WebView2", "Gatekeeper", "/Applications", "symlinks", "bin/minase-desktop", "2.39"):
+            self.assertIn(guidance, readme_text)
 
     def test_package_verify_and_checksums_across_all_six_targets_with_root_macos_dmg_and_unix_0755(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
