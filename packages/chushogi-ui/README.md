@@ -86,11 +86,24 @@ import "@stepney141/minase-chushogi-ui/styles.css";
 
 ## 規則設定と確認ダイアログ
 
-`@stepney141/minase-chushogi-ui/rule-settings-view` の `ruleSettingsTemplate()` を詳細設定へ配置し、`createRuleSettings(root, changed)` で操作を配線する。
-`initialize(value, emptyMessage)` に規則コードと、初期値が空の場合に表示する説明文を渡す。`read()` は正規化したカンマ区切りの規則コードを返す。未選択なら空文字列を返す。
-`render(locked, hachuLocked)` は規則の選択だけを無効化し、個別設定の閲覧は可能なままにする。HaChuの規則に固定する必要がない画面では第2引数に `false` を渡す。
-初期化、入力による変更、およびHaChu固定による自動変更では、表示の更新後に `changed()` が呼ばれる。
-プリセットは `[data-rule-preset]`、基本規則は `[data-rule-option]`、追加特例は `#rule-<コード>` で選べる。
+`@stepney141/minase-chushogi-ui/rules` の `applyRulePreset(name)` は、規則セットに付けた名前であるプリセット（`JCSA`、`lishogi`、`hachu`）から、規則の選択状態 `RuleSelection` を作る。
+`formatRulesExpression(selection)` は、選択中の規則を所定の順に `+` で連結し、小文字の完全指定文字列として返す。
+以下では、この文字列を正準表記と呼ぶ。
+`parseCanonicalRules(expression)` は正準表記だけを受け付け、プリセット名や、プリセットからの差分だけを指定する表記は例外にする。
+`matchingPreset(selection)` は、一致するプリセット名または `"custom"` を返す。
+`describeRuleDifferences(selection)` は、`JCSA`（日本中将棋連盟の標準規則のうち千日手だけを4回反復の裁定に置き換えた構成）との差分を、規則ごとの名称と説明文の配列で返す。
+
+確定した規則を表示するには、`@stepney141/minase-chushogi-ui/rule-summary` の `createRuleSummary(host)` で要約部品を作り、その `render(selection)` に `RuleSelection` を渡す。
+要約には、プリセット名と、`JCSA` から変更した規則が表示される。
+プリセット名を別の場所に置きたいときは、第2引数に `{ presetHost }` を渡す。
+
+規則を編集するには、`@stepney141/minase-chushogi-ui/rule-settings-view` の `createRuleEditor(container, { initial, onChange, onCopy })` で編集部品を作る。
+`initial` は初期値であり、`onChange` と `onCopy` は省略できる。
+`read()` は編集中の選択状態を返し、`set(selection)` は `onChange` を呼ばずに選択状態と表示を更新する。
+`onChange` を渡すと、利用者が規則を変更するたびに、変更後の選択状態が渡される。
+`onCopy` を渡すとコピーボタンが置かれ、押したときに現在の正準表記が渡される。
+`setDisabled(true)` はプリセットと個別規則の入力を無効にするが、規則のカテゴリを切り替えるタブと正準表記の表示は引き続き使える。
+この編集部品はダイアログや適用ボタンを持たないため、変更を確定する時点はアプリが決める。
 
 `@stepney141/minase-chushogi-ui/confirm-dialog` の `confirmDialogTemplate()` をページに1つ置き、`createConfirmDialog(root)` の戻り値を保持する。
 `open({ title, description, confirmLabel, onAccept })` で表示する。承認時はダイアログを閉じてから同じタスク内で `onAccept()` を呼ぶ。取消や `close()` では呼ばない。

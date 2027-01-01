@@ -87,7 +87,7 @@ it("keeps the editor toolbar above adjoining piece boxes and hides the seat bars
   const finish = vi.fn();
   panel.editPosition({
     initial: { startPosition: { baseSfen: INITIAL_SFEN, moves: [] }, boardSfen: INITIAL_SFEN, boards: [], canonicalMoves: [] },
-    rules: "L0,P0,R1,E0",
+    rules: "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
     preview: vi.fn(),
     finish,
   });
@@ -130,7 +130,7 @@ it("does not query game destinations when moving a piece on the start-position e
   const panel = createBoardPanel(document.body, initialSfen, "black", queryDestinations);
   panel.editPosition({
     initial: { startPosition: { baseSfen: initialSfen, moves: [] }, boardSfen: initialSfen, boards: [], canonicalMoves: [] },
-    rules: "L1,L2,P0,P3,R1,E1,E3",
+    rules: "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
     preview: vi.fn(),
     finish: vi.fn(),
   });

@@ -135,7 +135,7 @@ it("keeps the previous depth's candidates and played-move rank while the next de
   expect(evaluatePlayedMoveRanking(nextComplete, "1a1b")).toMatchObject({ kind: "ranked", rank: 1, provisional: false });
 });
 
-it("finalizes a short set, as in R1 filtering, when the next depth starts and uses its actual size", () => {
+it("finalizes a short set, as in repetition:fourfold-draw filtering, when the next depth starts and uses its actual size", () => {
   const soleCandidate = updateAnalysisSearch(createAnalysisSearchState(), { depth: 2, pv: "1a2a", score: "mate 1" }, 3);
   expect(evaluatePlayedMoveRanking(soleCandidate, "1a1b")).toEqual({ kind: "checking" });
 

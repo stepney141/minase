@@ -9,6 +9,7 @@
     "./i18n": "./src/i18n.ts",
     "./dom": "./src/dom.ts",
     "./rules": "./src/rules.ts",
+    "./rule-summary": "./src/rule-summary.ts",
     "./rule-settings-view": "./src/rule-settings-view.ts",
     "./confirm-dialog": "./src/confirm-dialog.ts",
     "./board": "./src/board.ts",

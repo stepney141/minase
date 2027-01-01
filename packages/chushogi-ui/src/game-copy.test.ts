@@ -8,7 +8,7 @@ describe("copy text", () => {
   it("formats the documented game fields and the complete position command", () => {
     expect(
       formatGameCopyText({
-        ruleSet: "L1,L2,P0,P3,R1,E1,E3",
+        ruleSet: "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
         startPosition: INITIAL_START_POSITION,
         engineNames: { black: "Minase A", white: "Minase B" },
         summary: {
@@ -19,7 +19,7 @@ describe("copy text", () => {
       }),
     ).toBe(
       [
-        "RuleSet: L1,L2,P0,P3,R1,E1,E3",
+        "RuleSet: lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
         "先手: Minase A",
         "後手: Minase B",
         "結果: 先手勝ち",
@@ -32,7 +32,7 @@ describe("copy text", () => {
   it("copies the phase heading and an undecided reason during play", () => {
     expect(
       formatGameCopyText({
-        ruleSet: "L0,P0,R1,E0",
+        ruleSet: "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
         startPosition: INITIAL_START_POSITION,
         engineNames: { black: "あなた", white: "Minase" },
         summary: { heading: "対局中" },
@@ -40,7 +40,7 @@ describe("copy text", () => {
       }),
     ).toBe(
       [
-        "RuleSet: L0,P0,R1,E0",
+        "RuleSet: lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
         "先手: あなた",
         "後手: Minase",
         "結果: 対局中",
@@ -53,7 +53,7 @@ describe("copy text", () => {
   it("copies the custom SFEN with the prior moves before the game moves", () => {
     const startPosition = { baseSfen: CUSTOM_SFEN, moves: ["1a2a"] };
     expect(formatGameCopyText({
-      ruleSet: "L0,P0,R1,E0",
+      ruleSet: "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard",
       startPosition,
       engineNames: { black: "あなた", white: "Minase" },
       summary: { heading: "対局中" },

@@ -280,8 +280,8 @@ it("distinguishes provisional, checking, outside and absent played moves", async
 });
 
 it.each([
-  ["ja", "解析を準備中…", "終局局面のため解析できません（R1）"],
-  ["en", "Preparing analysis…", "Terminal position cannot be analyzed (R1)"],
+  ["ja", "解析を準備中…", "終局局面のため解析できません（repetition:fourfold-draw）"],
+  ["en", "Preparing analysis…", "Terminal position cannot be analyzed (repetition:fourfold-draw)"],
 ] as const)("renders preparing, terminal and error messages in %s", async (language, preparing, terminal) => {
   const { render, body, notice, summary, results } = await setup(language);
   render({ active: true, target: TARGET, run: { kind: "running", search: PLAYED_SEARCH } });
@@ -289,7 +289,7 @@ it.each([
   render({ active: true, target: TARGET, run: { kind: "preparing" } });
   expect(summary.textContent).toBe(preparing);
   expect(results.hidden).toBe(true);
-  render({ active: true, target: TARGET, run: { kind: "terminal", reason: "R1" } });
+  render({ active: true, target: TARGET, run: { kind: "terminal", reason: "repetition:fourfold-draw" } });
   expect(summary.textContent).toBe(terminal);
   expect(summary.classList.contains("error")).toBe(false);
   render({ active: true, target: TARGET, run: { kind: "error", message: "Error 42" } });

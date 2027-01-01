@@ -1,163 +1,181 @@
 // @vitest-environment jsdom
+
 import { afterEach, expect, it, vi } from "vitest";
-import { queryElement } from "./dom";
-import { createRuleSettings, ruleSettingsTemplate } from "./rule-settings-view";
+import { createRuleEditor, type RuleEditorOptions } from "./rule-settings-view";
+import { applyRulePreset, describeRuleDifferences, formatRulesExpression } from "./rules";
 
-const EMPTY_WASM = "規則の初期値が未設定です。";
-const EMPTY_GUI = "規則の初期値が未設定か、座席間で一致していません。";
-
-function mount() {
-  document.body.innerHTML = ruleSettingsTemplate();
-  const changed = vi.fn();
-  return { rules: createRuleSettings(document.body, changed), changed };
-}
-
-function activeChips(selector = "#rule-chips"): (string | null)[] {
-  return Array.from(document.querySelectorAll(`${selector} .rule-chip`), (chip) => chip.textContent);
-}
-
-function preset(id: string): HTMLButtonElement {
-  return queryElement(`[data-rule-preset="${id}"]`);
-}
-
-function showDetails(): void {
-  queryElement<HTMLElement>("#rule-details > summary").click();
-}
-
-function expectRuleSet(code: string): void {
-  const output = queryElement<HTMLOutputElement>("#rule-set");
-  expect(output.value).toBe(code);
-  expect(output.textContent).toBe(code);
-  expect(activeChips()).toEqual(code === "" ? [] : code.split(","));
+function mount(options: Partial<RuleEditorOptions> = {}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const editor = createRuleEditor(host, { initial: applyRulePreset("JCSA"), ...options });
+  const select = <T extends HTMLElement = HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
+  const presets = () => Array.from(host.querySelectorAll<HTMLButtonElement>("[data-rule-preset]"));
+  const pressed = () => Object.fromEntries(presets().map((button) => [button.dataset.rulePreset, button.getAttribute("aria-pressed")]));
+  const tab = (group: string) => select<HTMLButtonElement>(`[data-rule-tab="${group}"]`);
+  return { host, editor, select, presets, pressed, tab };
 }
 
 afterEach(() => document.body.replaceChildren());
 
-it("compares the three presets in order and keeps preset, controls, code chips and custom status in sync", () => {
-  const { rules, changed } = mount();
-  const cards = Array.from(document.querySelectorAll("[data-rule-preset] strong"), (card) => card.textContent);
-  expect(cards).toEqual(["中将棋連盟標準", "Lishogi", "HaChu既定"]);
-  expect(preset("federation").textContent).toContain("Lishogi式の4回反復（R1）");
-  preset("lishogi").click();
-  expect(preset("lishogi").getAttribute("aria-pressed")).toBe("true");
-  expectRuleSet("L1,L2,P0,P3,R1,E1,E3");
-  expect(activeChips("#rule-summary")).toEqual(["L1", "P0", "R1", "E3"]);
-  expect(Array.from(document.querySelectorAll("#rule-chips [data-rule-difference]"), (chip) => chip.textContent))
-    .toEqual(["L1", "L2", "P3", "E1", "E3"]);
-  expect(queryElement("#rule-match").textContent).toBe("プリセット一致");
-  expect(queryElement<HTMLInputElement>("#rule-L2").checked).toBe(true);
-  expect(queryElement<HTMLInputElement>('[data-rule-option="L1"]').checked).toBe(true);
-  expect(rules.read()).toBe("L1,L2,P0,P3,R1,E1,E3");
-
-  preset("federation").click();
-  expectRuleSet("L0,P0,R1,E0");
-  expect(document.querySelectorAll("#rule-chips [data-rule-difference]")).toHaveLength(0);
-  expect(queryElement<HTMLInputElement>("#rule-L2").checked).toBe(false);
-  showDetails();
-  expect(queryElement<HTMLDetailsElement>("#rule-details").open).toBe(true);
-  queryElement<HTMLInputElement>('[data-rule-option="L0+L4"]').click();
-  expectRuleSet("L0,L4,P0,R1,E0");
-  expect(rules.read()).toBe("L0,L4,P0,R1,E0");
-  expect(queryElement("#rule-tab-lion").textContent).toContain("L0+L4");
-  expect(queryElement("#rule-match").textContent).toBe("カスタム構成");
-  expect(document.querySelector("[data-rule-preset][aria-pressed=true]")).toBeNull();
-
-  queryElement<HTMLInputElement>("#rule-L2").click();
-  expectRuleSet("L0,L2,L4,P0,R1,E0");
-  queryElement<HTMLInputElement>("#rule-L2").click();
-  queryElement<HTMLInputElement>('[data-rule-option="L0"]').click();
-  expectRuleSet("L0,P0,R1,E0");
-  expect(preset("federation").getAttribute("aria-pressed")).toBe("true");
-  expect(queryElement("#rule-match").textContent).toBe("プリセット一致");
-  expect(changed).toHaveBeenCalledTimes(6);
+it("describes all 19 choices and three presets", () => {
+  const { host, presets } = mount();
+  const descriptions = Array.from(host.querySelectorAll(".rule-choice"), (choice) => choice.querySelector(".rule-description")?.textContent?.trim());
+  expect(descriptions).toEqual(Array.from({ length: 19 }, () => expect.stringMatching(/^[\s\S]{6,}$/u)));
+  expect(new Set(descriptions).size).toBe(19);
+  expect(host.querySelectorAll('.rule-choice input[type="radio"]')).toHaveLength(12);
+  expect(host.querySelectorAll('.rule-choice input[type="checkbox"]')).toHaveLength(7);
+  expect(presets().map((button) => button.querySelector("span")?.textContent?.trim())).toEqual([
+    expect.stringMatching(/\S/), expect.stringMatching(/\S/), expect.stringMatching(/\S/),
+  ]);
 });
 
-it.each([
-  ["", EMPTY_WASM, EMPTY_WASM],
-  ["", EMPTY_GUI, EMPTY_GUI],
-  ["X1", EMPTY_GUI, "未対応または不正な規則コードです: X1"],
-])("shows an unselected state and the appropriate error for %j (%s)", (value, emptyMessage, message) => {
-  const { rules, changed } = mount();
-  preset("federation").click();
-  changed.mockClear();
-  rules.initialize(value, emptyMessage);
-  expectRuleSet("");
-  expect(rules.read()).toBe("");
-  expect(document.querySelector("[data-rule-preset][aria-pressed=true]")).toBeNull();
-  expect(queryElement<HTMLElement>("#rule-details").hidden).toBe(true);
-  expect(queryElement("#rule-match").textContent).toBe("未選択");
-  expect(queryElement("#rule-set-error").textContent).toBe(`${message} プリセットを選択してください。`);
-  expect(changed).toHaveBeenCalledOnce();
-  preset("federation").click();
-  expect(queryElement("#rule-set-error").textContent).toBe("");
+it("updates the pressed preset before notifying a user change once", () => {
+  const onChange = vi.fn(() => pressed());
+  const { editor, select, pressed } = mount({ onChange });
+  select('[data-rule-preset="lishogi"]').click();
+  const expected = { JCSA: "false", lishogi: "true", hachu: "false" };
+  expect(editor.read()).toEqual(applyRulePreset("lishogi"));
+  expect(pressed()).toEqual(expected);
+  expect(onChange.mock.calls).toEqual([[applyRulePreset("lishogi")]]);
+  expect(onChange.mock.results[0]?.value).toEqual(expected);
 });
 
-it("forces HaChu once, clears the error, and allows viewing all categories under either lock", () => {
-  const { rules, changed } = mount();
-  rules.initialize("", EMPTY_GUI);
-  changed.mockClear();
-  rules.render(false, true);
-  expectRuleSet("L1,L3,P0,P5,P6,R2,E1,E2");
-  expect(rules.read()).toBe("L1,L3,P0,P5,P6,R2,E1,E2");
-  expect(changed).toHaveBeenCalledOnce();
-  expect(queryElement("#rule-set-error").textContent).toBe("");
-  expect(queryElement<HTMLElement>("#rule-hachu-note").hidden).toBe(false);
-  expect(queryElement("#rule-hachu-note").textContent).toContain("HaChu側の規則オプションは変更しません。");
+it("notifies each radio and checkbox edit and shows custom after leaving a preset", () => {
+  const onChange = vi.fn();
+  const { editor, select, pressed, tab } = mount({ onChange });
+  select<HTMLInputElement>('[data-rule-option="lion-counter:protected-non-lion"]').click();
+  const afterRadio = { ...applyRulePreset("JCSA"), lionCounter: "lion-counter:protected-non-lion" };
+  expect(editor.read()).toEqual(afterRadio);
+  tab("exhaustion").click();
+  select<HTMLInputElement>('[data-rule-modifier="royal-capture-only"]').click();
+  const afterCheckbox = { ...afterRadio, modifiers: new Set(["royal-capture-only"]) };
+  expect(editor.read()).toEqual(afterCheckbox);
+  expect(onChange.mock.calls).toEqual([[afterRadio], [afterCheckbox]]);
+  expect(pressed()).toEqual({ JCSA: "false", lishogi: "false", hachu: "false" });
+  expect(select("[data-rule-draft-preset]").textContent).toBe("カスタム");
+});
 
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement | HTMLButtonElement>("[data-rule-preset], #rule-options input"));
-  expect(inputs).toHaveLength(22);
-  expect(inputs.every(({ disabled }) => disabled)).toBe(true);
-  expect(preset("hachu").getAttribute("aria-pressed")).toBe("true");
-  preset("lishogi").click();
-  const details = queryElement<HTMLDetailsElement>("#rule-details");
-  showDetails();
-  expect(details.open).toBe(true);
-  for (const key of ["promotion", "repetition", "exhaustion", "lion"]) {
-    const tab = queryElement<HTMLButtonElement>(`#rule-tab-${key}`);
-    expect(tab.disabled).toBe(false);
-    tab.click();
-    expect(tab.getAttribute("aria-selected")).toBe("true");
-    const shown = document.querySelectorAll('[role="tabpanel"]:not([hidden])');
-    expect(Array.from(shown, ({ id }) => id)).toEqual([`rule-panel-${key}`]);
+it("sets the selection and updates category badges without notifying", () => {
+  const onChange = vi.fn();
+  const { host, editor, pressed } = mount({ onChange });
+  const badges = () => Array.from(host.querySelectorAll<HTMLElement>("[data-rule-tab-status]"), (badge) =>
+    [badge.dataset.ruleTabStatus, badge.textContent, badge.hasAttribute("data-rule-difference")]);
+  const standard = [
+    ["lion-counter", "標準", false], ["promotion", "標準", false],
+    ["repetition", "標準", false], ["exhaustion", "標準", false],
+  ];
+  expect(badges()).toEqual(standard);
+  const lishogi = applyRulePreset("lishogi");
+  editor.set(lishogi);
+  expect(editor.read()).toEqual(lishogi);
+  expect(pressed()).toEqual({ JCSA: "false", lishogi: "true", hachu: "false" });
+  expect(badges()).toEqual([
+    ["lion-counter", "変更・+1", true], ["promotion", "特例 +1", true],
+    ["repetition", "標準", false], ["exhaustion", "変更・+1", true],
+  ]);
+  editor.set(applyRulePreset("hachu"));
+  expect(badges()).toEqual([
+    ["lion-counter", "変更・+1", true], ["promotion", "特例 +2", true],
+    ["repetition", "変更", true], ["exhaustion", "変更・+1", true],
+  ]);
+  editor.set(applyRulePreset("JCSA"));
+  expect(badges()).toEqual(standard);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("renders the current draft differences and copies its canonical expression only when requested", () => {
+  const onCopy = vi.fn();
+  const { editor, host, select } = mount({ onCopy });
+  select('[data-rule-preset="lishogi"]').click();
+  expect(Array.from(host.querySelectorAll<HTMLElement>("[data-rule-draft-chips] [data-rule-difference]"), (chip) => chip.dataset.ruleDifference))
+    .toEqual(describeRuleDifferences(editor.read()).map((diff) => diff.id));
+  const expression = formatRulesExpression(editor.read());
+  expect(select("[data-rule-canonical-output]").textContent).toBe(expression);
+  select("[data-rule-copy-canonical]").click();
+  expect(onCopy.mock.calls).toEqual([[expression]]);
+  expect(mount().host.querySelector("[data-rule-copy-canonical]")).toBeNull();
+});
+
+it("shows only the selected tab panel when navigating by click or keys", () => {
+  const { host, tab } = mount();
+  const active = () => Array.from(host.querySelectorAll<HTMLElement>("[data-rule-panel]:not([hidden])"), (panel) => panel.dataset.rulePanel);
+  tab("promotion").click();
+  expect(active()).toEqual(["promotion"]);
+  for (const [from, key, to] of [
+    ["promotion", "ArrowRight", "repetition"], ["repetition", "ArrowLeft", "promotion"],
+    ["promotion", "Home", "lion-counter"], ["lion-counter", "End", "exhaustion"],
+  ] as const) {
+    tab(from).dispatchEvent(new KeyboardEvent("keydown", { key }));
+    expect(active()).toEqual([to]);
+    expect(tab(to).getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab(to));
   }
-  showDetails();
-  expect(details.open).toBe(false);
-  rules.render(true, true);
-  expect(changed).toHaveBeenCalledOnce();
-
-  rules.render(true, false);
-  expect(queryElement<HTMLElement>("#rule-hachu-note").hidden).toBe(true);
-  expect(inputs.every(({ disabled }) => disabled)).toBe(true);
-  showDetails();
-  const lion = queryElement<HTMLButtonElement>("#rule-tab-lion");
-  lion.focus();
-  lion.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  expect(document.activeElement?.id).toBe("rule-tab-promotion");
-  expect(queryElement("#rule-tab-promotion").getAttribute("aria-selected")).toBe("true");
-  expect(queryElement("#rule-panel-promotion").textContent).toContain("最奥段（歩兵・香車・仲人）の特例");
-  rules.render(false, false);
-  expect(inputs.every(({ disabled }) => !disabled)).toBe(true);
 });
 
-it("translates the English view at call time, including the model text and errors", async () => {
-  // Reload a fresh module graph to test importing the view before setting the display language.
+it("isolates tab relationships and radio selection across editors", () => {
+  const first = mount();
+  const second = mount();
+  const ids = Array.from(document.querySelectorAll("[id]"), (el) => el.id);
+  expect(ids).toHaveLength(16);
+  expect(new Set(ids).size).toBe(16);
+  for (const { host } of [first, second]) {
+    for (const attr of ["aria-controls", "aria-labelledby"]) {
+      const controls = Array.from(host.querySelectorAll(`[${attr}]`));
+      expect(controls.map((el) => host.contains(document.getElementById(el.getAttribute(attr)!)))).toEqual([true, true, true, true]);
+    }
+  }
+  const radioNames = ({ host }: typeof first) => new Set(Array.from(host.querySelectorAll<HTMLInputElement>('input[type="radio"]'), (radio) => radio.name));
+  const secondNames = radioNames(second);
+  expect([...radioNames(first)].filter((name) => secondNames.has(name))).toEqual([]);
+  first.select<HTMLInputElement>('[data-rule-option="lion-counter:protected-non-lion"]').click();
+  expect(first.editor.read().lionCounter).toBe("lion-counter:protected-non-lion");
+  expect(second.editor.read()).toEqual(applyRulePreset("JCSA"));
+  expect(second.select<HTMLInputElement>('[data-rule-option="lion-counter:protected"]').checked).toBe(true);
+});
+
+it("disables only editing inputs and restores them on re-enable", () => {
+  const { host, editor, select, tab } = mount();
+  const disabled = () => host.querySelectorAll("[data-rule-preset]:disabled, input:disabled");
+  editor.setDisabled(true);
+  expect(disabled()).toHaveLength(22);
+  tab("exhaustion").click();
+  expect(select('[data-rule-panel="exhaustion"]').hidden).toBe(false);
+  tab("exhaustion").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  expect(select('[data-rule-panel="repetition"]').hidden).toBe(false);
+  const details = select<HTMLDetailsElement>("details");
+  details.querySelector("summary")!.click();
+  expect(details.open).toBe(true);
+  editor.setDisabled(false);
+  expect(disabled()).toHaveLength(0);
+});
+
+it("loads before language selection and renders the summary and editor in English afterward", async () => {
+  // Reload the module graph so the imports run before the language is configured.
   vi.resetModules();
-  const view = await import("./rule-settings-view");
+  const { applyRulePreset } = await import("./rules");
+  const { createRuleSummary } = await import("./rule-summary");
+  const { createRuleEditor } = await import("./rule-settings-view");
   const { setLanguage } = await import("./i18n");
   setLanguage("en");
-  document.body.innerHTML = view.ruleSettingsTemplate();
-  const rules = view.createRuleSettings(document.body, vi.fn());
-  expect(queryElement("#rule-match").textContent).toBe("Not selected");
-  expect(preset("federation").textContent).toContain("JCSA standard");
-  expect(preset("federation").textContent).toContain("Lishogi-style fourfold repetition (R1)");
-  rules.initialize("L0,P0,R1", "The initial rules are not set.");
-  expect(queryElement("#rule-set-error").textContent).toBe("Specify exactly one Game end rule. Select a preset.");
-  rules.initialize("jcsa", "The initial rules are not set.");
-  expect(queryElement("#rule-match").textContent).toBe("Preset match");
-  expect(queryElement("#rule-tab-promotion").textContent).toContain("Promotion");
-  expect(queryElement('[data-rule-option="L0"]').parentElement?.textContent).toContain("Standard");
-  expect(document.body.textContent).toContain("Go-Betweens also get an extra chance to promote");
-  showDetails();
-  queryElement<HTMLInputElement>("#rule-L2").click();
-  expect(queryElement("#rule-match").textContent).toBe("Custom configuration");
+
+  const standard = applyRulePreset("JCSA");
+  const summaryHost = document.createElement("div");
+  const summary = createRuleSummary(summaryHost);
+  summary.render({ ...standard, modifiers: new Set(["royal-capture-only"]) });
+  expect(summaryHost.querySelector("[data-rule-current-preset]")?.textContent).toBe("Custom");
+  summary.render(standard);
+  expect(summaryHost.querySelector("[data-rule-current-preset]")?.textContent).toBe("JCSA standard");
+  expect(summaryHost.querySelector("[data-rule-standard]")?.textContent).toBe("Standard (no changes)");
+
+  const editorHost = document.createElement("div");
+  const editor = createRuleEditor(editorHost, { initial: standard });
+  const badges = () => Array.from(editorHost.querySelectorAll("[data-rule-tab-status]"), (badge) => badge.textContent);
+  expect(badges()).toEqual(["Standard", "Standard", "Standard", "Standard"]);
+  editor.set(applyRulePreset("hachu"));
+  expect(badges()).toEqual(["Changed +1", "+2 extra", "Changed", "Changed +1"]);
+
+  expect(editorHost.querySelector('[data-rule-preset="JCSA"] span')?.textContent)
+    .toBe("Japan Chu Shogi Association standard rules, using Lishogi-style fourfold repetition.");
+  expect(editorHost.querySelector(".rule-choice .rule-description")?.textContent)
+    .toBe("Right after a non-Lion captures your Lion, you cannot capture a protected opponent Lion with any piece (except via a valuable double capture).");
 });

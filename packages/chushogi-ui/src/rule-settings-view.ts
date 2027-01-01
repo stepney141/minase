@@ -1,235 +1,329 @@
-import { queryElement } from "./dom";
 import { tr } from "./i18n";
-import { HACHU_RULE_SET, RULE_EXTRAS, RULE_GROUPS, RULE_PRESETS, parseRuleSet, serializeRuleSet } from "./rules";
-import type { RuleSelection } from "./rules";
+import {
+  applyRulePreset, formatRulesExpression, GROUP_METADATA, groupStatus, matchingPreset,
+  MODIFIER_METADATA, PRESET_METADATA, RULE_MODIFIERS,
+  type RuleGroupKey, type RuleModifierOption, type RuleSelection,
+} from "./rules";
+import { createRuleSummary } from "./rule-summary";
 
-type RuleGroup = (typeof RULE_GROUPS)[number];
-
-export interface RuleSettings {
-  read(): string;
-  initialize(value: string, emptyMessage: string): void;
-  render(locked: boolean, hachuLocked: boolean): void;
+export interface RuleEditorOptions {
+  readonly initial: RuleSelection;
+  readonly onChange?: (selection: RuleSelection) => void;
+  readonly onCopy?: (expression: string) => void;
 }
 
-const federation = RULE_PRESETS.find(({ id }) => id === "federation");
-if (federation === undefined) throw new Error("The federation rule preset is missing.");
-const standardCodes = federation.code.split(",");
-
-function chipTemplate(code: string): string {
-  return `<span class="rule-chip"${standardCodes.includes(code) ? "" : " data-rule-difference"}>${code}</span>`;
+export interface RuleEditorView {
+  read(): RuleSelection;
+  set(selection: RuleSelection): void;
+  setDisabled(disabled: boolean): void;
 }
 
-function groupNote(key: RuleGroup["key"]): string {
-  switch (key) {
-    case "lion": return tr({
-      ja: "「足」は獅子を取った相手駒を取り返せる味方の利きです。",
-      en: "A Lion is “protected” when a friendly piece could recapture the piece that captures it.",
-    });
-    case "promotion": return tr({
-      ja: "「敵陣」は相手側の最奥4段です。",
-      en: "The promotion zone is the four ranks farthest from the player.",
-    });
-    case "exhaustion": return tr({
-      ja: "「王駒」は王将、玉将、太子を指します。",
-      en: "“Royal piece” means a King or Crown Prince.",
-    });
-    case "repetition": return "";
-  }
-}
+let nextEditorId = 0;
 
-function groupTemplate({ key, options }: RuleGroup): string {
-  const note = groupNote(key);
-  const promotion = key === "promotion";
-  const extras = RULE_EXTRAS.filter((extra) => extra.group === key);
-  return `
-    <section id="rule-panel-${key}" class="rule-group" role="tabpanel" aria-labelledby="rule-tab-${key}"${key === "lion" ? "" : " hidden"}>
-      ${note === "" ? "" : `<p class="rule-description">${note}</p>`}
-      <fieldset>
-        <legend>${promotion ? tr({ ja: "基本の成り方", en: "Base promotion rule" }) : tr({ ja: "基本規則", en: "Base rule" })}</legend>
-        ${options.map(({ value, label, description }) => `
-          <label class="rule-choice">
-            <input type="radio" name="rule-${key}" value="${value}" data-rule-option="${value}" aria-describedby="rule-option-${value}-description">
-            <span class="rule-choice-copy">
-              <span class="rule-choice-title">
-                ${chipTemplate(value)} <strong>${label}</strong>
-                ${standardCodes.includes(value) ? `<span class="pill">${tr({ ja: "標準", en: "Standard" })}</span>` : ""}
-              </span>
-              <span class="rule-description" id="rule-option-${value}-description">${description}</span>
-            </span>
-          </label>`).join("")}
-      </fieldset>
-      ${extras.length === 0 ? "" : `
-        <fieldset>
-          <legend>${promotion
-            ? tr({ ja: "最奥段（歩兵・香車・仲人）の特例", en: "Last-rank exceptions (Pawn, Lance and Go-Between)" })
-            : tr({ ja: "追加特例", en: "Additional exceptions" })}</legend>
-          ${extras.map(({ code, label, description }) => `
-            <label class="rule-choice rule-extra">
-              <input id="rule-${code}" type="checkbox" aria-describedby="rule-${code}-description">
-              <span class="rule-choice-copy">
-                <span class="rule-choice-title">${chipTemplate(code)} <strong>${label}</strong></span>
-                <span class="rule-description" id="rule-${code}-description">${description}</span>
-              </span>
-            </label>`).join("")}
-        </fieldset>`}
-    </section>`;
-}
+export function createRuleEditor(container: HTMLElement, options: RuleEditorOptions): RuleEditorView {
+  const prefix = `rule-editor-${++nextEditorId}`;
+  let draft = options.initial;
 
-export function ruleSettingsTemplate(): string {
-  return `
-    <div class="rule-settings">
-      <div class="rule-presets" role="group" aria-label="${tr({ ja: "規則プリセット", en: "Rule presets" })}" aria-describedby="rule-set-error">
-        ${RULE_PRESETS.map(({ id, label, description }) => `
-          <button type="button" class="rule-preset" data-rule-preset="${id}" aria-pressed="false">
-            <strong>${label}</strong><span>${description}</span>
-          </button>`).join("")}
-      </div>
-      <p id="rule-hachu-note" class="rule-description" hidden>${tr({
-        ja: "HaChuとの対局では、HaChu既定設定に対応する規則に固定します。HaChu側の規則オプションは変更しません。反復の同一局面判定にはMinaseとの差があります。",
-        en: "Games with HaChu are locked to the rules that correspond to its defaults. HaChu’s rule options are not changed. HaChu and Minase differ in how they identify repeated positions.",
-      })}</p>
-      <div class="rule-code">
-        <span id="rule-code-label">${tr({ ja: "規則コード", en: "Rule code" })}</span>
-        <output id="rule-set" class="rule-value" aria-labelledby="rule-code-label"></output>
-        <span id="rule-chips" class="rule-chips" aria-hidden="true"></span>
-        <span id="rule-match" class="pill" role="status">${tr({ ja: "未選択", en: "Not selected" })}</span>
-      </div>
-      <small id="rule-set-error" class="field-error" role="alert"></small>
-      <details id="rule-details" hidden>
-        <summary>
-          ${tr({ ja: "個別設定", en: "Individual settings" })}
-          <span id="rule-summary" class="rule-chips"></span>
-        </summary>
-        <div class="tab-list rule-tabs" role="tablist" aria-label="${tr({ ja: "規則のカテゴリ", en: "Rule categories" })}">
-          ${RULE_GROUPS.map(({ key, label }) => `
-            <button id="rule-tab-${key}" type="button" role="tab" aria-controls="rule-panel-${key}" aria-selected="${key === "lion"}" tabindex="${key === "lion" ? 0 : -1}">
-              ${label} <span class="rule-tab-code"></span>
-            </button>`).join("")}
-        </div>
-        <div id="rule-options">${RULE_GROUPS.map(groupTemplate).join("")}</div>
-        <p class="rule-description">${tr({
-          ja: '規則の参考資料：<a href="https://www.chushogi-renmei.com/kouza/rule2007.htm" target="_blank" rel="noreferrer">中将棋連盟の競技規則</a>、<a href="https://lishogi.org/variant/chushogi" target="_blank" rel="noreferrer">Lishogiの規則説明</a>。',
-          en: 'References: <a href="https://www.chushogi-renmei.com/kouza/rule2007.htm" target="_blank" rel="noreferrer">Japan Chu Shogi Association competition rules</a> (Japanese), <a href="https://lishogi.org/variant/chushogi" target="_blank" rel="noreferrer">Lishogi’s rules</a>.',
-        })}</p>
-      </details>
-    </div>`;
-}
+  // Preset cards.
+  const presetGroup = document.createElement("div");
+  presetGroup.className = "rule-presets";
+  presetGroup.setAttribute("role", "group");
+  presetGroup.setAttribute("aria-label", tr({ ja: "規則プリセット", en: "Rule presets" }));
 
-export function createRuleSettings(root: ParentNode, changed: () => void): RuleSettings {
-  const output = queryElement<HTMLOutputElement>("#rule-set", root);
-  const chips = queryElement("#rule-chips", root);
-  const match = queryElement("#rule-match", root);
-  const summary = queryElement("#rule-summary", root);
-  const error = queryElement("#rule-set-error", root);
-  const details = queryElement<HTMLDetailsElement>("#rule-details", root);
-  const hachuNote = queryElement<HTMLElement>("#rule-hachu-note", root);
-  const presets = RULE_PRESETS.map(({ id, code }) => ({ code, button: queryElement<HTMLButtonElement>(`[data-rule-preset="${id}"]`, root) }));
-  const groups = RULE_GROUPS.map(({ key, options }) => {
-    const panel = queryElement<HTMLElement>(`#rule-panel-${key}`, root);
-    const tab = queryElement<HTMLButtonElement>(`#rule-tab-${key}`, root);
-    return {
-      key, tab, panel,
-      tabCode: queryElement(".rule-tab-code", tab),
-      radios: options.map(({ value }) => queryElement<HTMLInputElement>(`[data-rule-option="${value}"]`, panel)),
-    };
-  });
-  const extras = RULE_EXTRAS.map(({ code }) => ({ code, input: queryElement<HTMLInputElement>(`#rule-${code}`, root) }));
-  let selection: RuleSelection | undefined;
-  let selectionCode = "";
-  let disabled = false;
-
-  function setSelection(next: RuleSelection | undefined, message = ""): void {
-    selection = next;
-    selectionCode = next === undefined ? "" : serializeRuleSet(next);
-    output.value = selectionCode;
-    chips.innerHTML = next === undefined ? "" : selectionCode.split(",").map(chipTemplate).join("");
-    const presetMatch = presets.some((preset) => preset.code === selectionCode);
-    match.textContent = next === undefined ? tr({ ja: "未選択", en: "Not selected" })
-      : presetMatch ? tr({ ja: "プリセット一致", en: "Preset match" })
-      : tr({ ja: "カスタム構成", en: "Custom configuration" });
-    summary.innerHTML = next === undefined ? "" : groups.map(({ key }) => chipTemplate(next[key])).join("");
-    details.hidden = next === undefined;
-    error.textContent = message;
-    for (const { button, code } of presets) button.setAttribute("aria-pressed", String(selectionCode === code));
-    for (const { key, radios, tabCode } of groups) {
-      const value = next?.[key];
-      tabCode.textContent = value ?? "";
-      for (const radio of radios) radio.checked = radio.value === value;
-    }
-    for (const { input, code: extra } of extras) input.checked = next?.extras.includes(extra) === true;
-    changed();
-  }
-
-  function selectTab(tab: HTMLButtonElement): void {
-    for (const group of groups) {
-      const active = group.tab === tab;
-      group.tab.setAttribute("aria-selected", String(active));
-      group.tab.tabIndex = active ? 0 : -1;
-      group.panel.hidden = !active;
-    }
-  }
-
-  function changeOptions(): void {
-    if (disabled || selection === undefined) return;
-    const codes = groups.map(({ key, radios }) => {
-      const checked = radios.find((radio) => radio.checked);
-      if (checked === undefined) throw new Error(`No rule selected for ${key}.`);
-      return checked.value.replace("+", ",");
-    });
-    for (const { input, code } of extras) if (input.checked) codes.push(code);
-    setSelection(parseRuleSet(codes.join(",")));
-  }
-
-  for (const { button, code } of presets) {
+  const presetButtons = PRESET_METADATA.map((meta) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rule-preset";
+    button.dataset.rulePreset = meta.id;
+    button.setAttribute("aria-pressed", "false");
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = tr(meta.label);
+    const descEl = document.createElement("span");
+    descEl.textContent = tr(meta.description);
+    button.append(titleEl, descEl);
     button.addEventListener("click", () => {
-      if (!disabled) setSelection(parseRuleSet(code));
+      draft = applyRulePreset(meta.id);
+      notifyChange();
     });
+    presetGroup.append(button);
+    return { id: meta.id, button };
+  });
+
+  // Preview bar inside dialog showing JCSA standard differences + collapsible canonical string.
+  const previewBox = document.createElement("div");
+  previewBox.className = "rules-preview";
+
+  const previewRow = document.createElement("div");
+  previewRow.className = "rules-preview-row";
+  const previewLabel = document.createElement("span");
+  previewLabel.className = "rules-preview-label";
+  previewLabel.textContent = tr({ ja: "JCSA標準との差分", en: "Differences from JCSA" });
+  const presetHost = document.createElement("span");
+  presetHost.dataset.ruleDraftPreset = "";
+  previewRow.append(previewLabel, presetHost);
+
+  const previewChips = document.createElement("div");
+  previewChips.dataset.ruleDraftChips = "";
+  const preview = createRuleSummary(previewChips, { presetHost });
+
+  const canonicalDetails = document.createElement("details");
+  canonicalDetails.className = "rules-canonical";
+  const canonicalSummary = document.createElement("summary");
+  canonicalSummary.textContent = tr({ ja: "正準表記", en: "Canonical expression" });
+  const canonicalRow = document.createElement("div");
+  canonicalRow.className = "rules-canonical-row";
+  const canonicalCode = document.createElement("code");
+  canonicalCode.dataset.ruleCanonicalOutput = "";
+  canonicalRow.append(canonicalCode);
+  if (options.onCopy !== undefined) {
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "secondary-button";
+    copyBtn.dataset.ruleCopyCanonical = "";
+    copyBtn.textContent = tr({ ja: "コピー", en: "Copy" });
+    copyBtn.addEventListener("click", () => options.onCopy?.(formatRulesExpression(draft)));
+    canonicalRow.append(copyBtn);
   }
-  groups.forEach(({ tab }, index) => {
-    tab.addEventListener("click", () => selectTab(tab));
-    tab.addEventListener("keydown", (event) => {
+  canonicalDetails.append(canonicalSummary, canonicalRow);
+  previewBox.append(previewRow, previewChips, canonicalDetails);
+
+  // Category tabs.
+  const tabList = document.createElement("div");
+  tabList.className = "tab-list rule-tabs";
+  tabList.setAttribute("role", "tablist");
+  tabList.setAttribute("aria-label", tr({ ja: "規則のカテゴリ", en: "Rule categories" }));
+
+  const panelsHost = document.createElement("div");
+  panelsHost.className = "rules-panels";
+
+  const radioControls = new Map<string, HTMLInputElement>();
+  const modifierControls = new Map<RuleModifierOption, HTMLInputElement>();
+
+  const tabEntries = GROUP_METADATA.map((group) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = `${prefix}-tab-${group.key}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", `${prefix}-panel-${group.key}`);
+    tab.dataset.ruleTab = group.key;
+
+    const tabLabel = document.createElement("span");
+    tabLabel.textContent = tr(group.label);
+
+    const tabStatus = document.createElement("span");
+    tabStatus.className = "rule-tab-status";
+    tabStatus.dataset.ruleTabStatus = group.key;
+
+    tab.append(tabLabel, tabStatus);
+    tabList.append(tab);
+
+    const panel = document.createElement("section");
+    panel.id = `${prefix}-panel-${group.key}`;
+    panel.className = "rule-group";
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    panel.dataset.rulePanel = group.key;
+
+    if (group.note !== undefined) {
+      const note = document.createElement("p");
+      note.className = "rule-description";
+      note.textContent = tr(group.note);
+      panel.append(note);
+    }
+
+    const baseFieldset = document.createElement("fieldset");
+    const baseLegend = document.createElement("legend");
+    baseLegend.textContent = tr(group.baseLegend);
+    baseFieldset.append(baseLegend);
+
+    for (const option of group.options) {
+      const isStandard = option.value === group.standard;
+      const card = document.createElement("label");
+      card.className = "rule-choice";
+
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = `${prefix}-${group.key}`;
+      input.value = option.value;
+      input.dataset.ruleOption = option.value;
+      input.addEventListener("change", () => {
+        if (!input.checked) return;
+        draft = { ...draft, [group.field]: option.value };
+        notifyChange();
+      });
+
+      const copy = document.createElement("span");
+      copy.className = "rule-choice-copy";
+
+      const titleRow = document.createElement("span");
+      titleRow.className = "rule-choice-title";
+
+      const strong = document.createElement("strong");
+      strong.textContent = tr(option.label);
+      titleRow.append(strong);
+
+      if (isStandard) {
+        const standardPill = document.createElement("span");
+        standardPill.className = "pill";
+        standardPill.textContent = tr({ ja: "標準", en: "Standard" });
+        titleRow.append(standardPill);
+      }
+
+      const idChip = document.createElement("code");
+      idChip.className = "rule-option-id";
+      if (!isStandard) idChip.dataset.ruleDifference = "";
+      idChip.textContent = option.value;
+      titleRow.append(idChip);
+
+      const desc = document.createElement("span");
+      desc.className = "rule-description";
+      desc.textContent = tr(option.description);
+
+      copy.append(titleRow, desc);
+      card.append(input, copy);
+      baseFieldset.append(card);
+      radioControls.set(option.value, input);
+    }
+    panel.append(baseFieldset);
+
+    const groupModifiers = MODIFIER_METADATA.filter((item) => item.group === group.key);
+    if (groupModifiers.length > 0) {
+      const modFieldset = document.createElement("fieldset");
+      const modLegend = document.createElement("legend");
+      modLegend.textContent = tr(group.modifierLegend);
+      modFieldset.append(modLegend);
+
+      for (const modifier of groupModifiers) {
+        const card = document.createElement("label");
+        card.className = "rule-choice";
+
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.dataset.ruleModifier = modifier.value;
+        input.addEventListener("change", () => {
+          const next = new Set(draft.modifiers);
+          if (input.checked) next.add(modifier.value);
+          else next.delete(modifier.value);
+          draft = { ...draft, modifiers: next };
+          notifyChange();
+        });
+
+        const copy = document.createElement("span");
+        copy.className = "rule-choice-copy";
+
+        const titleRow = document.createElement("span");
+        titleRow.className = "rule-choice-title";
+
+        const strong = document.createElement("strong");
+        strong.textContent = tr(modifier.label);
+        const idChip = document.createElement("code");
+        idChip.className = "rule-option-id";
+        idChip.dataset.ruleDifference = "";
+        idChip.textContent = modifier.value;
+        titleRow.append(strong, idChip);
+
+        const desc = document.createElement("span");
+        desc.className = "rule-description";
+        desc.textContent = tr(modifier.description);
+
+        copy.append(titleRow, desc);
+        card.append(input, copy);
+        modFieldset.append(card);
+        modifierControls.set(modifier.value, input);
+      }
+      panel.append(modFieldset);
+    }
+
+    panelsHost.append(panel);
+    return { group, tab, tabStatus, panel };
+  });
+
+  function selectTab(key: RuleGroupKey): void {
+    for (const entry of tabEntries) {
+      const selected = entry.group.key === key;
+      entry.tab.setAttribute("aria-selected", String(selected));
+      entry.tab.tabIndex = selected ? 0 : -1;
+      entry.panel.hidden = !selected;
+    }
+  }
+
+  tabEntries.forEach((entry, index) => {
+    entry.tab.addEventListener("click", () => selectTab(entry.group.key));
+    entry.tab.addEventListener("keydown", (event) => {
       let next: number;
       switch (event.key) {
-        case "ArrowLeft": next = (index + groups.length - 1) % groups.length; break;
-        case "ArrowRight": next = (index + 1) % groups.length; break;
-        case "Home": next = 0; break;
-        case "End": next = groups.length - 1; break;
-        default: return;
+        case "ArrowLeft":
+          next = (index + tabEntries.length - 1) % tabEntries.length;
+          break;
+        case "ArrowRight":
+          next = (index + 1) % tabEntries.length;
+          break;
+        case "Home":
+          next = 0;
+          break;
+        case "End":
+          next = tabEntries.length - 1;
+          break;
+        default:
+          return;
       }
-      const destination = groups[next];
-      if (destination === undefined) throw new Error(`No rule tab at index ${next}.`);
       event.preventDefault();
-      selectTab(destination.tab);
-      destination.tab.focus();
+      const target = tabEntries[next]!;
+      selectTab(target.group.key);
+      target.tab.focus();
     });
   });
-  queryElement("#rule-options", root).addEventListener("change", changeOptions);
+
+  container.classList.add("rule-editor");
+  container.replaceChildren(presetGroup, previewBox, tabList, panelsHost);
+
+  function notifyChange(): void {
+    renderDraft();
+    options.onChange?.(draft);
+  }
+
+  function renderDraft(): void {
+    const draftPreset = matchingPreset(draft);
+    preview.render(draft);
+    for (const { id, button } of presetButtons) {
+      button.setAttribute("aria-pressed", String(draftPreset === id));
+    }
+    canonicalCode.textContent = formatRulesExpression(draft);
+
+    for (const entry of tabEntries) {
+      const status = groupStatus(draft, entry.group);
+      entry.tabStatus.textContent = status.text;
+      if (status.different) entry.tabStatus.dataset.ruleDifference = "";
+      else delete entry.tabStatus.dataset.ruleDifference;
+
+      const selectedValue = draft[entry.group.field];
+      for (const option of entry.group.options) {
+        const input = radioControls.get(option.value);
+        const checked = option.value === selectedValue;
+        if (input !== undefined) input.checked = checked;
+      }
+    }
+
+    for (const modifier of RULE_MODIFIERS) {
+      const input = modifierControls.get(modifier);
+      const checked = draft.modifiers.has(modifier);
+      if (input !== undefined) input.checked = checked;
+    }
+  }
+
+  selectTab("lion-counter");
+  renderDraft();
 
   return {
-    read: () => selectionCode,
-    initialize(value, emptyMessage): void {
-      let next: RuleSelection | undefined;
-      let message = emptyMessage;
-      if (value !== "") {
-        try {
-          next = parseRuleSet(value);
-        } catch (cause: unknown) {
-          if (!(cause instanceof Error)) throw cause;
-          message = cause.message;
-        }
-      }
-      setSelection(next, next === undefined ? tr({
-        ja: `${message} プリセットを選択してください。`,
-        en: `${message} Select a preset.`,
-      }) : "");
+    read: () => draft,
+    set(selection) {
+      draft = selection;
+      renderDraft();
     },
-    render(locked, hachuLocked): void {
-      disabled = locked || hachuLocked;
-      hachuNote.hidden = !hachuLocked;
-      for (const { button } of presets) button.disabled = disabled;
-      for (const { radios } of groups) for (const radio of radios) radio.disabled = disabled;
-      for (const { input } of extras) input.disabled = disabled;
-      if (hachuLocked && selectionCode !== HACHU_RULE_SET) setSelection(parseRuleSet(HACHU_RULE_SET));
+    setDisabled(disabled) {
+      for (const { button } of presetButtons) button.disabled = disabled;
+      for (const input of radioControls.values()) input.disabled = disabled;
+      for (const input of modifierControls.values()) input.disabled = disabled;
     },
   };
 }

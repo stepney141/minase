@@ -32,7 +32,7 @@ const PREVIEW_RESPONSE: PositionPreview = {
   canonicalMoves: ["1a2a"],
 };
 const OTHER_PREVIEW_BOARD = "12/11k/12/12/12/12/12/12/12/12/12/K10G";
-const RULES = "L1,L2,P0,P3,R1,E1,E3";
+const RULES = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only";
 const instances: Api[] = [];
 
 function setup(
