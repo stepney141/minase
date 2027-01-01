@@ -1,0 +1,48 @@
+[workspace]
+members = ["."]
+resolver = "3"
+
+[package]
+name = "minase-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-or-later"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[profile.dev.package.minase-core]
+opt-level = 3
+
+[dependencies]
+dirs = "6"
+minase-core = { path = "../../../crates/minase-core" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.140"
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tempfile = "3"
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+disallowed_methods = "deny"
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
+cfg_not_test = "warn"
+ignore_without_reason = "warn"

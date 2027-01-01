@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/minase"
+    ],
+    "resources": [
+      "resources/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue"
+    ]
+  }
+}

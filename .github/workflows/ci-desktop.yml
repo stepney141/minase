@@ -1,0 +1,138 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [master, "release/*"]
+    paths:
+      - "apps/desktop/**"
+      - "crates/minase/**"
+      - "crates/minase-core/**"
+      - Cargo.toml
+      - Cargo.lock
+      - ".cargo/**"
+      - .github/workflows/ci-desktop.yml
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "crates/minase/**"
+      - "crates/minase-core/**"
+      - Cargo.toml
+      - Cargo.lock
+      - ".cargo/**"
+      - .github/workflows/ci-desktop.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Set explicit baseline
+        run: |
+          if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
+            echo "CARGO_ENCODED_RUSTFLAGS must be unset" >&2
+            exit 1
+          fi
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64) echo "RUSTFLAGS=-C target-cpu=x86-64" >> "$GITHUB_ENV" ;;
+            Linux/ARM64) echo "RUSTFLAGS=-C target-cpu=generic" >> "$GITHUB_ENV" ;;
+            macOS/ARM64)
+              echo "RUSTFLAGS=-C target-cpu=apple-m1" >> "$GITHUB_ENV"
+              echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+              ;;
+            macOS/X64)
+              echo "RUSTFLAGS=-C target-cpu=x86-64" >> "$GITHUB_ENV"
+              echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+              ;;
+            Windows/X64) echo "RUSTFLAGS=-C target-cpu=x86-64 -C target-feature=+crt-static" >> "$GITHUB_ENV" ;;
+            Windows/ARM64) echo "RUSTFLAGS=-C target-cpu=generic -C target-feature=+crt-static" >> "$GITHUB_ENV" ;;
+            *) exit 1 ;;
+          esac
+      - name: Install Linux development packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm --prefix apps/desktop ci
+      - run: npm --prefix apps/desktop run build
+      - name: Build integration-test engine
+        run: cargo build --locked -p minase --bin minase
+      - run: cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml -p minase-desktop
+      - run: cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --lib --bins -- -D warnings
+      - name: Run desktop tests
+        run: |
+          engine="$GITHUB_WORKSPACE/target/debug/minase"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            engine="$engine.exe"
+          fi
+          MINASE_DESKTOP_TEST_ENGINE="$engine" cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace
+
+  msrv-desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-C target-cpu=x86-64"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+      - name: Reject inherited encoded Rust flags
+        run: |
+          if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
+            echo "CARGO_ENCODED_RUSTFLAGS must be unset" >&2
+            exit 1
+          fi
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm --prefix apps/desktop ci && npm --prefix apps/desktop run build
+      - run: cargo +1.97 check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --lib --bins
+      - run: cargo +1.97 check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets

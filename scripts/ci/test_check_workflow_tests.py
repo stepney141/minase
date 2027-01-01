@@ -236,6 +236,71 @@ class WorkflowTest(unittest.TestCase):
                 self.assertEqual(len(errors), 1, errors)
                 self.assertIn(integration, errors[0])
 
+    def test_desktop_workflow_requires_nextest_without_engine_feature_script(self) -> None:
+        valid_desktop = dedent('''\
+            jobs:
+              frontend:
+                timeout-minutes: 15
+                steps:
+                  - run: npm --prefix apps/desktop test
+              rust:
+                timeout-minutes: 30
+                steps:
+                  - run: cargo nextest run --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml
+              msrv:
+                timeout-minutes: 20
+                steps:
+                  - run: cargo +1.97 check --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
+            ''')
+        self.assertEqual(
+            check_workflow(
+                valid_desktop,
+                require_test_runners=False,
+                require_desktop_test_runners=True,
+            ),
+            [],
+        )
+
+        missing_nextest = dedent('''\
+            jobs:
+              frontend:
+                timeout-minutes: 15
+                steps:
+                  - run: npm --prefix apps/desktop test
+            ''')
+        errors = check_workflow(
+            missing_nextest,
+            require_test_runners=False,
+            require_desktop_test_runners=True,
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("apps/desktop/src-tauri/Cargo.toml", errors[0])
+
+        root_only_nextest = valid_desktop.replace(
+            "cargo nextest run --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml",
+            "cargo nextest run --workspace",
+        )
+        errors = check_workflow(
+            root_only_nextest,
+            require_test_runners=False,
+            require_desktop_test_runners=True,
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("apps/desktop/src-tauri/Cargo.toml", errors[0])
+
+        forbidden_cargo_test = valid_desktop.replace(
+            "cargo nextest run --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml",
+            "cargo test --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml",
+        )
+        errors = check_workflow(
+            forbidden_cargo_test,
+            require_test_runners=False,
+            require_desktop_test_runners=True,
+        )
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any("cargo test --workspace" in error for error in errors), errors)
+        self.assertTrue(any("apps/desktop/src-tauri/Cargo.toml" in error for error in errors), errors)
+
 
 class ShellTest(unittest.TestCase):
     def test_only_discovery_and_doctests_may_use_cargo_test(self) -> None:

@@ -116,6 +116,13 @@ def check_commands(scripts: Iterator[str]) -> tuple[set[str], list[str]]:
                 cargo_args = args[:args.index("--")] if "--" in args else args
                 if "--workspace" in cargo_args[2:]:
                     runners.add("cargo nextest run --workspace")
+                    manifest = "apps/desktop/src-tauri/Cargo.toml"
+                    if any(
+                        arg == f"--manifest-path={manifest}"
+                        or (arg == "--manifest-path" and cargo_args[index + 1:index + 2] == [manifest])
+                        for index, arg in enumerate(cargo_args[2:], start=2)
+                    ):
+                        runners.add(f"cargo nextest run --workspace --manifest-path {manifest}")
             if args[:1] == ["test"]:
                 separator = args.index("--") if "--" in args else len(args)
                 if "--doc" not in args[1:separator] and "--list" not in args[separator + 1:]:
@@ -165,6 +172,7 @@ def check_workflow(
     *,
     require_lishogi_bot_tests: bool = False,
     require_test_runners: bool = True,
+    require_desktop_test_runners: bool = False,
     required_reusable_workflows: tuple[str, ...] = (),
 ) -> list[str]:
     # The workflows use block mappings and a block sequence of steps.
@@ -189,7 +197,9 @@ def check_workflow(
             runners.update(job_runners)
             errors.extend(violations)
     required_runners: list[str] = []
-    if require_test_runners:
+    if require_desktop_test_runners:
+        required_runners.append("cargo nextest run --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml")
+    elif require_test_runners:
         required_runners.extend((
             "cargo nextest run --workspace",
             "scripts/ci/run_feature_only_tests.sh",
@@ -259,6 +269,13 @@ def main() -> int:
             ),
         ),
         (root / ".config/nextest.toml", check_nextest_config),
+        (
+            root / ".github/workflows/ci-desktop.yml",
+            lambda text: check_workflow(
+                text, require_test_runners=False, require_desktop_test_runners=True
+            ),
+        ),
+        (root / "apps/desktop/src-tauri/.config/nextest.toml", check_nextest_config),
     ]
     failed = False
     for path, check in checks + [
