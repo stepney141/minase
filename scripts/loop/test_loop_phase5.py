@@ -106,15 +106,19 @@ class TrainingKindConfigTests(unittest.TestCase):
         self.assertEqual(training.commit_types, ())
         self.assertEqual(training.allowed_paths, ())
         self.assertEqual(training.settings["cycles_per_branch"], 10)
-        self.assertEqual(training.settings["estimated_branch_hours"], 9.0)
+        self.assertEqual(training.settings["estimated_branch_hours"], 10.0)
         self.assertEqual(training.settings["branch_from"], 100)
         self.assertEqual(training.settings["screening_pairs"], 100)
         self.assertEqual(training.settings["ranking_pairs"], 400)
         self.assertEqual(training.settings["top_branches_to_extend"], 2)
+        controls = training.settings["control_settings"]
+        self.assertEqual(controls["replay_buffer_games"], 24000)
+        self.assertEqual(controls["value_lambda"], 0.667)
+        self.assertEqual(controls["sample_multiplier"], 4)
 
-    def test_training_kind_enforces_18h_vast_duration_and_per_gpu_16gb_ram(self):
+    def test_training_kind_enforces_20h_vast_duration_and_per_gpu_16gb_ram(self):
         training = kinds.load_kind_file(REPO_ROOT / "scripts/loop/kinds/training.toml")
-        short_duration = make_offer(id=101, duration=18.0 * 3600 - 1, dph_total=0.40)
+        short_duration = make_offer(id=101, duration=20.0 * 3600 - 1, dph_total=0.40)
         multi_gpu_12gb_each = make_offer(
             id=102,
             num_gpus=2,
@@ -124,7 +128,7 @@ class TrainingKindConfigTests(unittest.TestCase):
             dlperf=72.0,
             cpu_cores_effective=16.0,
             cpu_ram=65536,
-            duration=18.0 * 3600,
+            duration=20.0 * 3600,
             dph_total=0.35,
         )
         valid_16gb_single = make_offer(
@@ -135,7 +139,7 @@ class TrainingKindConfigTests(unittest.TestCase):
             dlperf=68.5,
             cpu_cores_effective=8.0,
             cpu_ram=32768,
-            duration=18.0 * 3600,
+            duration=20.0 * 3600,
             dph_total=0.50,
         )
         selected = zero_vast.select_offers(
@@ -147,8 +151,8 @@ class TrainingKindConfigTests(unittest.TestCase):
             download_bytes_cap=1_000_000_000,
         )
         self.assertEqual([offer["id"] for offer, _ in selected], [103])
-        self.assertEqual(selected[0][1].max_runtime_hours, 18.0)
-        self.assertEqual(selected[0][1].self_stop_hours, 17.5)
+        self.assertEqual(selected[0][1].max_runtime_hours, 20.0)
+        self.assertEqual(selected[0][1].self_stop_hours, 19.5)
 
     def test_training_kind_rejects_missing_required_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -477,13 +481,13 @@ class TrainingSessionOutputTests(unittest.TestCase):
                     },
                     {
                         "perspective": "該当なし",
-                        "claim": "4x sample multiplier",
+                        "claim": "2x sample multiplier",
                         "diagnosis": {
                             "condition": "RL-2 c100 extra",
                             "observed": "+230 Elo",
-                            "reason": "test 4x sampling per cycle",
+                            "reason": "test 2x sampling per cycle",
                         },
-                        "settings": {"sample_multiplier": 4},
+                        "settings": {"sample_multiplier": 2},
                     },
                 ],
                 "reason": None,
@@ -493,7 +497,7 @@ class TrainingSessionOutputTests(unittest.TestCase):
         payload = json.loads(valid_payload)
         first, second = payload["branches"]
         third = {
-            "perspective": "5",
+            "perspective": "6",
             "claim": "increase simulations",
             "diagnosis": {"condition": "fixed opponent", "observed": "40%", "reason": "test search budget"},
             "settings": {"simulations": 300},
@@ -506,14 +510,19 @@ class TrainingSessionOutputTests(unittest.TestCase):
                 {"lr": 0.01, "lr_schedule": "cosine"},
             ),
             session.TrainingSubmission(
-                "該当なし", "4x sample multiplier",
-                ledger.Diagnosis("RL-2 c100 extra", "+230 Elo", "test 4x sampling per cycle"),
-                {"sample_multiplier": 4},
+                "該当なし", "2x sample multiplier",
+                ledger.Diagnosis("RL-2 c100 extra", "+230 Elo", "test 2x sampling per cycle"),
+                {"sample_multiplier": 2},
             ),
             session.TrainingSubmission(
-                "5", "increase simulations", ledger.Diagnosis("fixed opponent", "40%", "test search budget"),
+                "6", "increase simulations", ledger.Diagnosis("fixed opponent", "40%", "test search budget"),
                 {"simulations": 300},
             ),
+        )
+        schema = json.loads((REPO_ROOT / "scripts/loop/training_output_schema.json").read_text(encoding="utf-8"))
+        self.assertCountEqual(
+            schema["properties"]["branches"]["items"]["properties"]["perspective"]["enum"],
+            ["1", "2", "3", "4", "5", "6", "該当なし"],
         )
         for count in (1, 2, 3):
             with self.subTest(count=count):
@@ -541,6 +550,11 @@ class TrainingSessionOutputTests(unittest.TestCase):
         bad_batch["branches"][0]["settings"] = {"batch_size": 256, "micro_batch_size": 100}
         with self.assertRaises(session.SessionOutputError):
             session.parse_training_session_output(json.dumps(bad_batch), kind=training_kind)
+
+        bad_persp = json.loads(valid_payload)
+        bad_persp["branches"][0]["perspective"] = "7"
+        with self.assertRaises(session.SessionOutputError):
+            session.parse_training_session_output(json.dumps(bad_persp), kind=training_kind)
 
 
 class TrainingBudgetTests(unittest.TestCase):
@@ -817,7 +831,8 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
             if toml_file.name == "training.toml":
                 text = text.replace("branch_from = 100", "branch_from = 3").replace(
                     "cycles_per_branch = 10", "cycles_per_branch = 2"
-                ).replace("replay_buffer_games = 1500000", "replay_buffer_games = 300")
+                ).replace("replay_buffer_games = 24000", "replay_buffer_games = 300")
+                self.assertIn("replay_buffer_games = 300", text)
             (run_dir / "kinds" / toml_file.name).write_text(text, encoding="utf-8")
         shutil.copyfile(REPO_ROOT / "scripts/loop/perspectives.md", run_dir / "perspectives.md")
         eval_file = ws / "eval.bin"
@@ -1809,8 +1824,9 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                 text = (
                     text.replace("branch_from = 100", "branch_from = 3")
                     .replace("cycles_per_branch = 10", "cycles_per_branch = 2")
-                    .replace("replay_buffer_games = 1500000", "replay_buffer_games = 300")
+                    .replace("replay_buffer_games = 24000", "replay_buffer_games = 300")
                 )
+                self.assertIn("replay_buffer_games = 300", text)
             (repo / "scripts/loop/kinds" / toml_file.name).write_text(text, encoding="utf-8")
         _git(repo, "add", "scripts/loop/kinds")
         _git(repo, "commit", "-m", "chore: add all loop kinds for start test")
@@ -2413,7 +2429,7 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         retro_text = (lr.directory / "retrospective.md").read_text(encoding="utf-8")
         self.assertIn("| control-2 |", retro_text)
         self.assertIn("| vast | RTX 5070 Ti | screened |", retro_text)
-        self.assertIn("| estimated_branch_hours | training | 9 | 1 |", retro_text)
+        self.assertIn("| estimated_branch_hours | training | 10 | 1 |", retro_text)
 
     def _register_screened_controls_with_raw_blobs(self, lr, run_name):
         training_kind = lr.kind_defs["training"]

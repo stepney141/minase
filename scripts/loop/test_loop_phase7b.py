@@ -1542,11 +1542,11 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
         coord_done._train(b_done)
         self.assertEqual(rl_done.derive_state().training_branches["control-2"].verdict, "trained")
 
-        # 4. On partial resume (1 of 2 cycles remaining, estimated_branch_hours=9.0), Vast reservation
-        # uses 0.5 + 9.0 * (1 / 2) = 5.0h -> runtime 10.0h (36000s), accepting an offer with duration=36000s (< 18h)!
+        # 4. On partial resume (1 of 2 cycles remaining, estimated_branch_hours=10.0), Vast reservation
+        # uses 0.5 + 10.0 * (1 / 2) = 5.5h -> runtime 11.0h (39600s), accepting an offer with duration=39600s (< 20h)!
         (az / f"{label}.jsonl").write_text((az / f"{label}.jsonl").read_text().splitlines()[0] + "\n", encoding="utf-8")
         (az / f"{label}-sessions.jsonl").write_text(json.dumps({"cycle": 4}) + "\n", encoding="utf-8")
-        short_offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001, duration=36000)
+        short_offer = make_offer(dph_total=0.5, storage_cost=0.1, inet_down_cost=0.001, inet_up_cost=0.001, duration=39600)
         rl_part = ledger.RunLedger(self.root / "run-cres-part.jsonl")
         sh_part = ledger.SharedLedger(self.root / "sh-cres-part.jsonl")
         b_part = ledger.TrainingBranch(
@@ -1571,7 +1571,7 @@ class Phase7bIntegrationRepresentativeTests(unittest.TestCase):
             rent_fn=fake_part_rent, eval_fn=lambda _b, _s, _p: None,
         )
         coord_part._train(b_part)
-        self.assertEqual(rented_quotes, [10.0])
+        self.assertEqual(rented_quotes, [11.0])
 
     def test_run_colab_branch_preserves_completion_and_final_network_when_cleanup_fails(self):
         az = self.root / "az-colab-unclean"

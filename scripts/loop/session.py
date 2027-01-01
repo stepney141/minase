@@ -21,6 +21,9 @@ class SessionOutputError(ValueError):
     pass
 
 
+VALID_PERSPECTIVES = ("1", "2", "3", "4", "5", "6", "該当なし")
+
+
 @dataclass(frozen=True)
 class SessionOutput:
     outcome: str
@@ -60,7 +63,7 @@ def parse_session_output(stdout):
             or not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9_-]*:)?p[0-9]+", parent)
         ):
             raise SessionOutputError("invalid parent_proposal_id")
-        if data["perspective"] not in ("1", "2", "3", "4", "5", "該当なし"):
+        if data["perspective"] not in VALID_PERSPECTIVES:
             raise SessionOutputError("invalid perspective")
         diagnosis = data["diagnosis"]
         if (
@@ -315,7 +318,7 @@ def parse_training_session_output(stdout, *, kind):
             for branch in branches:
                 if not isinstance(branch, dict) or branch.keys() != TrainingSubmission.__dataclass_fields__.keys():
                     raise ValueError("invalid training branch fields")
-                if branch["perspective"] not in ("1", "2", "3", "4", "5", "該当なし") or not _nonblank(branch["claim"]):
+                if branch["perspective"] not in VALID_PERSPECTIVES or not _nonblank(branch["claim"]):
                     raise ValueError("training branch requires a perspective and claim")
                 diagnosis = branch["diagnosis"]
                 if (not isinstance(diagnosis, dict) or diagnosis.keys() != Diagnosis.__dataclass_fields__.keys()

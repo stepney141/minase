@@ -38,6 +38,7 @@ EXPECTED_PERSPECTIVES = [
     "3. 探索木の中でのノードの種類の比と、ノードごとの固定の費用はどうか。",
     "4. 係数は、既存の係数と一緒に調整したか。式の形は先行実装と合っているか。",
     "5. 自己対局の外でも成り立つか。",
+    "6. 学習系列の短いサイクル数の中で、新しく生成した教師が抽出標本に十分な割合で入り、かつ対局単位の定数結果の暗記に支配されないか。",
 ]
 
 
@@ -81,7 +82,7 @@ def _init_repo_for_phase2(root: Path) -> tuple[Path, str]:
 
 
 class PerspectivesAndSchemaUnitTests(unittest.TestCase):
-    def test_perspectives_md_matches_exact_five_lines_from_plan(self):
+    def test_perspectives_md_matches_expected_lines(self):
         path = Path(__file__).resolve().parent / "perspectives.md"
         self.assertTrue(path.is_file())
         lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -107,7 +108,7 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
         for key in ("parent_proposal_id", "perspective", "claim", "reason", "out_of_scope_ideas"):
             with self.subTest(key=key):
                 self.assertCountEqual(properties[key]["type"], ["string", "null"])
-        self.assertCountEqual(properties["perspective"]["enum"], ["1", "2", "3", "4", "5", "該当なし", None])
+        self.assertCountEqual(properties["perspective"]["enum"], ["1", "2", "3", "4", "5", "6", "該当なし", None])
         diagnosis = properties["diagnosis"]
         self.assertEqual(set(diagnosis["type"]), {"object", "null"})
         self.assertIs(diagnosis["additionalProperties"], False)
@@ -160,6 +161,24 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
         self.assertEqual(parsed2.perspective, "該当なし")
         self.assertIsNone(parsed2.out_of_scope_ideas)
 
+        valid_persp_6 = json.dumps(
+            {
+                "outcome": "submit",
+                "parent_proposal_id": None,
+                "perspective": "6",
+                "claim": "keep recent teachers dominant without outcome memorization",
+                "diagnosis": {
+                    "condition": "10-cycle branch",
+                    "observed": "new teacher share=16.7%",
+                    "reason": "window cap avoids stale replay domination",
+                },
+                "reason": None,
+                "out_of_scope_ideas": None,
+            }
+        )
+        parsed6 = session.parse_session_output(valid_persp_6)
+        self.assertEqual(parsed6.perspective, "6")
+
         for terminal in ("exhausted", "needs_user"):
             out = session.parse_session_output(
                 json.dumps(
@@ -180,7 +199,7 @@ class PerspectivesAndSchemaUnitTests(unittest.TestCase):
         for invalid_payload in (
             "not json at all",
             '{"outcome": "unknown", "parent_proposal_id": null, "perspective": null, "claim": null, "diagnosis": null, "reason": "x", "out_of_scope_ideas": null}',
-            '{"outcome": "submit", "parent_proposal_id": null, "perspective": "6", "claim": "c", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
+            '{"outcome": "submit", "parent_proposal_id": null, "perspective": "7", "claim": "c", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
             '{"outcome": "submit", "parent_proposal_id": null, "perspective": "1", "claim": "", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
             '{"outcome": "submit", "parent_proposal_id": null, "perspective": "1", "claim": "c", "diagnosis": null, "reason": null, "out_of_scope_ideas": null}',
             '{"outcome": "submit", "parent_proposal_id": "bad id!", "perspective": "1", "claim": "c", "diagnosis": {"condition": "a", "observed": "1", "reason": "b"}, "reason": null, "out_of_scope_ideas": null}',
