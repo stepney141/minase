@@ -158,12 +158,6 @@ function createPhase3Harness(initial: SessionSnapshotDto = makeSnapshot()) {
         current_sfen: input,
       });
     },
-    async exportCurrentSfen() {
-      return snapshot.current_sfen;
-    },
-    async exportUsiPosition() {
-      return snapshot.usi_position;
-    },
     async newKifu() {
       return push(makeSnapshot());
     },

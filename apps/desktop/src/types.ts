@@ -214,7 +214,6 @@ export type NavigationActionDto =
   | { readonly kind: "step_back" }
   | { readonly kind: "step_forward" }
   | { readonly kind: "root" }
-  | { readonly kind: "main_end" }
   | { readonly kind: "live" };
 
 export interface ControllerTransitionDto {
@@ -234,8 +233,6 @@ export interface DesktopBackend {
   previewPosition(baseSfen: string, moves: readonly string[], rules: string): Promise<PositionPreviewDto>;
   applyEditorPosition(input: string, kind: DiagramKindCode, confirmDiscardDirty: boolean): Promise<SessionSnapshotDto>;
   importSfenOrUsi(input: string, kind: DiagramKindCode, confirmDiscardDirty: boolean): Promise<SessionSnapshotDto>;
-  exportCurrentSfen(): Promise<string>;
-  exportUsiPosition(): Promise<string>;
   newKifu(rules: string | null, confirmDiscardDirty: boolean): Promise<SessionSnapshotDto>;
   openKifuDialog(confirmDiscardDirty: boolean): Promise<SessionSnapshotDto | null>;
   saveKifuDialog(saveAs: boolean): Promise<SessionSnapshotDto | null>;

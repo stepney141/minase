@@ -261,11 +261,57 @@ pub struct Bookmark {
     pub label: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "i32", into = "i32")]
+pub struct Centipawns(i32);
+
+impl Centipawns {
+    pub const fn new(value: i32) -> Option<Self> {
+        if value == i32::MIN {
+            None
+        } else {
+            Some(Self(value))
+        }
+    }
+
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl std::ops::Neg for Centipawns {
+    type Output = Self;
+
+    fn neg(self) -> Self::Output {
+        Self(-self.0)
+    }
+}
+
+impl TryFrom<i32> for Centipawns {
+    type Error = &'static str;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("centipawn score cannot be negated")
+    }
+}
+
+impl From<Centipawns> for i32 {
+    fn from(value: Centipawns) -> Self {
+        value.get()
+    }
+}
+
+impl std::fmt::Display for Centipawns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 /// Evaluation in centipawns or signed mate plies, preserving positive and negative zero.
 pub enum Score {
-    Cp { value: i32 },
+    Cp { value: Centipawns },
     Mate { sign: MateSign, plies: u32 },
 }
 
@@ -976,6 +1022,7 @@ fn validate_mate(record: &MateRecord) -> Result<(), KifuError> {
             rules,
             record.mate_check,
             &record.principal_line,
+            record.mate_cook_extra_plies,
             note,
         )?;
     }
@@ -1023,6 +1070,7 @@ fn replay_mate_note(
     rules: Rules,
     check: MateCheck,
     principal_line: &[String],
+    extra_plies: u8,
     note: &MateNote,
 ) -> Result<Vec<Position>, KifuError> {
     let len = principal_line.len();
@@ -1045,6 +1093,8 @@ fn replay_mate_note(
     // Every replayed move changes the side to move, starting with the attacker.
     let attacking = ply % 2 == 0;
     let remaining = len - ply;
+    let extra = usize::from(extra_plies);
+    let limit = len + extra;
     let final_reply = len % 2 == 1 && remaining == 2;
     let full_line = continuation_len == remaining - 1 && branch_wins;
     let none = MateMerge::Status(MateMergeStatus::None);
@@ -1083,13 +1133,20 @@ fn replay_mate_note(
         }
         MateNoteDetail::LongerCook { plies } => {
             attacking
-                && plies >= 1
+                && extra > 0
+                && limit <= 8192
+                && remaining <= plies as usize
+                && (plies as usize) < limit - ply
                 && continuation_len > 0
                 && continuation_len <= plies as usize
                 && branch_wins
         }
         MateNoteDetail::Undecided { scope, .. } => {
-            continuation_len == 0 && (scope != MateQueryScope::Longer || attacking)
+            continuation_len == 0
+                && match scope {
+                    MateQueryScope::SameLength => true,
+                    MateQueryScope::Longer => attacking && extra > 0 && limit <= 8192,
+                }
         }
     };
     if !valid {
@@ -1118,6 +1175,7 @@ pub fn validate_mate_summary(
     rules: Rules,
     goal: MateGoal,
     check: MateCheck,
+    extra_plies: u8,
     summary: &MateSearchSummary,
 ) -> Result<(Vec<String>, Vec<Vec<String>>), KifuError> {
     let start = canonical_position(problem_sfen, rules)?;
@@ -1129,12 +1187,6 @@ pub fn validate_mate_summary(
             (MateResultKind::Unknown, &[])
         }
     };
-    let shortest = match (summary.shortest_exact, summary.shortest_upper_bound) {
-        (Some(plies), None) => MateShortest::Exact { plies },
-        (None, Some(plies)) => MateShortest::UpperBound { plies },
-        (None, None) => MateShortest::NotRequested,
-        (Some(_), Some(_)) => return Err(KifuError::MateResult),
-    };
     let (game, boards) = replay_mate(
         &start,
         rules,
@@ -1144,7 +1196,7 @@ pub fn validate_mate_summary(
     validate_mate_result(
         goal,
         result,
-        shortest,
+        summary.shortest,
         principal_line.len(),
         attacker_wins(&game, &start),
         !summary.notes.is_empty(),
@@ -1154,7 +1206,7 @@ pub fn validate_mate_summary(
         .notes
         .iter()
         .map(|note| {
-            let boards = replay_mate_note(&start, rules, check, principal_line, note)?;
+            let boards = replay_mate_note(&start, rules, check, principal_line, extra_plies, note)?;
             let ply = note.ply as usize;
             mate_board_sfens(&boards[ply..], ply)
         })
@@ -1180,9 +1232,7 @@ pub fn normalize_score_to_black(score: Score, bound: Bound, side_to_move: Color)
         return (score, bound);
     }
     let score = match score {
-        Score::Cp { value } => Score::Cp {
-            value: value.saturating_neg(),
-        },
+        Score::Cp { value } => Score::Cp { value: -value },
         Score::Mate { sign, plies } => Score::Mate {
             sign: match sign {
                 MateSign::Positive => MateSign::Negative,
@@ -1271,7 +1321,20 @@ impl KifuSession {
         for mv in moves {
             session.play_move(mv, None, false)?;
         }
-        validate_diagram(session.game.position(), kind)?;
+        if kind == DiagramKind::MateProblem {
+            // A royal-capture game has no defending royal left, even if the
+            // final move changed the side to move.
+            if matches!(
+                session.game.result(),
+                Some(GameResult::Win {
+                    reason: minase_core::WinReason::RoyalCapture,
+                    ..
+                })
+            ) {
+                return Err(KifuError::MateRoyals);
+            }
+            validate_diagram(session.game.position(), kind)?;
+        }
         session.dirty = false;
         Ok(session)
     }
@@ -1444,10 +1507,6 @@ impl KifuSession {
     }
     pub fn go_to_root(&mut self) {
         self.select_node(0).expect("validated root");
-    }
-    pub fn go_to_main_end(&mut self) {
-        let end = *self.main_line_nodes().last().expect("root exists");
-        self.select_node(end).expect("validated path");
     }
     pub fn to_usi_position_command(&self) -> String {
         crate::usi::UsiPositionSpec::sfen(

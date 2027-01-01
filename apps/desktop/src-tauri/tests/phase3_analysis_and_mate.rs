@@ -10,8 +10,8 @@ use minase_desktop::controller::{
 };
 use minase_desktop::engine_host::ReclaimKind;
 use minase_desktop::kifu::{
-    Bound, DiagramKind, KifuError, MateCheck, MateGoal, MateMerge, MateMergeStatus, MateNote,
-    MateNoteDetail, MateQueryScope, MateUndecidedReason, Score,
+    Bound, Centipawns, DiagramKind, KifuError, MateCheck, MateGoal, MateMerge, MateMergeStatus,
+    MateNote, MateNoteDetail, MateQueryScope, MateShortest, MateUndecidedReason, Score,
 };
 use minase_desktop::persistence::{EngineHashMib, EngineThreads, MultiPvCount};
 use minase_desktop::runtime::DesktopEngineCoordinator;
@@ -148,7 +148,9 @@ fn realtime_analysis_follows_navigation_board_moves_multipv_postgame_gameover_te
                     depth: Some(2),
                     seldepth: Some(2),
                     multipv: Some(MultiPvCount::MIN),
-                    score: Some(Score::Cp { value: -500 }),
+                    score: Some(Score::Cp {
+                        value: Centipawns::new(-500).expect("cp"),
+                    }),
                     bound: Bound::Exact,
                     nodes: Some(50),
                     nps: Some(5000),
@@ -173,7 +175,9 @@ fn realtime_analysis_follows_navigation_board_moves_multipv_postgame_gameover_te
                     depth: Some(5),
                     seldepth: Some(7),
                     multipv: Some(MultiPvCount::MIN),
-                    score: Some(Score::Cp { value: 900 }),
+                    score: Some(Score::Cp {
+                        value: Centipawns::new(900).expect("cp"),
+                    }),
                     bound: Bound::Exact,
                     nodes: Some(1200),
                     nps: Some(24000),
@@ -227,7 +231,9 @@ fn realtime_analysis_follows_navigation_board_moves_multipv_postgame_gameover_te
                     depth: Some(6),
                     seldepth: Some(8),
                     multipv: Some(MultiPvCount::MIN),
-                    score: Some(Score::Cp { value: -120 }),
+                    score: Some(Score::Cp {
+                        value: Centipawns::new(-120).expect("cp"),
+                    }),
                     bound: Bound::Exact,
                     nodes: Some(2500),
                     nps: Some(50000),
@@ -316,8 +322,9 @@ fn mate_search_controller_handles_goals_check_rules_single_king_and_8_kind_note_
     // Simulate `MateFinished` with principal line `["7g7d"]` and a `longer_cook` note `["7g7e", "7d7c", "7e7c"]`.
     let summary = MateSearchSummary {
         outcome: MateCheckmateOutcome::Solved(vec!["7g7d".into()]),
-        shortest_exact: NonZeroU32::new(1),
-        shortest_upper_bound: None,
+        shortest: MateShortest::Exact {
+            plies: NonZeroU32::new(1).expect("1"),
+        },
         shortest_line: Some(MateLineStatus::Restored),
         shortest_reason: None,
         notes_summary: Some(MateNotesSummary {
@@ -337,7 +344,7 @@ fn mate_search_controller_handles_goals_check_rules_single_king_and_8_kind_note_
             ply: 0,
             alternative: "7g7e".into(),
             continuation: vec!["7d7c".into(), "7e7c".into()],
-            detail: MateNoteDetail::LongerCook { plies: 3 },
+            detail: MateNoteDetail::LongerCook { plies: 2 },
         }],
         stats_line: Some("info string mate-stats verified=mate".into()),
     };
@@ -425,8 +432,9 @@ fn mate_referee_validates_all_8_note_kinds_ply_offsets_move_9999_and_rejects_non
     controller.start_mate_search(opts).expect("start mate 1");
     let bad_noncheck = MateSearchSummary {
         outcome: MateCheckmateOutcome::Solved(vec!["2e2d".into(), "1a2a".into(), "3b2a".into()]),
-        shortest_exact: NonZeroU32::new(3),
-        shortest_upper_bound: None,
+        shortest: MateShortest::Exact {
+            plies: NonZeroU32::new(3).expect("3"),
+        },
         shortest_line: Some(MateLineStatus::Restored),
         shortest_reason: None,
         notes_summary: None,
@@ -449,8 +457,9 @@ fn mate_referee_validates_all_8_note_kinds_ply_offsets_move_9999_and_rejects_non
     controller.start_mate_search(opts).expect("start mate 2");
     let seven_notes_summary = MateSearchSummary {
         outcome: MateCheckmateOutcome::Solved(vec!["4d1d".into(), "1a2a".into(), "3b2a".into()]),
-        shortest_exact: NonZeroU32::new(3),
-        shortest_upper_bound: None,
+        shortest: MateShortest::Exact {
+            plies: NonZeroU32::new(3).expect("3"),
+        },
         shortest_line: Some(MateLineStatus::Restored),
         shortest_reason: None,
         notes_summary: None,
@@ -502,7 +511,7 @@ fn mate_referee_validates_all_8_note_kinds_ply_offsets_move_9999_and_rejects_non
                 ply: 0,
                 alternative: "2e1e".into(),
                 continuation: vec!["1a1b".into(), "4d1d".into(), "1b2a".into(), "3b2a".into()],
-                detail: MateNoteDetail::LongerCook { plies: 5 },
+                detail: MateNoteDetail::LongerCook { plies: 4 },
             },
             MateNote {
                 ply: 1,
@@ -551,8 +560,9 @@ fn mate_referee_validates_all_8_note_kinds_ply_offsets_move_9999_and_rejects_non
             "1b2a".into(),
             "3b2a".into(),
         ]),
-        shortest_exact: NonZeroU32::new(5),
-        shortest_upper_bound: None,
+        shortest: MateShortest::Exact {
+            plies: NonZeroU32::new(5).expect("5"),
+        },
         shortest_line: Some(MateLineStatus::Restored),
         shortest_reason: None,
         notes_summary: None,

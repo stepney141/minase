@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::bundle::{BundleError, EngineManifest, EvalFileName};
 use crate::clock::GoLimits;
-use crate::kifu::{Bound, MateCheck, MateGoal, MateNote, Score};
+use crate::kifu::{Bound, Centipawns, MateCheck, MateGoal, MateNote, MateShortest, Score};
 use crate::persistence::{EngineHashMib, EngineThreads, MultiPvCount};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,8 +144,7 @@ pub struct MateNoteCounts {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MateSearchSummary {
     pub outcome: MateCheckmateOutcome,
-    pub shortest_exact: Option<NonZeroU32>,
-    pub shortest_upper_bound: Option<NonZeroU32>,
+    pub shortest: MateShortest,
     pub shortest_line: Option<MateLineStatus>,
     pub shortest_reason: Option<String>,
     pub notes_summary: Option<MateNotesSummary>,
@@ -454,6 +453,7 @@ impl UsiSessionState {
         match self.state {
             State::Searching | State::Stopping => {
                 self.state = State::Draining;
+                self.hashes.clear();
                 commands.push("isready".into());
             }
             State::Idle | State::Draining => {}
@@ -484,7 +484,17 @@ impl UsiSessionState {
             .collect::<Vec<_>>();
         if let Some(message) = line.strip_prefix("info string error: ") {
             match self.state {
-                State::WaitingReadyOk => return Err(UsiProtocolError::ReadyFailed(message.into())),
+                State::WaitingReadyOk => {
+                    return Err(UsiProtocolError::ReadyFailed(message.into()));
+                }
+                State::Draining
+                    if !matches!(
+                        message,
+                        "go is already running" | "ponderhit requires an active ponder search"
+                    ) =>
+                {
+                    return Err(UsiProtocolError::ReadyFailed(message.into()));
+                }
                 State::Searching
                     if !self.received_progress
                         && !matches!(
@@ -497,9 +507,26 @@ impl UsiSessionState {
                     });
                     cmds = self.finish_search()?;
                 }
-                State::Searching | State::Stopping => events.push(UsiEvent::ProtocolWarning {
-                    message: message.into(),
-                }),
+                State::Stopping
+                    if !self.received_progress
+                        && !matches!(
+                            message,
+                            "go is already running" | "ponderhit requires an active ponder search"
+                        ) =>
+                {
+                    events.push(UsiEvent::SearchCancelled {
+                        generation: self.generation,
+                    });
+                    events.push(UsiEvent::ProtocolWarning {
+                        message: message.into(),
+                    });
+                    cmds = self.finish_search()?;
+                }
+                State::Searching | State::Stopping | State::Draining => {
+                    events.push(UsiEvent::ProtocolWarning {
+                        message: message.into(),
+                    })
+                }
                 State::Idle => events.push(UsiEvent::CommandRejected {
                     message: message.into(),
                 }),
@@ -541,7 +568,14 @@ impl UsiSessionState {
                 }
             }
             State::Draining => {
+                if let Some(hash) = line.strip_prefix("info string network_sha256 ") {
+                    self.hashes.push(hash.into());
+                }
                 if line == "readyok" {
+                    verify_ready_network_sha256(
+                        &self.manifest,
+                        &self.hashes.iter().map(String::as_str).collect::<Vec<_>>(),
+                    )?;
                     cmds = self.finish_search()?;
                 }
             }
@@ -643,6 +677,9 @@ impl UsiSessionState {
             self.mate.stats_line = Some(line.into());
         }
         if let Some(body) = info.strip_prefix("mate-shortest ") {
+            if self.mate.shortest != MateShortest::NotRequested {
+                return Err(malformed(body));
+            }
             let (fields, _) = note_fields(body)?;
             let plies = field(&fields, "plies", body)?
                 .parse::<NonZeroU32>()
@@ -657,11 +694,11 @@ impl UsiSessionState {
                 MateLineStatus::Restored => None,
                 MateLineStatus::UpperBound => Some(field(&fields, "reason", body)?.into()),
             };
-            match field(&fields, "status", body)? {
-                "exact" => self.mate.shortest_exact = Some(plies),
-                "upper_bound" => self.mate.shortest_upper_bound = Some(plies),
+            self.mate.shortest = match field(&fields, "status", body)? {
+                "exact" => MateShortest::Exact { plies },
+                "upper_bound" => MateShortest::UpperBound { plies },
                 _ => return Err(malformed(body)),
-            }
+            };
         }
         if let Some(body) = info.strip_prefix("mate-notes ") {
             self.mate.notes_summary = Some(parse_notes_summary(body)?);
@@ -676,8 +713,7 @@ impl UsiSessionState {
 fn empty_mate() -> MateSearchSummary {
     MateSearchSummary {
         outcome: MateCheckmateOutcome::Timeout,
-        shortest_exact: None,
-        shortest_upper_bound: None,
+        shortest: MateShortest::NotRequested,
         shortest_line: None,
         shortest_reason: None,
         notes_summary: None,
@@ -725,7 +761,9 @@ fn parse_info(body: &str) -> Result<UsiSearchInfo, UsiProtocolError> {
             "score" => {
                 let kind = words.next().ok_or_else(|| malformed(body))?;
                 result.score = Some(match kind {
-                    "cp" => Score::Cp { value: number!() },
+                    "cp" => Score::Cp {
+                        value: Centipawns::new(number!()).ok_or_else(|| malformed(body))?,
+                    },
                     "mate" => {
                         let value = words.next().ok_or_else(|| malformed(body))?;
                         let (sign, magnitude) = if let Some(v) = value.strip_prefix('-') {

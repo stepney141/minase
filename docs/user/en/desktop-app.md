@@ -13,7 +13,7 @@ Pick the `.zip` archive that matches your operating system and CPU architecture;
 
 | Operating system and requirements | 64-bit x86 (x86_64) | ARM64 (aarch64) |
 |---|---|---|
-| Windows 10 or later (Microsoft Edge WebView2 Runtime required; on ARM64, tested on Windows 11) | `minase-desktop-vX.Y.Z-windows-x86_64.zip` | `minase-desktop-vX.Y.Z-windows-aarch64.zip` |
+| Windows 10 or later (Microsoft Edge WebView2 Runtime required) | `minase-desktop-vX.Y.Z-windows-x86_64.zip` | `minase-desktop-vX.Y.Z-windows-aarch64.zip` |
 | macOS 11 or later (WebKit equivalent to Safari 16.4 or later) | `minase-desktop-vX.Y.Z-macos-x86_64.zip` (Intel) | `minase-desktop-vX.Y.Z-macos-aarch64.zip` (Apple Silicon) |
 | Linux (Ubuntu 24.04 or equivalent: glibc 2.39 or later, WebKitGTK 4.1, GStreamer audio plugins) | `minase-desktop-vX.Y.Z-linux-x86_64.zip` | `minase-desktop-vX.Y.Z-linux-aarch64.zip` |
 
@@ -63,15 +63,16 @@ Switching away from an active game in progress or changing the interface languag
 - **AI vs AI**: Configure per-side time limits, thread counts, transposition table sizes, and MultiPV for two bundled `minase` instances and watch automated games with live search output and evaluation graphs.
 - **Free play**: Enter legal moves for both sides on the board without starting an engine process. Playing a different legal move from an earlier ply adds a variation branch without deleting existing moves, and branch-switching buttons (for selecting branches without editing or deleting them) appear in the move list whenever a position has multiple continuations.
 - **Analysis**: Run continuous `go infinite` MultiPV analysis that follows move navigation and new board moves, updating candidate lines, principal variations, and the evaluation graph without overwriting recorded game results.
-- **Mate search**: Run dedicated `go mate` searches (`any` to check for a mate, `shortest` to find a shortest line, or `examine` to inspect defenses and cooks) with `all_royals` or `any_royal` check conditions and configurable extra plies for longer cooks. Searches accept both standard positions with royal pieces on both sides and single-king mate diagrams containing 1 or 2 defending royal pieces, and solved lines support interactive or automatic playback of the principal solution and examination notes.
-- **Position editor and Mate diagram**: Edit either standard game positions requiring royal pieces for both sides or mate problem diagrams requiring 1 or 2 defending royal pieces. You can place or remove pieces from the piece box, toggle the side to move, and import or export 4-field or 5-field extended Shogi Forsyth-Edwards Notation (SFEN) strings and USI `position` commands via the clipboard.
+- **Mate search**: Run dedicated `go mate` searches (`any` to check for a mate, `shortest` to find a shortest line, or `examine` to inspect defenses and cooks) with `all_royals` or `any_royal` check conditions and configurable extra plies for longer cooks. Searches accept both standard positions with royal pieces on both sides and mate problem diagrams with 1 or 2 royal pieces on the defending side only, and solved lines support interactive or automatic playback of the principal solution and examination notes.
+- **Position editor and Mate diagram**: Edit either standard game positions requiring royal pieces for both sides or mate problem diagrams requiring 1 or 2 defending royal pieces. Place pieces from the piece box, move or remove pieces on the board, and toggle the side to move. Clipboard paste accepts 4-field or 5-field extended Shogi Forsyth-Edwards Notation (SFEN) strings and USI `position` commands, while copy exports canonical 5-field extended SFEN strings and USI `position` commands.
 
 Keyboard shortcuts use the `Left` and `Right` arrow keys for the previous and next move, `Home` and `End` to jump to the start or end of the active line, `Ctrl+N` to create a new game record, `Ctrl+O` to open a file, `Ctrl+S` to save, and `Ctrl+Shift+S` to save under a new name (on macOS, use `Cmd` instead of `Ctrl`).
 The header bar also provides a toggle for synthesized sounds on moves, promotions, and game end via the Web Audio API, plus a Japanese and English language switch that reloads the interface while keeping the current game record intact.
 
 ## Game records and settings storage
 
-Game records are saved as canonical `.json` files (`"format": "minase-chu-kifu"`, `"schema_version": 1`) through native file dialogs, preserving existing variation branches, comments, evaluations, bookmarks, game metadata, and mate-search records.
+Standard game records with royal pieces on both sides are saved as canonical `.json` files (`"format": "minase-chu-kifu"`, `"schema_version": 1`) through native file dialogs, preserving existing variation branches, comments, evaluations, bookmarks, game metadata, and mate-search records.
+Mate problem diagrams with royal pieces on the defending side only cannot be saved as canonical `.json` game records in v0.1; copy and paste their canonical 5-field extended SFEN strings to store or share them.
 
 Application settings (window dimensions, interface language, rule set, Human vs AI and AI vs AI engine and clock settings, and sound preference) are stored as versioned JSON in the operating system's application data directory rather than next to the executable:
 
@@ -83,8 +84,9 @@ If `settings.json` is unreadable, contains unknown fields, or carries an unsuppo
 
 ## Release test scope and bundled licenses
 
-Version 0.1 of Minase targets alpha-beta search with the bundled NNUE evaluation network and `go mate` search, and every release archive passes an automated end-to-end `--self-test` covering both engine communication and live WebView rendering across all six targets.
+Version 0.1 of Minase supports alpha-beta search with the bundled NNUE evaluation network and `go mate` search.
 AlphaZero-style Principal Variation Monte Carlo Tree Search (PV-MCTS) and custom external engine registration are not included in v0.1.
+For this scope, the release workflow runs an automated end-to-end `--self-test` covering both engine communication and live WebView rendering across all six target archives.
 
 Each `.zip` archive includes `COPYING` (GNU General Public License, version 3 or later, GPL-3.0-or-later), `LICENSE-MIT-minase-core`, `README-DESKTOP.txt`, and `NOTICE.txt`.
 `NOTICE.txt` records the `desktop-vX.Y.Z` Corresponding Source tag, Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0) attribution for the `ryoko_1kanji` Scalable Vector Graphics (SVG) piece set, and Creative Commons Attribution 4.0 International (CC BY 4.0) attribution for the bundled standard NNUE network, alongside the generated third-party license notices `THIRD-PARTY-LICENSES-DESKTOP.txt`, `THIRD-PARTY-LICENSES-ENGINE.txt`, and `THIRD-PARTY-LICENSES-NPM.txt`.

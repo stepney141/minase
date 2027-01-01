@@ -293,8 +293,26 @@ pub fn save_versioned_json<T: Serialize>(path: &Path, data: &T) -> Result<(), Pe
     )
 }
 
+fn contains_json_array(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(_) => true,
+        serde_json::Value::Object(fields) => fields.values().any(contains_json_array),
+        _ => false,
+    }
+}
+
 pub fn load_versioned_json<T: DeserializeOwned>(path: &Path) -> Result<T, PersistenceError> {
     let value = unique_json(&std::fs::read_to_string(path)?)?;
+    if contains_json_array(&value) {
+        return Err(PersistenceError::Json(serde::de::Error::custom(
+            "unexpected JSON array in settings",
+        )));
+    }
+    if !value.is_object() {
+        return Err(PersistenceError::Json(serde::de::Error::custom(
+            "expected JSON object",
+        )));
+    }
     let envelope: Versioned<serde_json::Value> = serde_json::from_value(value)?;
     if envelope.schema_version != 1 {
         return Err(PersistenceError::SchemaVersion(envelope.schema_version));

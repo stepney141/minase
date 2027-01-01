@@ -10,7 +10,8 @@ use minase_desktop::controller::{
     SettingsStatusDto, WorkspaceMode, format_evaluation_for_mover_series,
 };
 use minase_desktop::kifu::{
-    Bound, DiagramKind, Evaluation, Kifu, KifuError, MateSign, NetSha256, Perspective, Score,
+    Bound, Centipawns, DiagramKind, Evaluation, Kifu, KifuError, MateSign, NetSha256, Perspective,
+    Score,
 };
 use minase_desktop::persistence::{
     EngineHashMib, EngineThreads, Language, MultiPvCount, PersistedTimeLimit, PlayerSideSelection,
@@ -251,7 +252,9 @@ fn human_vs_ai_handles_ponder_hit_miss_byoyomi_forfeit_abort_confirmation_and_si
                     depth: Some(6),
                     seldepth: Some(8),
                     multipv: Some(MultiPvCount::MIN),
-                    score: Some(Score::Cp { value: 80 }),
+                    score: Some(Score::Cp {
+                        value: Centipawns::new(80).expect("cp"),
+                    }),
                     bound: Bound::Exact,
                     nodes: Some(5000),
                     nps: Some(50000),
@@ -485,14 +488,24 @@ fn editor_clipboard_dirty_guard_lossless_kifu_io_and_eval_series_perspective_wor
     };
     assert_eq!(
         format_evaluation_for_mover_series(
-            &mk_eval(Score::Cp { value: 45 }, Perspective::Black),
+            &mk_eval(
+                Score::Cp {
+                    value: Centipawns::new(45).expect("cp"),
+                },
+                Perspective::Black
+            ),
             Color::Black
         ),
         "cp 45"
     );
     assert_eq!(
         format_evaluation_for_mover_series(
-            &mk_eval(Score::Cp { value: 45 }, Perspective::Black),
+            &mk_eval(
+                Score::Cp {
+                    value: Centipawns::new(45).expect("cp"),
+                },
+                Perspective::Black
+            ),
             Color::White
         ),
         "cp -45"
@@ -512,7 +525,12 @@ fn editor_clipboard_dirty_guard_lossless_kifu_io_and_eval_series_perspective_wor
     );
     assert_eq!(
         format_evaluation_for_mover_series(
-            &mk_eval(Score::Cp { value: -60 }, Perspective::SideToMove),
+            &mk_eval(
+                Score::Cp {
+                    value: Centipawns::new(-60).expect("cp"),
+                },
+                Perspective::SideToMove
+            ),
             Color::Black
         ),
         "cp 60"

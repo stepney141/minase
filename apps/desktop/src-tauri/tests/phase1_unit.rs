@@ -15,8 +15,8 @@ use minase_desktop::cpu::{
 };
 use minase_desktop::engine_host::{ConsoleProbeState, classify_console_probe_code};
 use minase_desktop::kifu::{
-    Bound, DiagramKind, Evaluation, Kifu, KifuError, KifuSession, MateSign, Metadata, NetSha256,
-    Perspective, Score, normalize_score_to_black, parse_editor_sfen,
+    Bound, Centipawns, DiagramKind, Evaluation, Kifu, KifuError, KifuSession, MateShortest,
+    MateSign, Metadata, NetSha256, Perspective, Score, normalize_score_to_black, parse_editor_sfen,
 };
 use minase_desktop::persistence::{
     EngineHashMib, EngineThreads, Language, MultiPvCount, PersistenceError, SettingsLoadOutcome,
@@ -875,7 +875,10 @@ fn usi_mate_search_handles_stop_checkmate_infinite_natural_finish_and_gameover_d
         events.as_slice(),
         [UsiEvent::MateFinished { summary, .. }]
             if summary.outcome == MateCheckmateOutcome::Solved(vec!["7g7d".into()])
-                && summary.shortest_exact == NonZeroU32::new(1)
+                && summary.shortest
+                    == MateShortest::Exact {
+                        plies: NonZeroU32::new(1).expect("1"),
+                    }
                 && summary.shortest_line == Some(MateLineStatus::Restored)
                 && summary.shortest_reason.is_none()
                 && summary.notes_summary.as_ref().is_some_and(|n| {
@@ -903,6 +906,9 @@ fn usi_mate_search_handles_stop_checkmate_infinite_natural_finish_and_gameover_d
     );
     assert!(!session.is_searching());
     assert!(!session.is_stopping());
+    session
+        .on_engine_line(&format!("info string network_sha256 {SAMPLE_SHA256}"))
+        .expect("drain network sha");
     let (_, drain_events) = session
         .on_engine_line("readyok")
         .expect("complete gameover drain barrier");
@@ -1105,7 +1111,10 @@ fn usi_rejected_go_closes_generation_and_malformed_or_closed_states_fail_fast() 
     assert!(matches!(
         mate_events.as_slice(),
         [UsiEvent::MateFinished { summary, .. }]
-            if summary.shortest_exact == NonZeroU32::new(1)
+            if summary.shortest
+                == MateShortest::Exact {
+                    plies: NonZeroU32::new(1).expect("1"),
+                }
                 && summary.shortest_line == Some(MateLineStatus::UpperBound)
                 && summary.shortest_reason.as_deref() == Some("stopped")
                 && summary.notes_summary.as_ref().is_some_and(|n| {
@@ -1201,12 +1210,13 @@ fn canonical_kifu_round_trips_all_v1_metadata_domains_branches_evaluations_and_m
         ]);
         let mut mate = valid_mate_record_json(&CAPTURE_SFEN_5.replace("/K11", "/12"), &["7g7d"]);
         mate["mate_goal"] = json!("examine");
+        mate["mate_cook_extra_plies"] = json!(2);
         mate["mate_notes"] = json!([
             {
                 "ply": 0,
                 "alternative": "7g7e",
                 "continuation": ["7d7c", "7e7c"],
-                "detail": {"kind": "longer_cook", "plies": 3}
+                "detail": {"kind": "longer_cook", "plies": 2}
             }
         ]);
         doc["mate_records"] = json!([mate]);
@@ -1589,7 +1599,9 @@ fn kifu_session_preserves_branches_replays_repetition_history_and_separates_sing
 
     // Metadata + evaluations remain preserved after saving to disk.
     let eval = Evaluation {
-        score: Score::Cp { value: 33 },
+        score: Score::Cp {
+            value: Centipawns::new(33).expect("cp"),
+        },
         bound: Bound::Exact,
         perspective: Perspective::Black,
         depth: 8,
@@ -1617,8 +1629,19 @@ fn kifu_session_preserves_branches_replays_repetition_history_and_separates_sing
 
     // Score perspective normalization: White scores flip sign (+0 <-> -0) and Lowerbound <-> Upperbound exactly once.
     assert_eq!(
-        normalize_score_to_black(Score::Cp { value: -120 }, Bound::Lowerbound, Color::White),
-        (Score::Cp { value: 120 }, Bound::Upperbound)
+        normalize_score_to_black(
+            Score::Cp {
+                value: Centipawns::new(-120).expect("cp"),
+            },
+            Bound::Lowerbound,
+            Color::White
+        ),
+        (
+            Score::Cp {
+                value: Centipawns::new(120).expect("cp"),
+            },
+            Bound::Upperbound
+        )
     );
     assert_eq!(
         normalize_score_to_black(
@@ -1638,8 +1661,19 @@ fn kifu_session_preserves_branches_replays_repetition_history_and_separates_sing
         )
     );
     assert_eq!(
-        normalize_score_to_black(Score::Cp { value: -120 }, Bound::Lowerbound, Color::Black),
-        (Score::Cp { value: -120 }, Bound::Lowerbound)
+        normalize_score_to_black(
+            Score::Cp {
+                value: Centipawns::new(-120).expect("cp"),
+            },
+            Bound::Lowerbound,
+            Color::Black
+        ),
+        (
+            Score::Cp {
+                value: Centipawns::new(-120).expect("cp"),
+            },
+            Bound::Lowerbound
+        )
     );
 }
 

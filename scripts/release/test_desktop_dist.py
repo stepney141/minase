@@ -406,6 +406,7 @@ class DesktopReleaseTests(unittest.TestCase):
             "schema_version": 1,
             "language": "ja",
             "selected_engine_binary": "/tmp/app/bin/minase-v3",
+            "host_supports_x86_64_v3": True,
             "eval_file_name": desktop_dist.STANDARD_NET_FILENAME,
             "network_sha256": desktop_dist.STANDARD_NET_SHA256,
             "settings_roundtrip_ok": True,
@@ -432,9 +433,23 @@ class DesktopReleaseTests(unittest.TestCase):
         v2_report = copy.deepcopy(base_report)
         v2_report["selected_engine_binary"] = "/tmp/app/bin/minase-v2"
         desktop_dist.check_smoke_report(v2_report, "linux-x86_64", "ja", "v2")
-        # Auto on x86_64 CI runners must select minase-v3, not silently fall back to minase-v2.
+        # Auto on v3-capable x86_64 hosts must select minase-v3, not silently fall back to minase-v2.
+        v2_on_v3_host = copy.deepcopy(v2_report)
+        v2_on_v3_host["host_supports_x86_64_v3"] = True
         with self.assertRaises(ValueError):
-            desktop_dist.check_smoke_report(v2_report, "linux-x86_64", "ja", "auto")
+            desktop_dist.check_smoke_report(v2_on_v3_host, "linux-x86_64", "ja", "auto")
+        # Conversely, on an x86-64-v2-only host (`host_supports_x86_64_v3 = False`), `auto` must select `minase-v2`!
+        v2_only_host = copy.deepcopy(v2_report)
+        v2_only_host["host_supports_x86_64_v3"] = False
+        desktop_dist.check_smoke_report(v2_only_host, "linux-x86_64", "ja", "auto")
+        v3_on_v2_only_host = copy.deepcopy(base_report)
+        v3_on_v2_only_host["host_supports_x86_64_v3"] = False
+        with self.assertRaises(ValueError):
+            desktop_dist.check_smoke_report(v3_on_v2_only_host, "linux-x86_64", "ja", "auto")
+        missing_host_flag = copy.deepcopy(base_report)
+        del missing_host_flag["host_supports_x86_64_v3"]
+        with self.assertRaises(ValueError):
+            desktop_dist.check_smoke_report(missing_host_flag, "linux-x86_64", "ja", "auto")
 
         win_report = copy.deepcopy(base_report)
         win_report["selected_engine_binary"] = r"C:\App\minase-v3.exe"

@@ -245,7 +245,6 @@ fn managed_session_handles_spaces_in_dir_rules_depth1_mate_recovery_and_graceful
         "stale black bestmove leaked across gameover barrier: {white_bestmove}"
     );
 
-    // Calling query_state_line immediately after creating a fresh AwaitingStart state? Wait: after `gameover` on a finished/ended game, `EngineLifecycle` is `Finished`, whereas before any `position` on a brand-new session `query_state_line` emits `info string error: state requires an active or finished game`. Let's verify error rejection on an invalid diagnostic via a fresh session or verify `protocol_errors == 0` here!
     assert_eq!(receipt.protocol_errors(), 0);
     let reclaim_kind = session.shutdown().expect("graceful shutdown");
     assert_eq!(reclaim_kind, ReclaimKind::GracefulExit);

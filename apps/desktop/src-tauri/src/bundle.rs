@@ -7,12 +7,11 @@ use thiserror::Error;
 
 use crate::cpu::X86EngineVariant;
 
-pub const STANDARD_NET_FILENAME: &str = "minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue";
-pub const STANDARD_NET_HF_REPO: &str = "stepney141/minase-nets";
-pub const STANDARD_NET_HF_REVISION: &str = "c26d6297bfec48871bbba835caf912d7fa35216d";
+pub const STANDARD_NET_FILENAME: &str = env!("MINASE_NET_FILENAME");
+pub const STANDARD_NET_HF_REPO: &str = env!("MINASE_NET_HF_REPO");
+pub const STANDARD_NET_HF_REVISION: &str = env!("MINASE_NET_HF_REVISION");
 pub const STANDARD_NET_SIZE_BYTES: u64 = 1_811_602;
-pub const STANDARD_NET_SHA256: &str =
-    "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7";
+pub const STANDARD_NET_SHA256: &str = env!("MINASE_NET_SHA256");
 pub const EXPECTED_ENGINE_VERSION: &str = env!("MINASE_ENGINE_VERSION");
 pub const DEFAULT_USI_HASH_MIB: u32 = 256;
 
@@ -175,6 +174,19 @@ impl std::str::FromStr for EvalFileName {
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         Self::try_from(name.to_owned())
     }
+}
+
+pub fn verify_bundled_startup_files(
+    paths: &BundledPaths,
+    manifest: &EngineManifest,
+) -> Result<(), BundleError> {
+    if !paths.engine_binary.is_file() {
+        return Err(BundleError::MissingEngineBinary(
+            paths.engine_binary.clone(),
+        ));
+    }
+    compute_and_verify_sha256(&paths.eval_file_path(), &manifest.expected_net_sha256)?;
+    Ok(())
 }
 
 pub fn compute_and_verify_sha256(path: &Path, expected_hex: &str) -> Result<String, BundleError> {

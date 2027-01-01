@@ -4,7 +4,6 @@ import "./desktop.css";
 import { mountDesktopApp } from "./app";
 import { isTauri, tauriBackend } from "./tauri-backend";
 
-export const APP_DISPLAY_NAME = "Minase";
 const root = document.getElementById("app");
 if (root !== null && isTauri()) {
   void mountDesktopApp(root, tauriBackend, {

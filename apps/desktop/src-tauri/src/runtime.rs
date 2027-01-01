@@ -152,7 +152,6 @@ impl DesktopEngineCoordinator {
                         engine.shutdown()?;
                     }
                 }
-                EngineDirective::ShutdownAll => self.shutdown_all()?,
             }
         }
         Ok(())
@@ -370,6 +369,7 @@ impl From<RuntimeError> for CommandError {
                 ControllerError::MatchActive => "match_active",
                 ControllerError::SettingsReady => "settings_ready",
                 ControllerError::MateModeMoveUnsupported => "mate_mode_move_unsupported",
+                ControllerError::ModeMoveUnsupported => "mode_move_unsupported",
             },
             RuntimeError::Engine(_) => "engine",
             RuntimeError::Bundle(_) => "bundle",

@@ -466,7 +466,12 @@ def check_smoke_report(report: dict, target_id: str, language: str, variant: str
     if target_id.endswith("x86_64"):
         if variant not in {"auto", "v2", "v3"}:
             raise ValueError(f"invalid x86_64 engine variant: {variant}")
-        expected_stem = "minase-v2" if variant == "v2" else "minase-v3"
+        supports_v3 = report.get("host_supports_x86_64_v3")
+        if not isinstance(supports_v3, bool):
+            raise ValueError("self-test host_supports_x86_64_v3 must be a boolean")
+        if variant == "v3" and not supports_v3:
+            raise ValueError("self-test selected v3 on a host that does not support it")
+        expected_stem = "minase-v2" if variant == "v2" or not supports_v3 else "minase-v3"
     else:
         expected_stem = "minase"
     if selected.stem != expected_stem:
@@ -508,17 +513,25 @@ def run_desktop_smoke(target_id: str, version: str, artifacts_dir: Path, extract
     prefix = ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24", "dbus-run-session", "--"] if use_xvfb else []
     for language in ("ja", "en"):
         variants = ("auto", "v2", "v3") if target_id.endswith("x86_64") else ("auto",)
+        supports_v3 = True
         for variant in variants:
             report_path = extract_to / f"report-{language}-{variant}.json"
             cmd = [*prefix, str(exe), "--self-test", "--lang", language, "--report-out", str(report_path)]
             if target_id.endswith("x86_64"):
                 cmd.extend(["--engine-variant", variant])
             result = subprocess.run(cmd, cwd=work, timeout=180, capture_output=True, text=True)
+            if variant == "v3" and not supports_v3:
+                if not (result.returncode > 0 and "requested x86_64 engine variant" in result.stderr):
+                    raise ValueError(f"self-test v3 did not reject the unsupported host: {result.returncode}\n"
+                                     f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+                continue
             if result.returncode != 0:
                 raise ValueError(f"self-test {target_id}/{language}/{variant} exited with {result.returncode}\n"
                                  f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
             report = read_json(report_path)
             check_smoke_report(report, target_id, language, variant)
+            if variant == "auto" and target_id.endswith("x86_64"):
+                supports_v3 = report["host_supports_x86_64_v3"]
 
 
 def publish_desktop_draft(tag: str, repo: str, artifacts_dir: Path, repo_root: Path, *, runner=dist.run_checked, output_runner=dist.tool_output) -> None:

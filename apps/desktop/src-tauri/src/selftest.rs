@@ -44,6 +44,8 @@ pub struct SelfTestReport {
     pub schema_version: u32,
     pub language: String,
     pub selected_engine_binary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_supports_x86_64_v3: Option<bool>,
     pub eval_file_name: String,
     pub network_sha256: String,
     pub settings_roundtrip_ok: bool,
@@ -294,6 +296,16 @@ pub fn run_backend_self_test_in(
         }
         .into(),
         selected_engine_binary: paths.engine_binary.to_string_lossy().into_owned(),
+        #[cfg(target_arch = "x86_64")]
+        host_supports_x86_64_v3: Some(
+            crate::cpu::select_x86_64_engine_variant(
+                crate::cpu::detect_host_x86_features(),
+                Some(crate::cpu::X86EngineVariant::V3),
+            )
+            .is_ok(),
+        ),
+        #[cfg(not(target_arch = "x86_64"))]
+        host_supports_x86_64_v3: None,
         eval_file_name: paths.eval_file_name.as_str().into(),
         network_sha256: manifest.expected_net_sha256.clone(),
         settings_roundtrip_ok: true,

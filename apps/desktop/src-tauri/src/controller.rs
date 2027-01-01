@@ -9,8 +9,8 @@ use thiserror::Error;
 
 use crate::clock::{ClockError, ClockSetting, GameClock, GoLimits, TurnClockOutcome};
 use crate::kifu::{
-    DiagramKind, Evaluation, Kifu, KifuError, KifuSession, MateCheck, MateGoal, MateSign,
-    Perspective, RecordedOutcome, RecordedTermination, Score, normalize_score_to_black,
+    DiagramKind, Evaluation, Kifu, KifuError, KifuSession, MateCheck, MateGoal, MateShortest,
+    MateSign, Perspective, RecordedOutcome, RecordedTermination, Score, normalize_score_to_black,
     validate_mate_summary,
 };
 use crate::persistence::{
@@ -83,7 +83,6 @@ pub enum EngineDirective {
     ShutdownSlot {
         slot: SeatSlot,
     },
-    ShutdownAll,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -295,7 +294,6 @@ pub enum NavigationAction {
     StepBack,
     StepForward,
     Root,
-    MainEnd,
     Live,
 }
 
@@ -314,7 +312,7 @@ pub enum ControllerError {
     #[error("unsaved kifu changes must be confirmed before discarding")]
     ConfirmDiscardDirtyRequired,
     #[error("invalid rule specification: {0}")]
-    InvalidRules(String),
+    InvalidRules(#[source] minase_core::RuleSetParseError),
     #[error("kifu error: {0}")]
     Kifu(#[from] KifuError),
     #[error("persistence error: {0}")]
@@ -337,18 +335,13 @@ pub enum ControllerError {
     InvalidSquare(String),
     #[error("board moves cannot be played directly in mate search mode")]
     MateModeMoveUnsupported,
+    #[error("board moves cannot be played directly in this workspace mode")]
+    ModeMoveUnsupported,
 }
 
 fn score_text(score: Score, flip: bool) -> String {
     match score {
-        Score::Cp { value } => format!(
-            "cp {}",
-            if flip {
-                -i64::from(value)
-            } else {
-                i64::from(value)
-            }
-        ),
+        Score::Cp { value } => format!("cp {}", if flip { -value.get() } else { value.get() }),
         Score::Mate { sign, plies } => format!(
             "mate {}{plies}",
             if (sign == MateSign::Positive) != flip {
@@ -387,9 +380,7 @@ fn side(color: Color) -> String {
 }
 
 fn rules(input: &str) -> Result<Rules, ControllerError> {
-    input
-        .parse()
-        .map_err(|_| ControllerError::InvalidRules(input.into()))
+    input.parse().map_err(ControllerError::InvalidRules)
 }
 
 fn board_sfen(session: &KifuSession) -> Result<String, KifuError> {
@@ -475,6 +466,7 @@ pub struct DesktopController {
     mode: WorkspaceMode,
     diagram: DiagramKind,
     active: Option<ActiveMatch>,
+    last_display: [SearchDisplayDto; 2],
     summary: MatchSummaryDto,
     revision: Cell<u64>,
     slot_generation: [u64; 3],
@@ -519,6 +511,7 @@ impl DesktopController {
             mode: WorkspaceMode::HumanVsAi,
             diagram: DiagramKind::StandardGame,
             active: None,
+            last_display: Default::default(),
             summary: MatchSummaryDto::default(),
             revision: Cell::new(0),
             slot_generation: [0; 3],
@@ -593,7 +586,8 @@ impl DesktopController {
         self.confirm_abort(confirm_abort_match)?;
         next.language = language;
         self.persist(next)?;
-        let directives = self.end_match(None, RecordedTermination::Aborted)?;
+        let mut directives = self.end_match(None, RecordedTermination::Aborted)?;
+        self.stop_workspace_search(&mut directives);
         Ok((self.snapshot()?, directives))
     }
     pub fn set_sound_enabled(&mut self, enabled: bool) -> Result<DesktopSettings, ControllerError> {
@@ -669,6 +663,7 @@ impl DesktopController {
             self.diagram = DiagramKind::StandardGame;
             self.summary = MatchSummaryDto::default();
         }
+        self.last_display = Default::default();
         self.snapshot()
     }
     fn active_line(&self) -> Result<Vec<usize>, ControllerError> {
@@ -707,18 +702,25 @@ impl DesktopController {
                 start_number + replay.ply_count(),
             )
             .map_err(KifuError::InvalidSfen)?;
+            let saved_eval = || {
+                view.evaluations
+                    .iter()
+                    .rev()
+                    .find(|e| e.multipv == MultiPvCount::MIN)
+                    .map(|e| format_evaluation_for_mover_series(e, mover))
+            };
+            let analysis_eval = || self.analysis_evals.get(&node).cloned();
+            let eval_for_graph = if self.mode == WorkspaceMode::Analysis {
+                analysis_eval().or_else(saved_eval)
+            } else {
+                saved_eval().or_else(analysis_eval)
+            };
             entries.push(ActiveEntryDto {
                 node,
                 ply,
                 usi: text,
                 board_sfen: to_extended_sfen(&setup),
-                eval_for_graph: view
-                    .evaluations
-                    .iter()
-                    .rev()
-                    .find(|e| e.multipv == MultiPvCount::MIN)
-                    .map(|e| format_evaluation_for_mover_series(e, mover))
-                    .or_else(|| self.analysis_evals.get(&node).cloned()),
+                eval_for_graph,
                 comment: view.comment,
             });
         }
@@ -752,8 +754,8 @@ impl DesktopController {
             ),
             None => (
                 None,
-                SearchDisplayDto::default(),
-                SearchDisplayDto::default(),
+                self.last_display[0].clone(),
+                self.last_display[1].clone(),
             ),
         };
         let revision = self.revision.get() + 1;
@@ -1140,7 +1142,6 @@ impl DesktopController {
         confirm_discard_dirty: bool,
     ) -> Result<SessionSnapshotDto, ControllerError> {
         self.import_sfen_or_usi(input, kind, confirm_discard_dirty)?;
-        self.session_mut()?.mark_dirty();
         self.mode = match kind {
             DiagramKind::StandardGame => WorkspaceMode::FreePlay,
             DiagramKind::MateProblem => WorkspaceMode::Mate,
@@ -1166,7 +1167,9 @@ impl DesktopController {
             kind
         };
         self.session = Some(session);
+        self.session_mut()?.mark_dirty();
         self.analysis_evals.clear();
+        self.last_display = Default::default();
         self.summary = MatchSummaryDto::default();
         self.snapshot()
     }
@@ -1187,6 +1190,7 @@ impl DesktopController {
             None => self.settings()?.rules.get(),
         };
         self.session = Some(KifuSession::new_initial(rules));
+        self.last_display = Default::default();
         self.analysis_evals.clear();
         self.diagram = DiagramKind::StandardGame;
         self.summary = MatchSummaryDto::default();
@@ -1199,16 +1203,10 @@ impl DesktopController {
     ) -> Result<SessionSnapshotDto, ControllerError> {
         self.discard(confirm_discard_dirty)?;
         let session = KifuSession::from_kifu(Kifu::load_file(path)?, Some(path.to_owned()))?;
-        if self.mode == WorkspaceMode::Analysis {
-            session.validate_for_mode(DiagramKind::StandardGame)?;
-        }
-        self.diagram = if session.validate_for_mode(DiagramKind::StandardGame).is_ok() {
-            DiagramKind::StandardGame
-        } else {
-            session.validate_for_mode(DiagramKind::MateProblem)?;
-            DiagramKind::MateProblem
-        };
+        session.validate_for_mode(DiagramKind::StandardGame)?;
+        self.diagram = DiagramKind::StandardGame;
         self.session = Some(session);
+        self.last_display = Default::default();
         self.analysis_evals.clear();
         self.summary = MatchSummaryDto::default();
         self.snapshot()
@@ -1245,6 +1243,7 @@ impl DesktopController {
         let mut directives = self.end_match(None, RecordedTermination::Aborted)?;
         if self.mode != target {
             self.stop_workspace_search(&mut directives);
+            self.last_display = Default::default();
         }
         self.mode = target;
         if target == WorkspaceMode::Analysis {
@@ -1272,7 +1271,6 @@ impl DesktopController {
                 session.step_forward_main();
             }
             NavigationAction::Root => session.go_to_root(),
-            NavigationAction::MainEnd => session.go_to_main_end(),
             NavigationAction::Live => {
                 session.select_node(*path.last().ok_or(KifuError::EmptyNodes)?)?
             }
@@ -1378,6 +1376,7 @@ impl DesktopController {
             human_side: human_side.map(side),
             ..Default::default()
         };
+        self.last_display = Default::default();
         self.active = Some(active);
         if human_side != Some(turn) {
             directives.push(self.search(turn, None)?);
@@ -1455,6 +1454,7 @@ impl DesktopController {
         let Some(active) = self.active.take() else {
             return Ok(vec![]);
         };
+        self.last_display = active.display.clone();
         let result = summarize(&mut self.summary, winner, termination);
         let session = self.session_mut()?;
         let mut metadata = session.kifu().metadata().cloned().unwrap_or_default();
@@ -1509,12 +1509,17 @@ impl DesktopController {
         usi_move: &str,
         now_ms: u64,
     ) -> Result<(SessionSnapshotDto, MoveSoundKind, Vec<EngineDirective>), ControllerError> {
-        if self.mode == WorkspaceMode::Mate {
-            return Err(ControllerError::MateModeMoveUnsupported);
-        }
         let turn = self.session()?.game().position().side_to_move();
-        if self.active.as_ref().is_some_and(|m| m.human != Some(turn)) {
-            return Err(ControllerError::WrongTurn);
+        if let Some(active) = &self.active {
+            if self.mode != WorkspaceMode::HumanVsAi || active.human != Some(turn) {
+                return Err(ControllerError::WrongTurn);
+            }
+        } else if !matches!(self.mode, WorkspaceMode::FreePlay | WorkspaceMode::Analysis) {
+            return Err(if self.mode == WorkspaceMode::Mate {
+                ControllerError::MateModeMoveUnsupported
+            } else {
+                ControllerError::ModeMoveUnsupported
+            });
         }
         self.apply_move(usi_move, now_ms, None)
     }
@@ -1539,6 +1544,8 @@ impl DesktopController {
                     self.end_match(Some(loser.opposite()), RecordedTermination::TimeForfeit)?;
                 return Ok((self.snapshot()?, MoveSoundKind::GameEnd, directives));
             }
+        } else {
+            self.last_display = Default::default();
         }
         if self.mode == WorkspaceMode::Analysis {
             let mut directives = vec![];
@@ -1744,8 +1751,12 @@ impl DesktopController {
                         depth: info.depth?,
                         nodes: info.nodes?,
                         multipv: info.multipv.unwrap_or(MultiPvCount::MIN),
-                        pv: info.pv,
-                        engine: "minase".into(),
+                        pv: if info.pv.first().is_some_and(|first| first == &bestmove) {
+                            info.pv[1..].to_vec()
+                        } else {
+                            Vec::new()
+                        },
+                        engine: format!("minase {}", crate::bundle::EXPECTED_ENGINE_VERSION),
                         net_sha256: None,
                     })
                 });
@@ -1884,8 +1895,14 @@ fn finish_mate(
     options: MateSearchOptionsDto,
     summary: MateSearchSummary,
 ) -> Result<MateFinishedDto, KifuError> {
-    let (principal_boards, note_boards_list) =
-        validate_mate_summary(problem_sfen, rules, options.goal, options.check, &summary)?;
+    let (principal_boards, note_boards_list) = validate_mate_summary(
+        problem_sfen,
+        rules,
+        options.goal,
+        options.check,
+        options.cook_extra_plies,
+        &summary,
+    )?;
     let (outcome, principal_moves) = match summary.outcome {
         MateCheckmateOutcome::Solved(moves) => ("solved", moves),
         MateCheckmateOutcome::NoMate => ("nomate", vec![]),
@@ -1920,8 +1937,14 @@ fn finish_mate(
         outcome: outcome.into(),
         principal_moves,
         principal_boards,
-        shortest_exact: summary.shortest_exact.map(NonZeroU32::get),
-        shortest_upper_bound: summary.shortest_upper_bound.map(NonZeroU32::get),
+        shortest_exact: match summary.shortest {
+            MateShortest::Exact { plies } => Some(plies.get()),
+            _ => None,
+        },
+        shortest_upper_bound: match summary.shortest {
+            MateShortest::UpperBound { plies } => Some(plies.get()),
+            _ => None,
+        },
         shortest_line: summary.shortest_line.map(|line| {
             match line {
                 MateLineStatus::Restored => "restored",

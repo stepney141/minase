@@ -146,7 +146,7 @@ pub enum EngineHostError {
 pub struct EngineProcess {
     child: Mutex<Child>,
     stdin: Option<ChildStdin>,
-    lines: Receiver<io::Result<String>>,
+    lines: Mutex<Receiver<io::Result<String>>>,
     workers: Mutex<Vec<JoinHandle<()>>>,
     reclaimed: Arc<Mutex<ReclaimKind>>,
     protocol_errors: Arc<AtomicUsize>,
@@ -225,7 +225,7 @@ impl EngineProcess {
         let mut process = Self {
             child: Mutex::new(child),
             stdin,
-            lines,
+            lines: Mutex::new(lines),
             workers: Mutex::new(Vec::new()),
             reclaimed: Arc::new(Mutex::new(ReclaimKind::None)),
             protocol_errors: Arc::new(AtomicUsize::new(0)),
@@ -301,7 +301,11 @@ impl EngineProcess {
         deadline: Instant,
         cancelled: &AtomicBool,
     ) -> Result<String, EngineHostError> {
-        match receive_until(&self.lines, deadline, cancelled) {
+        let result = {
+            let lines = self.lines.lock().expect("lines mutex");
+            receive_until(&lines, deadline, cancelled)
+        };
+        match result {
             Err(EngineHostError::Disconnected) => {
                 // EOF on stdout can arrive just before the OS reports process exit.
                 let mut child = self.child.lock().expect("child mutex");
@@ -389,18 +393,10 @@ impl EngineProcess {
         kind: ReclaimKind,
         status: ExitStatus,
     ) -> Result<(), EngineHostError> {
-        let join_deadline = deadline(GRACEFUL_QUIT_TIMEOUT)?;
         let mut workers = self.workers.lock().expect("workers mutex");
         let mut panicked = false;
-        while let Some(worker) = workers.last() {
-            if worker.is_finished() {
-                let worker = workers.pop().expect("worker exists");
-                panicked |= worker.join().is_err();
-            } else if now() >= join_deadline {
-                return Err(EngineHostError::Timeout);
-            } else {
-                poll_pause();
-            }
+        for worker in workers.drain(..) {
+            panicked |= worker.join().is_err();
         }
         if panicked {
             return Err(EngineHostError::ReaderPanic);

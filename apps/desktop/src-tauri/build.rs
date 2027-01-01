@@ -16,5 +16,13 @@ fn main() {
         .filter(|value| !value.is_empty())
         .expect("minase package version");
     println!("cargo:rustc-env=MINASE_ENGINE_VERSION={version}");
+    println!(
+        "cargo:rustc-env=MINASE_NET_FILENAME=minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue"
+    );
+    println!("cargo:rustc-env=MINASE_NET_HF_REPO=stepney141/minase-nets");
+    println!("cargo:rustc-env=MINASE_NET_HF_REVISION=c26d6297bfec48871bbba835caf912d7fa35216d");
+    println!(
+        "cargo:rustc-env=MINASE_NET_SHA256=546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7"
+    );
     tauri_build::build();
 }

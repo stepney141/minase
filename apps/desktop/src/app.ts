@@ -4,8 +4,8 @@ import { createKifuPanel, kifuTemplate } from "@stepney141/minase-chushogi-ui/ki
 import { createEvalGraph, evalCardTemplate } from "@stepney141/minase-chushogi-ui/eval-graph";
 import { createSearchInfo, searchInfoTemplate } from "@stepney141/minase-chushogi-ui/search-info";
 import { createConfirmDialog, confirmDialogTemplate } from "@stepney141/minase-chushogi-ui/confirm-dialog";
-import { createPositionEditor, createMatePositionEditor } from "@stepney141/minase-chushogi-ui/position-editor";
-import { formatStartPosition, parseStartPosition } from "@stepney141/minase-chushogi-ui/start-position";
+import { createPositionEditor, createMatePositionEditor, type PositionDraft } from "@stepney141/minase-chushogi-ui/position-editor";
+import { formatStartPosition } from "@stepney141/minase-chushogi-ui/start-position";
 import { language, setLanguage, tr } from "@stepney141/minase-chushogi-ui/i18n";
 import { getDisplayedPly, type KifuState } from "@stepney141/minase-chushogi-ui/kifu";
 import { queryElement } from "@stepney141/minase-chushogi-ui/dom";
@@ -191,6 +191,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
         if (abort) render(await backend.abortMatch());
         const next = await discardAction(discard || abort);
         if (next) {
+          pendingEditorDraft = undefined;
           if (editorMode) closeEditor();
           render(next);
         }
@@ -207,7 +208,11 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     click("[data-action-copy-sfen]",()=>run(()=>env.writeClipboard(snapshot.current_sfen)));
     click("[data-action-copy-usi]",()=>run(()=>env.writeClipboard(snapshot.usi_position)));
     click("#copy-game",()=>run(()=>env.writeClipboard(snapshot.usi_position)));
-    click("[data-action-paste-position]",()=>replace(async discard=>backend.importSfenOrUsi(await env.readClipboard(), (snapshot.mode === "editor_mate" || snapshot.mode === "mate") ? "mate_problem" : snapshot.mode === "editor_standard" ? "standard_game" : snapshot.diagram_kind,discard)));
+    click("[data-action-paste-position]",()=>run(async()=>{
+      const text = await env.readClipboard();
+      const targetKind = (snapshot.mode === "editor_mate" || snapshot.mode === "mate") ? "mate_problem" : snapshot.mode === "editor_standard" ? "standard_game" : snapshot.diagram_kind;
+      replace(discard=>backend.importSfenOrUsi(text,targetKind,discard));
+    }));
     for (const [mode] of modes) click(`[data-mode-tab="${mode}"]`,()=>guard(true,false,async abort=>render(await backend.switchMode(mode,abort))));
     languageSelect.addEventListener("change",()=> {
       const next = languageSelect.value === "ja" ? "ja" : "en";
@@ -234,6 +239,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     });
 
     let editorMode: WorkspaceMode | undefined;
+    let pendingEditorDraft: PositionDraft | undefined;
     let editorClosing = false;
     let editorSource: string | undefined;
     const editorSlot = q("#position-editor-slot");
@@ -248,7 +254,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     }
     function renderEditor(): void {
       const mode = snapshot.mode;
-      if (mode !== "editor_standard" && mode !== "editor_mate") { if(editorMode) closeEditor(); return; }
+      if (mode !== "editor_standard" && mode !== "editor_mate") { pendingEditorDraft = undefined; if(editorMode) closeEditor(); return; }
       const source = snapshot.current_sfen + "\n" + snapshot.rules;
       if (editorMode === mode && editorSource === source && editorSlot.childElementCount) return;
       if (editorMode) closeEditor();
@@ -258,17 +264,36 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       q("#game-board-stage").hidden = true;
       const factory = mode === "editor_mate" ? createMatePositionEditor : createPositionEditor;
       const kind = mode === "editor_mate" ? "mate_problem" : "standard_game";
+      const initial = pendingEditorDraft ?? {startPosition:{baseSfen:snapshot.current_sfen,moves:[]},boardSfen:snapshot.current_sfen,boards:[],canonicalMoves:[]};
+      pendingEditorDraft = undefined;
       factory(editorSlot,{
-        initial:{startPosition:parseStartPosition(snapshot.current_sfen),boardSfen:snapshot.current_sfen,boards:[],canonicalMoves:[]},
+        initial,
         orientation:"black",rules:snapshot.rules,
         preview:async (base,moves,rules)=>{ const p=await backend.previewPosition(base,moves,rules);return {...p,canonicalMoves:p.canonical_moves}; },
         finish:result=>{
           if(editorClosing) return;
-          closeEditor();
-          if(result) guard(false,true,async (_,discard)=>{
-            render(await backend.applyEditorPosition(formatStartPosition({...result.startPosition,moves:result.canonicalMoves}),kind,discard));
-          });
-          else run(async()=>render(await backend.switchMode(snapshot.diagram_kind === "mate_problem" ? "mate" : "free_play",false)));
+          if(result) {
+            pendingEditorDraft = result;
+            editorMode = undefined;
+            renderEditor();
+            guard(false,true,async (_,discard)=>{
+              try {
+                const next = await backend.applyEditorPosition(formatStartPosition({...result.startPosition,moves:result.canonicalMoves}),kind,discard);
+                pendingEditorDraft = undefined;
+                if (editorMode) closeEditor();
+                render(next);
+              } catch (error) {
+                closeEditor();
+                pendingEditorDraft = result;
+                renderEditor();
+                report(error);
+              }
+            });
+          } else {
+            pendingEditorDraft = undefined;
+            closeEditor();
+            run(async()=>render(await backend.switchMode(snapshot.diagram_kind === "mate_problem" ? "mate" : "free_play",false)));
+          }
         },
       });
     }
@@ -351,6 +376,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     function render(next:SessionSnapshotDto):void {
       if (next.revision < snapshot.revision) return;
       const previous=snapshot;
+      if (previous.mode !== next.mode) pendingEditorDraft = undefined;
       snapshot=next;
       for(const [mode] of modes) q(`[data-mode-tab="${mode}"]`).setAttribute("aria-pressed",String(mode===snapshot.mode));
       const state=kifuState();
@@ -437,6 +463,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       });
     });
     root.dataset.desktopReady = "true";
+    if (snapshot.mode === "analysis" && snapshot.analysis.kind === "inactive") run(async () => render(await backend.switchMode("analysis", false)));
     cleanup=()=>{
       delete root.dataset.desktopReady;
       unsubscribe(); unsubscribeError(); unsubscribeClose(); unbind();

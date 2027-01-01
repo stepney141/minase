@@ -172,12 +172,6 @@ function makeFakeBackend(initialBoot: BootstrapDto) {
       snapshot = { ...snapshot, current_sfen: AFTER_7I7H_SFEN_5, is_dirty: false };
       return snapshot;
     },
-    async exportCurrentSfen() {
-      return snapshot.current_sfen;
-    },
-    async exportUsiPosition() {
-      return snapshot.usi_position;
-    },
     async newKifu(_rules, confirmDiscardDirty) {
       calls.push(`newKifu:${confirmDiscardDirty}`);
       if (snapshot.is_dirty && !confirmDiscardDirty) {

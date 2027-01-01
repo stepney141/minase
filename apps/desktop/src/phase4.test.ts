@@ -133,8 +133,6 @@ function makeStubBackend(boot: BootstrapDto, listeners: Set<(t: ControllerTransi
     previewPosition: async (base) => ({ sfen: base, boards: [], canonical_moves: [] }),
     applyEditorPosition: async () => snapshot,
     importSfenOrUsi: async () => snapshot,
-    exportCurrentSfen: async () => snapshot.current_sfen,
-    exportUsiPosition: async () => snapshot.usi_position,
     newKifu: async () => snapshot,
     openKifuDialog: async () => snapshot,
     saveKifuDialog: async () => snapshot,
@@ -347,5 +345,183 @@ describe("Phase 4 Web Audio missing-device resilience and non-device error propa
     await expect(sound.play("move")).resolves.toBeUndefined();
     expect(factoryCalls).toBe(1);
     expect(oscillators.length).toBe(1);
+  });
+});
+
+describe("Audit regressions: synchronous user-gesture clipboard paste and editor draft preservation", () => {
+  it("reads clipboard synchronously inside the paste button click gesture before opening dirty/abort confirmation", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const snapshot = makeSnapshot({ is_dirty: true });
+    const listeners = new Set<(t: ControllerTransitionDto) => void>();
+    const importedCalls: Array<{ input: string; discard: boolean }> = [];
+    const backend: DesktopBackend = {
+      ...makeStubBackend(
+        { settings_status: { status: "ready", settings: defaultSettings(false) }, snapshot },
+        listeners,
+      ),
+      async importSfenOrUsi(input, _kind, confirmDiscardDirty) {
+        importedCalls.push({ input, discard: confirmDiscardDirty });
+        return makeSnapshot({ revision: 2, is_dirty: true });
+      },
+    };
+
+    let gestureActive = false;
+    let clipboardReads = 0;
+    const mounted = await mountDesktopApp(root, backend, {
+      reload: () => {},
+      readClipboard: async () => {
+        clipboardReads += 1;
+        if (!gestureActive) {
+          throw new DOMException("Clipboard read requires an active user gesture", "NotAllowedError");
+        }
+        return "position startpos moves 7i7h";
+      },
+      writeClipboard: async () => {},
+    });
+
+    const pasteButton = root.querySelector<HTMLButtonElement>("[data-action-paste-position]")!;
+    gestureActive = true;
+    pasteButton.click();
+    gestureActive = false;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Clipboard MUST already have been read during the synchronous click gesture while confirm dialog is open!
+    expect(clipboardReads).toBe(1);
+    const dialog = root.querySelector<HTMLDialogElement>("#confirm-dialog")!;
+    expect(dialog.open).toBe(true);
+    expect(importedCalls).toEqual([]);
+
+    // Accepting confirmation now imports the already-captured clipboard text without re-reading outside a gesture!
+    dialog.querySelector<HTMLButtonElement>("#confirm-accept")!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(clipboardReads).toBe(1);
+    expect(importedCalls).toEqual([{ input: "position startpos moves 7i7h", discard: true }]);
+    mounted.destroy();
+  });
+
+  it("preserves the edited position draft when cancelling discard confirmation or when applyEditorPosition fails", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    let current = makeSnapshot({ mode: "editor_standard", is_dirty: true });
+    const listeners = new Set<(t: ControllerTransitionDto) => void>();
+    let shouldFailBackend = true;
+    const appliedInputs: string[] = [];
+    const backend: DesktopBackend = {
+      ...makeStubBackend(
+        { settings_status: { status: "ready", settings: defaultSettings(false) }, snapshot: current },
+        listeners,
+      ),
+      async applyEditorPosition(input, _kind, confirmDiscardDirty) {
+        appliedInputs.push(`${confirmDiscardDirty}:${input}`);
+        if (shouldFailBackend) {
+          throw new Error("invalid test position");
+        }
+        current = makeSnapshot({ revision: current.revision + 1, mode: "free_play", current_sfen: input, is_dirty: true });
+        return current;
+      },
+    };
+
+    const mounted = await mountDesktopApp(root, backend, {
+      reload: () => {},
+      readClipboard: async () => "",
+      writeClipboard: async () => {},
+    });
+
+    const editorSlot = root.querySelector<HTMLElement>("#position-editor-slot")!;
+    expect(editorSlot.hidden).toBe(false);
+
+    // Toggle side-to-move in the editor from Black (`b`) to White (`w`) and click Apply.
+    const turnSelect = editorSlot.querySelector<HTMLSelectElement>("#position-editor-turn")!;
+    turnSelect.value = "w";
+    turnSelect.dispatchEvent(new Event("change"));
+    const editedSource = editorSlot.querySelector<HTMLTextAreaElement>("#position-editor-source")!.value;
+    expect(editedSource).toContain(" w - 1");
+
+    editorSlot.querySelector<HTMLButtonElement>("#position-editor-apply")!.click();
+    const dialog = root.querySelector<HTMLDialogElement>("#confirm-dialog")!;
+    expect(dialog.open).toBe(true);
+
+    // 1. Cancel the discard confirmation dialog: editor must stay open with `editedSource` preserved!
+    dialog.querySelector<HTMLButtonElement>("#confirm-cancel")!.click();
+    await Promise.resolve();
+    expect(editorSlot.hidden).toBe(false);
+    expect(root.querySelector<HTMLElement>("#game-board-stage")!.hidden).toBe(true);
+    expect(editorSlot.querySelector<HTMLTextAreaElement>("#position-editor-source")?.value).toBe(editedSource);
+
+    // Navigating to a new position in the same editor mode must NOT resurrect the older `pendingEditorDraft`!
+    for (const listener of listeners) {
+      listener({
+        snapshot: makeSnapshot({ revision: 99, mode: "editor_standard", current_sfen: AFTER_7I7H_SFEN_5, is_dirty: true }),
+        sound: null,
+      });
+    }
+    expect(editorSlot.querySelector<HTMLTextAreaElement>("#position-editor-source")?.value).toBe(AFTER_7I7H_SFEN_5);
+    // Reset back to `editedSource` for step 2:
+    const turnSelectAfterNav = editorSlot.querySelector<HTMLSelectElement>("#position-editor-turn")!;
+    turnSelectAfterNav.value = "b";
+    turnSelectAfterNav.dispatchEvent(new Event("change"));
+    const secondEditedSource = editorSlot.querySelector<HTMLTextAreaElement>("#position-editor-source")!.value;
+
+    // 2. Click Apply again and accept confirmation, while backend rejects: editor must still stay open with `secondEditedSource`!
+    editorSlot.querySelector<HTMLButtonElement>("#position-editor-apply")!.click();
+    dialog.querySelector<HTMLButtonElement>("#confirm-accept")!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(root.querySelector<HTMLElement>("[role=alert]")!.textContent).toContain("invalid test position");
+    expect(editorSlot.hidden).toBe(false);
+    expect(editorSlot.querySelector<HTMLTextAreaElement>("#position-editor-source")?.value).toBe(secondEditedSource);
+
+    // 3. Backend succeeds on retry: editor closes and game board stage becomes visible!
+    shouldFailBackend = false;
+    editorSlot.querySelector<HTMLButtonElement>("#position-editor-apply")!.click();
+    dialog.querySelector<HTMLButtonElement>("#confirm-accept")!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editorSlot.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#game-board-stage")!.hidden).toBe(false);
+    expect(appliedInputs.length).toBe(2);
+    mounted.destroy();
+  });
+
+  it("resumes inactive Analysis mode after bootstrap subscriptions so engine startup failures keep the workspace interactive", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const snapshot = makeSnapshot({ mode: "analysis", analysis: { kind: "inactive" }, is_dirty: true });
+    const listeners = new Set<(t: ControllerTransitionDto) => void>();
+    let savedClicked = 0;
+    const backend: DesktopBackend = {
+      ...makeStubBackend(
+        { settings_status: { status: "ready", settings: defaultSettings(false) }, snapshot },
+        listeners,
+      ),
+      async switchMode(mode) {
+        if (mode === "analysis") {
+          throw new Error("engine failed to start after reload");
+        }
+        return snapshot;
+      },
+      async saveKifuDialog() {
+        savedClicked += 1;
+        return snapshot;
+      },
+    };
+
+    const mounted = await mountDesktopApp(root, backend, {
+      reload: () => {},
+      readClipboard: async () => "",
+      writeClipboard: async () => {},
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(root.dataset.desktopReady).toBe("true");
+    expect(root.querySelector<HTMLElement>("[role=alert]")!.textContent).toContain("engine failed to start after reload");
+    root.querySelector<HTMLButtonElement>("[data-action-save-kifu]")!.click();
+    await Promise.resolve();
+    expect(savedClicked).toBe(1);
+    mounted.destroy();
   });
 });

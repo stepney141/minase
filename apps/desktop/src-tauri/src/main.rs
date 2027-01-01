@@ -30,7 +30,13 @@ fn main() -> std::process::ExitCode {
         Ok(true) => std::process::ExitCode::SUCCESS,
         Ok(false) => std::process::ExitCode::FAILURE,
         Err(error) => {
-            eprintln!("{error}");
+            match error.downcast_ref::<SelfTestError>() {
+                #[cfg(target_arch = "x86_64")]
+                Some(SelfTestError::Cpu(
+                    minase_desktop::cpu::CpuSelectionError::RequestedVariantUnsupported,
+                )) => eprintln!("CPU does not support the requested x86_64 engine variant"),
+                _ => eprintln!("{error}"),
+            }
             std::process::ExitCode::FAILURE
         }
     }
@@ -48,12 +54,13 @@ fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error:
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     let mut context = tauri::generate_context!();
     let completed = Arc::new(AtomicBool::new(false));
+    let startup_failed = Arc::new(AtomicBool::new(false));
+    let window_configs = context.config().app.windows.clone();
+    for window in &mut context.config_mut().app.windows {
+        window.create = false;
+    }
     if let Some((options, report, environment)) = &self_test {
         builder = builder.append_invoke_initialization_script(webview_probe(&report.language));
-        let window_configs = context.config().app.windows.clone();
-        for window in &mut context.config_mut().app.windows {
-            window.create = false;
-        }
         let webview_dir = environment.scratch_path().join("webview");
         let coordinator = DesktopEngineCoordinator::new(
             environment.settings_path.clone(),
@@ -73,6 +80,7 @@ fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error:
                 for window_config in window_configs {
                     let mut window =
                         tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                            .enable_clipboard_access()
                             .incognito(true);
                     if !cfg!(target_os = "macos") {
                         window = window.data_directory(webview_dir.clone());
@@ -82,27 +90,53 @@ fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error:
                 Ok(())
             });
     } else {
-        builder = builder.setup(|app| {
-            let settings_path = minase_desktop::persistence::default_app_data_dir()
-                .ok_or("app data directory unavailable")?
-                .join("settings.json");
-            let paths = bundled_paths()?;
-            let coordinator = DesktopEngineCoordinator::new(
-                settings_path,
-                std::thread::available_parallelism().ok(),
-                paths,
-                EngineManifest::standard(),
-                Duration::from_secs(30),
-            );
-            if let Ok(settings) = coordinator.controller().settings()
-                && let Some(window) = app.get_webview_window("main")
-            {
-                window.set_size(tauri::LogicalSize::new(
-                    settings.window_width.get(),
-                    settings.window_height.get(),
-                ))?;
+        let startup_failed = startup_failed.clone();
+        builder = builder.setup(move |app| {
+            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let data_dir = minase_desktop::persistence::default_app_data_dir()
+                    .ok_or("app data directory unavailable")?;
+                std::fs::create_dir_all(&data_dir)?;
+                let paths = bundled_paths()?;
+                let manifest = EngineManifest::standard();
+                verify_bundled_startup_files(&paths, &manifest)?;
+                let coordinator = DesktopEngineCoordinator::new(
+                    data_dir.join("settings.json"),
+                    std::thread::available_parallelism().ok(),
+                    paths,
+                    manifest,
+                    Duration::from_secs(30),
+                );
+                let window_size =
+                    coordinator.controller().settings().ok().map(|settings| {
+                        (settings.window_width.get(), settings.window_height.get())
+                    });
+                app.manage(DesktopRuntime::new(coordinator, app.handle().clone()));
+                for window_config in window_configs {
+                    let mut window =
+                        tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                            .enable_clipboard_access();
+                    if let Some((width, height)) = window_size {
+                        window = window.inner_size(f64::from(width), f64::from(height));
+                    }
+                    window.build()?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                eprintln!("{error}");
+                startup_failed.store(true, Ordering::Release);
+                let app = app.handle().clone();
+                let message = error.to_string();
+                // Blocking dialogs must run outside the WebView event loop.
+                tauri::async_runtime::spawn_blocking(move || {
+                    app.dialog()
+                        .message(message)
+                        .title("Minase")
+                        .kind(tauri_plugin_dialog::MessageDialogKind::Error)
+                        .blocking_show();
+                    app.exit(1);
+                });
             }
-            app.manage(DesktopRuntime::new(coordinator, app.handle().clone()));
             Ok(())
         });
     }
@@ -119,8 +153,6 @@ fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error:
             desktop_preview_position,
             desktop_apply_editor_position,
             desktop_import_sfen_or_usi,
-            desktop_export_current_sfen,
-            desktop_export_usi_position,
             desktop_new_kifu,
             desktop_open_kifu_dialog,
             desktop_save_kifu_dialog,
@@ -182,8 +214,8 @@ fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error:
         }
     };
     if self_test.is_none() {
-        app.run(on_exit);
-        return Ok(true);
+        let code = app.run_return(on_exit);
+        return Ok(code == 0 && !startup_failed.load(Ordering::Acquire));
     }
     let watchdog = SelfTestWatchdog::start(app.handle().clone(), completed.clone())?;
     let code = app.run_return(on_exit);
@@ -193,7 +225,7 @@ fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error:
 
 use minase_desktop::bundle::{
     BundleArch, BundlePlatform, BundledPaths, EngineManifest, STANDARD_NET_FILENAME,
-    resolve_bundled_paths,
+    resolve_bundled_paths, verify_bundled_startup_files,
 };
 use minase_desktop::cli::SelfTestOptions;
 use minase_desktop::controller::{
@@ -416,14 +448,6 @@ async fn desktop_import_sfen_or_usi(
     let (snapshot, directives) = runtime.controller_mut().refresh_workspace()?;
     state.execute(&mut runtime, directives)?;
     Ok(snapshot)
-}
-#[tauri::command]
-async fn desktop_export_current_sfen(state: State<'_, DesktopRuntime>) -> Reply<String> {
-    Ok(state.lock()?.controller().export_current_sfen()?)
-}
-#[tauri::command]
-async fn desktop_export_usi_position(state: State<'_, DesktopRuntime>) -> Reply<String> {
-    Ok(state.lock()?.controller().export_usi_position()?)
 }
 #[tauri::command]
 async fn desktop_new_kifu(
