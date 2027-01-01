@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 import tomllib
 from collections.abc import Iterator
+from enum import Enum
 from pathlib import Path
 from textwrap import dedent
 
@@ -91,12 +93,48 @@ def shell_command(words: list[str]) -> Iterator[list[str]]:
         yield cmd
 
 
-def check_commands(scripts: Iterator[str]) -> tuple[set[str], list[str]]:
+def workspace_manifest(cargo_args: list[str], directory: str) -> str | None:
+    manifest = None
+    for index, arg in enumerate(cargo_args):
+        option, equals, value = arg.partition("=")
+        if option != "--manifest-path":
+            continue
+        if not equals:
+            if index + 1 == len(cargo_args):
+                return None
+            value = cargo_args[index + 1]
+        if manifest is not None or not value:
+            return None
+        manifest = value
+    return posixpath.normpath(posixpath.join(directory, manifest if manifest is not None else "Cargo.toml"))
+
+
+class RustTestTarget(Enum):
+    ENGINE = "Cargo.toml"
+    DESKTOP = "apps/desktop/src-tauri/Cargo.toml"
+    WASM = "apps/wasm/Cargo.toml"
+
+    @property
+    def nextest_runner(self) -> str:
+        if self is RustTestTarget.ENGINE:
+            return "cargo nextest run --workspace"
+        locked = " --locked" if self is RustTestTarget.WASM else ""
+        return f"cargo nextest run{locked} --workspace --manifest-path {self.value}"
+
+
+def check_commands(
+    scripts: Iterator[tuple[str, str]], *, rust_target: RustTestTarget | None = None
+) -> tuple[set[str], list[str]]:
     runners = set()
     errors = []
     saw_minase_bin_build = False
-    for script in scripts:
+    for directory, script in scripts:
+        changes_directory = False
+        matches_target = False
         for env_vars, command in _shell_commands_with_env(script):
+            executable = command[1] if command[0] == "builtin" and len(command) > 1 else command[0]
+            if executable in {"cd", "pushd", "popd"}:
+                changes_directory = True
             if command[0] in {"scripts/ci/run_feature_only_tests.sh", "./scripts/ci/run_feature_only_tests.sh"}:
                 runners.add("scripts/ci/run_feature_only_tests.sh")
             if command[:3] == ["python3", "tools/lishogi-bot/tests/strict_run.py", "unit"]:
@@ -113,20 +151,20 @@ def check_commands(scripts: Iterator[str]) -> tuple[set[str], list[str]]:
                 args = args[1:]
             if args[:2] == ["nextest", "run"]:
                 runners.add("cargo nextest run")
-                cargo_args = args[:args.index("--")] if "--" in args else args
-                if "--workspace" in cargo_args[2:]:
-                    runners.add("cargo nextest run --workspace")
-                    manifest = "apps/desktop/src-tauri/Cargo.toml"
-                    if any(
-                        arg == f"--manifest-path={manifest}"
-                        or (arg == "--manifest-path" and cargo_args[index + 1:index + 2] == [manifest])
-                        for index, arg in enumerate(cargo_args[2:], start=2)
-                    ):
-                        runners.add(f"cargo nextest run --workspace --manifest-path {manifest}")
+                cargo_args = args[2:args.index("--")] if "--" in args else args[2:]
+                if (
+                    rust_target is not None
+                    and "--workspace" in cargo_args
+                    and (rust_target is not RustTestTarget.WASM or "--locked" in cargo_args)
+                    and workspace_manifest(cargo_args, directory) == rust_target.value
+                ):
+                    matches_target = True
             if args[:1] == ["test"]:
                 separator = args.index("--") if "--" in args else len(args)
                 if "--doc" not in args[1:separator] and "--list" not in args[separator + 1:]:
                     errors.append(f"cargo {' '.join(args)}: use cargo nextest run for non-doctest execution")
+        if matches_target and not changes_directory and rust_target is not None:
+            runners.add(rust_target.nextest_runner)
     return runners, errors
 
 
@@ -142,23 +180,8 @@ def fields(lines: list[str]) -> Iterator[tuple[str, str, list[str]]]:
             yield key, value.strip(), lines[start + 1:end]
 
 
-def run_steps(lines: list[str]) -> Iterator[str]:
-    if not lines:
-        return
-    indent = len(lines[0]) - len(lines[0].lstrip())
-    starts = [i for i, line in enumerate(lines) if line.startswith(" " * indent + "- ")]
-    for start, end in zip(starts, [*starts[1:], len(lines)]):
-        step = lines[start:end]
-        for key, value, block in fields([" " * (indent + 2) + step[0][indent + 2:], *step[1:]]):
-            if key == "run":
-                if value.startswith("|"):
-                    yield dedent("\n".join(block))
-                elif value.startswith(">"):
-                    yield " ".join(line.strip() for line in block)
-                else:
-                    if value[:1] in {"'", '"'} and value[-1:] == value[:1]:
-                        value = value[1:-1]
-                    yield value
+def mapping(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
+    return {key: (value, block) for key, value, block in fields(lines)}
 
 
 def _strip_quotes(value: str) -> str:
@@ -167,22 +190,54 @@ def _strip_quotes(value: str) -> str:
     return value
 
 
+def default_working_directory(properties: dict[str, tuple[str, list[str]]], inherited: str) -> str:
+    if "defaults" in properties:
+        defaults = mapping(properties["defaults"][1])
+        if "run" in defaults:
+            run = mapping(defaults["run"][1])
+            if "working-directory" in run:
+                return _strip_quotes(run["working-directory"][0])
+    return inherited
+
+
+def run_steps(lines: list[str], directory: str) -> Iterator[tuple[str, str]]:
+    if not lines:
+        return
+    indent = len(lines[0]) - len(lines[0].lstrip())
+    starts = [i for i, line in enumerate(lines) if line.startswith(" " * indent + "- ")]
+    for start, end in zip(starts, [*starts[1:], len(lines)]):
+        step = lines[start:end]
+        properties = mapping([" " * (indent + 2) + step[0][indent + 2:], *step[1:]])
+        if "run" not in properties:
+            continue
+        value, block = properties["run"]
+        if value.startswith("|"):
+            script = dedent("\n".join(block))
+        elif value.startswith(">"):
+            script = " ".join(line.strip() for line in block)
+        else:
+            script = _strip_quotes(value)
+        step_directory = properties.get("working-directory")
+        yield (_strip_quotes(step_directory[0]) if step_directory is not None else directory), script
+
+
 def check_workflow(
     text: str,
     *,
     require_lishogi_bot_tests: bool = False,
-    require_test_runners: bool = True,
-    require_desktop_test_runners: bool = False,
+    rust_target: RustTestTarget | None = RustTestTarget.ENGINE,
     required_reusable_workflows: tuple[str, ...] = (),
 ) -> list[str]:
     # The workflows use block mappings and a block sequence of steps.
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    jobs = next((block for key, _, block in fields(lines) if key == "jobs"), [])
+    properties = mapping(lines)
+    workflow_directory = default_working_directory(properties, ".")
+    jobs = properties["jobs"][1] if "jobs" in properties else []
     errors = []
     runners = set()
     called_workflows = set()
     for job, _, block in fields(jobs):
-        properties = {key: (value, nested) for key, value, nested in fields(block)}
+        properties = mapping(block)
         uses = properties.get("uses")
         if uses is not None:
             if "steps" in properties:
@@ -193,17 +248,17 @@ def check_workflow(
         if timeout is None or not re.fullmatch(r"[1-9][0-9]*(?:\s+#.*)?", timeout[0]):
             errors.append(f"job {job} must set a positive timeout-minutes")
         if "steps" in properties:
-            job_runners, violations = check_commands(run_steps(properties["steps"][1]))
+            directory = default_working_directory(properties, workflow_directory)
+            job_runners, violations = check_commands(
+                run_steps(properties["steps"][1], directory), rust_target=rust_target
+            )
             runners.update(job_runners)
             errors.extend(violations)
     required_runners: list[str] = []
-    if require_desktop_test_runners:
-        required_runners.append("cargo nextest run --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml")
-    elif require_test_runners:
-        required_runners.extend((
-            "cargo nextest run --workspace",
-            "scripts/ci/run_feature_only_tests.sh",
-        ))
+    if rust_target is not None:
+        required_runners.append(rust_target.nextest_runner)
+    if rust_target is RustTestTarget.ENGINE:
+        required_runners.append("scripts/ci/run_feature_only_tests.sh")
     if require_lishogi_bot_tests:
         required_runners.extend((
             "python3 tools/lishogi-bot/tests/strict_run.py unit",
@@ -219,7 +274,7 @@ def check_workflow(
 
 
 def check_shell(text: str, *, require_nextest: bool) -> list[str]:
-    runners, errors = check_commands(iter([text]))
+    runners, errors = check_commands(iter([(".", text)]))
     if require_nextest and "cargo nextest run" not in runners:
         errors.append("script does not run cargo nextest run")
     return errors
@@ -246,6 +301,7 @@ def main() -> int:
     ci = root / "scripts/ci"
     feature_runner = ci / "run_feature_only_tests.sh"
     verify_workflow = "./.github/workflows/_release-verify.yml"
+    wasm_build = "./.github/workflows/_wasm-build.yml"
     checks = [
         (
             root / ".github/workflows/ci.yml",
@@ -256,7 +312,7 @@ def main() -> int:
             root / ".github/workflows/release-minase.yml",
             lambda text: check_workflow(
                 text,
-                require_test_runners=False,
+                rust_target=None,
                 required_reusable_workflows=(verify_workflow,),
             ),
         ),
@@ -264,7 +320,7 @@ def main() -> int:
             root / ".github/workflows/release-minase-core.yml",
             lambda text: check_workflow(
                 text,
-                require_test_runners=False,
+                rust_target=None,
                 required_reusable_workflows=(verify_workflow,),
             ),
         ),
@@ -272,16 +328,30 @@ def main() -> int:
         (
             root / ".github/workflows/ci-desktop.yml",
             lambda text: check_workflow(
-                text, require_test_runners=False, require_desktop_test_runners=True
+                text, rust_target=RustTestTarget.DESKTOP
             ),
         ),
         (
             root / ".github/workflows/release-desktop.yml",
             lambda text: check_workflow(
-                text, require_test_runners=False, require_desktop_test_runners=True
+                text, rust_target=RustTestTarget.DESKTOP
             ),
         ),
         (root / "apps/desktop/src-tauri/.config/nextest.toml", check_nextest_config),
+        (
+            root / wasm_build,
+            lambda text: check_workflow(text, rust_target=RustTestTarget.WASM),
+        ),
+        *(
+            (
+                root / ".github/workflows" / caller,
+                lambda text: check_workflow(
+                    text, rust_target=None, required_reusable_workflows=(wasm_build,)
+                ),
+            )
+            for caller in ("ci-wasm.yml", "deploy-wasm.yml")
+        ),
+        (root / "apps/wasm/.config/nextest.toml", check_nextest_config),
     ]
     failed = False
     for path, check in checks + [

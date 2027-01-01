@@ -1,0 +1,83 @@
+name: Build and verify browser app
+
+on:
+  workflow_call:
+    inputs:
+      deploy:
+        description: Upload the verified Pages artifact for deployment
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RUSTFLAGS: ""
+      WASM_BINDGEN_VERSION: "0.2.130"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require master for deployment
+        if: inputs.deploy
+        run: |
+          if ! [[ "$GITHUB_REF" == refs/heads/master ]]; then
+            echo "GitHub Pages must be deployed from refs/heads/master (got $GITHUB_REF)" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Set explicit baseline
+        run: |
+          if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
+            echo "CARGO_ENCODED_RUSTFLAGS must be unset" >&2
+            exit 1
+          fi
+          if ! [[ "${RUSTFLAGS+x}" == x && -z "$RUSTFLAGS" ]]; then
+            echo "RUSTFLAGS must be set to the empty string" >&2
+            exit 1
+          fi
+      - name: Select the pinned Rust toolchain
+        working-directory: apps/wasm
+        run: |
+          rustup show
+          rustup component add rustfmt clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: actions/cache@v5
+        id: bindgen-cache
+        with:
+          path: ${{ runner.temp }}/wasm-bindgen
+          key: wasm-bindgen-${{ env.WASM_BINDGEN_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install wasm-bindgen CLI
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        working-directory: apps/wasm
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked --root "$RUNNER_TEMP/wasm-bindgen"
+      - name: Add wasm-bindgen to PATH
+        run: echo "$RUNNER_TEMP/wasm-bindgen/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: cargo fmt --check
+        working-directory: apps/wasm
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        working-directory: apps/wasm
+      - run: cargo clippy --locked --workspace --target wasm32-unknown-unknown -- -D warnings
+        working-directory: apps/wasm
+      - run: cargo nextest run --locked --workspace
+        working-directory: apps/wasm
+      - run: npm run build:wasm --workspace apps/wasm
+      - run: npm run typecheck --workspace apps/wasm
+      - run: npm test --workspace apps/wasm
+      - run: npm run fetch:net --workspace apps/wasm
+      - run: npm run build --workspace apps/wasm
+      - run: npm run pages:artifact --workspace apps/wasm -- "$RUNNER_TEMP/pages-artifact"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: inputs.deploy
+        with:
+          path: ${{ runner.temp }}/pages-artifact

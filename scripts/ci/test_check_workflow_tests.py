@@ -4,7 +4,7 @@
 import unittest
 from textwrap import dedent
 
-from check_workflow_tests import check_nextest_config, check_shell, check_workflow
+from check_workflow_tests import RustTestTarget, check_nextest_config, check_shell, check_workflow
 
 
 class WorkflowTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(
             check_workflow(
                 valid,
-                require_test_runners=False,
+                rust_target=None,
                 required_reusable_workflows=(reusable,),
             ),
             [],
@@ -55,7 +55,7 @@ class WorkflowTest(unittest.TestCase):
             ''')
         errors = check_workflow(
             missing_call,
-            require_test_runners=False,
+            rust_target=None,
             required_reusable_workflows=(reusable,),
         )
         self.assertEqual(len(errors), 1, errors)
@@ -70,7 +70,7 @@ class WorkflowTest(unittest.TestCase):
             ''')
         errors = check_workflow(
             both_uses_and_steps,
-            require_test_runners=False,
+            rust_target=None,
             required_reusable_workflows=(reusable,),
         )
         self.assertEqual(len(errors), 1, errors)
@@ -87,7 +87,7 @@ class WorkflowTest(unittest.TestCase):
             ''')
         errors = check_workflow(
             cargo_test_in_caller,
-            require_test_runners=False,
+            rust_target=None,
             required_reusable_workflows=(reusable,),
         )
         self.assertEqual(len(errors), 1, errors)
@@ -255,8 +255,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(
             check_workflow(
                 valid_desktop,
-                require_test_runners=False,
-                require_desktop_test_runners=True,
+                rust_target=RustTestTarget.DESKTOP,
             ),
             [],
         )
@@ -270,8 +269,7 @@ class WorkflowTest(unittest.TestCase):
             ''')
         errors = check_workflow(
             missing_nextest,
-            require_test_runners=False,
-            require_desktop_test_runners=True,
+            rust_target=RustTestTarget.DESKTOP,
         )
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("apps/desktop/src-tauri/Cargo.toml", errors[0])
@@ -282,8 +280,7 @@ class WorkflowTest(unittest.TestCase):
         )
         errors = check_workflow(
             root_only_nextest,
-            require_test_runners=False,
-            require_desktop_test_runners=True,
+            rust_target=RustTestTarget.DESKTOP,
         )
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("apps/desktop/src-tauri/Cargo.toml", errors[0])
@@ -294,8 +291,7 @@ class WorkflowTest(unittest.TestCase):
         )
         errors = check_workflow(
             forbidden_cargo_test,
-            require_test_runners=False,
-            require_desktop_test_runners=True,
+            rust_target=RustTestTarget.DESKTOP,
         )
         self.assertEqual(len(errors), 2, errors)
         self.assertTrue(any("cargo test --workspace" in error for error in errors), errors)
@@ -326,6 +322,219 @@ class WorkflowTest(unittest.TestCase):
 
         with patch.object(Path, "read_text", stripped_desktop_nextest):
             self.assertEqual(check_workflow_tests.main(), 1)
+
+
+class WasmWorkflowTest(unittest.TestCase):
+    def check_build(self, text: str) -> list[str]:
+        return check_workflow(text, rust_target=RustTestTarget.WASM)
+
+    def test_step_working_directory_selects_wasm_workspace(self) -> None:
+        self.assertEqual(self.check_build(dedent('''\
+            jobs:
+              build:
+                timeout-minutes: 35
+                defaults:
+                  run:
+                    working-directory: .
+                steps:
+                  - run: cargo nextest run --locked --workspace
+                    working-directory: 'apps/wasm'
+            ''')), [])
+
+    def test_explicit_manifest_path_is_relative_to_working_directory(self) -> None:
+        for directory, manifest in (
+            (".", "--manifest-path apps/wasm/Cargo.toml"),
+            ("apps", "--manifest-path=wasm/Cargo.toml"),
+        ):
+            with self.subTest(directory=directory, manifest=manifest):
+                self.assertEqual(self.check_build(dedent(f'''\
+                    jobs:
+                      build:
+                        timeout-minutes: 35
+                        steps:
+                          - working-directory: {directory}
+                            run: cargo nextest run --locked --workspace {manifest}
+                    ''')), [])
+
+    def test_other_workspaces_and_package_only_tests_do_not_count(self) -> None:
+        for directory, arguments in (
+            (".", "--workspace"),
+            ("apps/desktop/src-tauri", "--workspace"),
+            ("apps/wasm", "-p minase-wasm-rules"),
+            ("apps/wasm", "--workspace --manifest-path ../../Cargo.toml"),
+            ("apps/wasm", "--workspace --manifest-path apps/wasm/Cargo.toml"),
+            (".", "--workspace -- --manifest-path apps/wasm/Cargo.toml"),
+            ("apps/wasm", "--workspace --manifest-path"),
+            ("apps/wasm", '--workspace --manifest-path ""'),
+            ("apps/wasm", "--workspace --manifest-path="),
+            ("apps/wasm", "--workspace --manifest-path Cargo.toml --manifest-path=Cargo.toml"),
+        ):
+            with self.subTest(directory=directory, arguments=arguments):
+                errors = self.check_build(dedent(f'''\
+                    jobs:
+                      build:
+                        timeout-minutes: 35
+                        steps:
+                          - working-directory: {directory}
+                            run: cargo nextest run --locked {arguments}
+                    '''))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("apps/wasm/Cargo.toml", errors[0])
+
+    def test_job_defaults_override_workflow_working_directory(self) -> None:
+        self.assertEqual(self.check_build(dedent('''\
+            defaults:
+              run:
+                working-directory: .
+            jobs:
+              build:
+                timeout-minutes: 35
+                defaults:
+                  run:
+                    working-directory: ./apps/wasm/
+                steps:
+                  - run: cargo nextest run --locked --workspace
+            ''')), [])
+
+    def test_workflow_default_applies_when_job_has_no_working_directory(self) -> None:
+        self.assertEqual(self.check_build(dedent('''\
+            defaults:
+              run:
+                working-directory: apps/wasm
+            jobs:
+              build:
+                timeout-minutes: 35
+                defaults:
+                  run:
+                    shell: bash
+                steps:
+                  - run: cargo nextest run --locked --workspace
+            ''')), [])
+
+    def test_only_valid_working_directory_scopes_select_a_workspace(self) -> None:
+        for fixture in (
+            '''
+            working-directory: apps/wasm
+            jobs:
+              build:
+                timeout-minutes: 35
+                steps:
+                  - run: cargo nextest run --locked --workspace
+            ''',
+            '''
+            jobs:
+              build:
+                working-directory: apps/wasm
+                timeout-minutes: 35
+                steps:
+                  - run: cargo nextest run --locked --workspace
+            ''',
+            '''
+            jobs:
+              build:
+                timeout-minutes: 35
+                steps:
+                  - run: cargo nextest run --locked --workspace
+                    defaults:
+                      run:
+                        working-directory: apps/wasm
+            ''',
+        ):
+            with self.subTest(fixture=fixture):
+                errors = self.check_build(dedent(fixture))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("apps/wasm/Cargo.toml", errors[0])
+
+    def test_workspace_is_not_counted_in_a_step_that_changes_directory(self) -> None:
+        for command in (
+            "cd ../.. && cargo nextest run --locked --workspace",
+            "cargo nextest run --locked --workspace; cd ../..",
+        ):
+            with self.subTest(command=command):
+                errors = self.check_build(dedent(f'''\
+                    jobs:
+                      build:
+                        timeout-minutes: 35
+                        steps:
+                          - working-directory: apps/wasm
+                            run: {command}
+                    '''))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("apps/wasm/Cargo.toml", errors[0])
+
+    def test_wasm_nextest_must_use_locked_cargo_dependencies(self) -> None:
+        for command in (
+            "cargo nextest run --workspace",
+            "cargo nextest run --workspace -- --locked",
+        ):
+            with self.subTest(command=command):
+                errors = self.check_build(dedent(f'''\
+                    jobs:
+                      build:
+                        timeout-minutes: 35
+                        steps:
+                          - working-directory: apps/wasm
+                            run: {command}
+                    '''))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("cargo nextest run --locked --workspace", errors[0])
+
+    def test_wasm_nextest_job_requires_positive_timeout(self) -> None:
+        for timeout in ("", "timeout-minutes: 0", "timeout-minutes: -1"):
+            with self.subTest(timeout=timeout):
+                errors = self.check_build(dedent(f'''\
+                    jobs:
+                      build:
+                        {timeout}
+                        steps:
+                          - working-directory: apps/wasm
+                            run: cargo nextest run --locked --workspace
+                    '''))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("job build must set a positive timeout-minutes", errors[0])
+
+    def test_wasm_job_rejects_cargo_test_other_than_doctests(self) -> None:
+        text = dedent('''\
+            jobs:
+              build:
+                timeout-minutes: 35
+                steps:
+                  - working-directory: apps/wasm
+                    run: |
+                      cargo nextest run --locked --workspace
+                      cargo test --workspace --doc
+                      cargo test --workspace
+            ''')
+        errors = self.check_build(text)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("cargo test --workspace:", errors[0])
+
+    def test_main_rejects_missing_wasm_workflow_calls_or_nextest_config(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from pathlib import Path
+        from unittest.mock import patch
+        import check_workflow_tests
+
+        root = Path(__file__).resolve().parents[2]
+        read_text = Path.read_text
+        for file, remove, diagnostic in (
+            (".github/workflows/ci-wasm.yml", "_wasm-build.yml", "no job calls reusable workflow"),
+            (".github/workflows/deploy-wasm.yml", "_wasm-build.yml", "no job calls reusable workflow"),
+            (".github/workflows/_wasm-build.yml", "cargo nextest run", "apps/wasm/Cargo.toml"),
+            ("apps/wasm/.config/nextest.toml", "slow-timeout", 'period = "60s" and terminate-after = 2'),
+        ):
+            with self.subTest(file=file):
+                def changed(path: Path, *args, **kwargs) -> str:
+                    text = read_text(path, *args, **kwargs)
+                    if path == root / file:
+                        return "\n".join(line for line in text.splitlines() if remove not in line)
+                    return text
+
+                output = StringIO()
+                with patch.object(Path, "read_text", changed), redirect_stdout(output):
+                    self.assertEqual(check_workflow_tests.main(), 1)
+                self.assertRegex(output.getvalue(), rf"(?m)^{file}: .*{diagnostic}")
 
 
 class ShellTest(unittest.TestCase):

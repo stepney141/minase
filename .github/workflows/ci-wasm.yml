@@ -1,0 +1,46 @@
+name: Browser CI
+
+on:
+  push:
+    branches: [master, "release/*"]
+    paths:
+      - "packages/chushogi-ui/**"
+      - package.json
+      - package-lock.json
+      - .node-version
+      - apps/standard-net.json
+      - "apps/wasm/**"
+      - .github/workflows/ci-wasm.yml
+      - .github/workflows/_wasm-build.yml
+      - "crates/minase/**"
+      - "crates/minase-core/**"
+      - Cargo.toml
+      - Cargo.lock
+      - ".cargo/**"
+  pull_request:
+    paths:
+      - "packages/chushogi-ui/**"
+      - package.json
+      - package-lock.json
+      - .node-version
+      - apps/standard-net.json
+      - "apps/wasm/**"
+      - .github/workflows/ci-wasm.yml
+      - .github/workflows/_wasm-build.yml
+      - "crates/minase/**"
+      - "crates/minase-core/**"
+      - Cargo.toml
+      - Cargo.lock
+      - ".cargo/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/_wasm-build.yml
