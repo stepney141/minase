@@ -1,0 +1,4860 @@
+{
+  "root": "/mnt/synology_nas/minase/alphazero",
+  "cycles": [
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110
+  ],
+  "ks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "branches": {
+    "control-1": {
+      "branch": "minase-loop-run-02-control-1",
+      "cycles": [
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110
+      ],
+      "totals": {
+        "games": 19074,
+        "training_positions": 8802390,
+        "plies": 8788534,
+        "mean_plies": 460.7598825626507,
+        "no_resign_games": 1912,
+        "win_reason_resignation": 13856,
+        "resignation_rate_among_resign_enabled": 0.8073651089616595,
+        "max_ply_draw_games": 37,
+        "max_ply_draw_positions": 111000,
+        "max_ply_draw_position_share": 0.012610211544819078,
+        "calibration_games_verified": 1912,
+        "max_calibration_min_diff": 7.629510948348184e-06
+      },
+      "cycle_summaries": [
+        {
+          "cycle": 102,
+          "games": 2166,
+          "training_positions": 1027099,
+          "mean_plies": 473.44875346260386,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1609,
+          "draw_reason_max_ply": 2,
+          "no_resign_games": 217
+        },
+        {
+          "cycle": 103,
+          "games": 2109,
+          "training_positions": 946404,
+          "mean_plies": 448.00379326695116,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1564,
+          "draw_reason_max_ply": 4,
+          "no_resign_games": 211
+        },
+        {
+          "cycle": 104,
+          "games": 2229,
+          "training_positions": 979445,
+          "mean_plies": 438.71646478241365,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1546,
+          "draw_reason_max_ply": 5,
+          "no_resign_games": 223
+        },
+        {
+          "cycle": 105,
+          "games": 2276,
+          "training_positions": 998093,
+          "mean_plies": 437.816783831283,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1622,
+          "draw_reason_max_ply": 2,
+          "no_resign_games": 228
+        },
+        {
+          "cycle": 106,
+          "games": 2185,
+          "training_positions": 1035298,
+          "mean_plies": 473.08741418764305,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1602,
+          "draw_reason_max_ply": 5,
+          "no_resign_games": 219
+        },
+        {
+          "cycle": 107,
+          "games": 2111,
+          "training_positions": 1014738,
+          "mean_plies": 479.96305068687826,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1536,
+          "draw_reason_max_ply": 4,
+          "no_resign_games": 212
+        },
+        {
+          "cycle": 108,
+          "games": 2081,
+          "training_positions": 904687,
+          "mean_plies": 434.0043248438251,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1524,
+          "draw_reason_max_ply": 2,
+          "no_resign_games": 209
+        },
+        {
+          "cycle": 109,
+          "games": 1972,
+          "training_positions": 1014097,
+          "mean_plies": 513.525354969574,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1425,
+          "draw_reason_max_ply": 10,
+          "no_resign_games": 198
+        },
+        {
+          "cycle": 110,
+          "games": 1945,
+          "training_positions": 882529,
+          "mean_plies": 453.00822622107967,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1428,
+          "draw_reason_max_ply": 3,
+          "no_resign_games": 195
+        }
+      ],
+      "resign_consecutive_diagnostics": {
+        "same_side": {
+          "1": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.07092088197146564,
+            "winner_only_stat_q05": 0.10875257495994507,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.3847503873014292,
+              "min": 0.002929732204165713,
+              "q10": 0.13707484550240331,
+              "q25": 0.29008163576714735,
+              "median": 0.4358434424353399,
+              "q75": 0.49408712901503016,
+              "q90": 0.510240329594873,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.059854446676100806,
+              "min": 0.0,
+              "q10": 0.0033478294041351954,
+              "q25": 0.006767376211184863,
+              "median": 0.01399252307927062,
+              "q75": 0.04419775692378119,
+              "q90": 0.17981841763942927,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.07,
+            "grid_fp_rate_nonloser": 0.049686192468619245,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.07,
+                "crossing_games": 1558,
+                "crossing_rate": 0.8148535564853556,
+                "false_resign_winner_count": 43,
+                "false_resign_winner_rate": 0.022489539748953975,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 95,
+                "false_resign_nonloser_rate": 0.049686192468619245,
+                "first_cross_ply_mean": 381.57381258023105,
+                "first_cross_ply_median": 320.5,
+                "loser_cut_games": 1463,
+                "loser_cut_rate_among_decisive": 0.8025233132199671,
+                "loser_cut_ply_mean": 378.0362269309638,
+                "loser_cut_ply_median": 320.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 416.2547071129707,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4632553923720772,
+                  "se": 0.00928328823060224,
+                  "ci_95_low": 0.44472518661894683,
+                  "ci_95_high": 0.4805660929182374
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07092088197146564,
+                "crossing_games": 1560,
+                "crossing_rate": 0.8158995815899581,
+                "false_resign_winner_count": 44,
+                "false_resign_winner_rate": 0.02301255230125523,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 379.90833333333336,
+                "first_cross_ply_median": 319.0,
+                "loser_cut_games": 1464,
+                "loser_cut_rate_among_decisive": 0.8030718595721339,
+                "loser_cut_ply_mean": 376.4398907103825,
+                "loser_cut_ply_median": 319.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 414.84728033472805,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4650702156544188,
+                  "se": 0.009090098974364413,
+                  "ci_95_low": 0.44704294398659716,
+                  "ci_95_high": 0.4825617663289267
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.08115053025101092,
+            "winner_only_stat_q05": 0.12028534370946822,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.4003862719240701,
+              "min": 0.006195162890058747,
+              "q10": 0.15061570153353168,
+              "q25": 0.3095597772182803,
+              "median": 0.45355916685740444,
+              "q75": 0.49951934081025406,
+              "q90": 0.5180102235446709,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.0700663148051727,
+              "min": 0.0005645838101777677,
+              "q10": 0.004870679789425498,
+              "q25": 0.00886549172198062,
+              "median": 0.017456321049820707,
+              "q75": 0.055809872587167166,
+              "q90": 0.21468223086900096,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.04864016736401674,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1548,
+                "crossing_rate": 0.8096234309623431,
+                "false_resign_winner_count": 41,
+                "false_resign_winner_rate": 0.021443514644351465,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 93,
+                "false_resign_nonloser_rate": 0.04864016736401674,
+                "first_cross_ply_mean": 370.96317829457365,
+                "first_cross_ply_median": 312.0,
+                "loser_cut_games": 1455,
+                "loser_cut_rate_among_decisive": 0.798134942402633,
+                "loser_cut_ply_mean": 368.5718213058419,
+                "loser_cut_ply_median": 314.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 410.6396443514644,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4704958021674021,
+                  "se": 0.00922404093816131,
+                  "ci_95_low": 0.45210687023977786,
+                  "ci_95_high": 0.4883308888912455
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08115053025101092,
+                "crossing_games": 1553,
+                "crossing_rate": 0.8122384937238494,
+                "false_resign_winner_count": 44,
+                "false_resign_winner_rate": 0.02301255230125523,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 368.7269800386349,
+                "first_cross_ply_median": 309.0,
+                "loser_cut_games": 1457,
+                "loser_cut_rate_among_decisive": 0.7992320351069665,
+                "loser_cut_ply_mean": 366.19423472889497,
+                "loser_cut_ply_median": 310.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 408.43880753138075,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4733336975119184,
+                  "se": 0.009328629383974841,
+                  "ci_95_low": 0.4550403379117962,
+                  "ci_95_high": 0.4912587085153751
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.08654459449149311,
+            "winner_only_stat_q05": 0.13190203707942322,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.4121234844327651,
+              "min": 0.007827878233005264,
+              "q10": 0.1636545357442588,
+              "q25": 0.32483405813687344,
+              "median": 0.46598001068131534,
+              "q75": 0.5038986800946059,
+              "q90": 0.5253589684901199,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.07609288349937668,
+              "min": 0.0005645838101777677,
+              "q10": 0.005404745555809873,
+              "q25": 0.009788662546730754,
+              "median": 0.019333180743114367,
+              "q75": 0.06179140917067216,
+              "q90": 0.2316319523918517,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.085,
+            "grid_fp_rate_nonloser": 0.049163179916317995,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.085,
+                "crossing_games": 1543,
+                "crossing_rate": 0.8070083682008368,
+                "false_resign_winner_count": 41,
+                "false_resign_winner_rate": 0.021443514644351465,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 94,
+                "false_resign_nonloser_rate": 0.049163179916317995,
+                "first_cross_ply_mean": 372.73687621516524,
+                "first_cross_ply_median": 316.0,
+                "loser_cut_games": 1449,
+                "loser_cut_rate_among_decisive": 0.7948436642896325,
+                "loser_cut_ply_mean": 369.9744651483782,
+                "loser_cut_ply_median": 316.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 411.5,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4693864062924664,
+                  "se": 0.009068510668709302,
+                  "ci_95_low": 0.4513039415110224,
+                  "ci_95_high": 0.4870771591299149
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08654459449149311,
+                "crossing_games": 1551,
+                "crossing_rate": 0.8111924686192469,
+                "false_resign_winner_count": 43,
+                "false_resign_winner_rate": 0.022489539748953975,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 371.4687298517086,
+                "first_cross_ply_median": 311.0,
+                "loser_cut_games": 1455,
+                "loser_cut_rate_among_decisive": 0.798134942402633,
+                "loser_cut_ply_mean": 368.5484536082474,
+                "loser_cut_ply_median": 312.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 409.05962343096235,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.472533179029518,
+                  "se": 0.009037256083639745,
+                  "ci_95_low": 0.45521674196738876,
+                  "ci_95_high": 0.4903038344748611
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.09237354085603114,
+            "winner_only_stat_q05": 0.14175631342030975,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.42164743646836006,
+              "min": 0.011078049897001603,
+              "q10": 0.17274433508812087,
+              "q25": 0.33228046082246127,
+              "median": 0.4737315938048371,
+              "q75": 0.5076829175249866,
+              "q90": 0.5340444037537194,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.08080255591546368,
+              "min": 0.0006256198977645533,
+              "q10": 0.00580453192950332,
+              "q25": 0.010383764400701915,
+              "median": 0.021087968261234456,
+              "q75": 0.06658274204623484,
+              "q90": 0.25060807202258334,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.09,
+            "grid_fp_rate_nonloser": 0.04864016736401674,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.09,
+                "crossing_games": 1532,
+                "crossing_rate": 0.801255230125523,
+                "false_resign_winner_count": 44,
+                "false_resign_winner_rate": 0.02301255230125523,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 93,
+                "false_resign_nonloser_rate": 0.04864016736401674,
+                "first_cross_ply_mean": 370.98237597911225,
+                "first_cross_ply_median": 312.5,
+                "loser_cut_games": 1439,
+                "loser_cut_rate_among_decisive": 0.7893582007679649,
+                "loser_cut_ply_mean": 368.2404447533009,
+                "loser_cut_ply_median": 314.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 414.2489539748954,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4658417347309698,
+                  "se": 0.009211953889878773,
+                  "ci_95_low": 0.4471662643595187,
+                  "ci_95_high": 0.48357262856048894
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 18
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.09237354085603114,
+                "crossing_games": 1540,
+                "crossing_rate": 0.805439330543933,
+                "false_resign_winner_count": 46,
+                "false_resign_winner_rate": 0.02405857740585774,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 368.77272727272725,
+                "first_cross_ply_median": 309.0,
+                "loser_cut_games": 1444,
+                "loser_cut_rate_among_decisive": 0.7921009325287987,
+                "loser_cut_ply_mean": 365.43628808864264,
+                "loser_cut_ply_median": 310.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 411.25,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4697087717807456,
+                  "se": 0.00923501743561033,
+                  "ci_95_low": 0.4513419695226794,
+                  "ci_95_high": 0.4876130174315372
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 18
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.09503852903028916,
+            "winner_only_stat_q05": 0.14646677347981996,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.4318653707351752,
+              "min": 0.011657892729076066,
+              "q10": 0.18040436408026247,
+              "q25": 0.3479667353322652,
+              "median": 0.48093385214007783,
+              "q75": 0.511482413977264,
+              "q90": 0.5475272755016405,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.08555380351627963,
+              "min": 0.0007019150072480354,
+              "q10": 0.0062256809338521405,
+              "q25": 0.011207751583123522,
+              "median": 0.022613870450904097,
+              "q75": 0.0729381246662089,
+              "q90": 0.26153963530937663,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.09,
+            "grid_fp_rate_nonloser": 0.04707112970711297,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.09,
+                "crossing_games": 1504,
+                "crossing_rate": 0.7866108786610879,
+                "false_resign_winner_count": 43,
+                "false_resign_winner_rate": 0.022489539748953975,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 90,
+                "false_resign_nonloser_rate": 0.04707112970711297,
+                "first_cross_ply_mean": 377.41954787234044,
+                "first_cross_ply_median": 320.0,
+                "loser_cut_games": 1414,
+                "loser_cut_rate_among_decisive": 0.775644541963796,
+                "loser_cut_ply_mean": 374.5848656294201,
+                "loser_cut_ply_median": 321.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 423.17625523012555,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.45433031941833935,
+                  "se": 0.009301233054797211,
+                  "ci_95_low": 0.43638240029139913,
+                  "ci_95_high": 0.47274520660026215
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 18
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.09503852903028916,
+                "crossing_games": 1522,
+                "crossing_rate": 0.7960251046025104,
+                "false_resign_winner_count": 44,
+                "false_resign_winner_rate": 0.02301255230125523,
+                "false_resign_draw_count": 51,
+                "false_resign_nonloser_count": 95,
+                "false_resign_nonloser_rate": 0.049686192468619245,
+                "first_cross_ply_mean": 372.49540078843626,
+                "first_cross_ply_median": 314.0,
+                "loser_cut_games": 1427,
+                "loser_cut_rate_among_decisive": 0.7827756445419638,
+                "loser_cut_ply_mean": 369.59635599159077,
+                "loser_cut_ply_median": 315.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 416.39905857740587,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4630692566508114,
+                  "se": 0.009018258801210452,
+                  "ci_95_low": 0.4453520303918391,
+                  "ci_95_high": 0.480218662411906
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 18
+              }
+            }
+          }
+        },
+        "both_sides": {
+          "1": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.0,
+            "winner_only_stat_q05": 0.0,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.11627187139772961,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.24937819485770962,
+              "q90": 0.42635538261997413,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.024905418965825852,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.005912870984969842,
+              "q90": 0.04639047837033637,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.0,
+            "grid_fp_rate_nonloser": 0.0,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 775.5172594142259,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 0
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 775.5172594142259,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 0
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.07134737163347826,
+            "winner_only_stat_q05": 0.10875257495994507,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.3848379351414955,
+              "min": 0.006149385824368636,
+              "q10": 0.13707484550240326,
+              "q25": 0.2900816357671474,
+              "median": 0.4362249179827573,
+              "q75": 0.49408712901503016,
+              "q90": 0.5103013656824598,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.062015519253926725,
+              "min": 0.0,
+              "q10": 0.0035858701457236464,
+              "q25": 0.007049668116273734,
+              "median": 0.014404516670481371,
+              "q75": 0.0462882429236286,
+              "q90": 0.184646372167544,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.07,
+            "grid_fp_rate_nonloser": 0.049163179916317995,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.07,
+                "crossing_games": 1549,
+                "crossing_rate": 0.8101464435146444,
+                "false_resign_winner_count": 42,
+                "false_resign_winner_rate": 0.021966527196652718,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 94,
+                "false_resign_nonloser_rate": 0.049163179916317995,
+                "first_cross_ply_mean": 379.31891542930924,
+                "first_cross_ply_median": 319.0,
+                "loser_cut_games": 1455,
+                "loser_cut_rate_among_decisive": 0.798134942402633,
+                "loser_cut_ply_mean": 375.740206185567,
+                "loser_cut_ply_median": 319.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 416.42730125523013,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4630328387923029,
+                  "se": 0.009148395953306195,
+                  "ci_95_low": 0.4451937117363111,
+                  "ci_95_high": 0.480623534604031
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07134737163347826,
+                "crossing_games": 1554,
+                "crossing_rate": 0.8127615062761506,
+                "false_resign_winner_count": 43,
+                "false_resign_winner_rate": 0.022489539748953975,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 377.45302445302445,
+                "first_cross_ply_median": 318.0,
+                "loser_cut_games": 1458,
+                "loser_cut_rate_among_decisive": 0.7997805814591333,
+                "loser_cut_ply_mean": 374.037037037037,
+                "loser_cut_ply_median": 318.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 414.32374476987445,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4657452948464009,
+                  "se": 0.008799113834812532,
+                  "ci_95_low": 0.4485432297076831,
+                  "ci_95_high": 0.48269219127923857
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.0719661249713893,
+            "winner_only_stat_q05": 0.10912489509422447,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.38729399123340463,
+              "min": 0.006149385824368636,
+              "q10": 0.13740749217975126,
+              "q25": 0.29219501029983985,
+              "median": 0.43866636148622873,
+              "q75": 0.495201037613489,
+              "q90": 0.5115770199130235,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.06626665931756012,
+              "min": 0.0005188067444876765,
+              "q10": 0.004129091325246038,
+              "q25": 0.007728694590676738,
+              "median": 0.01539635309376669,
+              "q75": 0.049431601434348056,
+              "q90": 0.19887388418402366,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.07,
+            "grid_fp_rate_nonloser": 0.04864016736401674,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.07,
+                "crossing_games": 1535,
+                "crossing_rate": 0.8028242677824268,
+                "false_resign_winner_count": 41,
+                "false_resign_winner_rate": 0.021443514644351465,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 93,
+                "false_resign_nonloser_rate": 0.04864016736401674,
+                "first_cross_ply_mean": 379.91335504885996,
+                "first_cross_ply_median": 320.0,
+                "loser_cut_games": 1442,
+                "loser_cut_rate_among_decisive": 0.7910038398244652,
+                "loser_cut_ply_mean": 376.623439667129,
+                "loser_cut_ply_median": 320.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 418.10407949790795,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4608706970445559,
+                  "se": 0.009025246448465148,
+                  "ci_95_low": 0.4429209081353748,
+                  "ci_95_high": 0.4785490424676024
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0719661249713893,
+                "crossing_games": 1541,
+                "crossing_rate": 0.8059623430962343,
+                "false_resign_winner_count": 43,
+                "false_resign_winner_rate": 0.022489539748953975,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 376.7689811810513,
+                "first_cross_ply_median": 318.0,
+                "loser_cut_games": 1445,
+                "loser_cut_rate_among_decisive": 0.7926494788809655,
+                "loser_cut_ply_mean": 373.5024221453287,
+                "loser_cut_ply_median": 318.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 414.85094142259413,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4650654948209084,
+                  "se": 0.009068223160751525,
+                  "ci_95_low": 0.4473332237584398,
+                  "ci_95_high": 0.4824002152340519
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.08115053025101096,
+            "winner_only_stat_q05": 0.12028534370946822,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.4004475793540965,
+              "min": 0.006195162890058725,
+              "q10": 0.15072251468680858,
+              "q25": 0.3095597772182803,
+              "median": 0.4535591668574044,
+              "q75": 0.49951934081025406,
+              "q90": 0.5180102235446709,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.07074392251698025,
+              "min": 0.0005645838101777656,
+              "q10": 0.004870679789425498,
+              "q25": 0.00886549172198059,
+              "median": 0.017593652246891023,
+              "q75": 0.05586327916380561,
+              "q90": 0.21468223086900096,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.04864016736401674,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1548,
+                "crossing_rate": 0.8096234309623431,
+                "false_resign_winner_count": 41,
+                "false_resign_winner_rate": 0.021443514644351465,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 93,
+                "false_resign_nonloser_rate": 0.04864016736401674,
+                "first_cross_ply_mean": 371.03165374677,
+                "first_cross_ply_median": 312.0,
+                "loser_cut_games": 1455,
+                "loser_cut_rate_among_decisive": 0.798134942402633,
+                "loser_cut_ply_mean": 368.6398625429553,
+                "loser_cut_ply_median": 314.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 410.6950836820084,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4704243152599594,
+                  "se": 0.009094595505593687,
+                  "ci_95_low": 0.45215005193975033,
+                  "ci_95_high": 0.48803379318872825
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08115053025101096,
+                "crossing_games": 1553,
+                "crossing_rate": 0.8122384937238494,
+                "false_resign_winner_count": 44,
+                "false_resign_winner_rate": 0.02301255230125523,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 368.79781068898905,
+                "first_cross_ply_median": 309.0,
+                "loser_cut_games": 1457,
+                "loser_cut_rate_among_decisive": 0.7992320351069665,
+                "loser_cut_ply_mean": 366.264241592313,
+                "loser_cut_ply_median": 310.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 408.49633891213387,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.473259512985327,
+                  "se": 0.009119080160130168,
+                  "ci_95_low": 0.4555627899032793,
+                  "ci_95_high": 0.4910425923252753
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1912,
+            "decisive_games": 1823,
+            "draw_games": 89,
+            "nonloser_stat_q05": 0.08133745326924549,
+            "winner_only_stat_q05": 0.12028534370946822,
+            "nonloser_stat_summary": {
+              "count": 1912,
+              "mean": 0.40248123507417066,
+              "min": 0.006195162890058725,
+              "q10": 0.15096971084153507,
+              "q25": 0.310078583962768,
+              "median": 0.45432211795223926,
+              "q75": 0.5001144426642252,
+              "q90": 0.5197558556496529,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1823,
+              "mean": 0.0728698231748885,
+              "min": 0.0005645838101777656,
+              "q10": 0.0049744411383230176,
+              "q25": 0.008987563897154176,
+              "median": 0.01812771801327535,
+              "q75": 0.05704585336079959,
+              "q90": 0.22403295948729685,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.04864016736401674,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1541,
+                "crossing_rate": 0.8059623430962343,
+                "false_resign_winner_count": 41,
+                "false_resign_winner_rate": 0.021443514644351465,
+                "false_resign_draw_count": 52,
+                "false_resign_nonloser_count": 93,
+                "false_resign_nonloser_rate": 0.04864016736401674,
+                "first_cross_ply_mean": 371.85269305645687,
+                "first_cross_ply_median": 312.0,
+                "loser_cut_games": 1448,
+                "loser_cut_rate_among_decisive": 0.7942951179374658,
+                "loser_cut_ply_mean": 369.4261049723757,
+                "loser_cut_ply_median": 313.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 411.67625523012555,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.46915913187918173,
+                  "se": 0.009056497346216361,
+                  "ci_95_low": 0.45073846879697904,
+                  "ci_95_high": 0.48637083857255137
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08133745326924549,
+                "crossing_games": 1547,
+                "crossing_rate": 0.8091004184100419,
+                "false_resign_winner_count": 43,
+                "false_resign_winner_rate": 0.022489539748953975,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 96,
+                "false_resign_nonloser_rate": 0.0502092050209205,
+                "first_cross_ply_mean": 369.5197155785391,
+                "first_cross_ply_median": 310.0,
+                "loser_cut_games": 1451,
+                "loser_cut_rate_among_decisive": 0.7959407569939659,
+                "loser_cut_ply_mean": 366.7450034458994,
+                "loser_cut_ply_median": 310.0,
+                "mean_plies_before": 775.5172594142259,
+                "mean_plies_after": 409.04968619246864,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4725459927204747,
+                  "se": 0.009154430985992123,
+                  "ci_95_low": 0.45443193686951805,
+                  "ci_95_high": 0.4901735959749229
+                },
+                "max_ply_no_resign_total": 21,
+                "max_ply_no_resign_cut": 19
+              }
+            }
+          }
+        }
+      },
+      "max_ply_draw_diagnostics": {
+        "count": 37,
+        "no_resign_count": 21,
+        "resign_enabled_count": 16,
+        "share_of_games": 0.0019398133584984797,
+        "share_of_training_positions": 0.012610211544819078,
+        "ply_1000": {
+          "summary": {
+            "count": 37,
+            "mean": 0.7606230629805819,
+            "min": 0.5000076295109483,
+            "q10": 0.5241626611734188,
+            "q25": 0.5600518806744488,
+            "median": 0.7683985656519418,
+            "q75": 0.9240405889982453,
+            "q90": 0.9651056687266346,
+            "max": 0.9893034256504158
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 10,
+              "ratio": 0.2702702702702703
+            },
+            "[0.6, 0.7)": {
+              "count": 5,
+              "ratio": 0.13513513513513514
+            },
+            "[0.7, 0.8)": {
+              "count": 5,
+              "ratio": 0.13513513513513514
+            },
+            "[0.8, 0.9)": {
+              "count": 5,
+              "ratio": 0.13513513513513514
+            },
+            "[0.9, 1.0]": {
+              "count": 12,
+              "ratio": 0.32432432432432434
+            }
+          }
+        },
+        "ply_2000": {
+          "summary": {
+            "count": 37,
+            "mean": 0.7468606624477534,
+            "min": 0.5000076295109483,
+            "q10": 0.5173754482337682,
+            "q25": 0.5323414969100481,
+            "median": 0.8062409399557489,
+            "q75": 0.9464866102082856,
+            "q90": 0.9789486533913175,
+            "max": 0.990905622949569
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 15,
+              "ratio": 0.40540540540540543
+            },
+            "[0.6, 0.7)": {
+              "count": 1,
+              "ratio": 0.02702702702702703
+            },
+            "[0.7, 0.8)": {
+              "count": 2,
+              "ratio": 0.05405405405405406
+            },
+            "[0.8, 0.9)": {
+              "count": 8,
+              "ratio": 0.21621621621621623
+            },
+            "[0.9, 1.0]": {
+              "count": 11,
+              "ratio": 0.2972972972972973
+            }
+          }
+        },
+        "ply_last": {
+          "summary": {
+            "count": 37,
+            "mean": 0.7551186801358466,
+            "min": 0.5087815671015488,
+            "q10": 0.520988784618906,
+            "q25": 0.5341725795376516,
+            "median": 0.8205844205386434,
+            "q75": 0.943450064850843,
+            "q90": 0.9704859998474098,
+            "max": 1.0
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 14,
+              "ratio": 0.3783783783783784
+            },
+            "[0.6, 0.7)": {
+              "count": 1,
+              "ratio": 0.02702702702702703
+            },
+            "[0.7, 0.8)": {
+              "count": 3,
+              "ratio": 0.08108108108108109
+            },
+            "[0.8, 0.9)": {
+              "count": 4,
+              "ratio": 0.10810810810810811
+            },
+            "[0.9, 1.0]": {
+              "count": 15,
+              "ratio": 0.40540540540540543
+            }
+          }
+        },
+        "tail20_dir_adv": {
+          "summary": {
+            "count": 37,
+            "mean": 0.7468860872774812,
+            "min": 0.5002014190890364,
+            "q10": 0.5020564583810178,
+            "q25": 0.5128694590676737,
+            "median": 0.8007553215838865,
+            "q75": 0.9218356603341725,
+            "q90": 0.9488886854352636,
+            "max": 0.9605691615167468
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 13,
+              "ratio": 0.35135135135135137
+            },
+            "[0.6, 0.7)": {
+              "count": 2,
+              "ratio": 0.05405405405405406
+            },
+            "[0.7, 0.8)": {
+              "count": 3,
+              "ratio": 0.08108108108108109
+            },
+            "[0.8, 0.9)": {
+              "count": 7,
+              "ratio": 0.1891891891891892
+            },
+            "[0.9, 1.0]": {
+              "count": 12,
+              "ratio": 0.32432432432432434
+            }
+          }
+        },
+        "tail1000_abs_adv_mean": {
+          "summary": {
+            "count": 37,
+            "mean": 0.7607784039475501,
+            "min": 0.5135373922331578,
+            "q10": 0.5299573601892118,
+            "q25": 0.535937804226749,
+            "median": 0.8183264209964143,
+            "q75": 0.9211349813076982,
+            "q90": 0.9344550637064165,
+            "max": 0.9581089799343863
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 13,
+              "ratio": 0.35135135135135137
+            },
+            "[0.6, 0.7)": {
+              "count": 1,
+              "ratio": 0.02702702702702703
+            },
+            "[0.7, 0.8)": {
+              "count": 3,
+              "ratio": 0.08108108108108109
+            },
+            "[0.8, 0.9)": {
+              "count": 5,
+              "ratio": 0.13513513513513514
+            },
+            "[0.9, 1.0]": {
+              "count": 15,
+              "ratio": 0.40540540540540543
+            }
+          }
+        },
+        "tail1000_dir_adv": {
+          "summary": {
+            "count": 37,
+            "mean": 0.751418885720236,
+            "min": 0.5000303654535744,
+            "q10": 0.5012951186388952,
+            "q25": 0.5081848325322347,
+            "median": 0.8070243686579691,
+            "q75": 0.9211345540550852,
+            "q90": 0.9344548531319143,
+            "max": 0.9571075913633936
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 13,
+              "ratio": 0.35135135135135137
+            },
+            "[0.6, 0.7)": {
+              "count": 1,
+              "ratio": 0.02702702702702703
+            },
+            "[0.7, 0.8)": {
+              "count": 3,
+              "ratio": 0.08108108108108109
+            },
+            "[0.8, 0.9)": {
+              "count": 5,
+              "ratio": 0.13513513513513514
+            },
+            "[0.9, 1.0]": {
+              "count": 15,
+              "ratio": 0.40540540540540543
+            }
+          }
+        },
+        "tail1000_dominant_side_consistency": {
+          "count": 37,
+          "mean": 0.8407297297297297,
+          "min": 0.499,
+          "q10": 0.5036,
+          "q25": 0.581,
+          "median": 0.971,
+          "q75": 0.985,
+          "q90": 0.993,
+          "max": 0.999
+        },
+        "share_tail1000_dir_ge_070": 0.6216216216216216,
+        "share_tail1000_dir_ge_080": 0.5405405405405406,
+        "share_tail1000_dir_lt_060": 0.35135135135135137,
+        "share_ply2000_ge_070": 0.5675675675675675,
+        "share_plylast_ge_070": 0.5945945945945946
+      }
+    },
+    "b0006": {
+      "branch": "minase-loop-run-02-b0006",
+      "cycles": [
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110
+      ],
+      "totals": {
+        "games": 14110,
+        "training_positions": 8833173,
+        "plies": 8824106,
+        "mean_plies": 625.3795889440113,
+        "no_resign_games": 1415,
+        "win_reason_resignation": 9067,
+        "resignation_rate_among_resign_enabled": 0.7142181961402126,
+        "max_ply_draw_games": 168,
+        "max_ply_draw_positions": 504000,
+        "max_ply_draw_position_share": 0.0570576394235684,
+        "calibration_games_verified": 1415,
+        "max_calibration_min_diff": 7.629510948348184e-06
+      },
+      "cycle_summaries": [
+        {
+          "cycle": 102,
+          "games": 1840,
+          "training_positions": 1011294,
+          "mean_plies": 548.928804347826,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1265,
+          "draw_reason_max_ply": 10,
+          "no_resign_games": 184
+        },
+        {
+          "cycle": 103,
+          "games": 1729,
+          "training_positions": 1002549,
+          "mean_plies": 579.1931752458069,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1124,
+          "draw_reason_max_ply": 18,
+          "no_resign_games": 173
+        },
+        {
+          "cycle": 104,
+          "games": 1653,
+          "training_positions": 1023963,
+          "mean_plies": 618.7707199032063,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1135,
+          "draw_reason_max_ply": 19,
+          "no_resign_games": 166
+        },
+        {
+          "cycle": 105,
+          "games": 1615,
+          "training_positions": 976800,
+          "mean_plies": 604.1653250773994,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1073,
+          "draw_reason_max_ply": 10,
+          "no_resign_games": 162
+        },
+        {
+          "cycle": 106,
+          "games": 1577,
+          "training_positions": 1011452,
+          "mean_plies": 640.7241597970831,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1030,
+          "draw_reason_max_ply": 34,
+          "no_resign_games": 158
+        },
+        {
+          "cycle": 107,
+          "games": 1482,
+          "training_positions": 1054588,
+          "mean_plies": 710.9898785425102,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 901,
+          "draw_reason_max_ply": 28,
+          "no_resign_games": 149
+        },
+        {
+          "cycle": 108,
+          "games": 1406,
+          "training_positions": 907281,
+          "mean_plies": 644.7027027027027,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 829,
+          "draw_reason_max_ply": 20,
+          "no_resign_games": 141
+        },
+        {
+          "cycle": 109,
+          "games": 1404,
+          "training_positions": 1000176,
+          "mean_plies": 711.7856125356126,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 829,
+          "draw_reason_max_ply": 23,
+          "no_resign_games": 141
+        },
+        {
+          "cycle": 110,
+          "games": 1404,
+          "training_positions": 845070,
+          "mean_plies": 601.2742165242165,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 881,
+          "draw_reason_max_ply": 6,
+          "no_resign_games": 141
+        }
+      ],
+      "resign_consecutive_diagnostics": {
+        "same_side": {
+          "1": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.0638193331807431,
+            "winner_only_stat_q05": 0.12224460212100405,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.35458444911561027,
+              "min": 0.009613183794918746,
+              "q10": 0.11499198901350424,
+              "q25": 0.250766765850309,
+              "median": 0.398138399328603,
+              "q75": 0.47962157625696195,
+              "q90": 0.5004562447547112,
+              "max": 0.819302662699321
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.07996177989469402,
+              "min": 0.0,
+              "q10": 0.014930952925917451,
+              "q25": 0.022674906538490882,
+              "median": 0.03768215457389181,
+              "q75": 0.07739375906004425,
+              "q90": 0.22231479362172885,
+              "max": 0.5957579919127184
+            },
+            "grid_threshold_nonloser_5pct": 0.06,
+            "grid_fp_rate_nonloser": 0.04734982332155477,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.06,
+                "crossing_games": 968,
+                "crossing_rate": 0.6840989399293286,
+                "false_resign_winner_count": 20,
+                "false_resign_winner_rate": 0.014134275618374558,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 67,
+                "false_resign_nonloser_rate": 0.04734982332155477,
+                "first_cross_ply_mean": 529.5919421487604,
+                "first_cross_ply_median": 435.0,
+                "loser_cut_games": 901,
+                "loser_cut_rate_among_decisive": 0.6909509202453987,
+                "loser_cut_ply_mean": 523.3329633740289,
+                "loser_cut_ply_median": 432.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 649.2565371024735,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3347111777020945,
+                  "se": 0.011599949987786764,
+                  "ci_95_low": 0.3121648627946435,
+                  "ci_95_high": 0.35719648996840403
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0638193331807431,
+                "crossing_games": 990,
+                "crossing_rate": 0.6996466431095406,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015547703180212015,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 514.8292929292929,
+                "first_cross_ply_median": 429.5,
+                "loser_cut_games": 919,
+                "loser_cut_rate_among_decisive": 0.7047546012269938,
+                "loser_cut_ply_mean": 506.6398258977149,
+                "loser_cut_ply_median": 427.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 630.7533568904594,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.35367126245835145,
+                  "se": 0.011760853245014581,
+                  "ci_95_low": 0.33041164252042166,
+                  "ci_95_high": 0.3768815261042516
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 33
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.06869306477454795,
+            "winner_only_stat_q05": 0.12867780575265125,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.36763819187599966,
+              "min": 0.01036087586785687,
+              "q10": 0.12488593881132219,
+              "q25": 0.2630655374990463,
+              "median": 0.41437399862668806,
+              "q75": 0.4874647135118639,
+              "q90": 0.5070603494316014,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.09081919416450068,
+              "min": 0.003448538948653391,
+              "q10": 0.019353017471580074,
+              "q25": 0.02741283283741512,
+              "median": 0.04439612420843824,
+              "q75": 0.0879339284351873,
+              "q90": 0.2508827344167239,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.046643109540636045,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 933,
+                "crossing_rate": 0.6593639575971731,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 45,
+                "false_resign_nonloser_count": 66,
+                "false_resign_nonloser_rate": 0.046643109540636045,
+                "first_cross_ply_mean": 505.4823151125402,
+                "first_cross_ply_median": 425.0,
+                "loser_cut_games": 867,
+                "loser_cut_rate_among_decisive": 0.6648773006134969,
+                "loser_cut_ply_mean": 497.3068050749712,
+                "loser_cut_ply_median": 425.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 649.9943462897527,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3339551495726341,
+                  "se": 0.011765034442394611,
+                  "ci_95_low": 0.3111125520275511,
+                  "ci_95_high": 0.3565231463393594
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.06869306477454795,
+                "crossing_games": 965,
+                "crossing_rate": 0.6819787985865724,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015547703180212015,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 500.35854922279793,
+                "first_cross_ply_median": 425.0,
+                "loser_cut_games": 894,
+                "loser_cut_rate_among_decisive": 0.6855828220858896,
+                "loser_cut_ply_mean": 490.67897091722597,
+                "loser_cut_ply_median": 422.5,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 632.0134275618375,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3523800764862941,
+                  "se": 0.011437207554207362,
+                  "ci_95_low": 0.3290866289576821,
+                  "ci_95_high": 0.3742196348645722
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 33
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.07320363164721141,
+            "winner_only_stat_q05": 0.1323857480735485,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.3772325364403506,
+              "min": 0.010650797283894103,
+              "q10": 0.1282734416723888,
+              "q25": 0.27539482719157704,
+              "median": 0.4238345922026398,
+              "q75": 0.4935378042267491,
+              "q90": 0.5109178301670863,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.0960570874646199,
+              "min": 0.0034943160143434807,
+              "q10": 0.020775158312352177,
+              "q25": 0.029339284351873045,
+              "median": 0.04734111543450065,
+              "q75": 0.09584191653315022,
+              "q90": 0.2590310521095599,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.07,
+            "grid_fp_rate_nonloser": 0.04876325088339223,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.07,
+                "crossing_games": 940,
+                "crossing_rate": 0.6643109540636042,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 69,
+                "false_resign_nonloser_rate": 0.04876325088339223,
+                "first_cross_ply_mean": 498.92446808510635,
+                "first_cross_ply_median": 427.0,
+                "loser_cut_games": 871,
+                "loser_cut_rate_among_decisive": 0.6679447852760736,
+                "loser_cut_ply_mean": 490.82548794489094,
+                "loser_cut_ply_median": 424.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 640.8360424028268,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3433396021872676,
+                  "se": 0.01146242071607684,
+                  "ci_95_low": 0.32107735519387864,
+                  "ci_95_high": 0.3657822760713787
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07320363164721141,
+                "crossing_games": 959,
+                "crossing_rate": 0.67773851590106,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 490.90093847758084,
+                "first_cross_ply_median": 419.0,
+                "loser_cut_games": 888,
+                "loser_cut_rate_among_decisive": 0.6809815950920245,
+                "loser_cut_ply_mean": 483.15315315315314,
+                "loser_cut_ply_median": 412.5,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 630.346996466431,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.35408765726145464,
+                  "se": 0.011660841372797352,
+                  "ci_95_low": 0.3308144105728772,
+                  "ci_95_high": 0.37622577732562695
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 33
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.07573357747768368,
+            "winner_only_stat_q05": 0.1392202639810788,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.3850063556791734,
+              "min": 0.010650797283894103,
+              "q10": 0.13309529259174488,
+              "q25": 0.28551155870908673,
+              "median": 0.43610284580758374,
+              "q75": 0.49704737926298925,
+              "q90": 0.5146166170748454,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.10066439934451735,
+              "min": 0.003509575036240177,
+              "q10": 0.021728847180895704,
+              "q25": 0.030697337300679025,
+              "median": 0.05062943465323873,
+              "q75": 0.10320439459830624,
+              "q90": 0.2775677119096666,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.04946996466431095,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 940,
+                "crossing_rate": 0.6643109540636042,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 70,
+                "false_resign_nonloser_rate": 0.04946996466431095,
+                "first_cross_ply_mean": 488.6787234042553,
+                "first_cross_ply_median": 422.0,
+                "loser_cut_games": 870,
+                "loser_cut_rate_among_decisive": 0.6671779141104295,
+                "loser_cut_ply_mean": 480.7103448275862,
+                "loser_cut_ply_median": 418.5,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 633.303886925795,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3510577514246134,
+                  "se": 0.011524784240973971,
+                  "ci_95_low": 0.32902103488477663,
+                  "ci_95_high": 0.37399431196966887
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07573357747768368,
+                "crossing_games": 945,
+                "crossing_rate": 0.6678445229681979,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 485.47724867724867,
+                "first_cross_ply_median": 420.0,
+                "loser_cut_games": 874,
+                "loser_cut_rate_among_decisive": 0.6702453987730062,
+                "loser_cut_ply_mean": 477.79977116704805,
+                "loser_cut_ply_median": 414.5,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 629.9957597173145,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3544475672043108,
+                  "se": 0.011546932079685374,
+                  "ci_95_low": 0.33208800124965165,
+                  "ci_95_high": 0.3771757837033463
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.0772854200045777,
+            "winner_only_stat_q05": 0.1424216067750057,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.3919803325765828,
+              "min": 0.011627374685282674,
+              "q10": 0.1375692378118563,
+              "q25": 0.29495689326314184,
+              "median": 0.4428778515297169,
+              "q75": 0.5004806591897459,
+              "q90": 0.5197192339971008,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.10501653216728196,
+              "min": 0.00354009308003357,
+              "q10": 0.02259250782024872,
+              "q25": 0.03310063324940871,
+              "median": 0.05282673380636301,
+              "q75": 0.10977721828030823,
+              "q90": 0.2891035324635691,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.04734982332155477,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 913,
+                "crossing_rate": 0.6452296819787986,
+                "false_resign_winner_count": 19,
+                "false_resign_winner_rate": 0.01342756183745583,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 67,
+                "false_resign_nonloser_rate": 0.04734982332155477,
+                "first_cross_ply_mean": 497.5432639649507,
+                "first_cross_ply_median": 419.0,
+                "loser_cut_games": 846,
+                "loser_cut_rate_among_decisive": 0.6487730061349694,
+                "loser_cut_ply_mean": 489.10520094562645,
+                "loser_cut_ply_median": 415.5,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 647.7886925795053,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3362152681473907,
+                  "se": 0.011412704652263924,
+                  "ci_95_low": 0.3141749995119507,
+                  "ci_95_high": 0.3585876245252231
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0772854200045777,
+                "crossing_games": 929,
+                "crossing_rate": 0.6565371024734983,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 492.3595263724435,
+                "first_cross_ply_median": 417.0,
+                "loser_cut_games": 858,
+                "loser_cut_rate_among_decisive": 0.6579754601226994,
+                "loser_cut_ply_mean": 485.03379953379954,
+                "loser_cut_ply_median": 415.5,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 639.8226148409894,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3443780546179632,
+                  "se": 0.011530773188856324,
+                  "ci_95_low": 0.3219663761500939,
+                  "ci_95_high": 0.36652504572554195
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          }
+        },
+        "both_sides": {
+          "1": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.0,
+            "winner_only_stat_q05": 0.0,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.09343718095231933,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.1548180361638819,
+              "q90": 0.3933165484092471,
+              "max": 0.7345540550850691
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.022742437071746887,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.014866102082856436,
+              "q90": 0.038699931334401444,
+              "max": 0.49915312428473335
+            },
+            "grid_threshold_nonloser_5pct": 0.0,
+            "grid_fp_rate_nonloser": 0.0,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 975.9017667844523,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 0
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 975.9017667844523,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 0
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.0638193331807431,
+            "winner_only_stat_q05": 0.12224460212100406,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.35469415231685064,
+              "min": 0.009613183794918712,
+              "q10": 0.11499198901350426,
+              "q25": 0.250766765850309,
+              "median": 0.398138399328603,
+              "q75": 0.47962157625696195,
+              "q90": 0.5004562447547112,
+              "max": 0.819302662699321
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.08166450653212515,
+              "min": 0.0,
+              "q10": 0.015579461356527047,
+              "q25": 0.023617151140611914,
+              "median": 0.03887998779278247,
+              "q75": 0.08030823224231332,
+              "q90": 0.22249485008010986,
+              "max": 0.5957579919127184
+            },
+            "grid_threshold_nonloser_5pct": 0.06,
+            "grid_fp_rate_nonloser": 0.046643109540636045,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.06,
+                "crossing_games": 957,
+                "crossing_rate": 0.6763250883392227,
+                "false_resign_winner_count": 20,
+                "false_resign_winner_rate": 0.014134275618374558,
+                "false_resign_draw_count": 46,
+                "false_resign_nonloser_count": 66,
+                "false_resign_nonloser_rate": 0.046643109540636045,
+                "first_cross_ply_mean": 523.760710553814,
+                "first_cross_ply_median": 432.0,
+                "loser_cut_games": 891,
+                "loser_cut_rate_among_decisive": 0.683282208588957,
+                "loser_cut_ply_mean": 517.2895622895622,
+                "loser_cut_ply_median": 430.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 650.8621908127209,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3330658751061807,
+                  "se": 0.011720802288460475,
+                  "ci_95_low": 0.310301093242529,
+                  "ci_95_high": 0.35697412086260255
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0638193331807431,
+                "crossing_games": 978,
+                "crossing_rate": 0.6911660777385159,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015547703180212015,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 508.2515337423313,
+                "first_cross_ply_median": 426.5,
+                "loser_cut_games": 907,
+                "loser_cut_rate_among_decisive": 0.6955521472392638,
+                "loser_cut_ply_mean": 499.4332965821389,
+                "loser_cut_ply_median": 424.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 630.8148409893993,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.35360826011422974,
+                  "se": 0.011610189749630729,
+                  "ci_95_low": 0.33052415240514343,
+                  "ci_95_high": 0.3756277649476129
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 33
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.06394903486686503,
+            "winner_only_stat_q05": 0.12224460212100406,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.3565317914711773,
+              "min": 0.009613183794918712,
+              "q10": 0.11629205767910279,
+              "q25": 0.25098039215686274,
+              "median": 0.3996643015182727,
+              "q75": 0.4800488288700695,
+              "q90": 0.5016281376363776,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.08575963483194715,
+              "min": 0.0033722438391698972,
+              "q10": 0.016882581826504938,
+              "q25": 0.02506675822079807,
+              "median": 0.04052033264667733,
+              "q75": 0.08372243839169909,
+              "q90": 0.23742427710383765,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.06,
+            "grid_fp_rate_nonloser": 0.046643109540636045,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.06,
+                "crossing_games": 936,
+                "crossing_rate": 0.6614840989399293,
+                "false_resign_winner_count": 20,
+                "false_resign_winner_rate": 0.014134275618374558,
+                "false_resign_draw_count": 46,
+                "false_resign_nonloser_count": 66,
+                "false_resign_nonloser_rate": 0.046643109540636045,
+                "first_cross_ply_mean": 522.5502136752136,
+                "first_cross_ply_median": 430.5,
+                "loser_cut_games": 870,
+                "loser_cut_rate_among_decisive": 0.6671779141104295,
+                "loser_cut_ply_mean": 515.755172413793,
+                "loser_cut_ply_median": 426.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 653.9321554770318,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3299201028893454,
+                  "se": 0.01157136302334199,
+                  "ci_95_low": 0.30735634183166405,
+                  "ci_95_high": 0.3527451217172752
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.06394903486686503,
+                "crossing_games": 962,
+                "crossing_rate": 0.6798586572438162,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01625441696113074,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 504.83056133056135,
+                "first_cross_ply_median": 425.0,
+                "loser_cut_games": 891,
+                "loser_cut_rate_among_decisive": 0.683282208588957,
+                "loser_cut_ply_mean": 495.60830527497194,
+                "loser_cut_ply_median": 424.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 632.7724381625442,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.35160232341058484,
+                  "se": 0.011481071116425797,
+                  "ci_95_low": 0.3295290160322003,
+                  "ci_95_high": 0.3740964980378757
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.06869306477454795,
+            "winner_only_stat_q05": 0.12867780575265125,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.3676684511095277,
+              "min": 0.010360875867856834,
+              "q10": 0.12488593881132219,
+              "q25": 0.2630655374990463,
+              "median": 0.41547264820325025,
+              "q75": 0.4874647135118639,
+              "q90": 0.5070603494316014,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.0908688561958884,
+              "min": 0.003448538948653379,
+              "q10": 0.019353017471580115,
+              "q25": 0.027412832837415135,
+              "median": 0.04444190127412831,
+              "q75": 0.0879339284351873,
+              "q90": 0.2508827344167239,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.046643109540636045,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 933,
+                "crossing_rate": 0.6593639575971731,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 45,
+                "false_resign_nonloser_count": 66,
+                "false_resign_nonloser_rate": 0.046643109540636045,
+                "first_cross_ply_mean": 505.5551982851018,
+                "first_cross_ply_median": 425.0,
+                "loser_cut_games": 867,
+                "loser_cut_rate_among_decisive": 0.6648773006134969,
+                "loser_cut_ply_mean": 497.3817762399077,
+                "loser_cut_ply_median": 425.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 650.0424028268551,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.33390590636113665,
+                  "se": 0.011676394518291368,
+                  "ci_95_low": 0.31144143804481217,
+                  "ci_95_high": 0.3570233057288908
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.06869306477454795,
+                "crossing_games": 965,
+                "crossing_rate": 0.6819787985865724,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015547703180212015,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 500.42279792746115,
+                "first_cross_ply_median": 425.0,
+                "loser_cut_games": 894,
+                "loser_cut_rate_among_decisive": 0.6855828220858896,
+                "loser_cut_ply_mean": 490.74384787472036,
+                "loser_cut_ply_median": 423.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 632.0572438162544,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3523351782640464,
+                  "se": 0.011397832863478695,
+                  "ci_95_low": 0.3299593206068402,
+                  "ci_95_high": 0.37390815697056884
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 33
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1415,
+            "decisive_games": 1304,
+            "draw_games": 111,
+            "nonloser_stat_q05": 0.06869306477454795,
+            "winner_only_stat_q05": 0.12867780575265125,
+            "nonloser_stat_summary": {
+              "count": 1415,
+              "mean": 0.36892649545828426,
+              "min": 0.010360875867856834,
+              "q10": 0.12488593881132219,
+              "q25": 0.26327916380560007,
+              "median": 0.41589990081635775,
+              "q75": 0.4876783398184177,
+              "q90": 0.50803692683299,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1304,
+              "mean": 0.09282435133944725,
+              "min": 0.003448538948653379,
+              "q10": 0.01980010681315329,
+              "q25": 0.02784771496147098,
+              "median": 0.04520485236896313,
+              "q75": 0.09037537193865874,
+              "q90": 0.25128252079041735,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.046643109540636045,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 923,
+                "crossing_rate": 0.6522968197879858,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014840989399293287,
+                "false_resign_draw_count": 45,
+                "false_resign_nonloser_count": 66,
+                "false_resign_nonloser_rate": 0.046643109540636045,
+                "first_cross_ply_mean": 504.8548212351029,
+                "first_cross_ply_median": 426.0,
+                "loser_cut_games": 857,
+                "loser_cut_rate_among_decisive": 0.6572085889570553,
+                "loser_cut_ply_mean": 496.4550758459743,
+                "loser_cut_ply_median": 426.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 651.1406360424028,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3327805541454456,
+                  "se": 0.011721778036794285,
+                  "ci_95_low": 0.3100699756544018,
+                  "ci_95_high": 0.3562487694514761
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.06869306477454795,
+                "crossing_games": 953,
+                "crossing_rate": 0.6734982332155477,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015547703180212015,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.05017667844522968,
+                "first_cross_ply_mean": 498.24763903462747,
+                "first_cross_ply_median": 425.0,
+                "loser_cut_games": 882,
+                "loser_cut_rate_among_decisive": 0.6763803680981595,
+                "loser_cut_ply_mean": 488.1814058956916,
+                "loser_cut_ply_median": 421.0,
+                "mean_plies_before": 975.9017667844523,
+                "mean_plies_after": 632.8925795053003,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.3514792153818413,
+                  "se": 0.011522892392345198,
+                  "ci_95_low": 0.32874207626848995,
+                  "ci_95_high": 0.3739708060856732
+                },
+                "max_ply_no_resign_total": 51,
+                "max_ply_no_resign_cut": 33
+              }
+            }
+          }
+        }
+      },
+      "max_ply_draw_diagnostics": {
+        "count": 168,
+        "no_resign_count": 51,
+        "resign_enabled_count": 117,
+        "share_of_games": 0.01190644932671864,
+        "share_of_training_positions": 0.0570576394235684,
+        "ply_1000": {
+          "summary": {
+            "count": 168,
+            "mean": 0.7813333115347305,
+            "min": 0.5000076295109483,
+            "q10": 0.5555779354543374,
+            "q25": 0.6886472877088579,
+            "median": 0.8110017547875181,
+            "q75": 0.8981994354161899,
+            "q90": 0.9470847638666361,
+            "max": 0.9809109636072327
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 25,
+              "ratio": 0.1488095238095238
+            },
+            "[0.6, 0.7)": {
+              "count": 20,
+              "ratio": 0.11904761904761904
+            },
+            "[0.7, 0.8)": {
+              "count": 33,
+              "ratio": 0.19642857142857142
+            },
+            "[0.8, 0.9)": {
+              "count": 48,
+              "ratio": 0.2857142857142857
+            },
+            "[0.9, 1.0]": {
+              "count": 42,
+              "ratio": 0.25
+            }
+          }
+        },
+        "ply_2000": {
+          "summary": {
+            "count": 168,
+            "mean": 0.7823136128640821,
+            "min": 0.5000076295109483,
+            "q10": 0.5269947356374457,
+            "q25": 0.6909361409933623,
+            "median": 0.8157625696192874,
+            "q75": 0.905477988860914,
+            "q90": 0.9545250629434654,
+            "max": 0.9826199740596627
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 32,
+              "ratio": 0.19047619047619047
+            },
+            "[0.6, 0.7)": {
+              "count": 14,
+              "ratio": 0.08333333333333333
+            },
+            "[0.7, 0.8)": {
+              "count": 28,
+              "ratio": 0.16666666666666666
+            },
+            "[0.8, 0.9)": {
+              "count": 49,
+              "ratio": 0.2916666666666667
+            },
+            "[0.9, 1.0]": {
+              "count": 45,
+              "ratio": 0.26785714285714285
+            }
+          }
+        },
+        "ply_last": {
+          "summary": {
+            "count": 168,
+            "mean": 0.7873324686554258,
+            "min": 0.5000076295109483,
+            "q10": 0.5269825284199283,
+            "q25": 0.6665712977798123,
+            "median": 0.8345922026398108,
+            "q75": 0.9125886930647745,
+            "q90": 0.950901045243,
+            "max": 0.9864194705119402
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 33,
+              "ratio": 0.19642857142857142
+            },
+            "[0.6, 0.7)": {
+              "count": 13,
+              "ratio": 0.07738095238095238
+            },
+            "[0.7, 0.8)": {
+              "count": 24,
+              "ratio": 0.14285714285714285
+            },
+            "[0.8, 0.9)": {
+              "count": 44,
+              "ratio": 0.2619047619047619
+            },
+            "[0.9, 1.0]": {
+              "count": 54,
+              "ratio": 0.32142857142857145
+            }
+          }
+        },
+        "tail20_dir_adv": {
+          "summary": {
+            "count": 168,
+            "mean": 0.7838874810624639,
+            "min": 0.5004333562218661,
+            "q10": 0.5086042572671091,
+            "q25": 0.7135702296482795,
+            "median": 0.8391977569237812,
+            "q75": 0.889850080109865,
+            "q90": 0.9252146181429771,
+            "max": 0.9611032272831311
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 29,
+              "ratio": 0.17261904761904762
+            },
+            "[0.6, 0.7)": {
+              "count": 12,
+              "ratio": 0.07142857142857142
+            },
+            "[0.7, 0.8)": {
+              "count": 22,
+              "ratio": 0.13095238095238096
+            },
+            "[0.8, 0.9)": {
+              "count": 71,
+              "ratio": 0.4226190476190476
+            },
+            "[0.9, 1.0]": {
+              "count": 34,
+              "ratio": 0.20238095238095238
+            }
+          }
+        },
+        "tail1000_abs_adv_mean": {
+          "summary": {
+            "count": 168,
+            "mean": 0.7850246897332215,
+            "min": 0.513852582589456,
+            "q10": 0.5399762829022658,
+            "q25": 0.7298778019378958,
+            "median": 0.8388608453498132,
+            "q75": 0.8777717555504694,
+            "q90": 0.9155935515373467,
+            "max": 0.9524792553597315
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 29,
+              "ratio": 0.17261904761904762
+            },
+            "[0.6, 0.7)": {
+              "count": 8,
+              "ratio": 0.047619047619047616
+            },
+            "[0.7, 0.8)": {
+              "count": 27,
+              "ratio": 0.16071428571428573
+            },
+            "[0.8, 0.9)": {
+              "count": 78,
+              "ratio": 0.4642857142857143
+            },
+            "[0.9, 1.0]": {
+              "count": 26,
+              "ratio": 0.15476190476190477
+            }
+          }
+        },
+        "tail1000_dir_adv": {
+          "summary": {
+            "count": 168,
+            "mean": 0.7782423951033073,
+            "min": 0.5000668802929733,
+            "q10": 0.5067758709086747,
+            "q25": 0.7227821545738918,
+            "median": 0.8341302815289542,
+            "q75": 0.8777715609979401,
+            "q90": 0.9136935652704662,
+            "max": 0.9514671702143894
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 30,
+              "ratio": 0.17857142857142858
+            },
+            "[0.6, 0.7)": {
+              "count": 9,
+              "ratio": 0.05357142857142857
+            },
+            "[0.7, 0.8)": {
+              "count": 26,
+              "ratio": 0.15476190476190477
+            },
+            "[0.8, 0.9)": {
+              "count": 77,
+              "ratio": 0.4583333333333333
+            },
+            "[0.9, 1.0]": {
+              "count": 26,
+              "ratio": 0.15476190476190477
+            }
+          }
+        },
+        "tail1000_dominant_side_consistency": {
+          "count": 168,
+          "mean": 0.9012142857142857,
+          "min": 0.46,
+          "q10": 0.5134,
+          "q25": 0.9475,
+          "median": 0.973,
+          "q75": 0.98525,
+          "q90": 0.993,
+          "max": 1.0
+        },
+        "share_tail1000_dir_ge_070": 0.7678571428571429,
+        "share_tail1000_dir_ge_080": 0.6130952380952381,
+        "share_tail1000_dir_lt_060": 0.17857142857142858,
+        "share_ply2000_ge_070": 0.7261904761904762,
+        "share_plylast_ge_070": 0.7261904761904762
+      }
+    },
+    "b0008": {
+      "branch": "minase-loop-run-02-b0008",
+      "cycles": [
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110
+      ],
+      "totals": {
+        "games": 14188,
+        "training_positions": 8632138,
+        "plies": 8622923,
+        "mean_plies": 607.7617000281929,
+        "no_resign_games": 1422,
+        "win_reason_resignation": 9215,
+        "resignation_rate_among_resign_enabled": 0.7218392605357982,
+        "max_ply_draw_games": 180,
+        "max_ply_draw_positions": 540000,
+        "max_ply_draw_position_share": 0.0625569239045993,
+        "calibration_games_verified": 1422,
+        "max_calibration_min_diff": 7.629510948348184e-06
+      },
+      "cycle_summaries": [
+        {
+          "cycle": 102,
+          "games": 1568,
+          "training_positions": 1055036,
+          "mean_plies": 672.2072704081633,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1015,
+          "draw_reason_max_ply": 22,
+          "no_resign_games": 157
+        },
+        {
+          "cycle": 103,
+          "games": 1487,
+          "training_positions": 892685,
+          "mean_plies": 599.6650975117686,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 983,
+          "draw_reason_max_ply": 14,
+          "no_resign_games": 149
+        },
+        {
+          "cycle": 104,
+          "games": 1666,
+          "training_positions": 992806,
+          "mean_plies": 595.2454981992797,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1127,
+          "draw_reason_max_ply": 15,
+          "no_resign_games": 167
+        },
+        {
+          "cycle": 105,
+          "games": 1679,
+          "training_positions": 907322,
+          "mean_plies": 539.7415128052412,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1096,
+          "draw_reason_max_ply": 15,
+          "no_resign_games": 168
+        },
+        {
+          "cycle": 106,
+          "games": 1488,
+          "training_positions": 1001215,
+          "mean_plies": 672.263440860215,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 887,
+          "draw_reason_max_ply": 19,
+          "no_resign_games": 149
+        },
+        {
+          "cycle": 107,
+          "games": 1487,
+          "training_positions": 852431,
+          "mean_plies": 572.5581708137189,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1037,
+          "draw_reason_max_ply": 20,
+          "no_resign_games": 149
+        },
+        {
+          "cycle": 108,
+          "games": 1584,
+          "training_positions": 1001166,
+          "mean_plies": 631.4078282828283,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1016,
+          "draw_reason_max_ply": 18,
+          "no_resign_games": 159
+        },
+        {
+          "cycle": 109,
+          "games": 1583,
+          "training_positions": 962075,
+          "mean_plies": 607.1105495893872,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1019,
+          "draw_reason_max_ply": 32,
+          "no_resign_games": 159
+        },
+        {
+          "cycle": 110,
+          "games": 1646,
+          "training_positions": 967402,
+          "mean_plies": 587.1002430133657,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1035,
+          "draw_reason_max_ply": 25,
+          "no_resign_games": 165
+        }
+      ],
+      "resign_consecutive_diagnostics": {
+        "same_side": {
+          "1": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.07522926680399786,
+            "winner_only_stat_q05": 0.12169069962615398,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.3677654557420226,
+              "min": 0.0,
+              "q10": 0.11714351110093843,
+              "q25": 0.2727092393377584,
+              "median": 0.4227054245822843,
+              "q75": 0.48546578164339665,
+              "q90": 0.5037766079194324,
+              "max": 0.8152742809185931
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.07578235993247738,
+              "min": 0.0,
+              "q10": 0.013614099336232548,
+              "q25": 0.02246890974288548,
+              "median": 0.03631647211413749,
+              "q75": 0.07201495384145876,
+              "q90": 0.21403524834058138,
+              "max": 0.5178149080643931
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.04992967651195499,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 1063,
+                "crossing_rate": 0.7475386779184248,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 71,
+                "false_resign_nonloser_rate": 0.04992967651195499,
+                "first_cross_ply_mean": 445.36030103480715,
+                "first_cross_ply_median": 376.0,
+                "loser_cut_games": 992,
+                "loser_cut_rate_among_decisive": 0.7543726235741445,
+                "loser_cut_ply_mean": 433.4334677419355,
+                "loser_cut_ply_median": 371.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 529.1736990154711,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4201452863614682,
+                  "se": 0.011741411052236861,
+                  "ci_95_low": 0.3971807753342479,
+                  "ci_95_high": 0.44286878919925543
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 32
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07522926680399786,
+                "crossing_games": 1065,
+                "crossing_rate": 0.7489451476793249,
+                "false_resign_winner_count": 24,
+                "false_resign_winner_rate": 0.016877637130801686,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 444.8854460093897,
+                "first_cross_ply_median": 375.0,
+                "loser_cut_games": 993,
+                "loser_cut_rate_among_decisive": 0.7551330798479088,
+                "loser_cut_ply_mean": 433.2416918429003,
+                "loser_cut_ply_median": 371.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 528.3642756680731,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.42103223131771045,
+                  "se": 0.011655166400115134,
+                  "ci_95_low": 0.398301397434337,
+                  "ci_95_high": 0.4430748394853061
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.08141680018310826,
+            "winner_only_stat_q05": 0.13153887235828185,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.3802125682618568,
+              "min": 0.019638361181048294,
+              "q10": 0.12547798886091402,
+              "q25": 0.2950789654383154,
+              "median": 0.4387579156176089,
+              "q75": 0.4935988403143359,
+              "q90": 0.5091111619745174,
+              "max": 0.8223239490348668
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.0865477913436091,
+              "min": 0.0024414435034714275,
+              "q10": 0.019382009613183794,
+              "q25": 0.02832074464026856,
+              "median": 0.04261844815747311,
+              "q75": 0.08358129243915464,
+              "q90": 0.23899290455481817,
+              "max": 0.5272755016403449
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.04922644163150492,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1036,
+                "crossing_rate": 0.7285513361462729,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 70,
+                "false_resign_nonloser_rate": 0.04922644163150492,
+                "first_cross_ply_mean": 435.8484555984556,
+                "first_cross_ply_median": 369.5,
+                "loser_cut_games": 966,
+                "loser_cut_rate_among_decisive": 0.7346007604562738,
+                "loser_cut_ply_mean": 423.4855072463768,
+                "loser_cut_ply_median": 363.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 531.0457102672293,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.41809398534190534,
+                  "se": 0.01161027457420543,
+                  "ci_95_low": 0.3955334095379908,
+                  "ci_95_high": 0.4410391997847531
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08141680018310826,
+                "crossing_games": 1043,
+                "crossing_rate": 0.7334739803094233,
+                "false_resign_winner_count": 24,
+                "false_resign_winner_rate": 0.016877637130801686,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 433.9472674976031,
+                "first_cross_ply_median": 366.0,
+                "loser_cut_games": 971,
+                "loser_cut_rate_among_decisive": 0.7384030418250951,
+                "loser_cut_ply_mean": 421.1266735324408,
+                "loser_cut_ply_median": 358.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 525.8537271448664,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4237832247962377,
+                  "se": 0.011501102685448973,
+                  "ci_95_low": 0.4008565631322273,
+                  "ci_95_high": 0.4459708738739609
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.08370031280994887,
+            "winner_only_stat_q05": 0.13660486762798504,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.3898151179564242,
+              "min": 0.019974059662775615,
+              "q10": 0.12877698939497975,
+              "q25": 0.3084611276417182,
+              "median": 0.44846265354390785,
+              "q75": 0.49864957656214237,
+              "q90": 0.5126756694895857,
+              "max": 0.8360570687418937
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.09261282900815487,
+              "min": 0.004684519722285801,
+              "q10": 0.020639353017471582,
+              "q25": 0.02981612878614481,
+              "median": 0.046494239719234,
+              "q75": 0.08985275043869688,
+              "q90": 0.2551857785915925,
+              "max": 0.8341039139391165
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.046413502109704644,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1012,
+                "crossing_rate": 0.7116736990154712,
+                "false_resign_winner_count": 21,
+                "false_resign_winner_rate": 0.014767932489451477,
+                "false_resign_draw_count": 45,
+                "false_resign_nonloser_count": 66,
+                "false_resign_nonloser_rate": 0.046413502109704644,
+                "first_cross_ply_mean": 439.1828063241107,
+                "first_cross_ply_median": 374.0,
+                "loser_cut_games": 946,
+                "loser_cut_rate_among_decisive": 0.7193916349809886,
+                "loser_cut_ply_mean": 427.3319238900634,
+                "loser_cut_ply_median": 367.5,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 545.4331926863572,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4023285580093595,
+                  "se": 0.01177323907754879,
+                  "ci_95_low": 0.3791521650635885,
+                  "ci_95_high": 0.4253140878744739
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 30
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08370031280994887,
+                "crossing_games": 1030,
+                "crossing_rate": 0.7243319268635724,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015471167369901548,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 435.74174757281554,
+                "first_cross_ply_median": 367.0,
+                "loser_cut_games": 958,
+                "loser_cut_rate_among_decisive": 0.7285171102661597,
+                "loser_cut_ply_mean": 422.7849686847599,
+                "loser_cut_ply_median": 360.5,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 530.8720112517581,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4182843201848174,
+                  "se": 0.011690523811344281,
+                  "ci_95_low": 0.39520703728121337,
+                  "ci_95_high": 0.44086795037071475
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.08640192263675898,
+            "winner_only_stat_q05": 0.14940718699931335,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.3967502897550905,
+              "min": 0.020065613794155796,
+              "q10": 0.13938506141756313,
+              "q25": 0.32137026016632336,
+              "median": 0.45612268253604943,
+              "q75": 0.5023117418173495,
+              "q90": 0.5168383306630046,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.09692043348386388,
+              "min": 0.004867627985046159,
+              "q10": 0.021792935072861827,
+              "q25": 0.03147173266193637,
+              "median": 0.048767833981841764,
+              "q75": 0.09522392614633401,
+              "q90": 0.26478675516899375,
+              "max": 0.8341039139391165
+            },
+            "grid_threshold_nonloser_5pct": 0.085,
+            "grid_fp_rate_nonloser": 0.04852320675105485,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.085,
+                "crossing_games": 1019,
+                "crossing_rate": 0.7165963431786216,
+                "false_resign_winner_count": 22,
+                "false_resign_winner_rate": 0.015471167369901548,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 69,
+                "false_resign_nonloser_rate": 0.04852320675105485,
+                "first_cross_ply_mean": 437.6241413150147,
+                "first_cross_ply_median": 369.0,
+                "loser_cut_games": 950,
+                "loser_cut_rate_among_decisive": 0.7224334600760456,
+                "loser_cut_ply_mean": 427.12105263157895,
+                "loser_cut_ply_median": 363.5,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 540.3073136427566,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4079453623412881,
+                  "se": 0.011795467157922682,
+                  "ci_95_low": 0.38476191146455074,
+                  "ci_95_high": 0.43121908619472504
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 29
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08640192263675898,
+                "crossing_games": 1026,
+                "crossing_rate": 0.7215189873417721,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 439.7076023391813,
+                "first_cross_ply_median": 368.5,
+                "loser_cut_games": 954,
+                "loser_cut_rate_among_decisive": 0.7254752851711027,
+                "loser_cut_ply_mean": 424.52201257861634,
+                "loser_cut_ply_median": 363.5,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 536.8023909985935,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4117859650015065,
+                  "se": 0.011853042492348392,
+                  "ci_95_low": 0.3890053748305515,
+                  "ci_95_high": 0.43523926213499586
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.08987029831387808,
+            "winner_only_stat_q05": 0.15285877775234608,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.40425373671662973,
+              "min": 0.020065613794155796,
+              "q10": 0.15053330281528954,
+              "q25": 0.3284504463263905,
+              "median": 0.464789806973373,
+              "q75": 0.5052414740215152,
+              "q90": 0.5209765774013886,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.10126355724932631,
+              "min": 0.00494392309452964,
+              "q10": 0.02303501945525292,
+              "q25": 0.03302052338445106,
+              "median": 0.051804379339284355,
+              "q75": 0.10165560387579156,
+              "q90": 0.27847104600595146,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.085,
+            "grid_fp_rate_nonloser": 0.04430379746835443,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.085,
+                "crossing_games": 1001,
+                "crossing_rate": 0.7039381153305204,
+                "false_resign_winner_count": 20,
+                "false_resign_winner_rate": 0.014064697609001406,
+                "false_resign_draw_count": 43,
+                "false_resign_nonloser_count": 63,
+                "false_resign_nonloser_rate": 0.04430379746835443,
+                "first_cross_ply_mean": 447.64335664335664,
+                "first_cross_ply_median": 374.0,
+                "loser_cut_games": 938,
+                "loser_cut_rate_among_decisive": 0.7133079847908745,
+                "loser_cut_ply_mean": 438.36673773987206,
+                "loser_cut_ply_median": 370.5,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 554.6835443037975,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.39219226439127913,
+                  "se": 0.011824397069934954,
+                  "ci_95_low": 0.3694320585768652,
+                  "ci_95_high": 0.4159172995505128
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 28
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08987029831387808,
+                "crossing_games": 1024,
+                "crossing_rate": 0.720112517580872,
+                "false_resign_winner_count": 24,
+                "false_resign_winner_rate": 0.016877637130801686,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 435.59375,
+                "first_cross_ply_median": 370.0,
+                "loser_cut_games": 952,
+                "loser_cut_rate_among_decisive": 0.7239543726235741,
+                "loser_cut_ply_mean": 425.9495798319328,
+                "loser_cut_ply_median": 365.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 533.9964838255977,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4148606047716252,
+                  "se": 0.011442663594569554,
+                  "ci_95_low": 0.3919674569095049,
+                  "ci_95_high": 0.4365896484388267
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          }
+        },
+        "both_sides": {
+          "1": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.0,
+            "winner_only_stat_q05": 0.0,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.1194897735043932,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.25387960631723505,
+              "q90": 0.42890058747234316,
+              "max": 0.7730983443961242
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.02426779757485986,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.014541847867551638,
+              "q90": 0.048624399176012974,
+              "max": 0.5010910200656138
+            },
+            "grid_threshold_nonloser_5pct": 0.0,
+            "grid_fp_rate_nonloser": 0.0,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 912.5970464135021,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 0
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 912.5970464135021,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 0
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.07528419928282597,
+            "winner_only_stat_q05": 0.12169069962615398,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.36783633185990416,
+              "min": 0.0,
+              "q10": 0.11714351110093843,
+              "q25": 0.2727092393377584,
+              "median": 0.4229190508888381,
+              "q75": 0.4854657816433967,
+              "q90": 0.5037766079194324,
+              "max": 0.8152742809185931
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.07775529924653503,
+              "min": 0.0,
+              "q10": 0.01504539559014264,
+              "q25": 0.02301823453116658,
+              "median": 0.03697261005569543,
+              "q75": 0.07457846952010372,
+              "q90": 0.21471885252155345,
+              "max": 0.5178149080643931
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.04922644163150492,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 1053,
+                "crossing_rate": 0.740506329113924,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 70,
+                "false_resign_nonloser_rate": 0.04922644163150492,
+                "first_cross_ply_mean": 438.2431149097816,
+                "first_cross_ply_median": 372.0,
+                "loser_cut_games": 983,
+                "loser_cut_rate_among_decisive": 0.7475285171102661,
+                "loser_cut_ply_mean": 428.08036622583927,
+                "loser_cut_ply_median": 370.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 529.3945147679325,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4199033222291832,
+                  "se": 0.011517731205561306,
+                  "ci_95_low": 0.396712630335182,
+                  "ci_95_high": 0.4422565665009295
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07528419928282597,
+                "crossing_games": 1056,
+                "crossing_rate": 0.7426160337552743,
+                "false_resign_winner_count": 24,
+                "false_resign_winner_rate": 0.016877637130801686,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 438.032196969697,
+                "first_cross_ply_median": 372.0,
+                "loser_cut_games": 984,
+                "loser_cut_rate_among_decisive": 0.7482889733840304,
+                "loser_cut_ply_mean": 427.8038617886179,
+                "loser_cut_ply_median": 370.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 526.9725738396625,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.422557221820233,
+                  "se": 0.011421005904937949,
+                  "ci_95_low": 0.3999924651735398,
+                  "ci_95_high": 0.445047614825708
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.07552147707331959,
+            "winner_only_stat_q05": 0.1218097199969482,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.3691037320541508,
+              "min": 0.01844815747310602,
+              "q10": 0.11716182192721447,
+              "q25": 0.2747692072938125,
+              "median": 0.42429236285954075,
+              "q75": 0.48621347371633483,
+              "q90": 0.5045639734493019,
+              "max": 0.8152742809185931
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.08156783839129295,
+              "min": 0.0035858701457236464,
+              "q10": 0.01672083619439997,
+              "q25": 0.025047684443427188,
+              "median": 0.038635843442435314,
+              "q75": 0.07938506141756307,
+              "q90": 0.22579690241855516,
+              "max": 0.5178149080643931
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.04852320675105485,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 1037,
+                "crossing_rate": 0.729254571026723,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 46,
+                "false_resign_nonloser_count": 69,
+                "false_resign_nonloser_rate": 0.04852320675105485,
+                "first_cross_ply_mean": 437.632594021215,
+                "first_cross_ply_median": 372.0,
+                "loser_cut_games": 968,
+                "loser_cut_rate_among_decisive": 0.7361216730038023,
+                "loser_cut_ply_mean": 427.3677685950413,
+                "loser_cut_ply_median": 365.5,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 532.9043600562588,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.41605732546410495,
+                  "se": 0.011691483388072474,
+                  "ci_95_low": 0.39294809308847917,
+                  "ci_95_high": 0.43949381484135097
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 30
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07552147707331959,
+                "crossing_games": 1040,
+                "crossing_rate": 0.7313642756680732,
+                "false_resign_winner_count": 25,
+                "false_resign_winner_rate": 0.017580872011251757,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 435.85096153846155,
+                "first_cross_ply_median": 371.0,
+                "loser_cut_games": 968,
+                "loser_cut_rate_among_decisive": 0.7361216730038023,
+                "loser_cut_ply_mean": 425.56714876033055,
+                "loser_cut_ply_median": 365.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 529.3347398030942,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.41996882207391,
+                  "se": 0.011538867410159642,
+                  "ci_95_low": 0.3972997654616765,
+                  "ci_95_high": 0.4423203904847175
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.08141680018310826,
+            "winner_only_stat_q05": 0.13153887235828185,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.3802650949230273,
+              "min": 0.019638361181048336,
+              "q10": 0.12547798886091402,
+              "q25": 0.29526207370107577,
+              "median": 0.4387579156176089,
+              "q75": 0.4935988403143359,
+              "q90": 0.5091111619745174,
+              "max": 0.8223239490348668
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.08669234011605559,
+              "min": 0.004654001678492409,
+              "q10": 0.019424734874494587,
+              "q25": 0.028320744640268562,
+              "median": 0.042618448157473066,
+              "q75": 0.08375677119096667,
+              "q90": 0.2389929045548182,
+              "max": 0.5272755016403449
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.04922644163150492,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1035,
+                "crossing_rate": 0.7278481012658228,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 70,
+                "false_resign_nonloser_rate": 0.04922644163150492,
+                "first_cross_ply_mean": 435.89082125603863,
+                "first_cross_ply_median": 368.0,
+                "loser_cut_games": 965,
+                "loser_cut_rate_among_decisive": 0.7338403041825095,
+                "loser_cut_ply_mean": 423.51502590673573,
+                "loser_cut_ply_median": 363.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 531.0879043600563,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.41804775015739226,
+                  "se": 0.011668033305493857,
+                  "ci_95_low": 0.39541254846812307,
+                  "ci_95_high": 0.4408049229088671
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08141680018310826,
+                "crossing_games": 1042,
+                "crossing_rate": 0.7327707454289732,
+                "false_resign_winner_count": 24,
+                "false_resign_winner_rate": 0.016877637130801686,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 434.0143953934741,
+                "first_cross_ply_median": 366.0,
+                "loser_cut_games": 970,
+                "loser_cut_rate_among_decisive": 0.7376425855513308,
+                "loser_cut_ply_mean": 421.1845360824742,
+                "loser_cut_ply_median": 358.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 525.915611814346,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4237154131922852,
+                  "se": 0.01165603093994084,
+                  "ci_95_low": 0.4009416879180728,
+                  "ci_95_high": 0.44574336757805777
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1422,
+            "decisive_games": 1315,
+            "draw_games": 107,
+            "nonloser_stat_q05": 0.08141680018310826,
+            "winner_only_stat_q05": 0.1332600900282292,
+            "nonloser_stat_summary": {
+              "count": 1422,
+              "mean": 0.38119706490245764,
+              "min": 0.019638361181048336,
+              "q10": 0.12547798886091402,
+              "q25": 0.29677271686884865,
+              "median": 0.43945983062485694,
+              "q75": 0.49370565346761275,
+              "q90": 0.5096360723277638,
+              "max": 0.8360570687418937
+            },
+            "loser_stat_summary": {
+              "count": 1315,
+              "mean": 0.08883189866617003,
+              "min": 0.004654001678492409,
+              "q10": 0.019806210421911972,
+              "q25": 0.028435187304493792,
+              "median": 0.04385442893110547,
+              "q75": 0.08519111924925613,
+              "q90": 0.24635996032654311,
+              "max": 0.7768215457389182
+            },
+            "grid_threshold_nonloser_5pct": 0.08,
+            "grid_fp_rate_nonloser": 0.04922644163150492,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.08,
+                "crossing_games": 1029,
+                "crossing_rate": 0.7236286919831224,
+                "false_resign_winner_count": 23,
+                "false_resign_winner_rate": 0.01617440225035162,
+                "false_resign_draw_count": 47,
+                "false_resign_nonloser_count": 70,
+                "false_resign_nonloser_rate": 0.04922644163150492,
+                "first_cross_ply_mean": 434.7628765792031,
+                "first_cross_ply_median": 369.0,
+                "loser_cut_games": 959,
+                "loser_cut_rate_among_decisive": 0.7292775665399239,
+                "loser_cut_ply_mean": 422.08654848800836,
+                "loser_cut_ply_median": 362.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 531.8783403656821,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4171816110341809,
+                  "se": 0.011735509118589095,
+                  "ci_95_low": 0.39417482131707804,
+                  "ci_95_high": 0.43991116435865907
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.08141680018310826,
+                "crossing_games": 1037,
+                "crossing_rate": 0.729254571026723,
+                "false_resign_winner_count": 24,
+                "false_resign_winner_rate": 0.016877637130801686,
+                "false_resign_draw_count": 48,
+                "false_resign_nonloser_count": 72,
+                "false_resign_nonloser_rate": 0.05063291139240506,
+                "first_cross_ply_mean": 433.6403085824494,
+                "first_cross_ply_median": 366.0,
+                "loser_cut_games": 965,
+                "loser_cut_rate_among_decisive": 0.7338403041825095,
+                "loser_cut_ply_mean": 420.64145077720207,
+                "loser_cut_ply_median": 359.0,
+                "mean_plies_before": 912.5970464135021,
+                "mean_plies_after": 526.6603375527426,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4228993621856296,
+                  "se": 0.011673105513295918,
+                  "ci_95_low": 0.3996422610583669,
+                  "ci_95_high": 0.4453295239172909
+                },
+                "max_ply_no_resign_total": 48,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          }
+        }
+      },
+      "max_ply_draw_diagnostics": {
+        "count": 180,
+        "no_resign_count": 48,
+        "resign_enabled_count": 132,
+        "share_of_games": 0.012686777558500142,
+        "share_of_training_positions": 0.0625569239045993,
+        "ply_1000": {
+          "summary": {
+            "count": 180,
+            "mean": 0.800079855547926,
+            "min": 0.5000076295109483,
+            "q10": 0.5544914930952927,
+            "q25": 0.7098954757000077,
+            "median": 0.8387884336614023,
+            "q75": 0.9075417715724422,
+            "q90": 0.9391866941329061,
+            "max": 1.0
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 23,
+              "ratio": 0.12777777777777777
+            },
+            "[0.6, 0.7)": {
+              "count": 21,
+              "ratio": 0.11666666666666667
+            },
+            "[0.7, 0.8)": {
+              "count": 21,
+              "ratio": 0.11666666666666667
+            },
+            "[0.8, 0.9)": {
+              "count": 63,
+              "ratio": 0.35
+            },
+            "[0.9, 1.0]": {
+              "count": 52,
+              "ratio": 0.28888888888888886
+            }
+          }
+        },
+        "ply_2000": {
+          "summary": {
+            "count": 180,
+            "mean": 0.7955737816094879,
+            "min": 0.5000076295109483,
+            "q10": 0.5264576180666819,
+            "q25": 0.6983520256351567,
+            "median": 0.8436102845807584,
+            "q75": 0.9133745326924544,
+            "q90": 0.9403128099488822,
+            "max": 0.9787747005416952
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 29,
+              "ratio": 0.16111111111111112
+            },
+            "[0.6, 0.7)": {
+              "count": 16,
+              "ratio": 0.08888888888888889
+            },
+            "[0.7, 0.8)": {
+              "count": 27,
+              "ratio": 0.15
+            },
+            "[0.8, 0.9)": {
+              "count": 52,
+              "ratio": 0.28888888888888886
+            },
+            "[0.9, 1.0]": {
+              "count": 56,
+              "ratio": 0.3111111111111111
+            }
+          }
+        },
+        "ply_last": {
+          "summary": {
+            "count": 180,
+            "mean": 0.7865507828725956,
+            "min": 0.5000076295109483,
+            "q10": 0.517436484321355,
+            "q25": 0.6931601434348058,
+            "median": 0.8288319218738078,
+            "q75": 0.914461738002594,
+            "q90": 0.9479026474402991,
+            "max": 0.9780117494468604
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 34,
+              "ratio": 0.18888888888888888
+            },
+            "[0.6, 0.7)": {
+              "count": 14,
+              "ratio": 0.07777777777777778
+            },
+            "[0.7, 0.8)": {
+              "count": 27,
+              "ratio": 0.15
+            },
+            "[0.8, 0.9)": {
+              "count": 49,
+              "ratio": 0.2722222222222222
+            },
+            "[0.9, 1.0]": {
+              "count": 56,
+              "ratio": 0.3111111111111111
+            }
+          }
+        },
+        "tail20_dir_adv": {
+          "summary": {
+            "count": 180,
+            "mean": 0.7862333019675661,
+            "min": 0.500018310826276,
+            "q10": 0.5146382848859388,
+            "q25": 0.7429633020523385,
+            "median": 0.8316456855115588,
+            "q75": 0.8826747158007172,
+            "q90": 0.9071123826962691,
+            "max": 0.9459616998550393
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 26,
+              "ratio": 0.14444444444444443
+            },
+            "[0.6, 0.7)": {
+              "count": 11,
+              "ratio": 0.06111111111111111
+            },
+            "[0.7, 0.8)": {
+              "count": 32,
+              "ratio": 0.17777777777777778
+            },
+            "[0.8, 0.9)": {
+              "count": 86,
+              "ratio": 0.4777777777777778
+            },
+            "[0.9, 1.0]": {
+              "count": 25,
+              "ratio": 0.1388888888888889
+            }
+          }
+        },
+        "tail1000_abs_adv_mean": {
+          "summary": {
+            "count": 180,
+            "mean": 0.7906928109661505,
+            "min": 0.5155671778439002,
+            "q10": 0.5294033401998931,
+            "q25": 0.7563902227817197,
+            "median": 0.8413157930876634,
+            "q75": 0.8767541962310217,
+            "q90": 0.8993508476386665,
+            "max": 0.9338842603189136
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 26,
+              "ratio": 0.14444444444444443
+            },
+            "[0.6, 0.7)": {
+              "count": 10,
+              "ratio": 0.05555555555555555
+            },
+            "[0.7, 0.8)": {
+              "count": 25,
+              "ratio": 0.1388888888888889
+            },
+            "[0.8, 0.9)": {
+              "count": 101,
+              "ratio": 0.5611111111111111
+            },
+            "[0.9, 1.0]": {
+              "count": 18,
+              "ratio": 0.1
+            }
+          }
+        },
+        "tail1000_dir_adv": {
+          "summary": {
+            "count": 180,
+            "mean": 0.7867948936530947,
+            "min": 0.5000642404821851,
+            "q10": 0.509869115739681,
+            "q25": 0.7530823147936216,
+            "median": 0.8403768368047608,
+            "q75": 0.8745864118410012,
+            "q90": 0.8984682307164111,
+            "max": 0.933884199282826
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 27,
+              "ratio": 0.15
+            },
+            "[0.6, 0.7)": {
+              "count": 9,
+              "ratio": 0.05
+            },
+            "[0.7, 0.8)": {
+              "count": 26,
+              "ratio": 0.14444444444444443
+            },
+            "[0.8, 0.9)": {
+              "count": 101,
+              "ratio": 0.5611111111111111
+            },
+            "[0.9, 1.0]": {
+              "count": 17,
+              "ratio": 0.09444444444444444
+            }
+          }
+        },
+        "tail1000_dominant_side_consistency": {
+          "count": 180,
+          "mean": 0.9198666666666666,
+          "min": 0.482,
+          "q10": 0.5938,
+          "q25": 0.956,
+          "median": 0.9775,
+          "q75": 0.98925,
+          "q90": 0.997,
+          "max": 1.0
+        },
+        "share_tail1000_dir_ge_070": 0.8,
+        "share_tail1000_dir_ge_080": 0.6555555555555556,
+        "share_tail1000_dir_lt_060": 0.15,
+        "share_ply2000_ge_070": 0.75,
+        "share_plylast_ge_070": 0.7333333333333333
+      }
+    },
+    "b0011": {
+      "branch": "minase-loop-run-02-b0011",
+      "cycles": [
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110
+      ],
+      "totals": {
+        "games": 16660,
+        "training_positions": 8660934,
+        "plies": 8649618,
+        "mean_plies": 519.1847539015606,
+        "no_resign_games": 1671,
+        "win_reason_resignation": 11316,
+        "resignation_rate_among_resign_enabled": 0.7549536326639535,
+        "max_ply_draw_games": 107,
+        "max_ply_draw_positions": 321000,
+        "max_ply_draw_position_share": 0.037062977272428126,
+        "calibration_games_verified": 1671,
+        "max_calibration_min_diff": 7.629510948348184e-06
+      },
+      "cycle_summaries": [
+        {
+          "cycle": 102,
+          "games": 1904,
+          "training_positions": 1012361,
+          "mean_plies": 530.9863445378152,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1363,
+          "draw_reason_max_ply": 10,
+          "no_resign_games": 191
+        },
+        {
+          "cycle": 103,
+          "games": 1881,
+          "training_positions": 987706,
+          "mean_plies": 524.4183944710261,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1275,
+          "draw_reason_max_ply": 11,
+          "no_resign_games": 189
+        },
+        {
+          "cycle": 104,
+          "games": 1905,
+          "training_positions": 889230,
+          "mean_plies": 466.07244094488186,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1362,
+          "draw_reason_max_ply": 3,
+          "no_resign_games": 191
+        },
+        {
+          "cycle": 105,
+          "games": 1944,
+          "training_positions": 1007252,
+          "mean_plies": 517.4814814814815,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1268,
+          "draw_reason_max_ply": 7,
+          "no_resign_games": 195
+        },
+        {
+          "cycle": 106,
+          "games": 1931,
+          "training_positions": 1021141,
+          "mean_plies": 528.1475919212843,
+          "resign_threshold": 0.07,
+          "win_reason_resignation": 1288,
+          "draw_reason_max_ply": 13,
+          "no_resign_games": 194
+        },
+        {
+          "cycle": 107,
+          "games": 1892,
+          "training_positions": 975504,
+          "mean_plies": 514.9101479915433,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1294,
+          "draw_reason_max_ply": 14,
+          "no_resign_games": 190
+        },
+        {
+          "cycle": 108,
+          "games": 1649,
+          "training_positions": 1002872,
+          "mean_plies": 607.5445724681625,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1031,
+          "draw_reason_max_ply": 29,
+          "no_resign_games": 165
+        },
+        {
+          "cycle": 109,
+          "games": 1645,
+          "training_positions": 862094,
+          "mean_plies": 523.3927051671733,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1113,
+          "draw_reason_max_ply": 10,
+          "no_resign_games": 165
+        },
+        {
+          "cycle": 110,
+          "games": 1909,
+          "training_positions": 902774,
+          "mean_plies": 472.21162912519645,
+          "resign_threshold": 0.065,
+          "win_reason_resignation": 1322,
+          "draw_reason_max_ply": 10,
+          "no_resign_games": 191
+        }
+      ],
+      "resign_consecutive_diagnostics": {
+        "same_side": {
+          "1": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.06678873884184024,
+            "winner_only_stat_q05": 0.12275959411001755,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.36742201564556554,
+              "min": 0.015213244831006332,
+              "q10": 0.12364385442893111,
+              "q25": 0.2827496757457847,
+              "median": 0.42035553521019303,
+              "q75": 0.4869153887235828,
+              "q90": 0.5036545357442588,
+              "max": 0.8077363241016251
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.06989482899882353,
+              "min": 0.0,
+              "q10": 0.011389333943694215,
+              "q25": 0.020607309071488517,
+              "median": 0.032982375829709316,
+              "q75": 0.0645418478675517,
+              "q90": 0.18705119401846343,
+              "max": 0.5187914854657817
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.04847396768402154,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 1248,
+                "crossing_rate": 0.7468581687612208,
+                "false_resign_winner_count": 31,
+                "false_resign_winner_rate": 0.01855176540993417,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 81,
+                "false_resign_nonloser_rate": 0.04847396768402154,
+                "first_cross_ply_mean": 405.14022435897436,
+                "first_cross_ply_median": 331.5,
+                "loser_cut_games": 1167,
+                "loser_cut_rate_among_decisive": 0.7471190781049936,
+                "loser_cut_ply_mean": 405.4061696658098,
+                "loser_cut_ply_median": 332.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 474.8216636744464,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.42953928272793745,
+                  "se": 0.011139512051599484,
+                  "ci_95_low": 0.40789840769109387,
+                  "ci_95_high": 0.451059580555642
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.06678873884184024,
+                "crossing_games": 1257,
+                "crossing_rate": 0.7522441651705566,
+                "false_resign_winner_count": 31,
+                "false_resign_winner_rate": 0.01855176540993417,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 398.11853619729516,
+                "first_cross_ply_median": 329.0,
+                "loser_cut_games": 1173,
+                "loser_cut_rate_among_decisive": 0.7509603072983355,
+                "loser_cut_ply_mean": 398.1082693947144,
+                "loser_cut_ply_median": 330.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 465.70795930580493,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4404886785303695,
+                  "se": 0.010973591263601153,
+                  "ci_95_low": 0.41909815869514894,
+                  "ci_95_high": 0.46143499832582807
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.07065690089265278,
+            "winner_only_stat_q05": 0.13022507057297628,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.3807885261652274,
+              "min": 0.016052491035324634,
+              "q10": 0.13113603418020905,
+              "q25": 0.3011062790875105,
+              "median": 0.4366521705958648,
+              "q75": 0.494850080109865,
+              "q90": 0.5081712062256809,
+              "max": 0.8731059739070726
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.08006247602345591,
+              "min": 0.003448538948653391,
+              "q10": 0.01646601052872511,
+              "q25": 0.025089646753643093,
+              "median": 0.03842221713588159,
+              "q75": 0.07219806210421911,
+              "q90": 0.21685511558709092,
+              "max": 0.5240405889982452
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.045481747456612806,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 1196,
+                "crossing_rate": 0.7157390783961699,
+                "false_resign_winner_count": 27,
+                "false_resign_winner_rate": 0.01615798922800718,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 76,
+                "false_resign_nonloser_rate": 0.045481747456612806,
+                "first_cross_ply_mean": 419.5200668896321,
+                "first_cross_ply_median": 338.5,
+                "loser_cut_games": 1120,
+                "loser_cut_rate_among_decisive": 0.7170294494238156,
+                "loser_cut_ply_mean": 413.2142857142857,
+                "loser_cut_ply_median": 337.5,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 497.6098144823459,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4021611198307801,
+                  "se": 0.01125680118793831,
+                  "ci_95_low": 0.38036949599620273,
+                  "ci_95_high": 0.4236532601151255
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07065690089265278,
+                "crossing_games": 1241,
+                "crossing_rate": 0.7426690604428486,
+                "false_resign_winner_count": 30,
+                "false_resign_winner_rate": 0.017953321364452424,
+                "false_resign_draw_count": 54,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 400.85576148267523,
+                "first_cross_ply_median": 331.0,
+                "loser_cut_games": 1157,
+                "loser_cut_rate_among_decisive": 0.7407170294494239,
+                "loser_cut_ply_mean": 400.57476231633535,
+                "loser_cut_ply_median": 331.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 469.9114302812687,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4354385402339428,
+                  "se": 0.011005207559635468,
+                  "ci_95_low": 0.41334335212112544,
+                  "ci_95_high": 0.4567516372458937
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.0738078889143206,
+            "winner_only_stat_q05": 0.13762569619287407,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.3908590149018366,
+              "min": 0.016891737239642938,
+              "q10": 0.1394979781795987,
+              "q25": 0.3185320820935378,
+              "median": 0.4498359655146105,
+              "q75": 0.4997329671168078,
+              "q90": 0.5120775158312352,
+              "max": 0.8948043030441749
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.0860487016789906,
+              "min": 0.0036011291676203558,
+              "q10": 0.017509727626459144,
+              "q25": 0.027164873731593805,
+              "median": 0.04090180819409476,
+              "q75": 0.08008697642481118,
+              "q90": 0.24407415884641798,
+              "max": 0.7194171053635462
+            },
+            "grid_threshold_nonloser_5pct": 0.07,
+            "grid_fp_rate_nonloser": 0.0466786355475763,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.07,
+                "crossing_games": 1195,
+                "crossing_rate": 0.7151406343506882,
+                "false_resign_winner_count": 28,
+                "false_resign_winner_rate": 0.016756433273488927,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 78,
+                "false_resign_nonloser_rate": 0.0466786355475763,
+                "first_cross_ply_mean": 409.5146443514644,
+                "first_cross_ply_median": 335.0,
+                "loser_cut_games": 1117,
+                "loser_cut_rate_among_decisive": 0.7151088348271447,
+                "loser_cut_ply_mean": 407.1244404655327,
+                "loser_cut_ply_median": 335.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 489.27408737283065,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4121758374177573,
+                  "se": 0.011251868320956258,
+                  "ci_95_low": 0.38973424604228185,
+                  "ci_95_high": 0.4334844847839072
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 30
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0738078889143206,
+                "crossing_games": 1227,
+                "crossing_rate": 0.7342908438061041,
+                "false_resign_winner_count": 29,
+                "false_resign_winner_rate": 0.017354877318970677,
+                "false_resign_draw_count": 55,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 395.66177669111653,
+                "first_cross_ply_median": 331.0,
+                "loser_cut_games": 1143,
+                "loser_cut_rate_among_decisive": 0.7317541613316261,
+                "loser_cut_ply_mean": 393.3823272090989,
+                "loser_cut_ply_median": 330.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 467.3016157989228,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4385740261551724,
+                  "se": 0.011172588752363133,
+                  "ci_95_low": 0.4159494980068215,
+                  "ci_95_high": 0.45976966430803806
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.07557030594338902,
+            "winner_only_stat_q05": 0.14696421759365227,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.39888868479604667,
+              "min": 0.017761501487754634,
+              "q10": 0.1496604867627985,
+              "q25": 0.3274891279468986,
+              "median": 0.45770962081330585,
+              "q75": 0.5023117418173495,
+              "q90": 0.5154955367360952,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.09030371217225461,
+              "min": 0.0036011291676203558,
+              "q10": 0.01885099565117876,
+              "q25": 0.028461890592813,
+              "median": 0.04354161898222324,
+              "q75": 0.0845769436179141,
+              "q90": 0.25507896543831554,
+              "max": 0.7636682688639658
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.04847396768402154,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 1198,
+                "crossing_rate": 0.7169359664871334,
+                "false_resign_winner_count": 28,
+                "false_resign_winner_rate": 0.016756433273488927,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 81,
+                "false_resign_nonloser_rate": 0.04847396768402154,
+                "first_cross_ply_mean": 399.1577629382304,
+                "first_cross_ply_median": 333.0,
+                "loser_cut_games": 1117,
+                "loser_cut_rate_among_decisive": 0.7151088348271447,
+                "loser_cut_ply_mean": 399.0,
+                "loser_cut_ply_median": 332.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 478.0089766606822,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4257099779775433,
+                  "se": 0.011207774817158882,
+                  "ci_95_low": 0.4038512972455786,
+                  "ci_95_high": 0.44739219875236347
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07557030594338902,
+                "crossing_games": 1205,
+                "crossing_rate": 0.7211250748055057,
+                "false_resign_winner_count": 28,
+                "false_resign_winner_rate": 0.016756433273488927,
+                "false_resign_draw_count": 56,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 398.4780082987552,
+                "first_cross_ply_median": 332.0,
+                "loser_cut_games": 1121,
+                "loser_cut_rate_among_decisive": 0.7176696542893726,
+                "loser_cut_ply_mean": 395.92952720785013,
+                "loser_cut_ply_median": 330.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 474.1921005385996,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4302956530992132,
+                  "se": 0.01113403294884117,
+                  "ci_95_low": 0.40832010277916986,
+                  "ci_95_high": 0.4519372382414934
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.078461890592813,
+            "winner_only_stat_q05": 0.15135728999771114,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.4063780885194032,
+              "min": 0.018020904859998473,
+              "q10": 0.15286488136110477,
+              "q25": 0.3351186388952468,
+              "median": 0.4661326009002823,
+              "q75": 0.505302510109102,
+              "q90": 0.519279774166476,
+              "max": 1.0
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.09480871858700285,
+              "min": 0.003952086671244373,
+              "q10": 0.01954222934309911,
+              "q25": 0.030018310826276037,
+              "median": 0.04595254444190128,
+              "q75": 0.09091325246051728,
+              "q90": 0.2684733348592355,
+              "max": 1.0
+            },
+            "grid_threshold_nonloser_5pct": 0.075,
+            "grid_fp_rate_nonloser": 0.047875523638539794,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.075,
+                "crossing_games": 1170,
+                "crossing_rate": 0.7001795332136446,
+                "false_resign_winner_count": 27,
+                "false_resign_winner_rate": 0.01615798922800718,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 80,
+                "false_resign_nonloser_rate": 0.047875523638539794,
+                "first_cross_ply_mean": 411.96153846153845,
+                "first_cross_ply_median": 337.0,
+                "loser_cut_games": 1090,
+                "loser_cut_rate_among_decisive": 0.6978233034571063,
+                "loser_cut_ply_mean": 409.0073394495413,
+                "loser_cut_ply_median": 336.5,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 491.8204667863555,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.40911656372024935,
+                  "se": 0.011168355481813325,
+                  "ci_95_low": 0.3870883922166312,
+                  "ci_95_high": 0.43041832102683814
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.078461890592813,
+                "crossing_games": 1195,
+                "crossing_rate": 0.7151406343506882,
+                "false_resign_winner_count": 28,
+                "false_resign_winner_rate": 0.016756433273488927,
+                "false_resign_draw_count": 56,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 402.6786610878661,
+                "first_cross_ply_median": 333.0,
+                "loser_cut_games": 1111,
+                "loser_cut_rate_among_decisive": 0.7112676056338029,
+                "loser_cut_ply_mean": 399.97569756975696,
+                "loser_cut_ply_median": 331.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 477.2441651705565,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4266288385616596,
+                  "se": 0.010893173417973873,
+                  "ci_95_low": 0.40511925647962016,
+                  "ci_95_high": 0.4470908970629297
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 32
+              }
+            }
+          }
+        },
+        "both_sides": {
+          "1": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.0,
+            "winner_only_stat_q05": 0.0,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.12603744797744224,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0,
+              "q75": 0.2882734416723888,
+              "q90": 0.4295719844357977,
+              "max": 0.5615777828641184
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.02492119672542562,
+              "min": 0.0,
+              "q10": 0.0,
+              "q25": 0.0,
+              "median": 0.0029678797589074435,
+              "q75": 0.015030136568245922,
+              "q90": 0.05490959029526211,
+              "max": 0.4954909590295262
+            },
+            "grid_threshold_nonloser_5pct": 0.0,
+            "grid_fp_rate_nonloser": 0.0,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 832.3476959904249,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 0
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0,
+                "crossing_games": 0,
+                "crossing_rate": 0.0,
+                "false_resign_winner_count": 0,
+                "false_resign_winner_rate": 0.0,
+                "false_resign_draw_count": 0,
+                "false_resign_nonloser_count": 0,
+                "false_resign_nonloser_rate": 0.0,
+                "first_cross_ply_mean": null,
+                "first_cross_ply_median": null,
+                "loser_cut_games": 0,
+                "loser_cut_rate_among_decisive": 0.0,
+                "loser_cut_ply_mean": null,
+                "loser_cut_ply_median": null,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 832.3476959904249,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.0,
+                  "se": 0.0,
+                  "ci_95_low": 0.0,
+                  "ci_95_high": 0.0
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 0
+              }
+            }
+          },
+          "2": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.06678873884184022,
+            "winner_only_stat_q05": 0.12275959411001755,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.36755807754039543,
+              "min": 0.015213244831006332,
+              "q10": 0.12364385442893111,
+              "q25": 0.2835126268406195,
+              "median": 0.42053864347295344,
+              "q75": 0.48697642481116965,
+              "q90": 0.5037766079194324,
+              "max": 0.8077363241016251
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.07121462693498709,
+              "min": 0.0,
+              "q10": 0.013188372625314675,
+              "q25": 0.021229114213778932,
+              "median": 0.0334554055085069,
+              "q75": 0.06559472037842373,
+              "q90": 0.1893965056839859,
+              "max": 0.5187914854657817
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.04847396768402154,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 1245,
+                "crossing_rate": 0.7450628366247756,
+                "false_resign_winner_count": 31,
+                "false_resign_winner_rate": 0.01855176540993417,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 81,
+                "false_resign_nonloser_rate": 0.04847396768402154,
+                "first_cross_ply_mean": 404.7582329317269,
+                "first_cross_ply_median": 331.0,
+                "loser_cut_games": 1164,
+                "loser_cut_rate_among_decisive": 0.7451984635083226,
+                "loser_cut_ply_mean": 404.99226804123714,
+                "loser_cut_ply_median": 332.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 474.86834230999403,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.42948320203501017,
+                  "se": 0.011175679006181898,
+                  "ci_95_low": 0.407592323364044,
+                  "ci_95_high": 0.45161704969162203
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.06678873884184022,
+                "crossing_games": 1254,
+                "crossing_rate": 0.7504488330341114,
+                "false_resign_winner_count": 31,
+                "false_resign_winner_rate": 0.01855176540993417,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 397.7488038277512,
+                "first_cross_ply_median": 329.0,
+                "loser_cut_games": 1170,
+                "loser_cut_rate_among_decisive": 0.7490396927016645,
+                "loser_cut_ply_mean": 397.7059829059829,
+                "loser_cut_ply_median": 330.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 465.77438659485335,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4404088713904345,
+                  "se": 0.010867487325865084,
+                  "ci_95_low": 0.4189746980204241,
+                  "ci_95_high": 0.4614231956632642
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "3": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.0673228046082246,
+            "winner_only_stat_q05": 0.12275959411001755,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.36947018548295374,
+              "min": 0.015213244831006332,
+              "q10": 0.12390325780117495,
+              "q25": 0.2847638666361486,
+              "median": 0.42236972610055695,
+              "q75": 0.48807507438773173,
+              "q90": 0.5042648966201266,
+              "max": 0.8077363241016251
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.07541112171688029,
+              "min": 0.002609292744335079,
+              "q10": 0.014770733196002084,
+              "q25": 0.022503242542153072,
+              "median": 0.03536278324559395,
+              "q75": 0.06918059052414738,
+              "q90": 0.20226138704509056,
+              "max": 0.5199511711299306
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.04727707959305805,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 1225,
+                "crossing_rate": 0.7330939557151407,
+                "false_resign_winner_count": 29,
+                "false_resign_winner_rate": 0.017354877318970677,
+                "false_resign_draw_count": 50,
+                "false_resign_nonloser_count": 79,
+                "false_resign_nonloser_rate": 0.04727707959305805,
+                "first_cross_ply_mean": 404.99102040816325,
+                "first_cross_ply_median": 332.0,
+                "loser_cut_games": 1146,
+                "loser_cut_rate_among_decisive": 0.7336747759282971,
+                "loser_cut_ply_mean": 404.93106457242584,
+                "loser_cut_ply_median": 332.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 476.97187312986233,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.42695597593706885,
+                  "se": 0.010732529559866826,
+                  "ci_95_low": 0.4057938448611631,
+                  "ci_95_high": 0.44766803708908093
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.0673228046082246,
+                "crossing_games": 1239,
+                "crossing_rate": 0.7414721723518851,
+                "false_resign_winner_count": 30,
+                "false_resign_winner_rate": 0.017953321364452424,
+                "false_resign_draw_count": 53,
+                "false_resign_nonloser_count": 83,
+                "false_resign_nonloser_rate": 0.04967085577498504,
+                "first_cross_ply_mean": 397.09765940274417,
+                "first_cross_ply_median": 330.0,
+                "loser_cut_games": 1156,
+                "loser_cut_rate_among_decisive": 0.7400768245838668,
+                "loser_cut_ply_mean": 396.91695501730106,
+                "loser_cut_ply_median": 330.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 466.86953919808496,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4390931320563712,
+                  "se": 0.010883261466806298,
+                  "ci_95_low": 0.41816124360746,
+                  "ci_95_high": 0.4601607427088477
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "4": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.07065690089265277,
+            "winner_only_stat_q05": 0.13022507057297628,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.38085346147624327,
+              "min": 0.016052491035324634,
+              "q10": 0.13113603418020903,
+              "q25": 0.3011062790875105,
+              "median": 0.4366521705958648,
+              "q75": 0.49500267032883194,
+              "q90": 0.5081712062256809,
+              "max": 0.8731059739070726
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.080222979051473,
+              "min": 0.003448538948653379,
+              "q10": 0.016495002670328884,
+              "q25": 0.025108720531013984,
+              "median": 0.03846036469062332,
+              "q75": 0.07236972610055695,
+              "q90": 0.21685511558709092,
+              "max": 0.5240405889982452
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.045481747456612806,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 1194,
+                "crossing_rate": 0.7145421903052065,
+                "false_resign_winner_count": 27,
+                "false_resign_winner_rate": 0.01615798922800718,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 76,
+                "false_resign_nonloser_rate": 0.045481747456612806,
+                "first_cross_ply_mean": 419.5787269681742,
+                "first_cross_ply_median": 338.5,
+                "loser_cut_games": 1118,
+                "loser_cut_rate_among_decisive": 0.7157490396927016,
+                "loser_cut_ply_mean": 413.26118067978535,
+                "loser_cut_ply_median": 337.5,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 497.6475164572112,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4021158238864927,
+                  "se": 0.011219089469844176,
+                  "ci_95_low": 0.37979526801375,
+                  "ci_95_high": 0.42424375654007357
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07065690089265277,
+                "crossing_games": 1240,
+                "crossing_rate": 0.7420706163973668,
+                "false_resign_winner_count": 30,
+                "false_resign_winner_rate": 0.017953321364452424,
+                "false_resign_draw_count": 54,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 400.73145161290324,
+                "first_cross_ply_median": 331.0,
+                "loser_cut_games": 1156,
+                "loser_cut_rate_among_decisive": 0.7400768245838668,
+                "loser_cut_ply_mean": 400.4385813148789,
+                "loser_cut_ply_median": 330.5,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 469.950329144225,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.43539180632317004,
+                  "se": 0.010818525114093154,
+                  "ci_95_low": 0.41413284361429925,
+                  "ci_95_high": 0.4566408800453691
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          },
+          "5": {
+            "no_resign_games": 1671,
+            "decisive_games": 1562,
+            "draw_games": 109,
+            "nonloser_stat_q05": 0.07065690089265277,
+            "winner_only_stat_q05": 0.13022507057297628,
+            "nonloser_stat_summary": {
+              "count": 1671,
+              "mean": 0.3823360521513372,
+              "min": 0.016052491035324634,
+              "q10": 0.13113603418020903,
+              "q25": 0.3028152895399405,
+              "median": 0.43732356755931945,
+              "q75": 0.49536888685435265,
+              "q90": 0.509269855802243,
+              "max": 0.8731059739070726
+            },
+            "loser_stat_summary": {
+              "count": 1562,
+              "mean": 0.08291972298916227,
+              "min": 0.0036011291676203427,
+              "q10": 0.016787975890745457,
+              "q25": 0.02552834363317312,
+              "median": 0.03929198138399326,
+              "q75": 0.07717631799801629,
+              "q90": 0.23675288014038304,
+              "max": 0.7194171053635462
+            },
+            "grid_threshold_nonloser_5pct": 0.065,
+            "grid_fp_rate_nonloser": 0.045481747456612806,
+            "evaluations": {
+              "grid_005_nonloser_5pct": {
+                "threshold": 0.065,
+                "crossing_games": 1180,
+                "crossing_rate": 0.706163973668462,
+                "false_resign_winner_count": 27,
+                "false_resign_winner_rate": 0.01615798922800718,
+                "false_resign_draw_count": 49,
+                "false_resign_nonloser_count": 76,
+                "false_resign_nonloser_rate": 0.045481747456612806,
+                "first_cross_ply_mean": 419.1669491525424,
+                "first_cross_ply_median": 338.5,
+                "loser_cut_games": 1104,
+                "loser_cut_rate_among_decisive": 0.706786171574904,
+                "loser_cut_ply_mean": 412.6675724637681,
+                "loser_cut_ply_median": 337.5,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 498.5026929982047,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.401088396832735,
+                  "se": 0.011137272701567186,
+                  "ci_95_low": 0.37900178105900945,
+                  "ci_95_high": 0.42227036463879947
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              },
+              "exact_q05_nonloser": {
+                "threshold": 0.07065690089265277,
+                "crossing_games": 1223,
+                "crossing_rate": 0.7318970676241772,
+                "false_resign_winner_count": 30,
+                "false_resign_winner_rate": 0.017953321364452424,
+                "false_resign_draw_count": 54,
+                "false_resign_nonloser_count": 84,
+                "false_resign_nonloser_rate": 0.05026929982046679,
+                "first_cross_ply_mean": 399.79394930498773,
+                "first_cross_ply_median": 331.0,
+                "loser_cut_games": 1139,
+                "loser_cut_rate_among_decisive": 0.7291933418693982,
+                "loser_cut_ply_mean": 399.34942932396837,
+                "loser_cut_ply_median": 331.0,
+                "mean_plies_before": 832.3476959904249,
+                "mean_plies_after": 471.72710951526034,
+                "ply_savings_bootstrap": {
+                  "estimate": 0.4332571450757197,
+                  "se": 0.011165015299726189,
+                  "ci_95_low": 0.4116913689308361,
+                  "ci_95_high": 0.45521570322657867
+                },
+                "max_ply_no_resign_total": 39,
+                "max_ply_no_resign_cut": 31
+              }
+            }
+          }
+        }
+      },
+      "max_ply_draw_diagnostics": {
+        "count": 107,
+        "no_resign_count": 39,
+        "resign_enabled_count": 68,
+        "share_of_games": 0.006422569027611044,
+        "share_of_training_positions": 0.037062977272428126,
+        "ply_1000": {
+          "summary": {
+            "count": 107,
+            "mean": 0.8400324004651865,
+            "min": 0.5100022888532845,
+            "q10": 0.6361516746776532,
+            "q25": 0.7996643015182727,
+            "median": 0.8757915617608911,
+            "q75": 0.9306630045014115,
+            "q90": 0.9531334401464866,
+            "max": 1.0
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 10,
+              "ratio": 0.09345794392523364
+            },
+            "[0.6, 0.7)": {
+              "count": 6,
+              "ratio": 0.056074766355140186
+            },
+            "[0.7, 0.8)": {
+              "count": 11,
+              "ratio": 0.102803738317757
+            },
+            "[0.8, 0.9)": {
+              "count": 36,
+              "ratio": 0.3364485981308411
+            },
+            "[0.9, 1.0]": {
+              "count": 44,
+              "ratio": 0.411214953271028
+            }
+          }
+        },
+        "ply_2000": {
+          "summary": {
+            "count": 107,
+            "mean": 0.820218774443848,
+            "min": 0.5000076295109483,
+            "q10": 0.5498222323949035,
+            "q25": 0.7674067292286564,
+            "median": 0.8533607995727474,
+            "q75": 0.927695124742504,
+            "q90": 0.9511650263218128,
+            "max": 0.9873960479133288
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 12,
+              "ratio": 0.11214953271028037
+            },
+            "[0.6, 0.7)": {
+              "count": 9,
+              "ratio": 0.08411214953271028
+            },
+            "[0.7, 0.8)": {
+              "count": 12,
+              "ratio": 0.11214953271028037
+            },
+            "[0.8, 0.9)": {
+              "count": 35,
+              "ratio": 0.32710280373831774
+            },
+            "[0.9, 1.0]": {
+              "count": 39,
+              "ratio": 0.3644859813084112
+            }
+          }
+        },
+        "ply_last": {
+          "summary": {
+            "count": 107,
+            "mean": 0.8285772958588868,
+            "min": 0.5000076295109483,
+            "q10": 0.6031189440756848,
+            "q25": 0.789044022278172,
+            "median": 0.8753032730601968,
+            "q75": 0.9299992370489052,
+            "q90": 0.9501915007248035,
+            "max": 0.9855497062638285
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 11,
+              "ratio": 0.102803738317757
+            },
+            "[0.6, 0.7)": {
+              "count": 9,
+              "ratio": 0.08411214953271028
+            },
+            "[0.7, 0.8)": {
+              "count": 8,
+              "ratio": 0.07476635514018691
+            },
+            "[0.8, 0.9)": {
+              "count": 34,
+              "ratio": 0.3177570093457944
+            },
+            "[0.9, 1.0]": {
+              "count": 45,
+              "ratio": 0.4205607476635514
+            }
+          }
+        },
+        "tail20_dir_adv": {
+          "summary": {
+            "count": 107,
+            "mean": 0.8377910997120037,
+            "min": 0.5001312275883116,
+            "q10": 0.7192565804531931,
+            "q25": 0.8189810788128482,
+            "median": 0.873228809033341,
+            "q75": 0.9084691386282139,
+            "q90": 0.9355509269855803,
+            "max": 0.9558411535820553
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 8,
+              "ratio": 0.07476635514018691
+            },
+            "[0.6, 0.7)": {
+              "count": 3,
+              "ratio": 0.028037383177570093
+            },
+            "[0.7, 0.8)": {
+              "count": 13,
+              "ratio": 0.12149532710280374
+            },
+            "[0.8, 0.9)": {
+              "count": 47,
+              "ratio": 0.4392523364485981
+            },
+            "[0.9, 1.0]": {
+              "count": 36,
+              "ratio": 0.3364485981308411
+            }
+          }
+        },
+        "tail1000_abs_adv_mean": {
+          "summary": {
+            "count": 107,
+            "mean": 0.8379671903933762,
+            "min": 0.5183951323720148,
+            "q10": 0.7597268848706799,
+            "q25": 0.8226671244373237,
+            "median": 0.8702270695048449,
+            "q75": 0.896139024948501,
+            "q90": 0.9224451117723355,
+            "max": 0.9522990005340659
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 8,
+              "ratio": 0.07476635514018691
+            },
+            "[0.6, 0.7)": {
+              "count": 2,
+              "ratio": 0.018691588785046728
+            },
+            "[0.7, 0.8)": {
+              "count": 10,
+              "ratio": 0.09345794392523364
+            },
+            "[0.8, 0.9)": {
+              "count": 62,
+              "ratio": 0.5794392523364486
+            },
+            "[0.9, 1.0]": {
+              "count": 25,
+              "ratio": 0.2336448598130841
+            }
+          }
+        },
+        "tail1000_dir_adv": {
+          "summary": {
+            "count": 107,
+            "mean": 0.831867521171893,
+            "min": 0.5004171511406119,
+            "q10": 0.7188054200045778,
+            "q25": 0.8213761196307316,
+            "median": 0.8647253070878157,
+            "q75": 0.8960574883649959,
+            "q90": 0.9224450598916609,
+            "max": 0.9522989852750441
+          },
+          "bands": {
+            "[0.5, 0.6)": {
+              "count": 9,
+              "ratio": 0.08411214953271028
+            },
+            "[0.6, 0.7)": {
+              "count": 2,
+              "ratio": 0.018691588785046728
+            },
+            "[0.7, 0.8)": {
+              "count": 11,
+              "ratio": 0.102803738317757
+            },
+            "[0.8, 0.9)": {
+              "count": 60,
+              "ratio": 0.5607476635514018
+            },
+            "[0.9, 1.0]": {
+              "count": 25,
+              "ratio": 0.2336448598130841
+            }
+          }
+        },
+        "tail1000_dominant_side_consistency": {
+          "count": 107,
+          "mean": 0.936981308411215,
+          "min": 0.498,
+          "q10": 0.9294000000000001,
+          "q25": 0.959,
+          "median": 0.978,
+          "q75": 0.991,
+          "q90": 0.996,
+          "max": 1.0
+        },
+        "share_tail1000_dir_ge_070": 0.897196261682243,
+        "share_tail1000_dir_ge_080": 0.794392523364486,
+        "share_tail1000_dir_lt_060": 0.08411214953271028,
+        "share_ply2000_ge_070": 0.8037383177570093,
+        "share_plylast_ge_070": 0.8130841121495327
+      }
+    }
+  },
+  "elapsed_seconds": 62.73074724402977
+}
