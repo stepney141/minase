@@ -3,7 +3,7 @@
 /minase-chushogi-wasm
 /minase-chushogi-ui
 /data
-/apps/desktop/node_modules/
+node_modules/
 /apps/desktop/dist/
 /apps/desktop/src-tauri/target/
 /apps/desktop/src-tauri/gen/

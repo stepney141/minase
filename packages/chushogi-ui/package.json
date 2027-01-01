@@ -1,0 +1,60 @@
+{
+  "name": "@stepney141/minase-chushogi-ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "(GPL-3.0-or-later AND CC-BY-SA-4.0)",
+  "exports": {
+    "./seat": "./src/seat.ts",
+    "./i18n": "./src/i18n.ts",
+    "./dom": "./src/dom.ts",
+    "./rules": "./src/rules.ts",
+    "./rule-settings-view": "./src/rule-settings-view.ts",
+    "./confirm-dialog": "./src/confirm-dialog.ts",
+    "./board": "./src/board.ts",
+    "./start-position": "./src/start-position.ts",
+    "./search-display": "./src/search-display.ts",
+    "./game-view": "./src/game-view.ts",
+    "./kifu": "./src/kifu.ts",
+    "./eval-series": "./src/eval-series.ts",
+    "./connection-logs": "./src/connection-logs.ts",
+    "./clock": "./src/clock.ts",
+    "./usi-commands": "./src/usi-commands.ts",
+    "./game-copy": "./src/game-copy.ts",
+    "./position-preview": "./src/position-preview.ts",
+    "./board-panel": "./src/board-panel.ts",
+    "./position-editor": "./src/position-editor.ts",
+    "./game-tabs": "./src/game-tabs.ts",
+    "./time-settings": "./src/time-settings.ts",
+    "./kifu-panel": "./src/kifu-panel.ts",
+    "./eval-graph": "./src/eval-graph.ts",
+    "./search-info": "./src/search-info.ts",
+    "./analysis": "./src/analysis.ts",
+    "./analysis-panel": "./src/analysis-panel.ts",
+    "./status-card": "./src/status-card.ts",
+    "./game-summary": "./src/game-summary.ts",
+    "./connection-log": "./src/connection-log.ts",
+    "./board-input": "./src/board-input.ts",
+    "./input-machine": "./src/input-machine.ts",
+    "./move-candidates": "./src/move-candidates.ts",
+    "./styles.css": "./styles/styles.css",
+    "./pieces/ryoko_1kanji/LICENSE.md": "./pieces/ryoko_1kanji/LICENSE.md"
+  },
+  "files": ["src", "styles", "pieces", "LICENSE", "README.md"],
+  "peerDependencies": {
+    "chart.js": "^4.5.1",
+    "shogiground": "^0.10.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "chart.js": "4.5.1",
+    "jsdom": "29.1.1",
+    "shogiground": "0.10.3",
+    "typescript": "7.0.2",
+    "vitest": "4.1.10"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}

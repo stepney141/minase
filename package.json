@@ -1,0 +1,8 @@
+{
+  "name": "minase",
+  "private": true,
+  "workspaces": ["packages/chushogi-ui", "apps/desktop"],
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

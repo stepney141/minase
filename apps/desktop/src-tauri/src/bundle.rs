@@ -29,7 +29,11 @@ use crate::cpu::X86EngineVariant;
 pub const STANDARD_NET_FILENAME: &str = env!("MINASE_NET_FILENAME");
 pub const STANDARD_NET_HF_REPO: &str = env!("MINASE_NET_HF_REPO");
 pub const STANDARD_NET_HF_REVISION: &str = env!("MINASE_NET_HF_REVISION");
-pub const STANDARD_NET_SIZE_BYTES: u64 = 1_811_602;
+pub const STANDARD_NET_SIZE_BYTES: u64 =
+    match u64::from_str_radix(env!("MINASE_NET_SIZE_BYTES"), 10) {
+        Ok(bytes) => bytes,
+        Err(_) => panic!("build script emitted an invalid standard network size"),
+    };
 pub const STANDARD_NET_SHA256: &str = env!("MINASE_NET_SHA256");
 pub const EXPECTED_ENGINE_VERSION: &str = env!("MINASE_ENGINE_VERSION");
 pub const DEFAULT_USI_HASH_MIB: u32 = 256;

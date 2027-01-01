@@ -236,7 +236,7 @@ cargo publish -p minase
 
 ### 1. マニフェスト版数の統一とローカル検査
 
-版数を更新するときは、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/desktop/package.json`、および`apps/desktop/package-lock.json`をすべて同じ`X.Y.Z`にそろえる。
+版数を更新するときは、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/desktop/package.json`、およびルートの`package-lock.json`にある`apps/desktop`の項目をすべて同じ`X.Y.Z`にそろえる。
 コミット前に[テスト運用の手引き](testing-operations.md#デスクトップアプリappsdesktopを変更したときの追加検査)が定めるローカル検査と`python3 scripts/release/desktop_dist.py resolve --tag desktop-vX.Y.Z`を通す。
 このうち`desktop_dist.py resolve`は`Cargo.lock`を除く4ファイルの版数とタグの一致を検査し、`Cargo.lock`との整合は`cargo build --locked`および`cargo nextest run --locked`が強制する。
 

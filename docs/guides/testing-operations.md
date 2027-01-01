@@ -174,14 +174,16 @@ GPUを使う環境では、局面をネットの入力面へ符号化する処�
 `apps/desktop/src-tauri`はルートのCargoワークスペースから除外した独立ワークスペースであり、標準の`--workspace`コマンドでは検査されない。
 GitHub Actionsでは、[.github/workflows/ci-desktop.yml](../../.github/workflows/ci-desktop.yml)が`apps/desktop/**`、`crates/minase/**`、`crates/minase-core/**`、およびルートのCargo設定の変更時にLinux、Windows、およびmacOSで検査を実行する。
 `apps/desktop/`、またはそれが依存する`crates/minase-core`の公開APIや`crates/minase`のUniversal Shogi Interface（USI）応答を変更したときは、標準の検査に加えてマージ前に次のコマンドを通す。
-初回は`npm --prefix apps/desktop ci`を実行し、`apps/desktop/src-tauri`のMSRV検査（`cargo +1.97 check`）用にRust 1.97のツールチェーンも導入しておく。
+初回はリポジトリのルートで`npm ci`を実行し、`apps/desktop/src-tauri`のMSRV検査（`cargo +1.97 check`）用にRust 1.97のツールチェーンも導入しておく。
 下の例ではLinuxおよびWindowsの`x86_64`向けに`target-cpu=x86-64`を指定しており、Apple SiliconのmacOSでは`target-cpu=apple-m1`に、ARM64のLinuxおよびWindowsでは`target-cpu=generic`に置き換える。
 また、Windowsでは`MINASE_DESKTOP_TEST_ENGINE`の末尾を`minase.exe`にする。
 
 ```console
-npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop test
-npm --prefix apps/desktop run build
+npm run typecheck --workspace packages/chushogi-ui
+npm test --workspace packages/chushogi-ui
+npm run typecheck --workspace apps/desktop
+npm test --workspace apps/desktop
+npm run build --workspace apps/desktop
 cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
 RUSTFLAGS="-C target-cpu=x86-64" cargo clippy --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 RUSTFLAGS="-C target-cpu=x86-64" cargo clippy --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --bins -- -D warnings

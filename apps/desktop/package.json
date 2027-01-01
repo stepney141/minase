@@ -7,7 +7,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
-    "@stepney141/minase-chushogi-ui": "github:stepney141/minase-chushogi-ui#dcaaf1a40d00c40a2f358dbe5af2e1602ea0afbd",
+    "@stepney141/minase-chushogi-ui": "0.0.0",
     "@tauri-apps/api": "^2.5.0",
     "chart.js": "4.5.1",
     "shogiground": "0.10.3"

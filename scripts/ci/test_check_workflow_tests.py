@@ -242,7 +242,7 @@ class WorkflowTest(unittest.TestCase):
               frontend:
                 timeout-minutes: 15
                 steps:
-                  - run: npm --prefix apps/desktop test
+                  - run: npm test --workspace apps/desktop
               rust:
                 timeout-minutes: 30
                 steps:
@@ -266,7 +266,7 @@ class WorkflowTest(unittest.TestCase):
               frontend:
                 timeout-minutes: 15
                 steps:
-                  - run: npm --prefix apps/desktop test
+                  - run: npm test --workspace apps/desktop
             ''')
         errors = check_workflow(
             missing_nextest,
