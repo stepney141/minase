@@ -15,7 +15,7 @@
 ## 状態
 
 状態は起案であり、2026年12月18日に起案してまだ着手していない。
-着手の前提は[トラック2：デスクトップアプリ基盤と最初の公開版](desktop-app-mvp.md)および[トラック3：棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md)の完了であり、次の一手は両トラックの完了後に利用者の着手指示を受けて実装へ進むことである。
+着手の前提は[トラック2：デスクトップアプリ基盤と最初の公開版](archived/desktop-app-mvp.md)および[トラック3：棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md)の完了であり、次の一手は両トラックの完了後に利用者の着手指示を受けて実装へ進むことである。
 
 ## 目的
 
@@ -53,7 +53,7 @@
 
 ## 依存関係
 
-- [トラック2](desktop-app-mvp.md)のエンジン起動基盤と永続化基盤、ならびに[トラック3](desktop-app-study-and-play.md)の棋譜、時間制御、および同時検討のモデルを前提とする。
+- [トラック2](archived/desktop-app-mvp.md)のエンジン起動基盤と永続化基盤、ならびに[トラック3](desktop-app-study-and-play.md)の棋譜、時間制御、および同時検討のモデルを前提とする。
 - CECP接続と時間制御制約の知見は`minase-gui`リポジトリの`README.md`、既存対局ハーネスの`validate_cecp_limit`（`crates/minase/src/harness/`）、[XBoardでの人間対局の設計書](cecp-xboard-human-play.md)、および教訓[外部エンジンは接続前に棋譜照合と着手転送で検証する](../lessons/verify-external-engine-before-cecp-match.md)を参照する。
 - 駒セットなど外部グラフィック資産を追加する場合は、教訓[文書の引用には版を固定した出所と元のライセンスを書く](../lessons/cite-quotes-with-pinned-source-and-license.md)およびGPL-3.0-or-laterとのライセンス整合を必ず確認し、出所とライセンスを同梱文書へ記載する。
 
@@ -104,7 +104,7 @@
 ## 参考資料
 
 - [統括計画：中将棋デスクトップアプリとクロスプラットフォーム配布](desktop-distribution.md)
-- [トラック2：デスクトップアプリ基盤と最初の公開版v0.1](desktop-app-mvp.md)
+- [トラック2：デスクトップアプリ基盤と最初の公開版v0.1](archived/desktop-app-mvp.md)
 - [トラック3：デスクトップアプリの棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md)
 - [XBoardでの人間対局に向けたCECP機能追加と文書整備の設計書](cecp-xboard-human-play.md)
 - [外部エンジンは接続前に棋譜照合と着手転送で検証する](../lessons/verify-external-engine-before-cecp-match.md)

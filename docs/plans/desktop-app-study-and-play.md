@@ -2,7 +2,7 @@
 
 ## 先に読む要約
 
-本書は、[中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](desktop-distribution.md)のトラック3として、最初の公開版（[トラック2](desktop-app-mvp.md)）の上に分岐つき棋譜編集、高度な検討・一括解析、練習向け対局操作、および中将棋固有の局面編集を加え、ShogiHomeおよびXBoardの中核的な研究・対局体験を実現する計画を定める。
+本書は、[中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](desktop-distribution.md)のトラック3として、最初の公開版（[トラック2](archived/desktop-app-mvp.md)）の上に分岐つき棋譜編集、高度な検討・一括解析、練習向け対局操作、および中将棋固有の局面編集を加え、ShogiHomeおよびXBoardの中核的な研究・対局体験を実現する計画を定める。
 対象とするのは[統括計画のカテゴリ対応表](desktop-distribution.md#機能カテゴリと担当トラックの対応表)におけるカテゴリ1（対局機能）、カテゴリ2（棋譜管理・編集）、カテゴリ3（検討・解析・詰み探索連携）、およびカテゴリ4（局面編集）の主要機能である。
 
 棋譜機能では、v0.1で導入した正準棋譜形式の木構造をUIへ全面展開し、変化手順の追加・切替・本譜への昇格・削除・棋譜のマージ、指し手ごとのコメントと評価値の編集、しおり（ブックマーク）、対局履歴一覧、および対局メタデータの編集を実装する。
@@ -13,7 +13,7 @@
 ## 状態
 
 2026年12月18日に起案した段階であり、着手していない。
-着手の前提は、[トラック2（デスクトップアプリ基盤と最初の公開版）](desktop-app-mvp.md)の完了である。
+着手の前提は、[トラック2（デスクトップアプリ基盤と最初の公開版）](archived/desktop-app-mvp.md)の完了である。
 細部のUI配置と共通パッケージ`@stepney141/minase-chushogi-ui`への切り出し範囲は、トラック2の完了後に最終化する。
 
 ## 目的
@@ -51,7 +51,7 @@
 
 ## 依存関係
 
-- [トラック2](desktop-app-mvp.md)のアプリ基盤、USIエンジン管理層、および正準棋譜`.json`ファイルの入出力（[正準棋譜のADR](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)）を前提とする。
+- [トラック2](archived/desktop-app-mvp.md)のアプリ基盤、USIエンジン管理層、および正準棋譜`.json`ファイルの入出力（[正準棋譜のADR](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)）を前提とする。
 - 対局履歴一覧の索引は、[永続化のADR](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)に従い、SQLiteを使わずOS標準のアプリデータ領域に版番号つきJSONの派生索引として保存する（5,000局規模で読み込みが約6.5ミリ秒、複合条件の絞り込みと並び替えが約0.13ミリ秒であることを[測定記録](../measurements/desktop-architecture-verification/whitebase-allocator-and-index-speed.md)で確認済み）。
 - `crates/minase/src/protocol/usi.rs`はすでに`binc`、`winc`、`depth`、`nodes`、`infinite`、および`MultiPV`に対応している。ただし[sidecar組み込みのADR](../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)に整理したとおり、終局後に手戻しして検討する際は先に`gameover`を送って終局状態を解除し、検討中の`MultiPV`変更では`stop`と旧`bestmove`の排出を経てから`setoption`を送る。あわせて、検討中の`bestmove resign`は無視し、詰み探索記録（`mate_records`）の手順を対局の分岐へ書き戻すときは元の対局履歴上で`minase_core::Game`による合法性検査を通す。
 - 勝率換算グラフの標準尺度は`minase`の評価尺度（[勝率尺度の1定数化](archived/win-rate-scale.md)）およびAlphaZero型探索であるPV-MCTSの換算係数`NnCpPerLogit`を参照し、ネットごとに異なる尺度を扱える設計にする。
@@ -104,7 +104,7 @@
 ## 参考資料
 
 - [統括計画：中将棋デスクトップアプリとクロスプラットフォーム配布](desktop-distribution.md)
-- [トラック2：デスクトップアプリ基盤と最初の公開版（v0.1）](desktop-app-mvp.md)
+- [トラック2：デスクトップアプリ基盤と最初の公開版（v0.1）](archived/desktop-app-mvp.md)
 - [勝率尺度の1定数化の設計書](archived/win-rate-scale.md)
 - [ShogiHome（sunfish-shogi/shogihome、2026年12月18日参照）](https://github.com/sunfish-shogi/shogihome)
 - [GNU XBoard Manual（2026年12月18日参照）](https://www.gnu.org/software/xboard/manual/xboard.html)

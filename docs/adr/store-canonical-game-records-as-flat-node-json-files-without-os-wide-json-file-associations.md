@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-デスクトップアプリでは、[最初の公開版](../plans/desktop-app-mvp.md)から分岐編集、一括解析、しおり、および詰み探索との連携を加える[後続の機能拡張](../plans/desktop-app-study-and-play.md)まで、破壊的変更なく使える正準棋譜の形式を定める必要があった（[事前検証の設計書](../plans/archived/desktop-architecture-verification.md)）。
+デスクトップアプリでは、[最初の公開版](../plans/archived/desktop-app-mvp.md)から分岐編集、一括解析、しおり、および詰み探索との連携を加える[後続の機能拡張](../plans/desktop-app-study-and-play.md)まで、破壊的変更なく使える正準棋譜の形式を定める必要があった（[事前検証の設計書](../plans/archived/desktop-architecture-verification.md)）。
 中将棋の棋譜は数千手に及び得るため、分岐木を入れ子のJSONオブジェクトで表すと、再帰的なデシリアライズでスタックを使い切る危険がある。
 加えて、採用規則をプリセット名で保存したり非正準の指し手表記を許したりすると、将来の定義変更や表記揺れで同一棋譜の再現性が崩れる。
 詰み探索についても、[詰み探索の反復規則のADR](adjudicate-recurrence-since-the-diagram-as-the-attackers-failure-in-a-mate-search-referee-wrapping-the-game.md)に従い問題図以降の同一局面の初回再出現を攻め方の失敗として扱い、[詰み探索の検討出力のADR](expose-iterative-mate-search-up-to-8192-plies-with-examination-across-native-and-wasm-usi-behind-isready.md)が定める8種類の検討ノートを返すため、対局の着手木とは独立した検証規則を持つ記録欄が要る。
@@ -21,7 +21,7 @@
 独立した`mate_records`欄では、問題図からの初回の再出現の拒否、王手の条件、および8種類の`mate_notes`を検証する。
 また、利用者のパソコン内にある他の`.json`ファイルとの衝突を避けるためTauriの`fileAssociations`は登録せず、棋譜ファイルはファイル選択ダイアログ、履歴一覧、ウィンドウへのドラッグ＆ドロップ、および起動引数で開く。
 
-[最初の公開版の実装](../plans/desktop-app-mvp.md)で`apps/desktop/`を実装した後は棋譜モジュールのソースコメントを各欄の仕様の正とし、実装前の基準となる最小の有効例と代表的な拒否例を次に示す。
+[最初の公開版の実装](../plans/archived/desktop-app-mvp.md)で`apps/desktop/`を実装した後は棋譜モジュールのソースコメントを各欄の仕様の正とし、実装前の基準となる最小の有効例と代表的な拒否例を次に示す。
 
 ```json
 {

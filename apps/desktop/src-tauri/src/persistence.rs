@@ -1,3 +1,22 @@
+//! Desktop settings and atomic JSON file persistence.
+//!
+//! Settings live at `net.stepney141.minase/settings.json` under the OS standard
+//! application data directory. Portable mode is unsupported. The settings file has
+//! the envelope `{"schema_version": 1, "data": ...}`. Its `data` object stores
+//! `window_width` and `window_height`, `language` (`ja` or `en`), `rules` (the
+//! canonical `minase_core::Rules::to_string()` value), `sound_enabled`,
+//! `human_vs_ai` settings (human side, time limit, ponder, and engine options),
+//! and `ai_vs_ai` settings (independent Black and White engine seats). Loading
+//! rejects duplicate JSON keys at every depth, unknown fields, JSON arrays,
+//! and unknown schema versions.
+//!
+//! Writes use a temporary file in the destination directory, followed by `flush`,
+//! `sync_all`, and an atomic rename to the destination. A missing settings file
+//! initializes defaults. Recovery from a corrupted file requires an explicit reset
+//! that preserves the existing file as `settings.json.<timestamp>.bak` by creating
+//! a hard link before atomically replacing the original with defaults. An existing
+//! backup is never overwritten, and a failed backup prevents the reset.
+
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 

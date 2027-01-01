@@ -1,3 +1,31 @@
+//! USI session state machine with at most one active search per engine process.
+//!
+//! Startup sends `usi`, verifies `id name` at `usiok`, configures `RuleSet`,
+//! `EvalFile`, `Threads`, and `USI_Hash`, and sends `isready`. A matching
+//! `info string network_sha256` report and `readyok` are required. An
+//! `info string error:` during readiness fails the handshake. Subsequent
+//! `RuleSet` changes send `setoption` and `usinewgame` before `position`, with
+//! `gameover` sent first if the previous game ended.
+//!
+//! Replacing an ordinary, ponder, or analysis search sends `stop` and drains the
+//! old generation's `bestmove` before sending new options or `position`.
+//! `bestmove resign` is adjudicated as resignation in an active game search,
+//! including a ponder search converted by `ponderhit`. Cancelled searches,
+//! unconfirmed ponder searches, and analysis consume this response without
+//! changing the game position or outcome.
+//! A `go mate` search ends with `checkmate` after `stop` or on natural completion,
+//! and this response must be drained before a pending search starts.
+//! Starting mate search releases the engine's standard alpha-beta transposition
+//! table, which is allocated again on return to ordinary search.
+//!
+//! `gameover` and `quit` immediately close the active search generation without
+//! waiting for `bestmove` or `checkmate`. During a search, `gameover` uses an
+//! `isready`/`readyok` barrier before starting another generation. `quit` closes
+//! the session. `info string error:` can reject a search request before progress
+//! is received. Errors rejecting duplicate `go` or invalid `ponderhit` requests
+//! during a search, and errors received while searching or stopping after progress,
+//! are protocol warnings that leave the current search active.
+
 use std::num::{NonZeroU32, NonZeroU64};
 
 use minase_core::Rules;

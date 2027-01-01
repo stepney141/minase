@@ -1,3 +1,18 @@
+//! Child engine process ownership and USI transport.
+//!
+//! Bundled sidecars are launched by absolute path with `--protocol usi`, piped
+//! standard streams, and `Command::current_dir` set to `resource_dir` so the
+//! engine can load the evaluation network by filename. Windows launches use
+//! `CREATE_NO_WINDOW`. Dedicated threads read stdout and drain stderr.
+//!
+//! Session replacement and window or application exit reclaim the engine process,
+//! with `Drop` providing the same reclamation path. Shutdown sends `quit` with a
+//! 500 ms graceful exit deadline and forcibly kills a child still running at the
+//! deadline. It reaps the child (`try_wait` or `wait` after killing) and joins all
+//! stdout and stderr reader threads as well as the quit writer before reclamation
+//! is complete. The quit write runs in a separate thread so a blocked stdin cannot
+//! prevent enforcement of the deadline.
+
 use std::collections::VecDeque;
 use std::io;
 use std::io::{BufRead, BufReader, Write};

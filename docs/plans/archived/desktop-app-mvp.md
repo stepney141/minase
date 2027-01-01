@@ -2,12 +2,12 @@
 
 ## 先に読む要約
 
-本書は、[中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](desktop-distribution.md)のトラック2として、12×12盤の大型将棋である中将棋について、一般向けデスクトップアプリの最初の公開版（v0.1）を単一リポジトリ内の`apps/desktop/`に構築する計画を定める。
-共通の専門用語は[統括計画の用語節](desktop-distribution.md#共通の用語)および[競技規則書](../rules/chu-shogi.md)に従い、本書で単に「利用者」と記す場合は開発と公開を判断する開発者を指す。
+本書は、[中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](../desktop-distribution.md)のトラック2として、12×12盤の大型将棋である中将棋について、一般向けデスクトップアプリの最初の公開版（v0.1）を単一リポジトリ内の`apps/desktop/`に構築する計画を定める。
+共通の専門用語は[統括計画の用語節](../desktop-distribution.md#共通の用語)および[競技規則書](../../rules/chu-shogi.md)に従い、本書で単に「利用者」と記す場合は開発と公開を判断する開発者を指す。
 対象とするアプリの利用者はパソコンの基本操作はできるが開発ツールの導入や設定ファイルの編集には慣れていない層であり、配布アーカイブを展開するだけで人間対AI対局、AI対AI対局、合法手判定つきの自由操作（人間対人間）、リアルタイム検討、詰み探索、局面編集、ならびに棋譜と設定のローカル保存を直ちに行えるようにすることが目標である。
 
 アプリは表示名`Minase`、実行ファイル名`minase-desktop`、OS上の識別子であるバンドルID`net.stepney141.minase`とし、RustバックエンドとOS標準のブラウザ描画部品WebViewを組み合わせるデスクトップアプリ基盤Tauri v2および共通画面部品パッケージ`@stepney141/minase-chushogi-ui`で構築する。
-内部には[トラック0](archived/desktop-architecture-verification.md)で確定した外部バイナリ同梱のTauri sidecar方式によって`minase`エンジンを子プロセス用に組み込み、64ビットx86系のx86_64版には汎用版`minase-v2`とベクトル拡張命令AVX2版`minase-v3`の2本を同梱して起動時に自動選択し、ARM系64ビットCPU向けのARM64版には`minase` 1本を同梱する。
+内部には[トラック0](desktop-architecture-verification.md)で確定した外部バイナリ同梱のTauri sidecar方式によって`minase`エンジンを子プロセス用に組み込み、64ビットx86系のx86_64版には汎用版`minase-v2`とベクトル拡張命令AVX2版`minase-v3`の2本を同梱して起動時に自動選択し、ARM系64ビットCPU向けのARM64版には`minase` 1本を同梱する。
 評価関数にはニューラルネットワーク評価関数NNUEの推奨重みファイル（以下、標準評価ネット）を採用し、暗号学的ハッシュ値SHA-256で検証する別ファイルとして最初から同梱する。
 単一ウィンドウの画面上で、対局と自由操作、複数候補手を並べるリアルタイム検討、詰み探索、および局面編集をRustバックエンドが保持する同一の局面および棋譜モデルの上で切り替えられる構成とする。
 棋譜の保存には後続トラックでの機能追加で破壊的変更を出さないよう分岐木を親の配列添字で表す平坦ノード配列と独立した詰み探索記録欄を持つアプリ標準の正準棋譜`.json`形式（`"format": "minase-chu-kifu"`、`"schema_version": 1`）を採用し、設定はOS標準のアプリデータ領域に版番号つきJSONで保存する。
@@ -16,15 +16,17 @@
 
 ## 状態
 
-状態は進行中であり、2026年12月18日に起案して2027年1月1日に着手した。
-前提であった[トラック1：クロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)は2026年12月28日に、[トラック0：技術構成の確定と事前検証](archived/desktop-architecture-verification.md)は2027年1月1日に完了している。
-作業ブランチ`desktop-app-mvp`でフェーズ1からフェーズ4までの実装と案内文書の整備を進めており、いま詰まっている点はない。
-次の一手は、出荷用アーカイブの自己検証、マージ前の検査、および公開前の確認である。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+2027年1月1日に完了（採用）とした。
+`apps/desktop/`にTauri v2と`@stepney141/minase-chushogi-ui`を用いたデスクトップアプリ`Minase`（v0.1）を構築し、標準の`minase`エンジンと標準評価ネットの同梱、基本対局と自由操作、リアルタイム検討、詰み探索、局面編集、正準棋譜`.json`と版番号つきJSONによる設定の永続化、ならびに6系統の`.zip`配布ワークフローとアプリの利用者向けの案内文書を整備した。
+完了条件は、Rustの単体テストと実プロセスによる統合テスト、フロントエンドの型検査と単体テスト、GitHub Actionsの6環境における配布用`.zip`の生成と`--self-test`によるスモークテスト、実機での手動の通し確認、ならびに既存CIとマージ前の検査の通過で判定した。
+仕様は`apps/desktop/src-tauri/src/`の各モジュールのコメントに、設計判断は[単一ウィンドウのセッション状態をRustバックエンドに集約するADR](../../adr/keep-desktop-session-state-in-the-rust-backend-across-one-multi-mode-window.md)、[評価ネットのディレクトリを作業ディレクトリにしてファイル名で渡すADR](../../adr/pass-evalfile-by-filename-from-the-resource-directory-and-verify-bundled-net-hashes.md)、および[効果音をWeb Audio APIで合成するADR](../../adr/synthesize-desktop-sound-effects-with-web-audio-without-bundled-audio-files.md)に、手順は[リリースの手引き](../../guides/release.md#デスクトップアプリappsdesktopのリリース手順)と[テスト運用の手引き](../../guides/testing-operations.md#デスクトップアプリappsdesktopを変更したときの追加検査)にある。
 
 ## 目的
 
 本トラックの目的は、アプリの利用者がminaseを手元のパソコンで使うための最初の公開版を整え、マルチスレッド探索などの計算資源を活かした対局、検討、詰み探索、および局面編集を行えるようにすることである。
-あわせて、[トラック3](desktop-app-study-and-play.md)から[トラック5](desktop-app-book-and-interchange.md)で本将棋向けグラフィカルユーザーインターフェース（以下GUI）のShogiHomeおよびチェスと将棋変種向けGUIのXBoardに相当する機能群を無理なく積み増せるよう、アプリの骨格、Rustバックエンドのエンジン管理層、および永続化基盤を確立する。
+あわせて、[トラック3](../desktop-app-study-and-play.md)から[トラック5](../desktop-app-book-and-interchange.md)で本将棋向けグラフィカルユーザーインターフェース（以下GUI）のShogiHomeおよびチェスと将棋変種向けGUIのXBoardに相当する機能群を無理なく積み増せるよう、アプリの骨格、Rustバックエンドのエンジン管理層、および永続化基盤を確立する。
 
 ## 適用範囲
 
@@ -54,11 +56,11 @@
    - `any`、`shortest`、および`examine`の探索目標、受け方の王駒1枚または2枚だけを置いた片玉図面への対応、本手順ならびに変化ノートと余詰ノートの再生と自動再生、ならびに対局や検討の現在局面からの遷移を提供し、`go mate`の実行時にαβ探索の通常置換表が解放される前提で状態を管理する。
    - **局面編集**では、通常対局用（双方に王駒を要求）と詰み探索用（受け方の王駒1〜2枚を要求）の編集モードを備え、駒箱からの配置、移動、消去、手番切替、初期局面と全消去、編集後の付帯状態の整合検査、ならびに12×12盤面と付帯状態を表す拡張SFEN（Shogi Forsyth-Edwards Notation）とUSIの`position`文字列の読み込みおよび5欄拡張SFENの書き出しを提供する。
 3. **棋譜と設定のローカル永続化**
-   - 設計判断の記録（以下ADR）である[正準棋譜のADR](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)に従い、平坦ノード配列と独立した`mate_records`欄を持つ`.json`形式によって「開く」「保存」「名前を付けて保存」「新規作成」を提供する。
+   - 設計判断の記録（以下ADR）である[正準棋譜のADR](../../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)に従い、平坦ノード配列と独立した`mate_records`欄を持つ`.json`形式によって「開く」「保存」「名前を付けて保存」「新規作成」を提供する。
    - この形式は内部ヘッダに`"format": "minase-chu-kifu"`と`"schema_version": 1`を持ち、OSネイティブのファイルダイアログと未保存変更の確認ダイアログを備える。
    - 保存時は未編集の分岐、コメント、評価値、しおり、メタデータ、および詰み探索記録を欠損なく保持してアトミックに書き出し、各欄の定義は仕様の正として棋譜モジュールのソースコメントに記載する。
    - 拡張SFENおよびUSI形式の`position`文字列（開始局面と着手列）のクリップボードコピーと貼り付けを提供する。
-   - [永続化のADR](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)に従い、実行ファイルと同じフォルダへ書き込むポータブルモードは設けず、OS標準のアプリデータ領域に`{"schema_version": 1, "data": ...}`形式のJSONで設定を保存する。
+   - [永続化のADR](../../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)に従い、実行ファイルと同じフォルダへ書き込むポータブルモードは設けず、OS標準のアプリデータ領域に`{"schema_version": 1, "data": ...}`形式のJSONで設定を保存する。
    - 保存対象はウィンドウサイズ、日本語と英語の言語設定、規則の前回値、人間対AIおよびAI対AIの先後別の思考設定と持ち時間設定、ならびに効果音のオンとオフとする。
    - 書き出しは同一ディレクトリ内への一時ファイル出力、`flush`、`sync_all`、および改名置換によるアトミック保存とし、全階層の重複キー、未知フィールド、および未知版数を拒否して再起動時に復元する。
 4. **基本的な操作性、音、および日英対応**
@@ -66,7 +68,7 @@
    - キーボードショートカット（左右矢印キーによる手送り、HomeとEndによる最初と最後への移動、ならびに新規作成、開く、および保存の基本操作）を提供する。
    - `@stepney141/minase-chushogi-ui`の1回限りの言語設定関数`setLanguage`を画面部品生成前に呼び出し、言語切替時は進行中の対局があれば確認のうえで対局中止と探索停止を行い、設定を保存してWebViewを再読み込みすることで、Rust側が保持する現在棋譜と未保存状態を失わずに日本語と英語のUIを切り替える。
 5. **クロスプラットフォームCI、配布ワークフロー、および初回起動案内**
-   - 独立タグ`desktop-v*`、またはマージとタグ付与前の成果物検証に使う手動実行`workflow_dispatch`を起点に、[配布パッケージのADR](../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)に従う計6系統のCPU別`.zip`配布物と`SHA256SUMS.txt`をGitHub Actionsで自動生成し、タグ実行時はGitHub Releaseの下書きへ添付する。
+   - 独立タグ`desktop-v*`、またはマージとタグ付与前の成果物検証に使う手動実行`workflow_dispatch`を起点に、[配布パッケージのADR](../../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)に従う計6系統のCPU別`.zip`配布物と`SHA256SUMS.txt`をGitHub Actionsで自動生成し、タグ実行時はGitHub Releaseの下書きへ添付する。
    - 6系統の内訳は、Windows 10以降のx86_64版とARM64版のディレクトリ`.zip`、macOS 11以降のApple Silicon版とIntel版の`.zip`（外側の`.zip`直下にアドホック署名つき`Minase.app`入り`.dmg`と許諾文書一式を格納）、およびLinuxのx86_64版とARM64版のUnix実行権限`0o755`つきディレクトリ`.zip`である。
    - ビルド時は親ディレクトリのフラグ混入を防ぐため、`CARGO_ENCODED_RUSTFLAGS`の設定を拒否したうえで`RUSTFLAGS`を明示する。
    - Windowsでは、ウィンドウ生成前にシステム全体、現在のユーザー、および32ビット互換領域WOW64のレジストリからWebView2ランタイムの有無を検出し、未導入時に`MessageBoxW`で導入を案内する。
@@ -83,10 +85,10 @@
 
 ## 依存関係
 
-- [トラック0](archived/desktop-architecture-verification.md)で策定した5本のADR（[ワークスペース分離](../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)、[Tauri v2とsidecar組み込み](../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)、[6系統.zip配布と識別子](../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)、[正準棋譜.json](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)、および[JSON永続化](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)）と、[保存形式の単一版維持のADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)に準拠する。
-- [トラック1](archived/cross-platform-binary-release.md)のターゲット行列とビルドフラグ規約に準拠する。
+- [トラック0](desktop-architecture-verification.md)で策定した5本のADR（[ワークスペース分離](../../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)、[Tauri v2とsidecar組み込み](../../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)、[6系統.zip配布と識別子](../../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)、[正準棋譜.json](../../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)、および[JSON永続化](../../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)）と、[保存形式の単一版維持のADR](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)に準拠する。
+- [トラック1](cross-platform-binary-release.md)のターゲット行列とビルドフラグ規約に準拠する。
 - 盤面、棋譜一覧、評価値グラフ、探索情報、局面編集、確認ダイアログ、および翻訳辞書は、公開済みコミット`dcaaf1a40d00c40a2f358dbe5af2e1602ea0afbd`の40桁SHAに固定した`@stepney141/minase-chushogi-ui`から取り込む。
-- 同パッケージ内の旧規則コード用モジュール（`rules`および`rule-settings-view`）は[英語規則オプション移行計画](archived/english-rule-options.md)への追従が未完了であるためimportせず、本トラックでは`apps/desktop/`側に英語規則オプション選択UIを置いてRust側の`minase_core::Rules`で検証と正準化を行う。
+- 同パッケージ内の旧規則コード用モジュール（`rules`および`rule-settings-view`）は[英語規則オプション移行計画](english-rule-options.md)への追従が未完了であるためimportせず、本トラックでは`apps/desktop/`側に英語規則オプション選択UIを置いてRust側の`minase_core::Rules`で検証と正準化を行う。
 - 規則の照会（合法手、移動先強調、手順再生、終局裁定）と現在棋譜の保持はRustバックエンドが`crates/minase-core`の`Game`を直接呼び出して行い、エンジン探索中もUIを詰まらせない。
 
 ## 設計判断
@@ -97,7 +99,7 @@
 | 画面モードの統合と開始局面の境界 | 1つのデスクトップウィンドウ内で「対局と自由操作」「検討」「詰み探索」「局面編集」を同一の現在局面と棋譜モデル上で切り替える。通常対局、自由操作、および検討は双方に王駒がある局面だけを受理し、片玉図面（受け方の王駒1〜2枚のみ）は詰み探索と詰み探索用局面編集だけで受理して通常対局への直接遷移を型付きエラーで拒否する | 機能ごとに別ウィンドウへ分断する案は対局から検討や詰み探索へ移る導線を損ない、片玉図面を無検査で`Game::from_position`の通常対局へ渡す案は王駒不在のまま不整合な対局が進行するため採らない。 |
 | 局面の復元、反復履歴、および詰み探索記録の分離 | 通常対局の再開、手送り、USI `position ... moves ...`の読込、および分岐移動では、5欄拡張SFENの開始局面から対象手までの着手列を`minase_core::Game`へ再生して反復履歴、先獅子、成り保留、および駒枯れ猶予状態を復元する。一方、正準棋譜の`mate_records`と詰み探索手順の再生は、問題図を起点に反復履歴を初期化し同一局面の初回再出現を攻め方失敗とする専用審判と王手条件（`all_royals`または`any_royal`）で独立に検証する | 拡張SFEN単体で通常対局の途中局面を復元する案は、反復履歴や駒枯れ猶予が失われて反復規則（`repetition:fourfold-draw`〜`repetition:forbid-fourth`）や標準駒枯れ規則`exhaustion:standard`の裁定が壊れるため採らない。逆に、通常対局の履歴をそのまま詰み探索記録の検証へ流用する案も、問題図以前の局面履歴が混入して再出現の裁定を誤るため採らない。 |
 | 同梱パスの解決と`EvalFile`の作業ディレクトリ指定 | 実行ファイルの絶対パスからOS別の配置規則（Windowsは実行ファイルと同じディレクトリと`resources/`、macOSは`Contents/MacOS/`と`Contents/Resources/resources/`、Linuxの展開後`.zip`は`bin/`と`lib/Minase/resources/`）に従ってsidecarの絶対パスとリソースディレクトリを純粋関数で解決する。子プロセスの起動時は`Command::new`へsidecarの絶対パスを渡し、`Command::current_dir`を評価ネットのディレクトリに設定して`EvalFile`にはファイル名だけを送る | `EvalFile`へ絶対パスをそのまま送る案は、アプリの利用者が連続する空白やタブを含むフォルダへ`.zip`を展開した際にUSIの空白分割仕様によってパスが潰れて起動に失敗するため採らない。 |
-| 終了時のプロセス回収 | 対局切替、ウィンドウ終了、アプリ終了、および管理ハンドルの`Drop`時点で、Rustバックエンドが全エンジン子プロセスへ`quit`を送り、固定上限時間`500 ms`内に終了しなければ強制停止したうえで`wait`と出力読取スレッドの`join`まで完了する（教訓[スレッドを所有するハンドルはDropで回収する](../lessons/join-threads-on-drop.md)と同じ原則） | フロントエンドの終了イベント（`beforeunload`）だけに頼る案や強制停止後に`wait`と読取スレッドの`join`を省く案は、異常終了時にゾンビプロセスやスレッドが残留するため採らない。 |
+| 終了時のプロセス回収 | 対局切替、ウィンドウ終了、アプリ終了、および管理ハンドルの`Drop`時点で、Rustバックエンドが全エンジン子プロセスへ`quit`を送り、固定上限時間`500 ms`内に終了しなければ強制停止したうえで`wait`と出力読取スレッドの`join`まで完了する（教訓[スレッドを所有するハンドルはDropで回収する](../../lessons/join-threads-on-drop.md)と同じ原則） | フロントエンドの終了イベント（`beforeunload`）だけに頼る案や強制停止後に`wait`と読取スレッドの`join`を省く案は、異常終了時にゾンビプロセスやスレッドが残留するため採らない。 |
 | CPU命令セットの選択 | Windows、macOS、およびLinuxの各x86_64配布物には`x86-64-v2`の汎用版`minase-v2`と`x86-64-v3`のAVX2版`minase-v3`の2本を同梱する。起動時に`x86-64-v3`が要求する全命令（AVX、AVX2、BMI1、BMI2、FMA、F16C、LZCNT、MOVBE、SSE3〜SSE4.2、POPCNT、CMPXCHG16B、およびLAHF/SAHF）とOSXSAVEおよびXCR0によるOSのAVX状態保存を満たすときだけ`minase-v3`を選ぶ。いずれの失敗時も別バイナリへは切り替えない。CPUが`x86-64-v2`の必須命令も満たさない場合や起動前の同梱ファイル検査に失敗した場合には理由をダイアログで表示して終了し、画面表示後にエンジンの起動に失敗した場合には、編集中の未保存棋譜を失わないよう画面上で理由を表示して探索開始を中止する | AVX2フラグだけで`x86-64-v3`を判定する案はBMI2やFMAを持たないCPUで未対応命令によるクラッシュを起こし、起動失敗時の暗黙フォールバックは障害原因を隠すため採らない。 |
 | 入力検証、エラー分類、および設定破損時の明示復旧 | 設定ファイル、棋譜ファイル、SFEN、およびUSI応答などの外部入力は境界で制約付きの型へ変換（parse, don't validate）し、原因別の専用エラー型を画面表示まで保持する。初回起動で設定ファイルが存在しない場合だけを既定値での初期化とし、破損、重複キー、未知フィールド、および未知の`schema_version`では黙って上書きせず、原因別のエラーダイアログで初期設定で起動するか終了するかをアプリの利用者に選ばせる。初期設定での起動が明示的に選ばれた場合に限り、既存ファイルを日時つき`.bak`へ退避したうえで初期化し、退避に失敗した場合は起動を中止する | エラーを単なる文字列へ潰したり、壊れた棋譜や設定を無言で初期化したりする案はデータ消失を隠し、逆にエラー表示後に即終了しか選べない案は設定ファイルの場所を知らないアプリの利用者が自力で復旧できなくなるため採らない。 |
 | 効果音の生成方式 | 着手音、成り音、および終局音はブラウザ標準の`Web Audio API`による決定的な短い合成音で生成し、外部の音声バイナリファイルを持たない | 外部音源ファイルを同梱する案はバイナリ資産と第三者音声ライセンスの管理を増やすため採らない。 |
@@ -128,7 +130,7 @@
   `time_control`はタグ付き共用体とし、制限なし`none`、固定時間`fixed_movetime`、持ち時間と秒読み`byoyomi`、切れ負け`sudden_death`、フィッシャー加算`fischer`、深さ制限`fixed_depth`、およびノード数制限`fixed_nodes`を定義する。
 - **本譜と分岐の保持**：`nodes`配列で同じ`parent`を持つ子ノードのうち、配列添字が最小の子を本譜と定義する。
   v0.1ではUI上で解いた詰み探索結果を新規に`mate_records`や分岐へ書き戻す編集機能は設けずトラック3で追加するが、既存の正準棋譜を開いて保存する際は、編集していない分岐、コメント、評価値、しおり`bookmarks`、メタデータ、および`mate_records`をすべて保持する。
-  このうち評価値は`cp`、`+0`と`-0`を区別する符号つき`mate`、上下界`bound`、先手または手番の視点`perspective`、および読み筋`pv`で構成し、`mate_records`は[詰み探索の検討出力のADR](../adr/expose-iterative-mate-search-up-to-8192-plies-with-examination-across-native-and-wasm-usi-behind-isready.md)が定める8種の検討ノートを`#[serde(flatten)]`なしの内部タグ構造で保持して未知フィールドを厳密に拒否する。
+  このうち評価値は`cp`、`+0`と`-0`を区別する符号つき`mate`、上下界`bound`、先手または手番の視点`perspective`、および読み筋`pv`で構成し、`mate_records`は[詰み探索の検討出力のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-with-examination-across-native-and-wasm-usi-behind-isready.md)が定める8種の検討ノートを`#[serde(flatten)]`なしの内部タグ構造で保持して未知フィールドを厳密に拒否する。
   自由操作や検討で途中局面から手を指したときは、同じ正準USI着手が既存の子にあればその子へ進み、なければ既存の手順を消さずに新しい子ノードを追加して進み、子ノードが複数ある局面では棋譜欄に読み取り専用の枝切替を表示する。
 - **拡張SFENの境界と評価値の視点**：正準棋譜ファイルの`start_sfen`は、読み込み時に`minase_core::notation::sfen::to_extended_sfen`が出力する5欄の正準文字列と完全に一致するものだけを受理し、書き出し時も常に同形式を出力する。
   一方、局面編集UIおよびクリップボード貼り付けでは第5欄省略（4欄）と5欄の拡張SFENおよび`position ... moves ...`を受理し、Rust側で`SetupPosition`による開始局面の5欄正規化と`moves`の着手ノード展開を行う。
@@ -136,7 +138,7 @@
 
 ### 標準評価ネットと同梱許諾構成
 
-同梱する標準評価ネットは、[評価関数の手引き](../guides/evaluation-nnue.md#探索の測定に使う標準のネット)に定める`minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`（1,811,602バイト、SHA-256 `546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7`、Hugging Face Hub `stepney141/minase-nets`リビジョン`c26d6297bfec48871bbba835caf912d7fa35216d`）とする。
+同梱する標準評価ネットは、[評価関数の手引き](../../guides/evaluation-nnue.md#探索の測定に使う標準のネット)に定める`minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`（1,811,602バイト、SHA-256 `546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7`、Hugging Face Hub `stepney141/minase-nets`リビジョン`c26d6297bfec48871bbba835caf912d7fa35216d`）とする。
 配布パッケージの生成時は、`apps/desktop/src-tauri/Cargo.toml`と`crates/minase/Cargo.toml`の双方に対する`cargo-about`出力、および`apps/desktop/package-lock.json`から収集したnpm依存パッケージの第三者許諾文書を作成する。
 その際、アプリ側の`cargo-about`にはTauri依存クレートがGPL-3.0-or-laterと互換のオープンソース許諾であることを検査する専用の`about.toml`を用いる。
 作成した第三者許諾文書は、`COPYING`、`LICENSE-MIT-minase-core`、対応ソースタグの案内、ならびにCC BY-SA 4.0による駒SVG画像とCC BY 4.0による標準評価ネットそれぞれの帰属表示とあわせて同梱する。
@@ -178,7 +180,7 @@
 
 ## 検証
 
-テストは教訓[テストは判断のある段で、その段の入力で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)に従い、判断と資源を分離して設計する。
+テストは教訓[テストは判断のある段で、その段の入力で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)に従い、判断と資源を分離して設計する。
 
 - **子プロセスなしのRust単体テスト**では、まずOS別の同梱パス解決、CPU命令とOSXSAVE/XCR0の選択ロジック、WebView2の版文字列とレジストリ候補値の判定、および`id name`や`network_sha256`の不一致を型付きエラーとするマニフェスト照合を検査する。
   次に、USIプロトコル状態機械（通常探索、先読みの一致と不一致、`go mate`の`stop`終了と`infinite`自然終了、`gameover`破棄、対局と検討での`bestmove resign`の分岐、`info string error:`拒否、および`RuleSet`変更時の`usinewgame`）を検査する。
@@ -199,22 +201,25 @@
 
 次の条件をすべて満たした時点でトラック2を完了とする（下書きリリースの一般公開操作自体は利用者の判断で行う）。
 
-1. `apps/desktop/`のv0.1が`master`へマージされ、既存の`crates/minase`および`crates/minase-core`のCI（`.github/workflows/ci.yml`）と[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)が定めるマージ前検査に退行がないこと。
+1. `apps/desktop/`のv0.1が`master`へマージされ、既存の`crates/minase`および`crates/minase-core`のCI（`.github/workflows/ci.yml`）と[テスト運用の手引き](../../guides/testing-operations.md#マージ前の検査)が定めるマージ前検査に退行がないこと。
 2. `desktop-v*`タグ（および検証用`workflow_dispatch`）に連動してWindows、macOS、およびLinux向けの6系統`.zip`配布成果物がGitHub Actionsで自動生成され、許諾文書一式と`SHA256SUMS.txt`を含めて下書きGitHub Releaseへ添付する手順が検証済みであること。
 3. 上記の検証項目（Rust単体テストと実プロセス統合テスト、フロントエンド型検査と単体テスト、6系統CIスモークテスト、および3環境の実機手動通し確認）をすべて満たしていること。
 
 ## 参考資料
 
-- [統括計画：中将棋デスクトップアプリとクロスプラットフォーム配布](desktop-distribution.md)
-- [トラック0：デスクトップアプリの技術構成の確定と事前検証](archived/desktop-architecture-verification.md)
-- [トラック1：minase本体のクロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)
-- [規則コードの英語オプション表記への移行](archived/english-rule-options.md)
-- [デスクトップアプリのワークスペース分離のADR](../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)
-- [Tauri v2とsidecarによるエンジン組み込みのADR](../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)
-- [独立タグと6系統.zipパッケージ配布のADR](../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)
-- [平坦ノード配列.jsonによる正準棋譜のADR](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)
-- [OS標準アプリデータ領域での版番号つきJSON永続化のADR](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)
-- [保存する各ファイル形式の版を1つに保つADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)
+- [統括計画：中将棋デスクトップアプリとクロスプラットフォーム配布](../desktop-distribution.md)
+- [トラック0：デスクトップアプリの技術構成の確定と事前検証](desktop-architecture-verification.md)
+- [トラック1：minase本体のクロスプラットフォーム配布バイナリ整備](cross-platform-binary-release.md)
+- [規則コードの英語オプション表記への移行](english-rule-options.md)
+- [デスクトップアプリのワークスペース分離のADR](../../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)
+- [Tauri v2とsidecarによるエンジン組み込みのADR](../../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)
+- [独立タグと6系統.zipパッケージ配布のADR](../../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)
+- [平坦ノード配列.jsonによる正準棋譜のADR](../../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)
+- [OS標準アプリデータ領域での版番号つきJSON永続化のADR](../../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)
+- [単一ウィンドウのセッション状態をRustバックエンドに集約するADR](../../adr/keep-desktop-session-state-in-the-rust-backend-across-one-multi-mode-window.md)
+- [評価ネットのディレクトリを作業ディレクトリにしてファイル名で渡すADR](../../adr/pass-evalfile-by-filename-from-the-resource-directory-and-verify-bundled-net-hashes.md)
+- [効果音をWeb Audio APIで合成するADR](../../adr/synthesize-desktop-sound-effects-with-web-audio-without-bundled-audio-files.md)
+- [保存する各ファイル形式の版を1つに保つADR](../../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)
 - `minase-chushogi-ui`リポジトリ（コミット`dcaaf1a40d00c40a2f358dbe5af2e1602ea0afbd`）
 - `minase-gui`リポジトリ（コミット`fa1fecf`：`src/main.rs`、`web/src/shared/game.ts`）
 - `minase-chushogi-wasm`リポジトリ（コミット`fc34dfb`：`site/shared/header.ts`、`site/analysis/`）

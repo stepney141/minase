@@ -1,3 +1,42 @@
+//! Canonical game records and their replay in the desktop session.
+//!
+//! The JSON format is identified by `"format": "minase-chu-kifu"` and
+//! `"schema_version": 1`. Other formats and versions are rejected, along with
+//! unknown fields and duplicate object keys at every depth. The `rules` string
+//! must exactly match `minase_core::Rules::to_string()`. The `start_sfen` string
+//! must match the canonical five-field output of `to_extended_sfen` in
+//! `minase_core::notation::sfen`.
+//! Interactive SFEN and USI position imports accept four- or five-field extended
+//! SFEN, normalize it through `SetupPosition`, and expand any USI move list into
+//! game nodes.
+//!
+//! The saved game starts with royals on both sides. The flat `nodes` array starts
+//! with `nodes[0]`, whose `parent` and `usi` are null and which has no elapsed time.
+//! Each `nodes[i]` for `i > 0` has a parent index less than `i` and a legal
+//! canonical USI move unique among its siblings.
+//! The lowest-index child is the main continuation. Validation replays the tree
+//! with `minase_core::Game` and an explicit stack, rejecting children of terminal
+//! positions. Selecting an existing branch or adding a new child preserves other
+//! branches. Loading and saving preserves unedited branches, comments, elapsed
+//! times, evaluations, bookmarks, metadata, and `mate_records`. Evaluation scores
+//! use `cp` (centipawns) or `mate` (plies with a separate sign, preserving `+0`
+//! and `-0`), with a recorded bound and perspective. Bookmarks reference existing
+//! node indices.
+//!
+//! Each `mate_records` entry has its own canonical rules and problem diagram, with
+//! one or two defending royals and the side to move as the attacker. The principal
+//! line and each examination branch are replayed independently from that diagram.
+//! The first recurrence of a full position is a failure for the attacker.
+//! Attacking moves must give check or capture all remaining defending royals.
+//! With two defending royals, `all_royals` requires that both can be captured in
+//! one legal move, and `any_royal` requires an attack on at least one. With one
+//! defending royal, both use the ordinary single-royal check predicate.
+//! Replay verifies a winning line for `mate`, an empty line for other outcomes,
+//! consistency of the shortest-length claim, and the examination notes' branch
+//! points and kind-specific constraints. The eight note kinds are `variation`,
+//! `final_reply_variation`, `cook`, `non_limiting`, `same_length_attack`,
+//! `final_move_cook`, `longer_cook`, and `undecided`.
+
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 

@@ -36,4 +36,4 @@ GUI本体のx86_64バイナリまで`x86-64-v2`以上でビルドする案は、
 
 `crates/minase`と`crates/minase-core`のビルド、テスト、MSRV検査、および既存のリリーススクリプト（`scripts/release/release_checks.py`と`scripts/release/dist.py`）は、`apps/desktop/`の影響を受けずにそのまま動作する。
 一方で、ワークスペースを分離したうえ、`crates/`配下のみを走査する既存の静的検査（`check_clock_exceptions.py`、`check_cfg_test.py`、および`check_engine_launches.py`）は`apps/desktop/`を自動では検査しない。
-そのため、[最初の公開版の実装](../plans/desktop-app-mvp.md)ではアプリ側に専用の`clippy.toml`と`nextest.toml`を置き、新設するデスクトップアプリ用ワークフローを`scripts/ci/check_workflow_tests.py`の検査対象へ明示的に加える必要がある。
+そのため、[最初の公開版の実装](../plans/archived/desktop-app-mvp.md)ではアプリ側に専用の`clippy.toml`と`nextest.toml`を置き、新設するデスクトップアプリ用ワークフローを`scripts/ci/check_workflow_tests.py`の検査対象へ明示的に加える必要がある。

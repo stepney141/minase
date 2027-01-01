@@ -1,3 +1,22 @@
+//! Bundled engine and evaluation network resolution and verification.
+//!
+//! Paths are resolved from the absolute GUI executable path. On Windows the
+//! sidecar is beside the executable and resources are in its `resources/`
+//! subdirectory. On macOS the sidecar is in `Contents/MacOS/` and resources are
+//! in `Contents/Resources/resources/`. On Linux the sidecar is in `bin/` and
+//! resources are in `lib/Minase/resources/` under the same installation root.
+//! The sidecar name is `minase` on AArch64 or `minase-v2`/`minase-v3` on x86-64,
+//! with an `.exe` suffix on Windows.
+//!
+//! `EvalFileName` carries only the filename for the USI `EvalFile` option. The
+//! child process sets `Command::current_dir` to `resource_dir` so whitespace in
+//! the extraction path never passes through USI option parsing. Preflight checks
+//! the sidecar's presence and verifies the network file's SHA-256 against the
+//! manifest. The handshake requires the expected `id name` and exactly one
+//! matching `network_sha256` report. The default thread count is
+//! `clamp(logical_cores / 2, 1, 4)` (one if unavailable), and `USI_Hash` defaults
+//! to 256 MiB.
+
 use crate::persistence::EngineThreads;
 use std::io;
 use std::num::NonZeroUsize;

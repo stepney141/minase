@@ -1,3 +1,21 @@
+//! Single-window desktop session controller and engine event adjudication.
+//!
+//! `HumanVsAi`, `AiVsAi`, `FreePlay`, `Analysis`, `Mate`, `EditorStandard`, and
+//! `EditorMate` share one Rust-owned `KifuSession` containing the game tree,
+//! selected position, file path, and dirty state. Standard game, free-play,
+//! analysis, and standard editor diagrams require royals on both sides. Mate
+//! search and mate editing allow diagrams with one or two defending royals even
+//! if the attacker has no royal. Entering a standard play or analysis mode from
+//! a mate diagram requires standard-game validation.
+//!
+//! Transitions that abort an active game or discard unsaved edits require user
+//! confirmation. Language changes persist the setting, abort a game with
+//! confirmation if needed, and stop workspace searches. The in-memory session
+//! and its dirty state survive the subsequent WebView reload. The frontend
+//! obtains its state from the controller's snapshot. Recorded engine evaluations
+//! are normalized from the side-to-move perspective to Black's, reversing the
+//! score sign and bound direction for White to move.
+
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::num::{NonZeroU32, NonZeroUsize};

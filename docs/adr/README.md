@@ -570,3 +570,6 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2027年1月1日 [デスクトップアプリを独立タグdesktop-vX.Y.Zでリリースし、全OSともCPU別の.zipアーカイブ6系統に標準評価ネットと許諾文書を別ファイルで同梱して配布する](distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)
 - 2027年1月1日 [デスクトップアプリの正準棋譜を平坦なノード配列の.jsonファイルで保存し、OS全体の.json拡張子の関連付けは登録しない](store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)
 - 2027年1月1日 [デスクトップアプリの設定、エンジンプロファイル、および対局一覧の索引をOS標準のアプリデータ領域へ版番号つきのJSONで永続化し、ポータブルモードは設けない](persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)
+- 2027年1月1日 [デスクトップアプリの現在の棋譜、時計、および規則の照会を単一ウィンドウの全モードでRustバックエンドに集約し、設定破損時は.bakへの退避を伴う明示的な選択でのみ初期化する](keep-desktop-session-state-in-the-rust-backend-across-one-multi-mode-window.md)
+- 2027年1月1日 [デスクトップアプリの同梱エンジンは評価ネットのディレクトリを作業ディレクトリにしてEvalFileにファイル名だけを渡し、版数とSHA-256を起動前とisreadyで照合する](pass-evalfile-by-filename-from-the-resource-directory-and-verify-bundled-net-hashes.md)
+- 2027年1月1日 [デスクトップアプリの効果音をWeb Audio APIによる合成音で生成し、外部の音声ファイルを同梱しない](synthesize-desktop-sound-effects-with-web-audio-without-bundled-audio-files.md)

@@ -16,15 +16,14 @@
 
 ## 状態
 
-状態は進行中である。
-本計画は2026年12月18日に起案し、[トラック1：クロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)を2026年12月28日に、[トラック0：技術構成の確定と事前検証](archived/desktop-architecture-verification.md)を2027年1月1日に完了して`master`へマージした。
-2027年1月1日には[トラック2：デスクトップアプリ基盤と最初の公開版](desktop-app-mvp.md)へ着手しており、トラック3からトラック5は未着手である。
-
-2026年12月18日の利用者の決定により、開発用の`minase-gui`は非公開の開発道具として残しつつ一般向けにはデスクトップアプリへ一本化すること、デスクトップアプリと各トラックの設計書をminase本体のmonorepoに置くこと、適用範囲の節で定めるカテゴリ1から6のShogiHomeとXBoardの主要機能を段階的にすべて計画へ含めること、および配布バイナリはWindows（汎用64ビット、AVX2、ARM64）、Intel Mac、Apple Silicon、ならびにLinuxをすべて対象とし、署名や公証には費用をかけないことが確定している。
-続く2027年1月1日の利用者の決定では、同梱エンジンにTauri sidecar方式を採用し、全OSの配布パッケージの外側をCPU別の`.zip`（macOSはShogiHomeにならいアドホック署名つき`.dmg`と許諾文書を収めた`.zip`、LinuxはGNU Cライブラリglibc 2.39以降とLinux用WebView部品WebKitGTK 4.1を必須とする実行権限つき`.zip`）に揃えた。
-同日の決定では、アプリ標準の正準棋譜形式の拡張子を`.json`としつつOS全体の`.json`関連付けを登録しないこと、設定と履歴索引は実行ファイルと同じフォルダへ保存するポータブルモードを設けずOS標準のアプリデータ領域に置く版番号つきJSONに一本化すること、ならびに表示名`Minase`、実行ファイル名`minase-desktop`、OS上のアプリ識別子であるバンドルID`net.stepney141.minase`、および独立タグ`desktop-vX.Y.Z`を用いることも定めた。
-
-次の一手は、[トラック2：デスクトップアプリ基盤と最初の公開版](desktop-app-mvp.md)を実装した作業ブランチ`desktop-app-mvp`を、GitHub Actionsでの配布物6系統の生成とWindows、macOS、およびLinuxでの手動確認を経て`master`へ統合することである。
+本計画は進行中である。
+2026年12月18日に起案し、[トラック1：クロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)を2026年12月28日に、[トラック0：技術構成の確定と事前検証](archived/desktop-architecture-verification.md)および[トラック2：デスクトップアプリ基盤と最初の公開版](archived/desktop-app-mvp.md)を2027年1月1日に完了して`master`へマージした。
+トラック3からトラック5は起案の段階にあり、未着手である。
+2026年12月18日の利用者の決定により、開発用の`minase-gui`は非公開の開発道具として残しつつ一般向けにはデスクトップアプリへ一本化すること、デスクトップアプリと各トラックの設計書をminase本体のmonorepoに置くこと、および後述の「適用範囲」節で定めるカテゴリ1から6のShogiHomeとXBoardの主要機能を段階的にすべて計画へ含めることが確定している。
+同日の決定ではあわせて、配布バイナリをWindows（汎用64ビット、AVX2、ARM64）、Intel Mac、Apple Silicon、およびLinuxのすべてを対象とし、署名や公証には費用をかけないことも定めた。
+続く2027年1月1日の利用者の決定では、同梱エンジンにTauriのsidecar方式を採用し、全OSの配布パッケージの外側をCPU別の`.zip`（macOSはShogiHomeにならいアドホック署名つき`.dmg`と許諾文書を収めた`.zip`、LinuxはGNU Cライブラリであるglibc 2.39以降とLinux用のWebView部品であるWebKitGTK 4.1を必須とする実行権限つき`.zip`）に揃えた。
+同日にはさらに、アプリ標準の正準棋譜形式の拡張子を`.json`としつつOS全体の`.json`拡張子の関連付けを登録しないこと、設定と履歴索引は実行ファイルと同じフォルダへ保存するポータブルモードを設けずOS標準のアプリデータ領域に置く版番号つきJSONに一本化すること、ならびに表示名`Minase`、実行ファイル名`minase-desktop`、OS上のアプリの識別子であるバンドルID`net.stepney141.minase`、および独立タグ`desktop-vX.Y.Z`を用いることも定めた。
+次の一手は、利用者の着手指示を受けて[トラック3：棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md)の実装へ進むことである。
 
 ## 目的
 
@@ -59,7 +58,7 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 |---|---|---|---|
 | 0 | [デスクトップアプリの技術構成の確定と事前検証](archived/desktop-architecture-verification.md) | monorepoの境界、Tauri v2のOS別検証、minase組み込み方式の比較検証、正準棋譜形式と永続化設計、およびアプリ識別とライセンス構成の確定 | なし |
 | 1 | [minase本体のクロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md) | Windows、macOS、およびLinux向けエンジンバイナリ9系統の自動ビルド、スモークテスト、および下書きGitHub Releaseへの添付 | なし |
-| 2 | [デスクトップアプリ基盤と最初の公開版v0.1](desktop-app-mvp.md) | Tauri v2アプリ構築、標準minaseと標準評価ネットの同梱、基本対局、リアルタイム検討、詰み探索、局面編集、棋譜と設定の永続化、初回の下書きリリースの生成 | トラック0、トラック1 |
+| 2 | [デスクトップアプリ基盤と最初の公開版v0.1](archived/desktop-app-mvp.md) | Tauri v2アプリ構築、標準minaseと標準評価ネットの同梱、基本対局、リアルタイム検討、詰み探索、局面編集、棋譜と設定の永続化、初回の下書きリリースの生成 | トラック0、トラック1 |
 | 3 | [デスクトップアプリの棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md) | 分岐編集、コメント、しおり、履歴、同梱エンジンの複数設定による同時検討、一括棋譜解析、勝率グラフ、矢印、待った等の対局操作、フィッシャー時間制、中将棋固有の局面編集 | トラック2 |
 | 4 | [デスクトップアプリのエンジン管理・連続対局・カスタマイズ](desktop-app-engines-and-customization.md) | GUIからのUSIおよびCECPエンジン登録とオプション管理、外部エンジンでの同時検討、連続対局、盤駒テーマとレイアウト調整、局面図の画像出力、ドラッグ＆ドロップと起動引数による棋譜読込、通信ログ出力 | トラック2、トラック3 |
 | 5 | [デスクトップアプリの定跡と外部棋譜連携](desktop-app-book-and-interchange.md) | 中将棋向け定跡の閲覧、編集、および利用、XBoard PGNやlishogi棋譜との相互変換、一括変換、自動保存ルール | トラック3、トラック4 |
@@ -174,11 +173,11 @@ x86_64のエンジンをSSE4.2およびPOPCNT対応の汎用版`x86-64-v2`と、
 
 ## 実装フェーズ
 
-1. **フェーズ1：技術確定とエンジン配布**では、技術構成の確定と事前検証を行うトラック0と、`minase`本体のクロスプラットフォーム配布バイナリを整備するトラック1を完了し、設計判断をADRと手引きへ反映する（2027年1月1日完了）。
-2. **フェーズ2：最初の公開版**では、トラック2のデスクトップアプリ基盤とv0.1を実装し、Windows、macOS、およびLinuxでアプリの利用者がそのまま対局、検討、詰み探索、および棋譜保存を行える初回版を公開する。
-3. **フェーズ3：中核機能の充実**では、トラック3として分岐棋譜編集、コメント、しおり、履歴、同梱エンジンの複数設定同時検討、一括棋譜解析、待った等の対局操作、フィッシャー時間制、および中将棋固有の局面編集を実装する。
-4. **フェーズ4：拡張性とカスタマイズ**では、トラック4としてGUIエンジン管理、外部エンジンでの同時検討、連続対局、盤駒テーマとレイアウト調整、局面図の画像出力、ドラッグ＆ドロップと起動引数による棋譜読込、および通信ログ出力を実装する。
-5. **フェーズ5：定跡と外部連携**では、トラック5として定跡の閲覧と編集および利用、外部棋譜形式との相互変換と一括変換、ならびに自動保存ルールを実装する。
+1. 2027年1月1日に完了した**フェーズ1（技術確定とエンジン配布）**では、技術構成の確定と事前検証を行うトラック0と、`minase`本体のクロスプラットフォーム配布バイナリを整備するトラック1を完了し、設計判断をADRへ、手順を手引きへ反映した。
+2. 2027年1月1日に完了した**フェーズ2（最初の公開版）**では、トラック2のデスクトップアプリ基盤とv0.1を実装し、Windows、macOS、およびLinuxでアプリの利用者がそのまま対局、検討、詰み探索、および棋譜保存を行える初回版を整備した。
+3. **フェーズ3（中核機能の充実）**では、トラック3として分岐つきの棋譜編集、コメント、しおり、履歴、同梱エンジンの複数設定による同時検討、一括棋譜解析、待った等の対局操作、フィッシャー時間制、および中将棋固有の局面編集を実装する。
+4. **フェーズ4（拡張性とカスタマイズ）**では、トラック4としてGUIからのエンジン管理、外部エンジンでの同時検討、連続対局、盤と駒のテーマとレイアウトの調整、局面図の画像出力、ドラッグ＆ドロップと起動引数による棋譜の読み込み、および通信ログの出力を実装する。
+5. **フェーズ5（定跡と外部連携）**では、トラック5として定跡の閲覧、編集、および利用、外部棋譜形式との相互変換と一括変換、ならびに自動保存ルールを実装する。
 
 ## 検証
 
@@ -200,11 +199,15 @@ x86_64のエンジンをSSE4.2およびPOPCNT対応の汎用版`x86-64-v2`と、
 
 - [トラック0：デスクトップアプリの技術構成の確定と事前検証](archived/desktop-architecture-verification.md)
 - [トラック1：minase本体のクロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)
+- [トラック2：デスクトップアプリ基盤と最初の公開版v0.1](archived/desktop-app-mvp.md)
 - [デスクトップアプリのワークスペース分離のADR](../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)
 - [Tauri v2とsidecarによるエンジン組み込みのADR](../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)
 - [独立タグと6系統.zipパッケージ配布のADR](../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)
 - [平坦ノード配列.jsonによる正準棋譜のADR](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)
 - [OS標準アプリデータ領域での版番号つきJSON永続化のADR](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)
+- [単一ウィンドウのセッション状態をRustバックエンドに集約するADR](../adr/keep-desktop-session-state-in-the-rust-backend-across-one-multi-mode-window.md)
+- [評価ネットのディレクトリを作業ディレクトリにしてファイル名で渡すADR](../adr/pass-evalfile-by-filename-from-the-resource-directory-and-verify-bundled-net-hashes.md)
+- [効果音をWeb Audio APIで合成するADR](../adr/synthesize-desktop-sound-effects-with-web-audio-without-bundled-audio-files.md)
 - [リリースの手引き](../guides/release.md)
 - [ブラウザ内で動く対局アプリ（minase-chushogi-wasm）の設計書](archived/browser-wasm-app.md)
 - `minase-gui`リポジトリの`README.md`および`docs/plans/shared-ui-package.md`
