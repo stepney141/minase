@@ -39,6 +39,27 @@ export function createSoundController(
 ): SoundController {
   let enabled = initialEnabled;
   let context: AudioContextLike | undefined;
+
+  async function ensureContext(): Promise<AudioContextLike | undefined> {
+    try {
+      context ??= createContext?.();
+      if (!context || context.state === "closed") return undefined;
+      if (context.state === "suspended") await context.resume();
+      return context;
+    } catch (error) {
+      if (
+        typeof error === "object" && error !== null &&
+        (("name" in error &&
+          (error.name === "NotSupportedError" || error.name === "InvalidStateError" || error.name === "NotAllowedError")) ||
+          ("message" in error && typeof error.message === "string" && /audio device/i.test(error.message)))
+      ) {
+        console.warn(error);
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
   return {
     isEnabled(): boolean {
       return enabled;
@@ -47,27 +68,24 @@ export function createSoundController(
       enabled = next;
     },
     async unlock(): Promise<void> {
-      context ??= createContext?.();
-      if (context?.state === "suspended") await context.resume();
+      await ensureContext();
     },
     async play(kind: MoveSoundKind): Promise<void> {
       if (!enabled) return;
-      context ??= createContext?.();
-      if (!context || context.state === "closed") return;
-      if (context.state === "suspended") await context.resume();
-      if (!enabled) return;
+      const ctx = await ensureContext();
+      if (!enabled || !ctx) return;
       const tones = kind === "move" ? [310] : kind === "promote" ? [660, 880] : [523, 659, 784];
       const duration = kind === "game_end" ? 0.25 : 0.075;
       tones.forEach((frequency, index) => {
-        const start = context!.currentTime + index * (kind === "promote" ? 0.05 : 0);
-        const oscillator = context!.createOscillator();
-        const gain = context!.createGain();
+        const start = ctx.currentTime + index * (kind === "promote" ? 0.05 : 0);
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
         oscillator.type = "triangle";
         oscillator.frequency.value = frequency;
         gain.gain.setValueAtTime(0.12 / tones.length, start);
         gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
         oscillator.connect(gain);
-        gain.connect(context!.destination);
+        gain.connect(ctx.destination);
         oscillator.start(start);
         oscillator.stop(start + duration);
       });
