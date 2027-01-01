@@ -22,3 +22,4 @@
 | 名前 | 期間 | 採用の件数 | その実行の後に変えた観点と定義 | 振り返り |
 |---|---|---:|---|---|
 | `run-01` | 2026年12月26日 | 0 | `training.toml`の`estimated_branch_hours`を3.0から9.0へ引き上げ、vast.aiの出品条件に`gpu_ram>=16`（16,000 MB以上）、`compute_cap>=800`、および`dlperf>=64`を追加 | [retrospective.md](run-01/retrospective.md) |
+| `run-02` | 2026年12月26日〜2027年1月1日 | 0 | `training.toml`の`estimated_branch_hours`を9.0から10.0へ引き上げ、`control_settings`のうち`replay_buffer_games=24000`、`value_lambda=0.667`、および`sample_multiplier=4`を更新し、`perspectives.md`に短期分岐での新規教師の抽出割合と対局内で一定な対局結果の暗記に関する観点6を追加（実行中にvast.aiの出品条件へMbps単位の回線速度下限`inet_down>=500`と`inet_up>=200`も追加） | [retrospective.md](run-02/retrospective.md) |
