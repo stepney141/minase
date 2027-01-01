@@ -5,6 +5,8 @@ use minase_core::{Color, Game, GameError, Move, Rules, notation::usi};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::usi::{MateCheckmateOutcome, MateSearchSummary};
+
 #[derive(Debug, Error)]
 pub enum KifuError {
     #[error("file I/O: {0}")]
@@ -904,7 +906,7 @@ fn replay_mate<'a>(
     rules: Rules,
     check: MateCheck,
     moves: impl IntoIterator<Item = &'a str>,
-) -> Result<Game, KifuError> {
+) -> Result<(Game, Vec<Position>), KifuError> {
     let attacker = start.side_to_move();
     let defender = attacker.opposite();
     let rules = Rules {
@@ -913,10 +915,11 @@ fn replay_mate<'a>(
     };
     let generator = MoveGenerator::new(rules.moves);
     let mut game = Game::from_position(rules, start.clone());
-    let mut seen = std::collections::HashMap::<u64, Vec<Position>>::new();
-    seen.entry(minase_core::repetition_key(rules.repetition, start))
-        .or_default()
-        .push(start.clone());
+    let mut boards = vec![start.clone()];
+    let mut seen = std::collections::HashMap::from([(
+        minase_core::repetition_key(rules.repetition, start),
+        vec![0],
+    )]);
     for (index, input) in moves.into_iter().enumerate() {
         let (mv, _) = prepare_move(&game, input, true)?;
         game.play(mv).map_err(KifuError::Game)?;
@@ -940,26 +943,58 @@ fn replay_mate<'a>(
         }
         let key = minase_core::repetition_key(rules.repetition, position);
         let positions = seen.entry(key).or_default();
-        if positions.contains(position) {
+        if positions.iter().any(|&i| &boards[i] == position) {
             return Err(KifuError::MateRecurrence(index + 1));
         }
-        positions.push(position.clone());
+        positions.push(boards.len());
+        boards.push(position.clone());
     }
-    Ok(game)
+    Ok((game, boards))
 }
 
 fn validate_mate(record: &MateRecord) -> Result<(), KifuError> {
     let rules = canonical_rules(&record.rules)?;
     let start = canonical_position(&record.start_sfen, rules)?;
     validate_diagram(&start, DiagramKind::MateProblem)?;
-    let game = replay_mate(
+    let (game, _) = replay_mate(
         &start,
         rules,
         record.mate_check,
         record.principal_line.iter().map(String::as_str),
     )?;
-    let len = record.principal_line.len();
-    let shortest_valid = match (record.mate_goal, record.result, record.shortest) {
+    validate_mate_result(
+        record.mate_goal,
+        record.result,
+        record.shortest,
+        record.principal_line.len(),
+        attacker_wins(&game, &start),
+        !record.mate_notes.is_empty(),
+    )?;
+    for note in &record.mate_notes {
+        replay_mate_note(
+            &start,
+            rules,
+            record.mate_check,
+            &record.principal_line,
+            note,
+        )?;
+    }
+    Ok(())
+}
+
+fn attacker_wins(game: &Game, start: &Position) -> bool {
+    matches!(game.status(), GameStatus::Finished(GameResult::Win { winner, .. }) if winner == start.side_to_move())
+}
+
+fn validate_mate_result(
+    goal: MateGoal,
+    result: MateResultKind,
+    shortest: MateShortest,
+    len: usize,
+    solved: bool,
+    has_notes: bool,
+) -> Result<(), KifuError> {
+    let shortest_valid = match (goal, result, shortest) {
         (MateGoal::Any, _, MateShortest::NotRequested) => true,
         (
             MateGoal::Shortest | MateGoal::Examine,
@@ -973,87 +1008,158 @@ fn validate_mate(record: &MateRecord) -> Result<(), KifuError> {
         ) => true,
         _ => false,
     };
-    let solved = matches!(game.status(), GameStatus::Finished(GameResult::Win { winner, .. }) if winner == start.side_to_move());
     if !shortest_valid
-        || (record.result == MateResultKind::Mate && (len == 0 || !solved))
-        || (record.result != MateResultKind::Mate && len != 0)
-        || (!record.mate_notes.is_empty()
-            && (record.mate_goal != MateGoal::Examine || record.result != MateResultKind::Mate))
+        || (result == MateResultKind::Mate && (len == 0 || !solved))
+        || (result != MateResultKind::Mate && len != 0)
+        || (has_notes && (goal != MateGoal::Examine || result != MateResultKind::Mate))
     {
         return Err(KifuError::MateResult);
     }
-    for note in &record.mate_notes {
-        let ply = note.ply as usize;
-        if ply >= len || note.alternative == record.principal_line[ply] {
-            return Err(KifuError::MateNote);
-        }
-        let branch = replay_mate(
-            &start,
-            rules,
-            record.mate_check,
-            record.principal_line[..ply]
-                .iter()
-                .map(String::as_str)
-                .chain(std::iter::once(note.alternative.as_str()))
-                .chain(note.continuation.iter().map(String::as_str)),
-        )?;
-        let branch_wins = matches!(branch.status(), GameStatus::Finished(GameResult::Win { winner, .. }) if winner == start.side_to_move());
-        let continuation_len = note.continuation.len();
-        // Every replayed move changes the side to move, starting with the attacker.
-        let attacking = ply % 2 == 0;
-        let remaining = len - ply;
-        let final_reply = len % 2 == 1 && remaining == 2;
-        let full_line = continuation_len == remaining - 1 && branch_wins;
-        let none = MateMerge::Status(MateMergeStatus::None);
-        let unknown = MateMerge::Status(MateMergeStatus::Unknown);
-        let merge_ply_valid = |j: u32| ply < j as usize && j as usize <= len;
-        let merge_valid = |merge, explored| match merge {
-            MateMerge::Ply(j) => merge_ply_valid(j),
-            MateMerge::Status(MateMergeStatus::None) => explored,
-            MateMerge::Status(MateMergeStatus::Unknown) => !explored,
-        };
-        let reply_line = |explored| {
-            if explored {
-                full_line
-            } else {
-                continuation_len == 0
-            }
-        };
-        let valid = match note.detail {
-            MateNoteDetail::Variation { merge, explored } => {
-                !attacking && !final_reply && merge_valid(merge, explored) && reply_line(explored)
-            }
-            MateNoteDetail::FinalReplyVariation {
-                merge, explored, ..
-            } => !attacking && final_reply && merge_valid(merge, explored) && reply_line(explored),
-            MateNoteDetail::Cook { merge, explored } => {
-                attacking && remaining >= 2 && merge == none && explored && full_line
-            }
-            MateNoteDetail::NonLimiting { merge, .. } => {
-                attacking && remaining >= 2 && merge_ply_valid(merge) && full_line
-            }
-            MateNoteDetail::SameLengthAttack { merge, explored } => {
-                attacking && remaining >= 2 && merge == unknown && !explored && full_line
-            }
-            MateNoteDetail::FinalMoveCook => {
-                attacking && remaining == 1 && continuation_len == 0 && branch_wins
-            }
-            MateNoteDetail::LongerCook { plies } => {
-                attacking
-                    && plies >= 1
-                    && continuation_len > 0
-                    && continuation_len <= plies as usize
-                    && branch_wins
-            }
-            MateNoteDetail::Undecided { scope, .. } => {
-                continuation_len == 0 && (scope != MateQueryScope::Longer || attacking)
-            }
-        };
-        if !valid {
-            return Err(KifuError::MateNote);
-        }
-    }
     Ok(())
+}
+
+fn replay_mate_note(
+    start: &Position,
+    rules: Rules,
+    check: MateCheck,
+    principal_line: &[String],
+    note: &MateNote,
+) -> Result<Vec<Position>, KifuError> {
+    let len = principal_line.len();
+    let ply = note.ply as usize;
+    if ply >= len || note.alternative == principal_line[ply] {
+        return Err(KifuError::MateNote);
+    }
+    let (branch, boards) = replay_mate(
+        start,
+        rules,
+        check,
+        principal_line[..ply]
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(note.alternative.as_str()))
+            .chain(note.continuation.iter().map(String::as_str)),
+    )?;
+    let branch_wins = attacker_wins(&branch, start);
+    let continuation_len = note.continuation.len();
+    // Every replayed move changes the side to move, starting with the attacker.
+    let attacking = ply % 2 == 0;
+    let remaining = len - ply;
+    let final_reply = len % 2 == 1 && remaining == 2;
+    let full_line = continuation_len == remaining - 1 && branch_wins;
+    let none = MateMerge::Status(MateMergeStatus::None);
+    let unknown = MateMerge::Status(MateMergeStatus::Unknown);
+    let merge_ply_valid = |j: u32| ply < j as usize && j as usize <= len;
+    let merge_valid = |merge, explored| match merge {
+        MateMerge::Ply(j) => merge_ply_valid(j),
+        MateMerge::Status(MateMergeStatus::None) => explored,
+        MateMerge::Status(MateMergeStatus::Unknown) => !explored,
+    };
+    let reply_line = |explored| {
+        if explored {
+            full_line
+        } else {
+            continuation_len == 0
+        }
+    };
+    let valid = match note.detail {
+        MateNoteDetail::Variation { merge, explored } => {
+            !attacking && !final_reply && merge_valid(merge, explored) && reply_line(explored)
+        }
+        MateNoteDetail::FinalReplyVariation {
+            merge, explored, ..
+        } => !attacking && final_reply && merge_valid(merge, explored) && reply_line(explored),
+        MateNoteDetail::Cook { merge, explored } => {
+            attacking && remaining >= 2 && merge == none && explored && full_line
+        }
+        MateNoteDetail::NonLimiting { merge, .. } => {
+            attacking && remaining >= 2 && merge_ply_valid(merge) && full_line
+        }
+        MateNoteDetail::SameLengthAttack { merge, explored } => {
+            attacking && remaining >= 2 && merge == unknown && !explored && full_line
+        }
+        MateNoteDetail::FinalMoveCook => {
+            attacking && remaining == 1 && continuation_len == 0 && branch_wins
+        }
+        MateNoteDetail::LongerCook { plies } => {
+            attacking
+                && plies >= 1
+                && continuation_len > 0
+                && continuation_len <= plies as usize
+                && branch_wins
+        }
+        MateNoteDetail::Undecided { scope, .. } => {
+            continuation_len == 0 && (scope != MateQueryScope::Longer || attacking)
+        }
+    };
+    if !valid {
+        return Err(KifuError::MateNote);
+    }
+    Ok(boards)
+}
+
+fn mate_board_sfens(positions: &[Position], start_ply: usize) -> Result<Vec<String>, KifuError> {
+    positions
+        .iter()
+        .enumerate()
+        .map(|(step, pos)| {
+            let move_no = u32::try_from(1 + start_ply + step).map_err(|_| KifuError::MateResult)?;
+            let setup = SetupPosition::new(pos.clone(), pos.lion_capture_square(), move_no)
+                .map_err(KifuError::InvalidSfen)?;
+            Ok(to_extended_sfen(&setup))
+        })
+        .collect()
+}
+
+/// Validate a completed engine search with the same referee and note rules as saved mate records.
+/// Returns the principal boards and each note's boards starting at its branch point.
+pub fn validate_mate_summary(
+    problem_sfen: &str,
+    rules: Rules,
+    goal: MateGoal,
+    check: MateCheck,
+    summary: &MateSearchSummary,
+) -> Result<(Vec<String>, Vec<Vec<String>>), KifuError> {
+    let start = canonical_position(problem_sfen, rules)?;
+    validate_diagram(&start, DiagramKind::MateProblem)?;
+    let (result, principal_line): (_, &[String]) = match &summary.outcome {
+        MateCheckmateOutcome::Solved(moves) => (MateResultKind::Mate, moves),
+        MateCheckmateOutcome::NoMate => (MateResultKind::NoMate, &[]),
+        MateCheckmateOutcome::Timeout | MateCheckmateOutcome::NotImplemented => {
+            (MateResultKind::Unknown, &[])
+        }
+    };
+    let shortest = match (summary.shortest_exact, summary.shortest_upper_bound) {
+        (Some(plies), None) => MateShortest::Exact { plies },
+        (None, Some(plies)) => MateShortest::UpperBound { plies },
+        (None, None) => MateShortest::NotRequested,
+        (Some(_), Some(_)) => return Err(KifuError::MateResult),
+    };
+    let (game, boards) = replay_mate(
+        &start,
+        rules,
+        check,
+        principal_line.iter().map(String::as_str),
+    )?;
+    validate_mate_result(
+        goal,
+        result,
+        shortest,
+        principal_line.len(),
+        attacker_wins(&game, &start),
+        !summary.notes.is_empty(),
+    )?;
+    let principal_boards = mate_board_sfens(&boards, 0)?;
+    let note_boards = summary
+        .notes
+        .iter()
+        .map(|note| {
+            let boards = replay_mate_note(&start, rules, check, principal_line, note)?;
+            let ply = note.ply as usize;
+            mate_board_sfens(&boards[ply..], ply)
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((principal_boards, note_boards))
 }
 
 pub fn parse_editor_sfen(

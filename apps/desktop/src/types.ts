@@ -107,8 +107,73 @@ export interface MatchSummaryDto {
   readonly winner: SeatCode | null;
 }
 
+export type AnalysisStatusDto =
+  | { readonly kind: "inactive" }
+  | {
+      readonly kind: "running";
+      readonly multipv: number;
+      readonly target_ply: number;
+      readonly side_to_move: SeatCode;
+      readonly played_move: string | null;
+      readonly search: SearchDisplayDto;
+    }
+  | { readonly kind: "terminal"; readonly reason: string };
+
+export type MateGoalCode = "any" | "shortest" | "examine";
+export type MateCheckCode = "all_royals" | "any_royal";
+
+export interface MateSearchOptionsDto {
+  readonly goal: MateGoalCode;
+  readonly check: MateCheckCode;
+  readonly cook_extra_plies: number;
+  readonly limit_ms: number | null;
+}
+
+export interface MateNoteTrackDto {
+  readonly index: number;
+  readonly ply: number;
+  readonly alternative: string;
+  readonly continuation: readonly string[];
+  readonly kind: string;
+  readonly detail: Record<string, unknown>;
+  readonly moves: readonly string[];
+  readonly boards: readonly string[];
+}
+
+export type MateStatusDto =
+  | {
+      readonly state: "idle";
+      readonly options: MateSearchOptionsDto;
+      readonly tt_released: boolean;
+    }
+  | {
+      readonly state: "running";
+      readonly options: MateSearchOptionsDto;
+      readonly visits: number | null;
+      readonly nps: number | null;
+      readonly time_ms: number | null;
+      readonly tt_released: boolean;
+    }
+  | {
+      readonly state: "finished";
+      readonly options: MateSearchOptionsDto;
+      readonly outcome: string;
+      readonly principal_moves: readonly string[];
+      readonly principal_boards: readonly string[];
+      readonly shortest_exact: number | null;
+      readonly shortest_upper_bound: number | null;
+      readonly shortest_line: string | null;
+      readonly shortest_reason: string | null;
+      readonly notes_status: string | null;
+      readonly notes_selection: string | null;
+      readonly notes_reason: string | null;
+      readonly notes: readonly MateNoteTrackDto[];
+      readonly stats_line: string | null;
+      readonly tt_released: boolean;
+    };
+
 export interface SessionSnapshotDto {
-  readonly revision?: number;
+  readonly revision: number;
   readonly mode: WorkspaceMode;
   readonly diagram_kind: DiagramKindCode;
   readonly rules: string;
@@ -128,6 +193,8 @@ export interface SessionSnapshotDto {
   readonly search_white: SearchDisplayDto;
   readonly clock: ClockSnapshotDto | null;
   readonly match_summary: MatchSummaryDto;
+  readonly analysis: AnalysisStatusDto;
+  readonly mate: MateStatusDto;
 }
 
 export interface BootstrapDto {
@@ -179,7 +246,10 @@ export interface DesktopBackend {
   abortMatch(): Promise<SessionSnapshotDto>;
   resignHuman(): Promise<ControllerTransitionDto>;
   playMove(usiMove: string): Promise<ControllerTransitionDto>;
-  subscribeError?(listener: (error: { kind: string; message: string }) => void): Promise<() => void>;
-  subscribeCloseRequested?(listener: () => void): Promise<() => void>;
+  setAnalysisMultiPv(multipv: number): Promise<SessionSnapshotDto>;
+  startMateSearch(options: MateSearchOptionsDto): Promise<SessionSnapshotDto>;
+  stopMateSearch(): Promise<SessionSnapshotDto>;
+  subscribeError(listener: (error: { kind: string; message: string }) => void): Promise<() => void>;
+  subscribeCloseRequested(listener: () => void): Promise<() => void>;
   subscribeState(listener: (transition: ControllerTransitionDto) => void): Promise<() => void>;
 }

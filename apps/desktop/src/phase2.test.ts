@@ -95,6 +95,12 @@ function baseSnapshot(overrides: Partial<SessionSnapshotDto> = {}): SessionSnaps
     search_white: { depth: null, score: null, nodes: null, nps: null, variations: [] },
     clock: null,
     match_summary: { active: false, kind: null, human_side: null, result: null, termination: null, winner: null },
+    analysis: { kind: "inactive" },
+    mate: {
+      state: "idle",
+      options: { goal: "examine", check: "all_royals", cook_extra_plies: 0, limit_ms: 10_000 },
+      tt_released: false,
+    },
     ...overrides,
   };
 }
@@ -241,6 +247,21 @@ function makeFakeBackend(initialBoot: BootstrapDto) {
       snapshot = { ...snapshot, is_dirty: true, displayed_ply: snapshot.displayed_ply + 1 };
       boot = { ...boot, snapshot };
       return { snapshot, sound: usiMove.endsWith("+") ? "promote" : "move" };
+    },
+    async setAnalysisMultiPv() {
+      return snapshot;
+    },
+    async startMateSearch() {
+      return snapshot;
+    },
+    async stopMateSearch() {
+      return snapshot;
+    },
+    async subscribeError() {
+      return () => {};
+    },
+    async subscribeCloseRequested() {
+      return () => {};
     },
     async subscribeState(listener) {
       listeners.add(listener);

@@ -11,6 +11,7 @@ import { getDisplayedPly, type KifuState } from "@stepney141/minase-chushogi-ui/
 import { queryElement } from "@stepney141/minase-chushogi-ui/dom";
 import { createSoundController, type AudioContextLike } from "./sound";
 import { bindWorkspaceShortcuts } from "./shortcuts";
+import { createMatePanel, matePanelTemplate } from "./mate-panel";
 import { createRuleSelector } from "./rules-ui";
 import type { BootstrapDto, ControllerTransitionDto, DesktopBackend, DesktopSettingsDto, NavigationActionDto, SessionSnapshotDto, WorkspaceMode, SearchDisplayDto, PersistedTimeLimitDto, EngineSeatSettingsDto, SeatCode } from "./types";
 
@@ -62,6 +63,8 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       ["human_vs_ai", tr({ja:"人間対AI",en:"Human vs AI"})],
       ["ai_vs_ai", tr({ja:"AI対AI",en:"AI vs AI"})],
       ["free_play", tr({ja:"自由操作",en:"Free play"})],
+      ["analysis", tr({ja:"検討",en:"Analysis"})],
+      ["mate", tr({ja:"詰み探索",en:"Mate search"})],
       ["editor_standard", tr({ja:"局面編集",en:"Position editor"})],
       ["editor_mate", tr({ja:"詰み局面編集",en:"Mate diagram"})],
     ];
@@ -85,7 +88,14 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
           <section class="card"><div data-match-settings></div><div data-match-controls></div>
             <details><summary>${tr({ja:"規則",en:"Rules"})}</summary><div data-rules></div></details>
           </section>
-          ${kifuTemplate()}${evalCardTemplate()}${searchInfoTemplate(["black","white"])}
+          <section class="card desktop-analysis-mate" data-analysis-panel hidden>
+            <h2>${tr({ja:"リアルタイム検討",en:"Realtime analysis"})}</h2>
+            <label>MultiPV <input data-analysis-multipv type="number" min="1" max="32" step="1" required value="3"></label>
+            <p data-analysis-status role="status"></p>
+            <ol data-analysis-variations></ol>
+          </section>
+          ${matePanelTemplate()}
+          ${kifuTemplate()}${evalCardTemplate()}<div data-match-search>${searchInfoTemplate(["black","white"])}</div>
         </aside>
       </main>${confirmDialogTemplate()}`;
     const q = <T extends HTMLElement = HTMLElement>(selector: string): T => queryElement<T>(selector, root);
@@ -103,7 +113,8 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     function navigate(action: NavigationActionDto): void { run(async () => render(await backend.navigate(action))); }
     const navigateKifu = (next: KifuState): void => navigate({kind:"select_ply",value:getDisplayedPly(next)});
     let input: BoardInput | undefined;
-    const board = createBoardPanel(root, snapshot.current_sfen, "black", (_board,square) => backend.queryDestinations(snapshot.current_sfen,square), {
+    let displayedBoardSfen = snapshot.current_sfen;
+    const board = createBoardPanel(root, snapshot.current_sfen, "black", (_board,square) => backend.queryDestinations(displayedBoardSfen, square), {
       onMove: (...args) => input?.onMove(...args),
       onSelect: key => input?.onSelect(key),
       onUnselect: key => input?.onUnselect(key),
@@ -111,6 +122,24 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       forceMovePromotion: (...args) => input?.forceMovePromotion(...args) ?? false,
     }, () => navigate({kind:"live"}));
     board.bindBoardControls();
+    function setBoardPosition(sfen: string, lastMove?: string): void {
+      displayedBoardSfen = sfen;
+      board.setPosition(sfen, lastMove);
+    }
+    const matePanel = createMatePanel(root, setBoardPosition,
+      options => run(async () => {
+        render(await backend.startMateSearch(options));
+      }),
+      () => run(async () => {
+        render(await backend.stopMateSearch());
+      }),
+    );
+    const analysisMpv = q<HTMLInputElement>("[data-analysis-multipv]");
+    analysisMpv.addEventListener("change", () => {
+      if (analysisMpv.reportValidity()) {
+        run(async () => render(await backend.setAnalysisMultiPv(analysisMpv.valueAsNumber)));
+      }
+    });
     const kifu = createKifuPanel(root,kifuState,navigateKifu);
     kifu.bindKifuControls();
     const graph = createEvalGraph(root,kifuState,navigateKifu);
@@ -177,7 +206,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     click("[data-action-copy-sfen]",()=>run(()=>env.writeClipboard(snapshot.current_sfen)));
     click("[data-action-copy-usi]",()=>run(()=>env.writeClipboard(snapshot.usi_position)));
     click("#copy-game",()=>run(()=>env.writeClipboard(snapshot.usi_position)));
-    click("[data-action-paste-position]",()=>replace(async discard=>backend.importSfenOrUsi(await env.readClipboard(), snapshot.mode === "editor_mate" ? "mate_problem" : snapshot.mode === "editor_standard" ? "standard_game" : snapshot.diagram_kind,discard)));
+    click("[data-action-paste-position]",()=>replace(async discard=>backend.importSfenOrUsi(await env.readClipboard(), (snapshot.mode === "editor_mate" || snapshot.mode === "mate") ? "mate_problem" : snapshot.mode === "editor_standard" ? "standard_game" : snapshot.diagram_kind,discard)));
     for (const [mode] of modes) click(`[data-mode-tab="${mode}"]`,()=>guard(true,false,async abort=>render(await backend.switchMode(mode,abort))));
     languageSelect.addEventListener("change",()=> {
       const next = languageSelect.value === "ja" ? "ja" : "en";
@@ -319,7 +348,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     }
     function transition(t:ControllerTransitionDto):void { render(t.snapshot); if(t.sound)run(()=>sound.play(t.sound!)); }
     function render(next:SessionSnapshotDto):void {
-      if (next.revision !== undefined && snapshot.revision !== undefined && next.revision < snapshot.revision) return;
+      if (next.revision < snapshot.revision) return;
       const previous=snapshot;
       snapshot=next;
       for(const [mode] of modes) q(`[data-mode-tab="${mode}"]`).setAttribute("aria-pressed",String(mode===snapshot.mode));
@@ -327,11 +356,11 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       board.render(state);
       if (snapshot.match_summary.active) q("#board-history").hidden = true;
       const lastMove=snapshot.entries[snapshot.displayed_ply-1]?.usi;
-      if (!input || previous.current_sfen!==snapshot.current_sfen || previous.rules!==snapshot.rules || previous.usi_position!==snapshot.usi_position || previous.current_node!==snapshot.current_node || previous.mode!==snapshot.mode || previous.match_summary.active!==snapshot.match_summary.active) {
+      if (!input || previous.current_sfen!==snapshot.current_sfen || previous.rules!==snapshot.rules || previous.usi_position!==snapshot.usi_position || previous.current_node!==snapshot.current_node || previous.mode!==snapshot.mode || previous.match_summary.active!==snapshot.match_summary.active || (previous.analysis.kind === "terminal") !== (snapshot.analysis.kind === "terminal")) {
         input?.endTurn();
-        board.setPosition(snapshot.current_sfen,lastMove);
+        setBoardPosition(snapshot.current_sfen,lastMove);
         input=createBoardInput({boardView:board.boardView,humanSeat:snapshot.side_to_move,submit:move=>run(async()=>transition(await backend.playMove(move))),currentBoard:()=>({sfen:snapshot.current_sfen,lastMove:snapshot.entries[snapshot.displayed_ply-1]?.usi}),onSecondStepChange:state=>board.renderSecondStep(state)});
-        if(snapshot.mode==="free_play" || (snapshot.mode==="human_vs_ai"&&snapshot.match_summary.active&&snapshot.match_summary.human_side===snapshot.side_to_move))input.beginTurn(snapshot.legal_moves);
+        if(snapshot.mode==="free_play" || (snapshot.mode==="analysis" && snapshot.analysis.kind !== "terminal") || (snapshot.mode==="human_vs_ai"&&snapshot.match_summary.active&&snapshot.match_summary.human_side===snapshot.side_to_move))input.beginTurn(snapshot.legal_moves);
       }
       const {result, termination} = snapshot.match_summary;
       const finished = result !== null || termination !== null;
@@ -364,6 +393,27 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       kifu.render(state,snapshot.entries.map(e=>e.usi));
       graph.render(snapshot.entries.map(e=>e.eval_for_graph??undefined),state);
       search.render({black:searchDisplay(snapshot.search_black),white:searchDisplay(snapshot.search_white)});
+      q("[data-match-search]").hidden = snapshot.mode === "analysis" || snapshot.mode === "mate";
+      q("[data-analysis-panel]").hidden = snapshot.mode !== "analysis";
+      const analysis = snapshot.analysis;
+      const analysisStatus = q("[data-analysis-status]");
+      const variations = q("[data-analysis-variations]");
+      variations.replaceChildren();
+      if (analysis.kind === "running") {
+        if (previous.analysis.kind !== "running" || previous.analysis.multipv !== analysis.multipv || document.activeElement !== analysisMpv) analysisMpv.value = String(analysis.multipv);
+        const turn = analysis.side_to_move === "black" ? tr({ja:"先手",en:"Black"}) : tr({ja:"後手",en:"White"});
+        const played = analysis.played_move === null ? "" : ` · ${tr({ja:"棋譜の着手",en:"Played move"})} ${analysis.played_move}`;
+        analysisStatus.textContent = `${tr({ja:"探索中",en:"Searching"})} · ${analysis.target_ply} · ${turn}${played} · ${analysis.search.depth ?? "–"} depth · ${analysis.search.nodes ?? "–"} nodes · ${analysis.search.nps ?? "–"} nps`;
+        for (const variation of analysis.search.variations) {
+          const line = document.createElement("li");
+          line.value = variation.rank;
+          line.textContent = `${variation.score ?? "–"} · ${variation.pv}`;
+          variations.append(line);
+        }
+      } else if (analysis.kind === "terminal") {
+        analysisStatus.textContent = `${tr({ja:"終局",en:"Terminal"})} · ${reasons[analysis.reason] ? tr(reasons[analysis.reason]) : analysis.reason}`;
+      } else analysisStatus.textContent = "";
+      matePanel.render(snapshot);
       branchList.replaceChildren();
       if(snapshot.branches_at_current.length>1)for(const branch of snapshot.branches_at_current){
         const button=document.createElement("button");button.dataset.branchNode=String(branch.node);button.textContent=branch.usi;button.setAttribute("aria-pressed",String(branch.is_selected));button.addEventListener("click",()=>navigate({kind:"select_node",value:branch.node}));branchList.append(button);
@@ -375,8 +425,8 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
     }
     render(snapshot);
     const unsubscribe=await backend.subscribeState(transition);
-    const unsubscribeError = await backend.subscribeError?.(report);
-    const unsubscribeClose = await backend.subscribeCloseRequested?.(() => {
+    const unsubscribeError = await backend.subscribeError(report);
+    const unsubscribeClose = await backend.subscribeCloseRequested(() => {
       if (q<HTMLDialogElement>("#confirm-dialog").open) confirm.close();
       confirm.open({
         title: tr({ja:"終了を確認",en:"Confirm exit"}),
@@ -386,10 +436,10 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       });
     });
     cleanup=()=>{
-      unsubscribe(); unsubscribeError?.(); unsubscribeClose?.(); unbind();
+      unsubscribe(); unsubscribeError(); unsubscribeClose(); unbind();
       window.removeEventListener("pointerdown", unlockSound);
       window.removeEventListener("keydown", unlockSound);
-      closeEditor(); board.boardView.destroy();
+      matePanel.destroy(); closeEditor(); board.boardView.destroy();
     };
   }
   await mount(await backend.bootstrap());

@@ -67,6 +67,9 @@ fn main() -> std::process::ExitCode {
             desktop_save_kifu_dialog,
             desktop_switch_mode,
             desktop_navigate,
+            desktop_set_analysis_multipv,
+            desktop_start_mate_search,
+            desktop_stop_mate_search,
             desktop_start_human_vs_ai,
             desktop_start_ai_vs_ai,
             desktop_abort_match,
@@ -133,11 +136,11 @@ use minase_desktop::bundle::{
     resolve_bundled_paths,
 };
 use minase_desktop::controller::{
-    BootstrapDto, ControllerTransitionDto, NavigationAction, PositionPreviewDto,
-    SessionSnapshotDto, WorkspaceMode,
+    BootstrapDto, ControllerTransitionDto, MateSearchOptionsDto, NavigationAction,
+    PositionPreviewDto, SessionSnapshotDto, WorkspaceMode,
 };
 use minase_desktop::kifu::DiagramKind;
-use minase_desktop::persistence::{DesktopSettings, Language};
+use minase_desktop::persistence::{DesktopSettings, Language, MultiPvCount};
 use minase_desktop::runtime::{
     CommandError, DesktopEngineCoordinator, DesktopRuntime, RuntimeError, backup_stamp,
 };
@@ -251,7 +254,10 @@ async fn desktop_update_settings(
     let current = runtime.controller().settings()?;
     settings.window_width = current.window_width;
     settings.window_height = current.window_height;
-    Ok(runtime.controller_mut().update_settings(settings)?)
+    runtime.controller_mut().update_settings(settings)?;
+    let (snapshot, directives) = runtime.controller_mut().refresh_after_settings_change()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
 }
 #[tauri::command]
 async fn desktop_set_language(
@@ -279,10 +285,13 @@ async fn desktop_set_rules(
     rules: String,
     confirm_discard_dirty: bool,
 ) -> Reply<SessionSnapshotDto> {
-    Ok(state
-        .lock()?
+    let mut runtime = state.lock()?;
+    runtime
         .controller_mut()
-        .set_rules(&rules, confirm_discard_dirty)?)
+        .set_rules(&rules, confirm_discard_dirty)?;
+    let (snapshot, directives) = runtime.controller_mut().refresh_workspace()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
 }
 #[tauri::command]
 async fn desktop_query_destinations(
@@ -314,11 +323,13 @@ async fn desktop_apply_editor_position(
     kind: Diagram,
     confirm_discard_dirty: bool,
 ) -> Reply<SessionSnapshotDto> {
-    Ok(state.lock()?.controller_mut().apply_editor_position(
-        &input,
-        kind.into(),
-        confirm_discard_dirty,
-    )?)
+    let mut runtime = state.lock()?;
+    runtime
+        .controller_mut()
+        .apply_editor_position(&input, kind.into(), confirm_discard_dirty)?;
+    let (snapshot, directives) = runtime.controller_mut().refresh_workspace()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
 }
 #[tauri::command]
 async fn desktop_import_sfen_or_usi(
@@ -327,11 +338,13 @@ async fn desktop_import_sfen_or_usi(
     kind: Diagram,
     confirm_discard_dirty: bool,
 ) -> Reply<SessionSnapshotDto> {
-    Ok(state.lock()?.controller_mut().import_sfen_or_usi(
-        &input,
-        kind.into(),
-        confirm_discard_dirty,
-    )?)
+    let mut runtime = state.lock()?;
+    runtime
+        .controller_mut()
+        .import_sfen_or_usi(&input, kind.into(), confirm_discard_dirty)?;
+    let (snapshot, directives) = runtime.controller_mut().refresh_workspace()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
 }
 #[tauri::command]
 async fn desktop_export_current_sfen(state: State<'_, DesktopRuntime>) -> Reply<String> {
@@ -347,10 +360,13 @@ async fn desktop_new_kifu(
     rules: Option<String>,
     confirm_discard_dirty: bool,
 ) -> Reply<SessionSnapshotDto> {
-    Ok(state
-        .lock()?
+    let mut runtime = state.lock()?;
+    runtime
         .controller_mut()
-        .new_kifu(rules.as_deref(), confirm_discard_dirty)?)
+        .new_kifu(rules.as_deref(), confirm_discard_dirty)?;
+    let (snapshot, directives) = runtime.controller_mut().refresh_workspace()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
 }
 fn dialog_path(path: tauri_plugin_dialog::FilePath) -> Reply<PathBuf> {
     path.into_path()
@@ -371,12 +387,13 @@ async fn desktop_open_kifu_dialog(
     else {
         return Ok(None);
     };
-    Ok(Some(
-        state
-            .lock()?
-            .controller_mut()
-            .open_kifu(&dialog_path(path)?, confirm_discard_dirty)?,
-    ))
+    let mut runtime = state.lock()?;
+    runtime
+        .controller_mut()
+        .open_kifu(&dialog_path(path)?, confirm_discard_dirty)?;
+    let (snapshot, directives) = runtime.controller_mut().refresh_workspace()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(Some(snapshot))
 }
 #[tauri::command]
 async fn desktop_save_kifu_dialog(
@@ -420,7 +437,37 @@ async fn desktop_navigate(
     state: State<'_, DesktopRuntime>,
     action: NavigationAction,
 ) -> Reply<SessionSnapshotDto> {
-    Ok(state.lock()?.controller_mut().navigate(action)?)
+    let mut runtime = state.lock()?;
+    let (snapshot, directives) = runtime.controller_mut().navigate_with_directives(action)?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
+}
+#[tauri::command]
+async fn desktop_set_analysis_multipv(
+    state: State<'_, DesktopRuntime>,
+    multipv: MultiPvCount,
+) -> Reply<SessionSnapshotDto> {
+    let mut runtime = state.lock()?;
+    let (snapshot, directives) = runtime.controller_mut().set_analysis_multipv(multipv)?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
+}
+#[tauri::command]
+async fn desktop_start_mate_search(
+    state: State<'_, DesktopRuntime>,
+    options: MateSearchOptionsDto,
+) -> Reply<SessionSnapshotDto> {
+    let mut runtime = state.lock()?;
+    let (snapshot, directives) = runtime.controller_mut().start_mate_search(options)?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
+}
+#[tauri::command]
+async fn desktop_stop_mate_search(state: State<'_, DesktopRuntime>) -> Reply<SessionSnapshotDto> {
+    let mut runtime = state.lock()?;
+    let (snapshot, directives) = runtime.controller_mut().stop_mate_search()?;
+    state.execute(&mut runtime, directives)?;
+    Ok(snapshot)
 }
 #[tauri::command]
 async fn desktop_start_human_vs_ai(

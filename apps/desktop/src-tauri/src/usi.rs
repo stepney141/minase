@@ -236,8 +236,10 @@ pub struct UsiSessionState {
     id_name: Option<String>,
     hashes: Vec<String>,
     generation: u64,
+    next_generation: u64,
     kind: Option<SearchKind>,
-    pending: Option<SearchRequest>,
+    pending: Option<(u64, SearchRequest)>,
+    cancelled_pending: Option<u64>,
     multipv: MultiPvCount,
     game_finished: bool,
     received_progress: bool,
@@ -264,8 +266,10 @@ impl UsiSessionState {
                 id_name: None,
                 hashes: Vec::new(),
                 generation: 0,
+                next_generation: 0,
                 kind: None,
                 pending: None,
+                cancelled_pending: None,
                 multipv: MultiPvCount::MIN,
                 game_finished: false,
                 received_progress: false,
@@ -295,21 +299,29 @@ impl UsiSessionState {
         &mut self,
         request: SearchRequest,
     ) -> Result<Vec<String>, UsiProtocolError> {
+        self.next_generation = self
+            .next_generation
+            .checked_add(1)
+            .ok_or(UsiProtocolError::InvalidState("generation exhausted"))?;
+        let next = (self.next_generation, request);
         match self.state {
-            State::Idle => self.start_search(request),
+            State::Idle => self.start_search(next),
             State::Searching => {
-                self.pending = Some(request);
+                self.pending = Some(next);
                 self.state = State::Stopping;
                 Ok(vec!["stop".into()])
             }
             State::Stopping | State::Draining => {
-                self.pending = Some(request);
+                self.pending = Some(next);
                 Ok(Vec::new())
             }
             _ => Err(UsiProtocolError::InvalidState("not ready to search")),
         }
     }
-    fn start_search(&mut self, request: SearchRequest) -> Result<Vec<String>, UsiProtocolError> {
+    fn start_search(
+        &mut self,
+        (generation, request): (u64, SearchRequest),
+    ) -> Result<Vec<String>, UsiProtocolError> {
         let (rules, position, multipv, kind, go, mate_options) = match request {
             SearchRequest::GameMove {
                 rules,
@@ -385,10 +397,7 @@ impl UsiSessionState {
                 "search command contains newline",
             ));
         }
-        self.generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(UsiProtocolError::InvalidState("generation exhausted"))?;
+        self.generation = generation;
         let mut cmds = Vec::new();
         if self.game_finished {
             cmds.push("gameover".into());
@@ -428,7 +437,9 @@ impl UsiSessionState {
         Ok(vec!["ponderhit".into()])
     }
     pub fn stop_search(&mut self) -> Result<Vec<String>, UsiProtocolError> {
-        self.pending = None;
+        if let Some((generation, _)) = self.pending.take() {
+            self.cancelled_pending = Some(generation);
+        }
         match self.state {
             State::Searching => {
                 self.state = State::Stopping;
@@ -465,7 +476,12 @@ impl UsiSessionState {
     ) -> Result<(Vec<String>, Vec<UsiEvent>), UsiProtocolError> {
         let line = line.trim();
         let mut cmds = Vec::new();
-        let mut events = Vec::new();
+        let mut events = self
+            .cancelled_pending
+            .take()
+            .map(|generation| UsiEvent::SearchCancelled { generation })
+            .into_iter()
+            .collect::<Vec<_>>();
         if let Some(message) = line.strip_prefix("info string error: ") {
             match self.state {
                 State::WaitingReadyOk => return Err(UsiProtocolError::ReadyFailed(message.into())),

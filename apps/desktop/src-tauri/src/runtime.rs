@@ -12,6 +12,7 @@ use crate::controller::{
     SessionSnapshotDto,
 };
 use crate::engine_host::{EngineHostError, ManagedEngineSession};
+use crate::persistence::{EngineHashMib, EngineThreads};
 use crate::usi::{UsiEvent, UsiProtocolError};
 
 #[derive(Debug, Error)]
@@ -33,7 +34,7 @@ pub struct DesktopEngineCoordinator {
     paths: BundledPaths,
     manifest: EngineManifest,
     io_timeout: Duration,
-    sessions: HashMap<SeatSlot, ManagedEngineSession>,
+    sessions: HashMap<SeatSlot, (EngineThreads, EngineHashMib, ManagedEngineSession)>,
     stop: Arc<AtomicBool>,
     clock: Arc<Monotonic>,
 }
@@ -62,9 +63,18 @@ impl DesktopEngineCoordinator {
     pub fn controller_mut(&mut self) -> &mut DesktopController {
         &mut self.controller
     }
+    pub fn session_receipt(
+        &self,
+        slot: SeatSlot,
+    ) -> Option<crate::engine_host::ReclamationReceipt> {
+        self.sessions
+            .get(&slot)
+            .map(|(_, _, engine)| engine.reclamation_receipt())
+    }
     fn session(&mut self, slot: SeatSlot) -> Result<&mut ManagedEngineSession, RuntimeError> {
         self.sessions
             .get_mut(&slot)
+            .map(|(_, _, engine)| engine)
             .ok_or(RuntimeError::MissingSession(slot))
     }
     pub fn execute(&mut self, directives: Vec<EngineDirective>) -> Result<(), RuntimeError> {
@@ -77,6 +87,7 @@ impl DesktopEngineCoordinator {
     fn cleanup_failed_match(&mut self) {
         let shutdown = self.shutdown_all();
         let abort = self.controller.abort_match();
+        self.controller.sessions_shutdown();
         if let Err(error) = shutdown {
             eprintln!("{error}");
         }
@@ -107,7 +118,14 @@ impl DesktopEngineCoordinator {
                     hash_mib,
                     rules,
                 } => {
-                    if let Some(old) = self.sessions.remove(&slot) {
+                    if self
+                        .sessions
+                        .get(&slot)
+                        .is_some_and(|(t, h, _)| (*t, *h) == (threads, hash_mib))
+                    {
+                        continue;
+                    }
+                    if let Some((_, _, old)) = self.sessions.remove(&slot) {
                         old.shutdown()?;
                     }
                     let (engine, _) = ManagedEngineSession::spawn_and_prepare(
@@ -119,7 +137,7 @@ impl DesktopEngineCoordinator {
                         self.remaining_io_time(start)?,
                         &self.stop,
                     )?;
-                    self.sessions.insert(slot, engine);
+                    self.sessions.insert(slot, (threads, hash_mib, engine));
                     self.controller
                         .reset_active_turn_start(self.clock.now_ms())?;
                 }
@@ -130,7 +148,7 @@ impl DesktopEngineCoordinator {
                 EngineDirective::Stop { slot } => self.session(slot)?.stop_search()?,
                 EngineDirective::Gameover { slot } => self.session(slot)?.send_gameover()?,
                 EngineDirective::ShutdownSlot { slot } => {
-                    if let Some(engine) = self.sessions.remove(&slot) {
+                    if let Some((_, _, engine)) = self.sessions.remove(&slot) {
                         engine.shutdown()?;
                     }
                 }
@@ -159,7 +177,7 @@ impl DesktopEngineCoordinator {
             let mut wait = timeout;
             loop {
                 let wait_limit = self.remaining_io_time(run.map(|(start, _)| start))?;
-                let Some(engine) = self.sessions.get_mut(&slot) else {
+                let Some((_, _, engine)) = self.sessions.get_mut(&slot) else {
                     break;
                 };
                 // The host checks its deadline before reading the channel.
@@ -247,8 +265,9 @@ impl DesktopEngineCoordinator {
         result
     }
     pub fn shutdown_all(&mut self) -> Result<(), RuntimeError> {
+        self.controller.sessions_shutdown();
         let mut result = Ok(());
-        for (_, engine) in self.sessions.drain() {
+        for (_, (_, _, engine)) in self.sessions.drain() {
             if let Err(error) = engine.shutdown() {
                 result = Err(error.into());
             }
@@ -346,9 +365,11 @@ impl From<RuntimeError> for CommandError {
                 ControllerError::NotInActiveMatch => "not_in_active_match",
                 ControllerError::WrongTurn => "wrong_turn",
                 ControllerError::MissingFilePath => "missing_file_path",
+                ControllerError::GenerationExhausted => "generation_exhausted",
                 ControllerError::InvalidSquare(_) => "invalid_square",
                 ControllerError::MatchActive => "match_active",
                 ControllerError::SettingsReady => "settings_ready",
+                ControllerError::MateModeMoveUnsupported => "mate_mode_move_unsupported",
             },
             RuntimeError::Engine(_) => "engine",
             RuntimeError::Bundle(_) => "bundle",
@@ -397,7 +418,9 @@ impl DesktopRuntime {
                                 |mut transitions| {
                                     if now.saturating_sub(last_clock_update) >= 225 {
                                         last_clock_update = now;
-                                        if transitions.is_empty() {
+                                        if transitions.is_empty()
+                                            && coordinator.controller.has_active_match()
+                                        {
                                             transitions.push(ControllerTransitionDto {
                                                 snapshot: coordinator
                                                     .controller

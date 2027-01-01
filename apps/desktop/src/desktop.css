@@ -14,3 +14,12 @@ body { margin: 0; }
 [data-settings-recovery] { max-width: 42rem; margin: 3rem auto; padding: 1.5rem; }
 [data-settings-recovery] p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .desktop-workspace { grid-template-columns: 1fr; } }
+
+.desktop-analysis-mate fieldset { display: grid; gap: .5rem; }
+.desktop-analysis-mate label { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.desktop-analysis-mate input[type="number"] { width: 7rem; }
+.desktop-analysis-mate p, .desktop-analysis-mate li { overflow-wrap: anywhere; }
+.desktop-mate-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .5rem 0; }
+[data-mate-tracks] { display: grid; gap: .35rem; max-height: 16rem; overflow: auto; }
+[data-mate-tracks] button { text-align: start; overflow-wrap: anywhere; }
+[data-mate-tracks] button[aria-pressed="true"], [data-mate-autoplay][aria-pressed="true"] { background: #315c75; color: white; }
