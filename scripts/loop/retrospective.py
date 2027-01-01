@@ -1,4 +1,27 @@
-"""End-of-run checks, HaChu handicap benchmark helpers, and retrospective generation."""
+"""ループ実行の終了時確認、対 HaChu ハンデ戦の集計、および振り返り文書（retrospective.md）の生成を行う。
+
+終了時の確認は、すべての終了経路で必須の項目と、通常終了時に採用件数と残り時間に応じて行う条件つき項目に分かれる。
+- 必須の確認（runner._finalize_completion と verify_loop_branch_commits）:
+  1. 新規のセッション・測定・借用の投入を止める。
+  2. Colab と vast.ai の借用履歴がある場合は復旧処理を呼び（Colab は未解決意図または未精算予約があるときに実状態を照会して
+     owned endpoint の解除と精算を行い、vast.ai は対象ラベルの残存機械がないことを確かめて精算する）、両貸し手とも未精算の
+     予約が0件であることを確認する（確認できなければ completed にせず needs_investigation とする）。
+  3. loop/<名前> ブランチの start_commit..HEAD が一本道の単親コミット列であり、台帳の adopted_proposals
+     （stacked_gate では constituent_commits を展開した列）と順序まで完全一致することを確かめる。
+- 条件つきの確認（build_hachu_handicap_command、inspect_hachu_benchmark、check_audit_conditions）:
+  - 採用件数が2件以上かつ期限までの残り時間が足りるとき（見積もり 26.0 時間）: 開始コミットを基準、loop/<名前> 先端を
+    候補として規則 JCSA の LTC（60000+200 ミリ秒）で実行全体の GSPRT（audit-overall-ltc）を行う。この結果で個別の採用を
+    自動で巻き戻すことはせず、SharedLedger の LTC 連続 H0 数（is_overall_audit=True）にも含めない。
+  - 採用件数が1件以上かつ残り時間が足りるとき（2本合計で見積もり 2.0 時間、1本あたり 1.0 時間）: 開始コミットと最終コミットの
+    それぞれを、規則 hachu で外部エンジン HaChu（60000+1000 ミリ秒）に対し約 1/64 の持ち時間（937+16 ミリ秒）で 100 ペア
+    対局させる（audit-hachu-start、audit-hachu-head）。HaChu の不正着手件数を記録し、いずれかの側に拒否着手
+    （candidate_rejected_moves または hachu_rejected_moves）が出た場合は対局記録の確認を求める注記を出す。
+
+render_retrospective_markdown は実行概要、終了時の確認結果、改良案一覧、学習分岐一覧（予備測定と順位測定の3種の区間および
+対照2本の得点率差を含む）、観点ごとの判定集計、種別ごとの作業機使用時間に加え、実行後に開発者と主エージェントが仕組みへ
+知見を戻すための4つの表（観点が該当なしだった採用項目、暫定値と実行記録、棄却と保留および失敗の理由、種別に収まらない着想）
+を出力する。これらの表からの観点一覧・種別定義・教訓・提案への反映は自動では行わず、開発者の承認を経て適用する。
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,26 @@
-"""Assemble and execute an omp proposal session."""
+"""改良案を作る非対話の omp セッションを組み立て、実行し、出力と費用を検証する。
+
+セッションは測定をまたいで待機させず、1回の起動で改良案の作成または枯渇・判断待ちの申告だけを行って終了する
+（設計判断は docs/adr/drive-the-unattended-improvement-loop-from-an-external-runner-with-stateless-proposal-sessions.md）。
+- 起動方式（run_omp_session）: systemd-run --user --scope --slice=compute.slice の下で omp -p --auto-approve を
+  起動し、コマンドライン長の上限を避けるためプロンプトは prompt.txt から標準入力で渡す。出力形式はコード種別では
+  output_schema.json、学習系列では training_output_schema.json で拘束する。--max-time と --max-cost に加え、
+  hard_timeout（既定は max_time + 30 秒、runner からの呼び出し時は残り実行時間や期限までの残り秒数との最小値）と
+  終了時の scope 強制停止（stop_scope）で残存子プロセスを防ぐ。
+- 最小プロンプト（build_session_prompt、build_training_session_prompt）: 改善の種別、変更してよいパス（コード種別）、
+  台帳の要約、観点一覧（scripts/loop/perspectives.md）、および終わり方の5要素だけを渡す。学習系列の台帳要約
+  （summarize_training_branches_for_prompt）では、プロンプト肥大化を防ぐため各評価段階の pairs 個票と
+  rental.offer の生データを除く。
+- 出力の検証（parse_session_output、parse_training_session_output）: 両関数とも重複 JSON キーを拒否し、数値設定を
+  受ける学習系列では JSON 構文解析時に NaN/Infinity も拒否する（コード種別は文字列・辞書・null 型以外の値を型検査で拒否）。
+  outcome は submit、exhausted、needs_user の3値とし、submit では VALID_PERSPECTIVES（"1"〜"6" または
+  "該当なし"）、空でない claim、および3欄そろった diagnosis（condition、observed、reason）を必須とする。
+  学習系列の submit は 1 本以上 max_branches_per_session 以下の分岐設定差分を返し、control_settings に重ねた結果が
+  kinds.validate_training_settings を通ることを確かめる。種別に収まらない着想は任意の out_of_scope_ideas で受ける。
+- 費用の集計（_session_cost、recover_session_cost）: session_dir 配下の JSONL から assistant メッセージおよび
+  model_usage 行の usage.cost.total を合算する。正常終了または有効な出力があるのに費用記録が欠落・破損している場合は
+  cost_verified=False として呼び出し側で調査待ちにする。
+"""
 
 from contextlib import suppress
 from dataclasses import asdict, dataclass

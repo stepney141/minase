@@ -2,7 +2,7 @@
 """無人改善ループ（終了時の確認と振り返り生成）の公開契約と判断境界を検証する。
 
 根拠:
-- docs/plans/unattended-improvement-loop.md（「ループの実行の進行」「終了時の確認」「振り返りを仕組みへ戻す手順」）
+- docs/plans/archived/unattended-improvement-loop.md（「ループの実行の進行」「終了時の確認」「振り返りを仕組みへ戻す手順」）
 - docs/measurements/adhoc/hachu-v320-benchmark.md（1/64時間ハンデ対局の規則・持ち時間・ペア数・所要時間）
 - crates/minase/src/bin/minase/match_runner/storage.rs, crates/minase/src/harness/player.rs,
   crates/minase/src/harness/engine/probe.rs（実ハーネスのRunManifestおよびRunSummaryのJSON形式）

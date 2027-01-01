@@ -14,12 +14,12 @@
 - メモリを制限してコマンドを起動する `compute`、AIエージェントを対話なしで起動する `omp`（1回の起動を以下では**セッション**と呼ぶ）、および終了時の確認で行う対局に使う外部の中将棋エンジン HaChu が実行できることを確かめる。
 - 対局と速度測定に使う [標準の評価関数のネットワーク](evaluation-nnue.md) を手元のディスクまたはネットワーク接続ストレージ（NAS）に置き、速度測定を実行する論理CPU番号（`--bench-cpu` に渡す番号）には `/sys/devices/cpu_core/cpus` に含まれる性能コアの番号を選ぶ。
 
-学習系列の借用機を使う実行、すなわち `--colab-budget-cu` または `--vast-budget-usd` に0より大きい値を渡す実行では、さらに次の準備を行う。
+AlphaZero型探索の学習設定を比較する学習系列（種別 `training`）で時間単位の外部GPU計算機である借用機を使う実行、すなわち `--colab-budget-cu` または `--vast-budget-usd` に0より大きい値を渡す実行では、さらに次の準備を行う。
 
-1. 作業機で `tools/train/zero/setup.sh` を実行し、`tools/train/zero/.runtime/` と `tools/train/zero/.venv/` の推論環境を導入しておく。`start` は `tools/train/zero/env.sh` から `ORT_DYLIB_PATH` のライブラリパスと `LD_LIBRARY_PATH` の3ディレクトリを抽出して存在を確かめ、設定ファイルへ保存して強さの測定時に自動で渡す。
-2. 借用機の異常や停止および削除を確認できない状態を利用者へ知らせる通知コマンドを `--notify-cmd` に渡せるよう用意する。
-3. 分岐の元になる親のネットワークを置いた、[強化学習の手引き](alphazero-training.md) の作業ディレクトリを `--alphazero-root` に渡せるよう用意する。
-4. Colab（`--colab-budget-cu > 0`）を使う場合は、[AlphaZero型探索で借りる機械の操作の手引き](alphazero-machines.md) の手順で Colab CLI 0.7.5 の認証を更新して有効であることを確かめ、`--colab-gpu` に `G4`、`A100`、または `L4` を指定する。実行中は、同じGoogleアカウントでほかのColab機を同時に使用しない。
+1. 学習後のネットの対局測定に備え、作業機で `tools/train/zero/setup.sh` を実行し、`tools/train/zero/.runtime/` と `tools/train/zero/.venv/` の推論環境を導入しておく。`start` は `tools/train/zero/env.sh` から `ORT_DYLIB_PATH` と3ディレクトリの `LD_LIBRARY_PATH` を抽出して実在を確かめ、実行の設定ファイルへ保存して測定時の子プロセスへ自動で渡す。
+2. 借用機で異常が起きたときや、停止または削除を確認できない状態になったときに利用者へ知らせる通知コマンドを、`--notify-cmd` に渡せるよう用意する。
+3. 各分岐の出発点になる親のネットワークを置いた、[強化学習の手引き](alphazero-training.md) が定める構成の作業ディレクトリを `--alphazero-root` に渡せるよう用意する。
+4. Google Colab（以下ではColabと呼び、`--colab-budget-cu > 0` で有効化する）を使う場合は、[AlphaZero型探索で借りる機械の操作の手引き](alphazero-machines.md) の手順で公式コマンドラインツール `colab` 0.7.5 の認証を更新して有効であることを確かめ、`start` 時に `--colab-gpu` で `G4`、`A100`、または `L4` を指定する。あわせて `scripts/loop/kinds/training.toml` の `colab_profiles` にある1サイクルの見込み分数 `cycle_minutes` が、比較基準である対照設定 `control_settings` の学習量と合っていることを確かめる。現行の `cycle_minutes` は新規局面数に対する抽出倍率 `sample_multiplier = 1` の時点の値のままなので、`sample_multiplier = 4` の現在の対照設定でColabを使う前には、Colab機で1サイクルの所要時間を測り直し、利用者の承認を得て種別定義の値を更新してから `start` を実行する。実行中は、同じGoogleアカウントでほかのColab機を同時に使用しない。
 5. vast.ai（`--vast-budget-usd > 0`）を使う場合は、口座に自動の残高補充と支払い用のカードを設定せず、口座の残高を `--vast-budget-usd` に渡す金額以下に保ち、`start` の直前に `vastai` コマンドの認証を更新する。
 
 ## 実行の開始と進行（`start`、`run`、`status`）

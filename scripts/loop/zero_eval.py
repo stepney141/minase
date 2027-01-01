@@ -1,4 +1,26 @@
-"""Fixed-opponent evaluation of trained networks."""
+"""学習系列のネットワークに対する固定相手との対局評価、対応のあるブートストラップ比較、および推論環境変数の抽出を行う。
+
+主な仕様は次のとおりである（設計判断は
+docs/adr/compare-unattended-zero-training-settings-as-sibling-branches-screened-and-ranked-against-pinned-alphabeta.md と
+docs/adr/contract-the-interpolation-and-replicate-count-of-the-loop-bootstrap-interval-but-not-its-random-stream.md）。
+- 固定相手との対局条件（build_alphabeta_match_command、validate_eval_manifest）: 候補側は固定コミット MCTS_COMMIT
+  （8e419486...）の PV-MCTS（800 シミュレーション、NnBatchSize=16）、基準側は評価ネット埋め込みの固定コミット
+  ALPHABETA_COMMIT（45d5db54...）の αβ 探索（500 ノード）とし、規則セット lishogi、最大 4,096 手の elo モードで対局する。
+  延長測定では build_alphabeta_resume_command で同じ実行ディレクトリを target_pairs（400 ペア）まで再開する。
+- 保留判定（fixed_eval_hold、inspect_fixed_eval）: エンジン異常または反則負けが1件以上ある場合、有効ペアが0件の場合、
+  破棄ペア率が max_discarded_ratio（既定 5%）を超える場合、または有効ペアの得点率が [min_score_rate, max_score_rate]
+  （既定 [10%, 90%]）の外にある場合は、比較の感度不足または異常とみなして分岐を保留（held）にする。
+- 対応のあるブートストラップ区間（paired_bootstrap_vs_control、select_top_branches_for_extension）: 同一の開始局面番号と
+  opening を持つペアごとに control-1 との得点差をとり、反復 10,000 回と線形補間分位点で 95% 信頼区間を求める。
+  手数上限による破棄の偏りを点検できるよう、両方有効なペア（valid_both）、片側破棄を0点とみなした区間
+  （discarded_as_losses）、および1点とみなした区間（discarded_as_wins）の3種を算出する。valid_both の上端が負の分岐は
+  dropped とし、保留でも dropped でもなく control-1 と control-2 の両方の得点率を上回る候補から得点率上位を選ぶ。
+- 推論環境変数の抽出（extract_inference_env、validate_inference_env、build_inference_subprocess_env）:
+  tools/train/zero/env.sh を最小環境で読み込み、絶対パスの通常ファイルである ORT_DYLIB_PATH と実在する3ディレクトリからなる
+  LD_LIBRARY_PATH を検証して取り出す。測定子プロセスには ORT_DYLIB_PATH を上書きし、LD_LIBRARY_PATH は抽出した3ディレクトリの
+  後ろに既存の LD_LIBRARY_PATH（存在する場合）を連結して渡し、対局ハーネスの commit: ビルドを妨げないよう PATH や
+  RUSTUP_TOOLCHAIN は変更しない。
+"""
 from dataclasses import dataclass
 from fractions import Fraction
 from hashlib import file_digest

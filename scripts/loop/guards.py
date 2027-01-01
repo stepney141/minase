@@ -1,4 +1,29 @@
-"""Checks for proposal diffs and measurement resources."""
+r"""改良案のコミット差分、禁止機能、および測定時の計算資源を検査する。
+
+セッションと候補エンジンを別OSユーザーやコンテナへ隔離しない代わりに、測定側を次の検査で守る
+（設計判断は docs/adr/protect-unattended-loop-measurements-by-pinned-harnesses-diff-allowlists-and-resource-checks.md）。
+- コミット構造と件名（inspect_proposal_commit、check_commit_subject）: 候補コミットは基準コミットだけを
+  親に持つ1コミットとし、シンボリックリンク、通常ファイル以外のモード、バイナリ、非UTF-8テキスト、
+  および空差分を拒否する。件名は種別定義の commit_types に含まれる Conventional Commits 型を要求する。
+- 許可パスの照合（check_allowed_paths）: 改名前の旧パスを含む全変更パスが allowed_paths に含まれ、かつ
+  excluded_paths に含まれないことを確かめる。
+- 時間管理パラメータの保護（check_time_params_untouched）: forbid_time_params_in の対象ファイルで、
+  Time\w+ パラメータの宣言一覧と空白正規化後の定義行が不変であり、追加行にも既存の時間管理識別子や
+  \bTime[A-Z]\w* が現れないことを確かめる。
+- 追加行の禁止機能検査（check_added_lines_content）: コメントと文字列リテラルを含む追加行の全文に対し、
+  子プロセス起動（std::process、Command::）、通信（std::net、reqwest::、各種ソケット型）、ファイル操作
+  （std::fs、File::、OpenOptions）、外部ファイル埋め込み（include!、include_bytes!、include_str!、#[path =]）、
+  およびスレッド生成（std::thread、spawn(）のパターンを照合して拒否する。あわせて、Rust のコメントと
+  文字列リテラルを空白へ置換したコード上で std::{...} の波括弧取り込みによる fs / net / process / thread の
+  インポートも拒否する。
+- 既存テスト変更の検出（detect_existing_test_modification）: 新規追加以外のファイルで tests/ 配下、
+  tests.rs、test_support.rs、または既存の #[cfg(test)] ブロック内の行を変更・削除・挿入した改良案を検出し、
+  stacked 系では速度測定前に、single_gate では LTC の H1 到達時に自動採用せず開発者確認（held）へ回す。
+- 測定条件と資源比の照合（check_manifest_resources、check_post_match_resource_ratios）: manifest.json の
+  候補・基準コミット、Threads、USI_Hash、および評価ネットの SHA-256 が固定値と一致することを確かめる。
+  対局完了後は全対局における候補と基準の cpu_time_ns 中央値比および peak_rss_bytes 中央値比を求め、対局記録の欠落や
+  不正値（ok=False）またはいずれかの比の max_resource_ratio 超過（exceeded=True）があれば自動採用を保留する。
+"""
 
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher

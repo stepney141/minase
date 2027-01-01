@@ -1,4 +1,46 @@
-"""Execute the improvement loop and reconcile durable operation intents."""
+"""ループの実行全体の進行、状態遷移と復旧、種別ごとの選別と採否、および終了時監査を統括する。
+
+実行ディレクトリ data/loop/<名前>/ の構成、状態遷移、および排他制御は次のとおりである。
+- acquire_loop_lock: data/loop/.loop.lock を flock(LOCK_EX | LOCK_NB) で保持し、同一リポジトリで複数の
+  ループ実行や操作が同時に走ることを防ぐ。
+- start: リポジトリの .cargo/ に未コミットの変更がないこと、評価ネット・HaChu・clock 検査用 Python・性能コア番号
+  （--bench-cpu）が有効であることを確かめる。開始時点の master^{commit} を start_commit として判定用の minase を
+  data/loop/<名前>/bin/minase にビルドし、scripts/bench/ 一式を data/loop/<名前>/bench/ に複製し、minase と
+  評価ネットの SHA-256（minase_sha256、eval_sha256）を config.json へ記録する（bench/ は複製による固定のみで実行時の
+  SHA-256 照合は行わない）。採用変更を積むブランチ loop/<名前> を作成し、借用機予算が正の実行では tools/train/zero/env.sh
+  から推論用の2環境変数を抽出・検証して保存し、学習系列で最低3分岐（有効な各貸し手で最低1分岐）を賄える予算を検査する。
+- run と状態遷移: 起動時に未決着の意図イベント（セッション、借用機、ブランチ更新、対局開始）を復旧し、run_status が
+  interrupted なら ready に戻す（needs_investigation や completed ならそのまま終了する）。外部の測定が稼働中なら
+  waiting_for_machine で待機し、セッションまたは測定の実行中は running とし、処理一巡後に ready に戻す。セッションが
+  needs_user を返した場合、費用検証・台帳検査に失敗した場合、または想定外例外が起きた場合は needs_investigation で止まる。
+  STOP 検知や SIGTERM 受信時、または未決着の改良案・学習分岐・未完了スタックを残して期限か作業機予算に達したときは
+  interrupted に移り、未決着なく全種別が終わるか上限に達したときは _finalize_completion で completed（異常時は
+  needs_investigation）へ移る。種別は order の順（strength -> speed -> cleanup -> training）に1つずつ進め、同時に
+  動かすのは測定1本またはセッション1本のどちらか一方に限る。
+  - single_gate: 差分検査、出し直し検査、および測定前 preflight（cargo fmt、check_clock_exceptions.py、
+    cargo nextest、run_feature_only_tests.sh）を通った候補を段階ゲートにかけ、LTC で H1 通過後にマージ用 preflight
+    （5構成の cargo doc、4構成の doctest、MSRV 2 crate、CI 検査3本）を通れば loop/<名前> を進め、失敗なら棄却する。
+  - stacked_gate / stacked_review: 種別専用ブランチ loop/<名前>-<種別> の上で既存テスト変更を held に分け、測定前
+    preflight と性能コア固定の bench_compare.py（既定5ラウンド）を実行する。探索不一致は棄却し、measurement_failed と
+    invalid_width（parent_nps_width > max_parent_nps_width）は各1回だけ再測する。再測でも measurement_failed なら
+    調査待ちとし、再測でも invalid_width ならその候補を rejected にしたうえで同一種別で2件連続したら実行全体を
+    needs_investigation にする。stacked_gate は親比増分が parent_nps_width を超える候補を積み、stacked_review は
+    基準比 min_baseline_nps_ratio 以上かつ親比 -parent_nps_width 以上の候補を max_kept_commits 件まで積む。両進め方とも
+    種別終了時に積んだコミットがあれば check_bench_unchanged.py --direct で探索不変を再確認し（失敗時は調査待ち）、
+    stacked_gate のみ基準比累積向上が min_cumulative_nps_gain 以上かつ残り時間が min_remaining_gate_hours 以上なら段階ゲートへ進む。
+  - training_branch: TrainingBranchCoordinator に委譲し、期限から追加対局と終了時監査の所要時間を逆算して新規借用を止める。
+- extend: interrupted または needs_investigation の実行に限り受け付け、先に Colab と vast.ai の残存借用回収・削除と
+  予約精算を完了させる（未解決予約が残れば設定を変えずに失敗する）。期限と各予算を更新後、無効化されていた貸し手と未完了種別
+  （学習系列は候補の順位測定開始前に限る）を再有効化する。予備測定前（screening is None）で held の学習分岐のうち、対照分岐は
+  途中でも queued へ戻し、候補分岐は学習系列が未完了かつ final_network_path と all_cycles_complete=True があり未開始の
+  順位測定枠が残っている場合に限って queued へ戻す。実行が needs_investigation だった場合は調査待ちの改良案を held に変えて
+  実行状態を interrupted へ戻す。
+- finish / _finalize_completion: finish は interrupted または needs_investigation に限り受け付ける。終了処理では
+  Colab（借用履歴がある場合に _recover_colab を呼び、未解決意図または未精算予約があれば実照会・解除・精算したうえで
+  reserved_cu == 0 を確認）と vast.ai の削除・精算確認、および loop/<名前> のコミット列と台帳採用記録の一致を必須とする。
+  通常終了では採用2件以上で audit-overall-ltc、採用1件以上で対 HaChu 100 ペア2本を残り時間の範囲で実行し、finish では
+  未決着案と未完了スタック種別を unadopted_on_finish として retrospective.md を出力し completed に遷移する。
+"""
 
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass

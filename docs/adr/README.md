@@ -448,7 +448,9 @@ NNUE、PST、およびFMの構造と推論、学習器と損失関数、教師�
 - 2026年12月22日 [MCTSは新しい節点を審判層の裁定と王駒捕獲で確定させ、2回目の出現による反復の近似は証明として伝播させない](adjudicate-mcts-leaves-by-the-referee-and-keep-repetition-approximations-unproven.md)
 - 2026年12月23日 [凍結したネットに後付けした価値誤差の推定器で対局用MCTSの葉に重みを付けない](do-not-weight-mcts-playouts-by-a-post-hoc-value-error-estimator.md)
 - 2026年12月24日 [転送記録を読めないときは回収せず、ジョブを始めた借用機と予約を残す](keep-started-rentals-and-reservations-when-the-transfer-journal-is-unreadable.md)
+- 2026年12月24日 [無人で改善するループの学習系列は、共通の親ネットからの設定変更だけの兄弟分岐を固定のαβ探索との対局で選別し順位づける](compare-unattended-zero-training-settings-as-sibling-branches-screened-and-ranked-against-pinned-alphabeta.md)
 - 2026年12月28日 [強化学習のサイクルの記録には、生成器の起動に最初に成功した機械の構成を書く](record-the-first-successful-generator-launch-in-the-zero-cycle-record.md)
+- 2026年12月28日 [無人で改善するループの学習機は、CLI内部クライアントで割当と停止を確かめるColabを優先し、性能と回線の下限を満たすvast.aiへ切り替える](prioritize-colab-over-filtered-vast-offers-in-unattended-loop-training-and-verify-colab-endpoints-through-the-cli-client.md)
 
 ### 棋力測定と係数調整
 
@@ -555,6 +557,8 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年12月9日 [終わらないテストは、CIのジョブの時間の上限と、cargo-nextestによるテスト1件ごとの時間の上限で止める](stop-hung-tests-with-job-limits-and-per-test-limits-under-cargo-nextest.md)
 - 2026年12月9日 [棋力測定で選ぶ方策の式と係数は数値例のテストで固定せず、どの式でも成り立つ契約と、ADRが固定の値として定める境界だけをテストする](do-not-pin-policy-formulas-and-coefficients-with-numeric-example-tests.md)
 - 2026年12月10日 [`test`を条件に含む`cfg`をテスト用の子モジュールの宣言だけに限る規則は、ソースを読む検査のスクリプトで強制する](enforce-the-test-only-code-rule-with-a-source-check.md)
+- 2026年12月15日 [無人で改善するループは外部の実行器が進行し、改良案を作るセッションは測定を待たずに終了させる](drive-the-unattended-improvement-loop-from-an-external-runner-with-stateless-proposal-sessions.md)
+- 2026年12月15日 [無人で改善するループの測定は、開始時のハーネス固定、差分の許可パス照合、および計算資源の検査で守る](protect-unattended-loop-measurements-by-pinned-harnesses-diff-allowlists-and-resource-checks.md)
 - 2026年12月21日 [lishogiのBot用ブリッジをPython標準ライブラリで新規実装し、`tools/lishogi-bot/`へ統合する](implement-an-in-tree-python-bridge-for-lishogi-bot.md)
 - 2026年12月28日 [無人ループの再標本化の信頼区間は、分位点の補間の方法と反復の数を契約とし、乱数の列を契約にしない](contract-the-interpolation-and-replicate-count-of-the-loop-bootstrap-interval-but-not-its-random-stream.md)
 - 2026年12月28日 [詰みの検証器の再利用、推論の先行の上限、および入出力のログの時刻を確かめるために、テストのためだけの入口を本番コードへ足さない](do-not-add-test-only-entry-points-for-verifier-reuse-pipeline-prefetch-and-io-log-time.md)

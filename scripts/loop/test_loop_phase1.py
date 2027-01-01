@@ -2,7 +2,7 @@
 """無人改善ループ（フェーズ1）の公開契約と判断境界を検証する。
 
 根拠:
-- docs/plans/unattended-improvement-loop.md（改善の種別、進行、台帳、保護、棋力の種別の進め方、実装フェーズ、検証）
+- docs/plans/archived/unattended-improvement-loop.md（改善の種別、進行、台帳、保護、棋力の種別の進め方、実装フェーズ、検証）
 - docs/guides/sprt.md（段階ゲートSTC/LTCの振分け・採用条件、異常時の裁定、測定結果の記録）
 """
 

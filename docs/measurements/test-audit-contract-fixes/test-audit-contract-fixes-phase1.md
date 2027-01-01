@@ -108,7 +108,7 @@ Pythonの処理系には、作業機の既定であるPython 3.14.10に加え、
 ### 項目C01の判定と回帰テストの失敗および通過の確認
 
 項目C01の結果は「修正した」である。
-[無人で改善するループの設計書](../../plans/unattended-improvement-loop.md)の転送料の契約と、契約違反を修正する設計書の項目C01に基づき、`scripts/vast/zero/test_vast_zero.py`に5件の回帰テストを追加して既存の1件（旧名`test_corrupt_transfer_journal_uses_reserved_cost_even_if_notification_fails`）をジョブ開始後の契約に合わせて書き直し、`scripts/loop/test_loop_phase5.py`に費用の台帳で予約が保持されることと再開時の回収に関する4件の回帰テストを追加した。
+[無人で改善するループの設計書](../../plans/archived/unattended-improvement-loop.md)の転送料の契約と、契約違反を修正する設計書の項目C01に基づき、`scripts/vast/zero/test_vast_zero.py`に5件の回帰テストを追加して既存の1件（旧名`test_corrupt_transfer_journal_uses_reserved_cost_even_if_notification_fails`）をジョブ開始後の契約に合わせて書き直し、`scripts/loop/test_loop_phase5.py`に費用の台帳で予約が保持されることと再開時の回収に関する4件の回帰テストを追加した。
 
 本番コードを直す前の`38bb8ea5db2883ad8425c0aa86c6fbed5e9955ff`で、初回にまとめて作成した回帰テストを実行したところ、すべてのテストメソッドが検証文（期待値と実際の値を比べる文）の不一致または負の累計による台帳の例外で失敗することを観測した。
 その後、差分レビューを受けて、既存の失敗理由や中断理由が転送記録の読み込み失敗で上書きされないことを確かめる5つのサブテストを追加した。

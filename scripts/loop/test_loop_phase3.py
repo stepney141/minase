@@ -2,7 +2,7 @@
 """無人改善ループ（フェーズ3：速度の積んでまとめて採否、整理の積んでレビュー、CPU固定）を検証する。
 
 根拠:
-- docs/plans/unattended-improvement-loop.md（「改善の種別」「速度の種別の進め方」「整理の種別の進め方」「実装フェーズ」フェーズ3、「検証」）
+- docs/plans/archived/unattended-improvement-loop.md（「改善の種別」「速度の種別の進め方」「整理の種別の進め方」「実装フェーズ」フェーズ3、「検証」）
 """
 
 from __future__ import annotations

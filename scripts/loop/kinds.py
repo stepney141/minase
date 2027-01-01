@@ -1,4 +1,39 @@
-"""Load the definitions that govern improvement proposals."""
+"""改善の種別の定義ファイル（scripts/loop/kinds/*.toml）を読み込み検証する。
+
+種別定義は、無人で試す改善の対象ごとに次の共通項目と進め方別の設定を持つ。
+- name: 種別の識別子（一意な空でない文字列）。
+- order: 1回のループ実行の中で進める順序（重複しない正の整数）。
+- strategy: 実行器が実装する4つの進め方のいずれか。
+  - single_gate: 改良案を1件ずつ段階ゲート（STC -> LTC）にかけ、採用ならループのブランチへ進める（strength）。
+  - stacked_gate: 探索結果を変えない変更を bench_compare.py の一致と親との交互測定で選別して種別用ブランチに積み、
+    累積の速度向上が閾値以上かつ残り時間が足りるときに積んだ全体を段階ゲートにかける（speed）。
+  - stacked_review: 探索結果の一致、テスト、および速度維持を満たす変更を件数上限まで種別用ブランチに積み、
+    無人では採用せず開発者のレビューへ回す（cleanup）。
+  - training_branch: コードコミットを作らず、共通の親ネットから同じサイクル数の分岐学習を借用機で回し、
+    固定の αβ 探索との対局で選別および順位づけを行う（training）。
+- commit_types: 許可する Conventional Commits の型一覧（コード種別では空でない配列、training_branch では空配列）。
+- allowed_paths / excluded_paths: 変更を許可するパス（末尾 / はディレクトリ接頭辞、それ以外は完全一致）と除外パス。
+  allowed_paths はコード種別では空でない配列、training_branch では空配列とする。
+- forbid_time_params_in: Time で始まる時間管理パラメータの宣言変更、値変更、および追加行からの参照を禁じるパス。
+
+進め方別の必須設定は次のとおりである。
+- single_gate: stc_max_pairs、ltc_initial_max_pairs、ltc_extend_step_pairs、max_resource_ratio（>= 1）。
+- stacked_gate: 上の4項目に加え、bench_rounds、max_parent_nps_width、min_cumulative_nps_gain、
+  min_remaining_gate_hours。
+- stacked_review: bench_rounds、max_parent_nps_width、min_baseline_nps_ratio（> 0）、max_kept_commits。
+- training_branch: 親データとサイクル設定（base_cycles_dir、branch_from、cycles_per_branch、
+  estimated_branch_hours、disk_gb >= 100、max_branches_per_session <= 3）、評価と順位づけの固定条件
+  （screening_pairs <= ranking_pairs、top_branches_to_extend <= 2、max_discarded_pair_ratio、
+  min_eval_score_rate < max_eval_score_rate、zero_eval と一致する mcts_commit / alphabeta_commit /
+  mcts_simulations=800 / mcts_nn_batch_size=16 / alphabeta_nodes=500 / eval_max_ply=4096、および
+  mcts_eval_concurrency）、Colab 継続設定（colab_max_sessions_per_branch、colab_session_limit_hours、
+  colab_session_stop_margin_minutes、および L4 / A100 / G4 の各機種に正の有限値 cycle_minutes /
+  max_cu_per_hour / setup_minutes をそろえた colab_profiles）、ならびに比較基準となる control_settings。
+
+学習系列の候補分岐が上書きできる項目は TRAINING_TUNABLES（batch_size、micro_batch_size、
+sample_multiplier、replay_buffer_games、simulations、lr、momentum、weight_decay、clip_grad_norm、
+value_lambda、lr_schedule、weight_decay_targets）に限る。
+"""
 
 from dataclasses import dataclass
 from enum import StrEnum

@@ -1,4 +1,28 @@
-"""Reserve, run, and reconcile Colab learning sessions."""
+"""学習系列における Google Colab 借用機の CU 見積もり、セッション予約と継続、回収、および精算を行う。
+
+主な仕様は次のとおりである（設計判断は
+docs/adr/prioritize-colab-over-filtered-vast-offers-in-unattended-loop-training-and-verify-colab-endpoints-through-the-cli-client.md）。
+- CU 見積もりと貸し手選択（estimate_colab_branch_cu、estimate_colab_session_cu、decide_training_backend）:
+  1セッションの上限時間（既定8時間）から回収・停止の余裕（既定10分）と環境導入時間を引いた実行可能時間から1セッションで
+  回るサイクル数を求め、分岐全体およびセッション単位の予約 CU を max_cu_per_hour で見積もる。未解決の Colab 意図または
+  未精算予約がある間はどちらの貸し手も起動せず、それ以外では Colab の利用可能枠と実残高が分岐見積もり以上なら Colab を、
+  不足または Colab 無効化時は vast.ai を選ぶ。
+- 切り替えと停止の区別（record_colab_allocation_failure、run_colab_branch）: 同一の分岐投入の中で vast.ai への
+  切り替え（switch_backend=True）を許すのは、まだ学習セッションを開始しておらず完了サイクル数も増えていない段階
+  （can_switch_to_vast）に限る。予約前の CU・残高・残り時間不足では予約も Colab 無効化も行わずに抜け、予約前の CLI 版照合や
+  状態照会の ColabError では colab_rental_disabled を記録して can_switch_to_vast に従い切り替え可否を返す。予約後の
+  create_session で ColabAuthError または ColabAllocationRefused が返った場合は仮想機械がないため 0.0 CU で精算し、
+  認証失敗または作業機の同一日付での3回連続割当拒否なら Colab を無効化して（切り替え可能なら分岐を queued に戻して）抜ける。
+  一方、作成結果が不明なタイムアウト、アカウント不一致、他セッション混在、指定外 GPU や消費レート異常で停止未確認の場合、
+  および unassign 後の endpoint 残存は、課金継続の恐れがあるため予約を残したまま needs_investigation で停止し切り替えない。
+- セッション接続と精算（_prepare、_run_cycle、_settle、recover_colab_sessions）: scripts/colab/colab_ops.py を通じ、
+  試行ごとの設定ファイル s<連番>.json を --config で渡す -s なしの SSH 中継と CLI 内部クライアントによる endpoint 単位の
+  所有・停止確認を行う。通常終了時の精算額は借用直後の丸めなし消費レートを用いて rate_cu_per_hour * 稼働秒数 / 3600 で求め、
+  残高の前後差は照合用に併記する（再起動時の recover_colab_sessions で owned endpoint の解除と残存割当0件を確認した際に、
+  消費レート記録前または endpoint 未確定だった予約は予約額 amount_cu で精算する）。第1サイクルの実消費から見積もった分岐総 CU が
+  事前見積もりを超えた場合は当該セッションを回収・精算して分岐を保留とし、1回の分岐投入あたり最大
+  colab_max_sessions_per_branch（既定3）セッションまで継続し、直前セッションの完了サイクル数が0なら打ち切る。
+"""
 from datetime import datetime
 import json
 import math

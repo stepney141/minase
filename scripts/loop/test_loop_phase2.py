@@ -2,7 +2,7 @@
 """無人改善ループ（フェーズ2：ompセッション、指示組み立て、観点一覧、異常・残留プロセス処理）を検証する。
 
 根拠:
-- docs/plans/unattended-improvement-loop.md（「ループの実行の進行」「台帳」「セッション」「実装フェーズ」フェーズ2、「検証」）
+- docs/plans/archived/unattended-improvement-loop.md（「ループの実行の進行」「台帳」「セッション」「実装フェーズ」フェーズ2、「検証」）
 """
 
 from __future__ import annotations

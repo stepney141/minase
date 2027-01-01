@@ -1,4 +1,51 @@
-"""Durable event logs for a single run and shared measurement allocations."""
+"""単一実行の台帳（ledger.jsonl）と実行間で共有する台帳（shared-ledger.jsonl）を管理する。
+
+両台帳とも EventLog を基底とする1行1イベントの追記専用 UTF-8 JSONL であり、各行は event_type を必須キーとし、
+書き込みごとに fsync する。RunLedger に対しては omp セッション起動の前後で runner._guard_session_ledger が
+SHA-256 を照合し、改ざんを検知した場合は restore_after_tampering で改ざん後のファイルを .tampered に退避したうえで、
+開始前の信頼できるバイト列を復元して run_status=needs_investigation を追記する（SharedLedger はこの復元の対象外）。
+
+RunLedger（data/loop/<実行名>/ledger.jsonl）はイベント列の再生から RunState を導出する。
+- 実行全体の状態（run_status イベント）: ready、running、waiting_for_machine、interrupted、
+  needs_investigation、completed をとり、任意の reason を保持する。
+- コード改良案（proposal_registered / proposal_updated）: p0001 からの連番 ID、parent_proposal_id、kind、
+  perspective、claim、diagnosis（condition、observed、reason）、baseline_commit、proposal_commit、
+  stage（queued、stc、ltc）、status（pending、kept、adopted、rejected、held、needs_investigation、
+  unadopted_on_finish）、match_run_dir、verdict、reason、stc_seed、ltc_seed、target_pairs、match_seconds、
+  workstation_seconds、cost_usd、および stacked_gate での構成コミット列 constituent_commits を持つ。
+- 学習分岐（training_branch_registered / training_branch_updated）: control-1、control-2、および b0001 からの
+  連番 ID、全設定 settings、generation_seed_offset、train_seed_base、perspective、claim、diagnosis、
+  final_network_path、rental、result、予備測定（screening）、順位測定（ranking）、reason、ならびに
+  verdict（queued、renting、trained、screened、dropped、ranked、held）を持つ。
+- 意図イベントと完了イベント: 外部副作用の前に intent_session_start、intent_match_start、intent_branch_advance、
+  intent_colab_create（続く colab_session_created で endpoint、account_email、balance_cu、rate_cu_per_hour、
+  config_path、started_at を更新）、および intent_vast_create を記録し、対応する session_finished、match_started、
+  branch_advanced（stacked=True なら kept、それ以外は adopted）、colab_reconciled、vast_reconciled が対になるまで
+  未決着意図として保持して再起動時の二重投入と二重精算を防ぐ。
+- セッション・時間・種別進行イベント: session_finished は outcome、cost_usd、elapsed_seconds、および任意の
+  out_of_scope_ideas を記録し、exhausted で種別を枯渇集合へ入れ、同一種別で failed が2回連続したら種別を無効化する
+  （kind_enabled で解除して連続失敗数を0へ戻す）。match_time_recorded は cumulative_seconds と直前の match_seconds の
+  差分を作業機秒数へ加算し（任意の cpu_ratio / rss_ratio を伴う）、kind_time_recorded は bench 等の秒数を加算する。
+  stack_started は種別ブランチの基準コミットを記録し、bench_attempt は invalid_width と measurement_failed を各1回だけ
+  再試行可能と判定して invalid_width の連続件数を更新し、kind_completed は種別の完了を記録する。
+- 貸し手状態と Colab CU 予算: colab_rental_disabled / colab_rental_enabled と vast_rental_disabled /
+  vast_rental_enabled で貸し手の無効化理由を開閉し、colab_allocation_result で日付別の割当成否を記録する。
+  Colab の CU 枠は実行単位で管理し、セッションごとの colab_budget_reserved と colab_budget_settled（actual_cu と
+  照合用の balance_diff_cu）から消費済み、予約中、および利用可能 CU を算出する。
+
+SharedLedger（data/loop/shared-ledger.jsonl）は複数のループ実行をまたぐ割当と履歴を保持する。
+- シード割当: seed_allocated は (run_name, measurement_id) ごとに初期値 1,000,000 から幅 1,000,000 の区間を採番し、
+  同一組の再照会には同じシードを返す。training_generation_seed_allocated は学習分岐ごとの自己対局シード加算値を記録する。
+- 出し直しと重複の検査（measurement_started / proposal_outcome）: git patch-id が既測定の差分と一致する別提案を拒否する
+  （同一実行で bench 通過後にまとめた stacked_gate の構成コミットを除く）。parent_proposal_id を持つ提出では、共通の根を
+  持つ測定済みの系統全体（bench を除く）を集め、系統内の全測定が STC の H0 で棄却されていること（LTC 到達や H0 以外の結果が
+  ないこと）、測定済み系統が空でなければ condition と reason が空でなく observed に数字を含む診断があること、および測定済み系統の
+  件数が3件未満（初回＋出し直し最大2回）であることをすべて満たす場合に限って認める。
+- LTC 連続棄却数（consecutive_ltc_h0）: 実行全体の監査（is_overall_audit=True）を除き、実行をまたいで LTC の H0 が
+  連続した回数を数える。
+- vast.ai 予算（vast_reserved / vast_settled）: 3回目の強化学習と共有する 100 米ドル上限（ループ外の既消費額
+  external_rl3_spent_usd を差し引く）と当該実行の上限の両方から、精算済み実費と未精算予約額を引いた最小値を利用可能額とする。
+"""
 
 from dataclasses import dataclass, field
 from hashlib import sha256

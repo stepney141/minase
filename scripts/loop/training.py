@@ -1,4 +1,28 @@
-"""Run training controls, screen proposals, and extend the strongest networks."""
+"""学習系列（training_branch）の対照実行、候補分岐の学習、予備選別、および上位分岐の順位測定を進行する。
+
+主な仕様は次のとおりである（設計判断は
+docs/adr/compare-unattended-zero-training-settings-as-sibling-branches-screened-and-ranked-against-pinned-alphabeta.md と
+docs/adr/prioritize-colab-over-filtered-vast-offers-in-unattended-loop-training-and-verify-colab-endpoints-through-the-cli-client.md）。
+- 最低予算の検査（validate_minimum_training_budget）: 有効化した貸し手ごとに最低1分岐、Colab と vast.ai の合計で
+  最低3分岐（対照2本と候補1本）を賄えない予算での開始を拒否する。
+- シードの分離（_generation_offset、_register）: 各分岐に SharedLedger から一意な学習シードと、既存の本線・過去分岐・
+  NAS 上の seed-ledger.jsonl の全サイクル区間（各サイクルで cycle * 10^9 + offset + 1 から
+  cycle * 10^9 + offset + 1,000,000 まで）と重ならない 1,000,000 刻みの自己対局シード加算値を割り当てる。
+- 進行順序（run_all）: 共通の親ネット（base_cycles_dir の branch_from サイクル）から設定を変えない対照2本
+  （control-1、control-2）を先に学習・予備測定し、両対照が保留なく通過してから omp セッションで候補分岐（b0001 以降）を
+  受け付ける。親ネットは途中で差し替えない。
+- 完了済みサイクルの引き継ぎと借用（_train）: NAS 上に対象設定・コミット・シードと一致する完了済みサイクルがあれば
+  それを引き継ぎ、全サイクル完了済みなら借用せず trained へ進める。残りサイクルがある場合は Colab を優先し、
+  未解決の Colab セッションがない状態で Colab が使えないか切り替え条件に該当したときに vast.ai へ進む。vast.ai では
+  予約見積もりが予算内に収まりミクロバッチ数が GPU 枚数の倍数である適合出品の中から、時間単価（dph_total）の昇順、
+  上下回線速度の合計の降順、出品 ID の昇順で先頭の出品を予約して実行する。作成直後の一時失敗で実費0かつ削除確認済みの
+  場合はその出品を除外し、初回を含めて最大3回まで試す。削除または実費を確認できない場合は精算せず vast_rental_disabled を記録する。
+- 予備選別と順位測定（screen、run_all 後半）: 全分岐を同一の評価シード（同じ開始局面列）で screening_pairs（100 ペア）
+  測定し、control-1 との対応のあるブートストラップ 95% 信頼区間の上端が負なら dropped、それ以外は screened とする。
+  種別の最後には、両対照の得点率を上回り保留でも dropped でもない候補のうち得点率上位 top_branches_to_extend（最大2）本を
+  選び、control-1 とともに同じ評価シードのまま ranking_pairs（400 ペア）まで延長する。control-1 は ranking を記録したまま
+  verdict を screened に保ち、各候補は control-1 または当該候補に保留理由が出れば held、なければ ranked とする。
+"""
 from dataclasses import asdict, dataclass
 import json
 

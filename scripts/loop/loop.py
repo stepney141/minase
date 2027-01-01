@@ -1,4 +1,12 @@
-"""Command-line interface for the unattended improvement loop."""
+"""無人で改善するループのコマンドライン入口。
+
+サブコマンドは start、run、extend、finish、および status の5つであり、
+すべての引数を非対話で受け取って runner.LoopRunner の各操作へ渡す。
+既定の実行置き場 data/loop/ は、作業ツリーが git worktree の場合でも共有されるよう
+git rev-parse --git-common-dir の親ディレクトリの下に解決する。
+操作手順は docs/guides/loop.md に、進行主体を外部実行器とした設計判断は
+docs/adr/drive-the-unattended-improvement-loop-from-an-external-runner-with-stateless-proposal-sessions.md にある。
+"""
 
 import argparse
 import json

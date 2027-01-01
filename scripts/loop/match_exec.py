@@ -1,4 +1,28 @@
-"""Read harness results and decide the next stage of a measurement."""
+"""対局ハーネスの結果と保存記録を読み取り、段階ゲートの遷移判定と測定記録の描画を行う。
+
+主な仕様は次のとおりである。
+- GSPRT 出力と保存記録の照合（parse_gsprt_stdout、inspect_match_records）: 標準出力の要約行からシード、
+  ペア数、有効ペア数、破棄ペア数、ペンタノミアル度数、LLR、判定（H0 / H1 / pending）、異常内訳、および経過秒数を
+  読み取り、実行ディレクトリの manifest.json、summary.json、invocations.json、および pairs/*.json から再集計した
+  候補側・基準側の異常件数（illegal_moves、crashes、timeouts、time_forfeits、rejected_moves）と照合する。
+- 異常時の扱い（evaluate_faults）: 基準側に異常がある場合、またはそのループ実行の最初の対局測定で候補側に
+  異常が出た場合は環境や共通基盤の異常とみなして needs_investigation とする。2回目以降の測定で候補側だけに
+  異常が出た場合はその候補を棄却（reject_candidate）する。
+- 段階ゲート判定（decide_staged_gate）: docs/guides/sprt.md の規則に従い GateAction を返す。
+  - STC: H1、または stc_max_pairs（既定 3,000 ペア）到達時に pending かつ LLR >= 0 なら advance_to_ltc を返す。
+    H0、または上限到達時に LLR < 0 なら reject を返す。途中停止（summary=None を含む）は resume_same_dir を返す。
+  - LTC: H1 かつ異常0件なら、資源比の欠落・超過（resource_ratio_exceeded）または既存テスト変更
+    （modifies_existing_tests）がある場合は hold_for_user を、なければ adopt を返す（runner._measure は adopt の後に
+    マージ用の追加検査を実行し、失敗時は rejected に変える）。H0 は reject を返すが、直前までに実行をまたぐ LTC の H0 が
+    2回連続していた場合（3連続目）は needs_investigation を返す。目標ペア数到達時に pending なら
+    ltc_extend_step_pairs を足した extend_ltc_pairs を返す（runner._measure は次の目標がシード区間幅 1,000,000 ペアを
+    超える場合に needs_investigation とする）。
+- 同時対局数と外部測定の検知（compute_loop_concurrency、has_external_measurement_running）: 同時対局数は
+  physical_cores - 3（最低4物理コア必須）とし、自身の PID と自身の実行ディレクトリ以外の minase match run /
+  minase spsa / match_runner / spsa_runner を検知している間は測定開始を待つ。
+- 測定記録（render_measurement_markdown）: 目的、コマンドライン、エンジン、環境、結果、および結論の6節からなる
+  Markdown を出力する。
+"""
 
 from dataclasses import asdict, dataclass
 from enum import StrEnum
