@@ -65,7 +65,8 @@ class TrainingBranchCoordinator:
     def __init__(self, *, run_name, alphazero_root, commit, kind, run_ledger, shared_ledger,
                  run_vast_budget_usd, external_rl3_spent_usd, offers_fn, session_fn, rent_fn,
                  eval_fn, max_sessions=None, can_rent=lambda: True, run_colab_budget_cu=0.0,
-                 colab_gpu=None, colab_balance_fn=None, colab_rent_fn=None, colab_notify_fn=None):
+                 colab_gpu=None, colab_balance_fn=None, colab_rent_fn=None, colab_notify_fn=None,
+                 ranking_started_fn=None):
         self.run_name = run_name
         self.root = alphazero_root
         self.commit = commit
@@ -85,6 +86,7 @@ class TrainingBranchCoordinator:
         self.colab_balance = colab_balance_fn
         self.colab_rent = colab_rent_fn
         self.colab_notify = colab_notify_fn or (lambda _msg: None)
+        self.ranking_started = ranking_started_fn or (lambda branch: branch.ranking is not None)
 
     def _event(self, event_type, **fields):
         self.run_ledger.append(dict(event_type=event_type, **fields))
@@ -377,7 +379,7 @@ class TrainingBranchCoordinator:
         for key, branch in branches.items():
             if key in controls:
                 continue
-            if branch.ranking is not None:
+            if branch.ranking is not None or self.ranking_started(branch):
                 extended.append(key)
             elif branch.verdict in ("screened", "dropped"):
                 evaluation = self._eval(branch, seed, screening_pairs, "screening")

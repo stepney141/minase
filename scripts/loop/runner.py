@@ -1348,6 +1348,7 @@ class LoopRunner:
         def may_rent():
             state = self.run_ledger.derive_state()
             return (running() and state.run_status != "needs_investigation"
+                    and self._started_candidate_ranking_count(state) < config["top_branches_to_extend"]
                     and state.kind_seconds.get(definition.name, 0)
                     < self.config["kind_limits"].get(definition.name, float("inf")) * 3600
                     and can_start_work(self._deadline_remaining(), (config["estimated_branch_hours"] + 10
@@ -1520,6 +1521,9 @@ class LoopRunner:
             run_colab_budget_cu=self.config["colab_budget_cu"],
             colab_gpu=self.config["colab_gpu"], colab_balance_fn=colab_balance, colab_rent_fn=rent_colab,
             colab_notify_fn=self._notify,
+            ranking_started_fn=lambda branch: self._branch_ranking_started(
+                branch.branch_id, branch, ranking_pairs=config["ranking_pairs"],
+            ),
         )
         self._status("running")
         coordinator.run_all()
@@ -1691,22 +1695,20 @@ class LoopRunner:
                     self._status("needs_investigation", reason=str(error))
                 raise
 
-    def _candidate_ranking_started(self, state):
-        ranking_pairs = (
-            self.kind_defs["training"].settings["ranking_pairs"]
-            if "training" in self.kind_defs else None
+    def _branch_ranking_started(self, branch_id, branch, *, ranking_pairs):
+        return branch.ranking is not None or zero_eval.has_started_ranking_invocation(
+            self.directory / "training" / branch_id / "evaluation", ranking_pairs=ranking_pairs,
         )
-        for key, branch in state.training_branches.items():
-            if key in ("control-1", "control-2"):
-                continue
-            if branch.ranking is not None:
-                return True
-            invocations_path = self.directory / "training" / key / "evaluation" / "invocations.json"
-            if ranking_pairs is not None and invocations_path.is_file():
-                history = json.loads(invocations_path.read_text(encoding="utf-8"))
-                if any(item.get("target_pairs", 0) >= ranking_pairs for item in history):
-                    return True
-        return False
+
+    def _started_candidate_ranking_count(self, state):
+        if "training" not in self.kind_defs:
+            return 0
+        ranking_pairs = self.kind_defs["training"].settings["ranking_pairs"]
+        return sum(
+            1 for key, branch in state.training_branches.items()
+            if key not in ("control-1", "control-2")
+            and self._branch_ranking_started(key, branch, ranking_pairs=ranking_pairs)
+        )
 
     def extend(self, *, deadline=None, add_workstation_budget_hours=0, add_vast_budget_usd=0,
                add_session_budget_usd=0, add_colab_budget_cu=0):
@@ -1736,6 +1738,11 @@ class LoopRunner:
                     or any(owner == self.name and actual is None
                            for owner, _, actual in self.shared_ledger._reservations().values())):
                 raise ledger.LedgerError("unresolved rental reservation remains after recovery")
+            started_rankings = self._started_candidate_ranking_count(current)
+            ranking_slots = (
+                self.kind_defs["training"].settings["top_branches_to_extend"]
+                if "training" in self.kind_defs else 0
+            )
             if deadline is not None:
                 if _deadline(deadline) <= _deadline(self.config["deadline"]):
                     raise ValueError("new deadline must be later")
@@ -1753,12 +1760,11 @@ class LoopRunner:
                 self._event("vast_rental_enabled")
             if current.colab_disabled_reason and self.config["colab_budget_cu"] > 0:
                 self._event("colab_rental_enabled")
-            candidate_ranking_started = self._candidate_ranking_started(current)
             for kind_name in sorted(current.disabled_kinds):
                 if (kind_name not in current.completed_kinds
                         and kind_name not in current.exhausted_kinds
                         and self.config["kind_limits"].get(kind_name, float("inf")) > 0
-                        and not (kind_name == "training" and candidate_ranking_started)):
+                        and not (kind_name == "training" and started_rankings > 0)):
                     self._event("kind_enabled", kind=kind_name)
             for branch_id, branch in current.training_branches.items():
                 if branch.verdict != "held" or branch.screening is not None:
@@ -1773,7 +1779,7 @@ class LoopRunner:
                       and branch.final_network_path is not None
                       and isinstance(branch.result, dict)
                       and branch.result.get("all_cycles_complete") is True
-                      and not candidate_ranking_started):
+                      and started_rankings < ranking_slots):
                     self._event("training_branch_updated", branch_id=branch_id, verdict="queued", reason=None)
             if state.run_status == "needs_investigation":
                 for proposal in state.proposals.values():
