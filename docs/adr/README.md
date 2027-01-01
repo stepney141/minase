@@ -560,3 +560,13 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2026年12月28日 [詰みの検証器の再利用、推論の先行の上限、および入出力のログの時刻を確かめるために、テストのためだけの入口を本番コードへ足さない](do-not-add-test-only-entry-points-for-verifier-reuse-pipeline-prefetch-and-io-log-time.md)
 - 2026年12月28日 [エンジンのビルド済みバイナリを9系統で配布し、基準命令セットを明示してビルドして、系統ごとに実行検証してから添付する](distribute-prebuilt-engine-binaries-for-nine-targets-built-with-explicit-cpu-baselines.md)
 - 2026年12月28日 [配布アーカイブに、生成した第三者ライセンス文書と、対応するソースコードのタグの案内を同梱する](bundle-generated-third-party-license-texts-and-name-the-source-tag-in-binary-archives.md)
+
+### デスクトップアプリ
+
+デスクトップアプリのワークスペースの分離、エンジンの組み込みと配布パッケージ、正準棋譜の形式、および設定と索引のローカル保存に関する判断を置く。
+
+- 2027年1月1日 [デスクトップアプリをapps/desktop配下の独立したCargoワークスペースに分離し、ビルド時のRUSTFLAGSの明示と専用のCIワークフローでエンジン本体と切り離す](isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)
+- 2027年1月1日 [デスクトップアプリをTauri v2で構築し、同梱するminaseはsidecar方式でCPUの命令セット別に自動選択して起動する](build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)
+- 2027年1月1日 [デスクトップアプリを独立タグdesktop-vX.Y.Zでリリースし、全OSともCPU別の.zipアーカイブ6系統に標準評価ネットと許諾文書を別ファイルで同梱して配布する](distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)
+- 2027年1月1日 [デスクトップアプリの正準棋譜を平坦なノード配列の.jsonファイルで保存し、OS全体の.json拡張子の関連付けは登録しない](store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)
+- 2027年1月1日 [デスクトップアプリの設定、エンジンプロファイル、および対局一覧の索引をOS標準のアプリデータ領域へ版番号つきのJSONで永続化し、ポータブルモードは設けない](persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)
