@@ -2770,10 +2770,17 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(done["training_branches"]["b0008"]["screening"])
         self.assertEqual(done["training_branches"]["b0007"]["verdict"], "held")
 
-    def test_extend_does_not_requeue_completed_held_candidate_after_candidate_ranking_started(self):
-        lr = self._build_started_training_loop_runner("ext-cand-rk-ws", "extcandrk")
-        self._register_screened_controls_with_raw_blobs(lr, "extcandrk")
+    def test_extend_requeues_completed_held_candidate_when_one_ranking_slot_completed(self):
+        lr = self._build_started_training_loop_runner("ext-cand-1rk-ws", "extcand1rk")
+        self._register_screened_controls_with_raw_blobs(lr, "extcand1rk")
         settings = lr.kind_defs["training"].settings["control_settings"]
+        lr.run_ledger.append({
+            "event_type": "training_branch_updated",
+            "branch_id": "control-1",
+            "ranking": {"summary": {"pairs": [], "attempted_pairs": 400, "valid_pairs": 400,
+                                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.17,
+                                    "held": False, "hold_reason": None}},
+        })
         lr.run_ledger.append({
             "event_type": "training_branch_registered",
             "branch_id": "b0001",
@@ -2786,6 +2793,315 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                                     "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.50,
                                     "held": False, "hold_reason": None}},
         })
+        b1_eval = lr.directory / "training" / "b0001" / "evaluation"
+        b1_eval.mkdir(parents=True, exist_ok=True)
+        (b1_eval / "invocations.json").write_text(json.dumps([{"target_pairs": 100}, {"target_pairs": 400}]), encoding="utf-8")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0002",
+            "settings": settings,
+            "generation_seed_offset": 35_000_000,
+            "train_seed_base": 3_500_000,
+            "verdict": "screened",
+            "final_network_path": str(self.az / "b0002.onnx"),
+        })
+        b2_eval = lr.directory / "training" / "b0002" / "evaluation"
+        b2_eval.mkdir(parents=True, exist_ok=True)
+        (b2_eval / "invocations.json").write_text(json.dumps([{"target_pairs": 399}]), encoding="utf-8")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0011",
+            "settings": settings,
+            "generation_seed_offset": 40_000_000,
+            "train_seed_base": 4_000_000,
+            "verdict": "held",
+            "final_network_path": str(self.az / "b0011.onnx"),
+            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(self.az / "b0011.onnx"),
+                       "actual_cost_usd": 2.0, "destroyed": True, "held_reason": "salvage failed"},
+            "reason": "salvage failed",
+        })
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+        state = lr.run_ledger.derive_state()
+        self.assertEqual(state.training_branches["b0011"].verdict, "queued")
+        self.assertIsNone(state.training_branches["b0011"].reason)
+
+    def test_extend_keeps_disabled_training_disabled_while_requeuing_completed_candidate_during_mid_ranking(self):
+        lr = self._build_started_training_loop_runner("ext-mid-rk-ws", "extmidrk")
+        self._register_screened_controls_with_raw_blobs(lr, "extmidrk")
+        settings = lr.kind_defs["training"].settings["control_settings"]
+        c2_eval = lr.directory / "training" / "control-2" / "evaluation"
+        c2_eval.mkdir(parents=True, exist_ok=True)
+        (c2_eval / "invocations.json").write_text(json.dumps([{"target_pairs": 400}]), encoding="utf-8")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0008",
+            "settings": settings,
+            "generation_seed_offset": 30_000_000,
+            "train_seed_base": 3_000_000,
+            "verdict": "screened",
+            "final_network_path": str(self.az / "b0008.onnx"),
+        })
+        b8_eval = lr.directory / "training" / "b0008" / "evaluation"
+        b8_eval.mkdir(parents=True, exist_ok=True)
+        (b8_eval / "invocations.json").write_text(json.dumps([{"target_pairs": 100}, {"target_pairs": 400}]), encoding="utf-8")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0011",
+            "settings": settings,
+            "generation_seed_offset": 40_000_000,
+            "train_seed_base": 4_000_000,
+            "verdict": "held",
+            "final_network_path": str(self.az / "b0011.onnx"),
+            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(self.az / "b0011.onnx"),
+                       "actual_cost_usd": 2.0, "destroyed": True, "held_reason": "salvage timeout"},
+            "reason": "salvage timeout",
+        })
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0006",
+            "settings": settings,
+            "generation_seed_offset": 42_000_000,
+            "train_seed_base": 4_200_000,
+            "verdict": "held",
+            "final_network_path": str(self.az / "b0006.onnx"),
+            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(self.az / "b0006.onnx"),
+                       "actual_cost_usd": 1.8, "destroyed": True, "held_reason": None},
+            "screening": {"summary": {"score_rate": 0.95, "held": True, "hold_reason": "score rate above 0.90"}},
+            "reason": "score rate above 0.90",
+        })
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0007",
+            "settings": settings,
+            "generation_seed_offset": 45_000_000,
+            "train_seed_base": 4_500_000,
+            "verdict": "held",
+            "final_network_path": None,
+            "result": {"completed_cycles": 0, "all_cycles_complete": False, "final_network_path": None,
+                       "actual_cost_usd": 0.8, "destroyed": True, "held_reason": "rsync timeout"},
+            "reason": "rsync timeout",
+        })
+        lr.run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+        lr.run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+        state = lr.run_ledger.derive_state()
+        self.assertIn("training", state.disabled_kinds)
+        self.assertEqual(state.training_branches["b0011"].verdict, "queued")
+        self.assertIsNone(state.training_branches["b0011"].reason)
+        self.assertEqual(state.training_branches["b0006"].verdict, "held")
+        self.assertEqual(state.training_branches["b0007"].verdict, "held")
+
+    def test_extend_does_not_requeue_completed_held_candidate_when_all_ranking_slots_started(self):
+        lr = self._build_started_training_loop_runner("ext-full-rk-ws", "extfullrk")
+        self._register_screened_controls_with_raw_blobs(lr, "extfullrk")
+        settings = lr.kind_defs["training"].settings["control_settings"]
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0001",
+            "settings": settings,
+            "generation_seed_offset": 30_000_000,
+            "train_seed_base": 3_000_000,
+            "verdict": "ranked",
+            "final_network_path": str(self.az / "b0001.onnx"),
+            "ranking": {"summary": {"pairs": [], "attempted_pairs": 400, "valid_pairs": 400,
+                                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.55,
+                                    "held": False, "hold_reason": None}},
+        })
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0002",
+            "settings": settings,
+            "generation_seed_offset": 35_000_000,
+            "train_seed_base": 3_500_000,
+            "verdict": "screened",
+            "final_network_path": str(self.az / "b0002.onnx"),
+        })
+        b2_eval = lr.directory / "training" / "b0002" / "evaluation"
+        b2_eval.mkdir(parents=True, exist_ok=True)
+        (b2_eval / "invocations.json").write_text(json.dumps([{"target_pairs": 100}, {"target_pairs": 400}]), encoding="utf-8")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0011",
+            "settings": settings,
+            "generation_seed_offset": 40_000_000,
+            "train_seed_base": 4_000_000,
+            "verdict": "held",
+            "final_network_path": str(self.az / "b0011.onnx"),
+            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(self.az / "b0011.onnx"),
+                       "actual_cost_usd": 2.0, "destroyed": True, "held_reason": "salvage failed"},
+            "reason": "salvage failed",
+        })
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+            lr.extend(add_vast_budget_usd=0.0)
+        self.assertEqual(lr.run_ledger.derive_state().training_branches["b0011"].verdict, "held")
+
+    def test_run_does_not_start_new_session_when_all_ranking_slots_started_even_with_long_deadline(self):
+        lr = self._build_started_training_loop_runner("ext-full-run-ws", "extfullrun")
+        for early in ("strength", "speed", "cleanup"):
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": early})
+        eval_seed = lr.shared_ledger.allocate_seed("extfullrun", "training-evaluation")
+        settings = lr.kind_defs["training"].settings["control_settings"]
+
+        def make_pairs(wins, count=100):
+            return [
+                {"pair_number": i, "opening": {"seed": eval_seed + i, "moves": []}, "score": 1.0 if i <= wins else 0.0}
+                for i in range(1, count + 1)
+            ]
+
+        for bid, wins, off, tseed in (("control-1", 15, 10_000_000, 1_000_000), ("control-2", 18, 20_000_000, 2_000_000)):
+            c_path = self.az / f"minase-loop-extfullrun-{bid}" / "cycle-0005" / "train" / "model.onnx"
+            c_path.parent.mkdir(parents=True, exist_ok=True)
+            c_path.write_bytes(f"{bid}-onnx".encode())
+            entry = {
+                "event_type": "training_branch_registered",
+                "branch_id": bid,
+                "settings": settings,
+                "generation_seed_offset": off,
+                "train_seed_base": tseed,
+                "verdict": "screened",
+                "final_network_path": str(c_path),
+                "screening": {
+                    "summary": {
+                        "pairs": make_pairs(wins, 100), "attempted_pairs": 100, "valid_pairs": 100,
+                        "discarded_pairs": 0, "engine_failures": 0, "score_rate": wins / 100.0,
+                        "held": False, "hold_reason": None,
+                    },
+                },
+            }
+            if bid == "control-1":
+                entry["ranking"] = {
+                    "summary": {
+                        "pairs": make_pairs(68, 400), "attempted_pairs": 400, "valid_pairs": 400,
+                        "discarded_pairs": 0, "engine_failures": 0, "score_rate": 68 / 400.0,
+                        "held": False, "hold_reason": None,
+                    },
+                }
+            lr.run_ledger.append(entry)
+
+        # Slot 1 (b0001) already ranked; slot 2 (b0002) interrupted at 390/400 pairs, with deadline 2099 (> 19h).
+        b1_path = self.az / "minase-loop-extfullrun-b0001" / "cycle-0005" / "train" / "model.onnx"
+        b1_path.parent.mkdir(parents=True, exist_ok=True)
+        b1_path.write_bytes(b"b1-onnx")
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0001",
+            "settings": settings,
+            "generation_seed_offset": 30_000_000,
+            "train_seed_base": 3_000_000,
+            "verdict": "ranked",
+            "final_network_path": str(b1_path),
+            "screening": {
+                "summary": {
+                    "pairs": make_pairs(65, 100), "attempted_pairs": 100, "valid_pairs": 100,
+                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.65,
+                    "held": False, "hold_reason": None,
+                },
+            },
+            "ranking": {
+                "summary": {
+                    "pairs": make_pairs(260, 400), "attempted_pairs": 400, "valid_pairs": 400,
+                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.65,
+                    "held": False, "hold_reason": None,
+                },
+            },
+        })
+
+        b2_path = self.az / "minase-loop-extfullrun-b0002" / "cycle-0005" / "train" / "model.onnx"
+        b2_path.parent.mkdir(parents=True, exist_ok=True)
+        b2_bytes = b"b2-onnx" * 10
+        b2_path.write_bytes(b2_bytes)
+        lr.run_ledger.append({
+            "event_type": "training_branch_registered",
+            "branch_id": "b0002",
+            "settings": settings,
+            "generation_seed_offset": 35_000_000,
+            "train_seed_base": 3_500_000,
+            "verdict": "screened",
+            "final_network_path": str(b2_path),
+            "screening": {
+                "summary": {
+                    "pairs": make_pairs(60, 100), "attempted_pairs": 100, "valid_pairs": 100,
+                    "discarded_pairs": 0, "engine_failures": 0, "score_rate": 0.60,
+                    "held": False, "hold_reason": None,
+                },
+            },
+        })
+        b2_edir = lr.directory / "training" / "b0002" / "evaluation"
+        (b2_edir / "pairs").mkdir(parents=True, exist_ok=True)
+        (b2_edir / "manifest.json").write_text(json.dumps({
+            "seed": eval_seed, "rules_source": "lishogi", "max_ply": 4096,
+            "mode": {"kind": "elo", "pairs": 400},
+            "candidate": {
+                "identity": {"kind": "commit", "hash": lr.kind_defs["training"].settings["mcts_commit"]},
+                "options": [
+                    ["NnModel", str(b2_path)],
+                    ["NnBatchSize", "16"],
+                    ["NnCacheDir", str(lr.directory / "training" / "b0002" / "trt-cache")],
+                ],
+                "limit": {"nodes": 800},
+                "network_sha256": hashlib.sha256(b2_bytes).hexdigest(),
+            },
+            "baseline": {
+                "identity": {"kind": "commit", "hash": lr.kind_defs["training"].settings["alphabeta_commit"]},
+                "limit": {"nodes": 500},
+            },
+        }), encoding="utf-8")
+        (b2_edir / "invocations.json").write_text(json.dumps([{"target_pairs": 100}, {"target_pairs": 400}]), encoding="utf-8")
+        (b2_edir / "summary.json").write_text(json.dumps({
+            "active_wall_time_ns": 1000, "interrupted": True, "invocation_active": True,
+        }), encoding="utf-8")
+        term = {"kind": "adjudicated_win", "winner": "black", "reason": "royal_capture"}
+        for i in range(1, 391):
+            cat = 4 if ((i - 1) % 100) < 60 else 0
+            (b2_edir / "pairs" / f"{i:020d}.json").write_text(json.dumps({
+                "pair_number": i, "category": cat, "opening": {"seed": eval_seed + i, "moves": []},
+                "games": [{"termination": term}, {"termination": term}],
+            }), encoding="utf-8")
+
+        minase_bin = lr.directory / "bin/minase"
+        minase_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import json, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "run_dir = pathlib.Path(args[args.index('--resume') + 1])\n"
+            "inv = json.loads((run_dir / 'invocations.json').read_text())\n"
+            "pairs = inv[-1]['target_pairs']\n"
+            "inv.append({'target_pairs': pairs})\n"
+            "(run_dir / 'invocations.json').write_text(json.dumps(inv))\n"
+            "seed = json.loads((run_dir / 'manifest.json').read_text())['seed']\n"
+            "(run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 2000, 'interrupted': True, 'invocation_active': False}))\n"
+            "term = {'kind': 'adjudicated_win', 'winner': 'black', 'reason': 'royal_capture'}\n"
+            "for i in range(391, pairs + 1):\n"
+            "  (run_dir / 'pairs' / f'{i:020d}.json').write_text(json.dumps({'pair_number': i, 'category': 4, 'opening': {'seed': seed + i, 'moves': []}, 'games': [{'termination': term}, {'termination': term}]}))\n",
+            encoding="utf-8",
+        )
+        minase_bin.chmod(0o755)
+        lr.config["minase_sha256"] = hashlib.sha256(minase_bin.read_bytes()).hexdigest()
+        (lr.directory / "config.json").write_text(json.dumps(lr.config) + "\n", encoding="utf-8")
+        fake_bin = self.root / "ext-full-run-bin"
+        fake_bin.mkdir()
+        (fake_bin / "compute").write_text("#!/bin/sh\nexec \"$@\"\n", encoding="utf-8")
+        (fake_bin / "compute").chmod(0o755)
+
+        with (
+            self._no_external_measurement(fake_bin),
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch("scripts.loop.session.run_omp_session", side_effect=AssertionError("must not start new session")),
+        ):
+            lr.run()
+        done = lr.status()
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(done["training_branches"]["b0002"]["verdict"], "ranked")
+
+    def test_extend_does_not_requeue_completed_held_candidate_after_training_kind_completed(self):
+        lr = self._build_started_training_loop_runner("ext-done-tr-ws", "extdonetr")
+        self._register_screened_controls_with_raw_blobs(lr, "extdonetr")
+        settings = lr.kind_defs["training"].settings["control_settings"]
         lr.run_ledger.append({
             "event_type": "training_branch_registered",
             "branch_id": "b0008",
@@ -2798,68 +3114,285 @@ class LoopTrainingIntegrationTests(unittest.TestCase):
                        "actual_cost_usd": 2.0, "destroyed": True, "held_reason": "salvage failed"},
             "reason": "salvage failed",
         })
+        lr.run_ledger.append({"event_type": "kind_completed", "kind": "training", "decision": "training finished"})
         lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
         with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
             lr.extend(add_vast_budget_usd=0.0)
         self.assertEqual(lr.run_ledger.derive_state().training_branches["b0008"].verdict, "held")
 
-        # Also verify interrupted mid-ranking candidate (invocations.json target_pairs=400, ranking still None)
-        # blocks both kind re-enablement and completed candidate requeuing.
-        lr_mid = self._build_started_training_loop_runner("ext-mid-rk-ws", "extmidrk")
-        self._register_screened_controls_with_raw_blobs(lr_mid, "extmidrk")
-        lr_mid.run_ledger.append({
-            "event_type": "training_branch_registered",
-            "branch_id": "b0001",
-            "settings": settings,
-            "generation_seed_offset": 30_000_000,
-            "train_seed_base": 3_000_000,
-            "verdict": "screened",
-            "final_network_path": str(self.az / "b0001.onnx"),
-        })
-        b1_eval = lr_mid.directory / "training" / "b0001" / "evaluation"
-        b1_eval.mkdir(parents=True, exist_ok=True)
-        (b1_eval / "invocations.json").write_text(json.dumps([{"target_pairs": 100}, {"target_pairs": 400}]), encoding="utf-8")
-        lr_mid.run_ledger.append({
-            "event_type": "training_branch_registered",
-            "branch_id": "b0008",
-            "settings": settings,
-            "generation_seed_offset": 40_000_000,
-            "train_seed_base": 4_000_000,
-            "verdict": "held",
-            "final_network_path": str(self.az / "b0008.onnx"),
-            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(self.az / "b0008.onnx"),
-                       "actual_cost_usd": 2.0, "destroyed": True, "held_reason": "salvage failed"},
-            "reason": "salvage failed",
-        })
-        lr_mid.run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
-        lr_mid.run_ledger.append({"event_type": "session_finished", "kind": "training", "outcome": "failed"})
-        lr_mid.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
-        with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
-            lr_mid.extend(add_vast_budget_usd=0.0)
-        mid_state = lr_mid.run_ledger.derive_state()
-        self.assertIn("training", mid_state.disabled_kinds)
-        self.assertEqual(mid_state.training_branches["b0008"].verdict, "held")
+    def test_extend_rejects_malformed_ranking_invocations_before_updating_config_or_enabling_rentals(self):
+        for idx, bad_payload in enumerate(('{"target_pairs": 400}', '[{}]', '[{"target_pairs": true}]')):
+            lr_bad = self._build_started_training_loop_runner(f"ext-bad-inv-{idx}-ws", f"extbadinv{idx}")
+            self._register_screened_controls_with_raw_blobs(lr_bad, f"extbadinv{idx}")
+            settings = lr_bad.kind_defs["training"].settings["control_settings"]
+            before_cfg = json.loads((lr_bad.directory / "config.json").read_text(encoding="utf-8"))
+            lr_bad.run_ledger.append({
+                "event_type": "training_branch_registered",
+                "branch_id": "b0001",
+                "settings": settings,
+                "generation_seed_offset": 30_000_000,
+                "train_seed_base": 3_000_000,
+                "verdict": "screened",
+                "final_network_path": str(self.az / "b0001.onnx"),
+            })
+            bad_eval = lr_bad.directory / "training" / "b0001" / "evaluation"
+            bad_eval.mkdir(parents=True, exist_ok=True)
+            (bad_eval / "invocations.json").write_text(bad_payload, encoding="utf-8")
+            lr_bad.run_ledger.append({"event_type": "vast_rental_disabled", "reason": "prior vast error"})
+            lr_bad.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+            with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
+                with self.assertRaises(ValueError):
+                    lr_bad.extend(add_vast_budget_usd=5.0)
+            after_cfg = json.loads((lr_bad.directory / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(after_cfg, before_cfg)
+            self.assertEqual(lr_bad.run_ledger.derive_state().vast_disabled_reason, "prior vast error")
 
-        # Also verify completed training kind blocks requeuing a held candidate.
-        lr_done = self._build_started_training_loop_runner("ext-done-tr-ws", "extdonetr")
-        self._register_screened_controls_with_raw_blobs(lr_done, "extdonetr")
-        lr_done.run_ledger.append({
-            "event_type": "training_branch_registered",
-            "branch_id": "b0008",
-            "settings": settings,
-            "generation_seed_offset": 40_000_000,
-            "train_seed_base": 4_000_000,
-            "verdict": "held",
-            "final_network_path": str(self.az / "b0008.onnx"),
-            "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(self.az / "b0008.onnx"),
-                       "actual_cost_usd": 2.0, "destroyed": True, "held_reason": "salvage failed"},
-            "reason": "salvage failed",
-        })
-        lr_done.run_ledger.append({"event_type": "kind_completed", "kind": "training", "decision": "training finished"})
-        lr_done.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+    def test_extend_and_run_preserves_interrupted_ranking_slot_when_two_requeued_candidates_outscore_it(self):
+        lr = self._build_started_training_loop_runner("ext-e2e-open-ws", "exte2eopen")
+        for early in ("strength", "speed", "cleanup"):
+            lr.run_ledger.append({"event_type": "kind_completed", "kind": early})
+        eval_seed = lr.shared_ledger.allocate_seed("exte2eopen", "training-evaluation")
+        settings = lr.kind_defs["training"].settings["control_settings"]
+        base_dir = lr.kind_defs["training"].settings["base_cycles_dir"]
+        base_sha = hashlib.sha256((self.az / f"{base_dir}/cycle-0003/train/model.onnx").read_bytes()).hexdigest()
+
+        def make_pairs(wins, count=100):
+            return [
+                {"pair_number": i, "opening": {"seed": eval_seed + i, "moves": []}, "score": 1.0 if i <= wins else 0.0}
+                for i in range(1, count + 1)
+            ]
+
+        for bid, wins, off, tseed in (("control-1", 15, 10_000_000, 1_000_000), ("control-2", 18, 20_000_000, 2_000_000)):
+            c_path = self.az / f"minase-loop-exte2eopen-{bid}" / "cycle-0005" / "train" / "model.onnx"
+            c_path.parent.mkdir(parents=True, exist_ok=True)
+            c_path.write_bytes(f"{bid}-onnx".encode())
+            entry = {
+                "event_type": "training_branch_registered",
+                "branch_id": bid,
+                "settings": settings,
+                "generation_seed_offset": off,
+                "train_seed_base": tseed,
+                "verdict": "screened",
+                "final_network_path": str(c_path),
+                "screening": {
+                    "summary": {
+                        "pairs": make_pairs(wins, 100), "attempted_pairs": 100, "valid_pairs": 100,
+                        "discarded_pairs": 0, "engine_failures": 0, "score_rate": wins / 100.0,
+                        "held": False, "hold_reason": None,
+                    },
+                },
+            }
+            if bid == "control-1":
+                entry["ranking"] = {
+                    "summary": {
+                        "pairs": make_pairs(68, 400), "attempted_pairs": 400, "valid_pairs": 400,
+                        "discarded_pairs": 0, "engine_failures": 0, "score_rate": 68 / 400.0,
+                        "held": False, "hold_reason": None,
+                    },
+                }
+            lr.run_ledger.append(entry)
+
+        # Register b0008 (screened 65%, interrupted mid-ranking at 213/400 pairs) and b0009 (screened 55%, 100 pairs).
+        for bid, wins, off, tseed, target_hist, done_on_disk in (
+            ("b0008", 65, 30_000_000, 3_000_000, [{"target_pairs": 100}, {"target_pairs": 400}], 213),
+            ("b0009", 55, 35_000_000, 3_500_000, [{"target_pairs": 100}], 100),
+        ):
+            net_path = self.az / f"minase-loop-exte2eopen-{bid}" / "cycle-0005" / "train" / "model.onnx"
+            net_path.parent.mkdir(parents=True, exist_ok=True)
+            net_bytes = f"{bid}-onnx".encode() * 10
+            net_path.write_bytes(net_bytes)
+            lr.run_ledger.append({
+                "event_type": "training_branch_registered",
+                "branch_id": bid,
+                "settings": settings,
+                "generation_seed_offset": off,
+                "train_seed_base": tseed,
+                "verdict": "screened",
+                "final_network_path": str(net_path),
+                "screening": {
+                    "summary": {
+                        "pairs": make_pairs(wins, 100), "attempted_pairs": 100, "valid_pairs": 100,
+                        "discarded_pairs": 0, "engine_failures": 0, "score_rate": wins / 100.0,
+                        "held": False, "hold_reason": None,
+                    },
+                },
+            })
+            edir = lr.directory / "training" / bid / "evaluation"
+            (edir / "pairs").mkdir(parents=True, exist_ok=True)
+            opts = [
+                ["NnModel", str(net_path)],
+                ["NnBatchSize", "16"],
+                ["NnCacheDir", str(lr.directory / "training" / bid / "trt-cache")],
+            ]
+            (edir / "manifest.json").write_text(json.dumps({
+                "seed": eval_seed, "rules_source": "lishogi", "max_ply": 4096,
+                "mode": {"kind": "elo", "pairs": target_hist[-1]["target_pairs"]},
+                "candidate": {
+                    "identity": {"kind": "commit", "hash": lr.kind_defs["training"].settings["mcts_commit"]},
+                    "options": opts, "limit": {"nodes": 800},
+                    "network_sha256": hashlib.sha256(net_bytes).hexdigest(),
+                },
+                "baseline": {
+                    "identity": {"kind": "commit", "hash": lr.kind_defs["training"].settings["alphabeta_commit"]},
+                    "limit": {"nodes": 500},
+                },
+            }), encoding="utf-8")
+            (edir / "invocations.json").write_text(json.dumps(target_hist), encoding="utf-8")
+            (edir / "summary.json").write_text(json.dumps({
+                "active_wall_time_ns": 1000, "interrupted": bid == "b0008", "invocation_active": bid == "b0008",
+            }), encoding="utf-8")
+            term = {"kind": "adjudicated_win", "winner": "black", "reason": "royal_capture"}
+            for i in range(1, done_on_disk + 1):
+                cat = 4 if ((i - 1) % 100) < wins else 0
+                (edir / "pairs" / f"{i:020d}.json").write_text(json.dumps({
+                    "pair_number": i, "category": cat, "opening": {"seed": eval_seed + i, "moves": []},
+                    "games": [{"termination": term}, {"termination": term}],
+                }), encoding="utf-8")
+
+        # Populate all completed NAS cycles (4 and 5) for TWO held candidates (b0011=75%, b0012=70%), both beating b0008=65%.
+        for bid, off, tseed, inst in (("b0011", 40_000_000, 4_000_000, 910), ("b0012", 45_000_000, 4_500_000, 911)):
+            label = f"minase-loop-exte2eopen-{bid}"
+            prev_sha = base_sha
+            for cyc in (4, 5):
+                cdir = self.az / label / f"cycle-{cyc:04d}"
+                for sub in ("selfplay", "train", "check"):
+                    (cdir / sub).mkdir(parents=True, exist_ok=True)
+                (cdir / "selfplay/chunk-00000.mnsd").write_bytes(f"{bid}c{cyc}-mnsd".encode() * 20)
+                (cdir / "selfplay/summary.json").write_text(
+                    json.dumps({"games": 50, "chunks": 1, "training_positions": 2500,
+                                "target_positions": 2500, "training_files": ["chunk-00000.mnsd"]}) + "\n",
+                    encoding="utf-8",
+                )
+                net_bytes = f"{bid}c{cyc}-onnx".encode() * 20
+                net_sha = hashlib.sha256(net_bytes).hexdigest()
+                (cdir / "train/model.onnx").write_bytes(net_bytes)
+                (cdir / "train/checkpoint.pt").write_bytes(b"ckpt" * 20)
+                (cdir / "train/summary.json").write_text(
+                    json.dumps({"cycle": cyc, "network_sha256": net_sha, "config": {"seed": tseed + cyc}}) + "\n",
+                    encoding="utf-8",
+                )
+                (cdir / "check/pytorch.json").write_text('{"positions": 16}\n', encoding="utf-8")
+                pub = self.az / "nets" / label / f"cycle-{cyc:04d}.onnx"
+                pub.parent.mkdir(parents=True, exist_ok=True)
+                pub.write_bytes(net_bytes)
+                with (self.az / f"{label}.jsonl").open("a", encoding="utf-8") as f:
+                    f.write(json.dumps({
+                        **settings, "cycle": cyc, "cycles_dir": label,
+                        "base_cycles_dir": base_dir, "branch_from": 3,
+                        "generation_commit": lr.config["start_commit"], "trainer_commit": lr.config["start_commit"],
+                        "generation_seed_offset": off,
+                        "generation": {"seed": cyc * 10**9 + off, "network_sha256": prev_sha},
+                        "network_sha256": net_sha, "machine": {"vast_instance": inst},
+                    }) + "\n")
+                with (self.az / f"{label}-sessions.jsonl").open("a", encoding="utf-8") as f:
+                    f.write(json.dumps({"cycle": cyc}) + "\n")
+                prev_sha = net_sha
+
+            final_net = self.az / label / "cycle-0005/train/model.onnx"
+            res_id = f"exte2eopen:{bid}"
+            lr.shared_ledger.reserve_vast_budget(
+                reservation_id=res_id, run_name="exte2eopen", amount_usd=7.0,
+                run_budget_usd=60.0, external_rl3_spent_usd=0.0,
+            )
+            lr.shared_ledger.settle_vast_budget(reservation_id=res_id, actual_cost_usd=2.4)
+            lr.run_ledger.append({
+                "event_type": "training_branch_registered",
+                "branch_id": bid,
+                "settings": settings,
+                "generation_seed_offset": off,
+                "train_seed_base": tseed,
+                "verdict": "held",
+                "final_network_path": str(final_net),
+                "rental": {"reservation_id": res_id, "backend": "vast", "phase": "destroyed"},
+                "result": {"completed_cycles": 2, "all_cycles_complete": True, "final_network_path": str(final_net),
+                           "actual_cost_usd": 2.4, "destroyed": True, "held_reason": "salvage timeout"},
+                "reason": "salvage timeout",
+            })
+            lr.run_ledger.append({"event_type": "vast_reconciled", "reservation_id": res_id})
+        lr.run_ledger.append({"event_type": "run_status", "status": "interrupted"})
+
+        # Set current deadline 15h from now (< 19h self-stop threshold so no new session starts, >= 3h for ranking).
+        from datetime import datetime, timedelta, timezone
+        near_deadline = (datetime.now(timezone.utc) + timedelta(hours=15)).isoformat()
+        lr.config["deadline"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        (lr.directory / "config.json").write_text(json.dumps(lr.config) + "\n", encoding="utf-8")
+
         with mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])):
-            lr_done.extend(add_vast_budget_usd=0.0)
-        self.assertEqual(lr_done.run_ledger.derive_state().training_branches["b0008"].verdict, "held")
+            lr.extend(deadline=near_deadline, add_vast_budget_usd=0.0)
+        self.assertEqual(lr.run_ledger.derive_state().training_branches["b0011"].verdict, "queued")
+        self.assertEqual(lr.run_ledger.derive_state().training_branches["b0012"].verdict, "queued")
+
+        minase_bin = lr.directory / "bin/minase"
+        minase_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import hashlib, json, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "if '--resume' in args:\n"
+            "  run_dir = pathlib.Path(args[args.index('--resume') + 1])\n"
+            "  inv = json.loads((run_dir / 'invocations.json').read_text())\n"
+            "  if '--target-pairs' in args:\n"
+            "    pairs = int(args[args.index('--target-pairs') + 1])\n"
+            "  else:\n"
+            "    pairs = inv[-1]['target_pairs']\n"
+            "  inv.append({'target_pairs': pairs})\n"
+            "  (run_dir / 'invocations.json').write_text(json.dumps(inv))\n"
+            "  manifest = json.loads((run_dir / 'manifest.json').read_text())\n"
+            "  manifest['mode']['pairs'] = pairs\n"
+            "  (run_dir / 'manifest.json').write_text(json.dumps(manifest))\n"
+            "  seed = manifest['seed']\n"
+            "else:\n"
+            "  run_dir = pathlib.Path(args[args.index('--run-dir') + 1])\n"
+            "  (run_dir / 'pairs').mkdir(parents=True, exist_ok=True)\n"
+            "  seed = int(args[args.index('--seed') + 1])\n"
+            "  pairs = int(args[args.index('--pairs') + 1])\n"
+            "  opts = [o.split('=', 1) for o in [args[i + 1] for i, a in enumerate(args) if a == '--candidate-option']]\n"
+            "  nn_path = dict(opts)['NnModel']\n"
+            "  nn_sha = hashlib.sha256(pathlib.Path(nn_path).read_bytes()).hexdigest()\n"
+            "  (run_dir / 'manifest.json').write_text(json.dumps({\n"
+            "    'seed': seed, 'rules_source': 'lishogi', 'max_ply': 4096, 'mode': {'kind': 'elo', 'pairs': pairs},\n"
+            "    'candidate': {'identity': {'kind': 'commit', 'hash': args[args.index('--candidate') + 1].removeprefix('commit:')},\n"
+            "                  'options': opts, 'limit': {'nodes': 800}, 'network_sha256': nn_sha},\n"
+            "    'baseline': {'identity': {'kind': 'commit', 'hash': args[args.index('--baseline') + 1].removeprefix('commit:')},\n"
+            "                 'limit': {'nodes': 500}},\n"
+            "  }))\n"
+            "  (run_dir / 'invocations.json').write_text(json.dumps([{'target_pairs': pairs}]))\n"
+            "(run_dir / 'summary.json').write_text(json.dumps({'active_wall_time_ns': 1000, 'interrupted': False, 'invocation_active': False}))\n"
+            "wins = 75 if 'b0011' in str(run_dir) else (70 if 'b0012' in str(run_dir) else (65 if 'b0008' in str(run_dir) else 55))\n"
+            "term = {'kind': 'adjudicated_win', 'winner': 'black', 'reason': 'royal_capture'}\n"
+            "for i in range(1, pairs + 1):\n"
+            "  pfile = run_dir / 'pairs' / f'{i:020d}.json'\n"
+            "  if not pfile.exists():\n"
+            "    cat = 4 if ((i - 1) % 100) < wins else 0\n"
+            "    pfile.write_text(json.dumps({'pair_number': i, 'category': cat, 'opening': {'seed': seed + i, 'moves': []}, 'games': [{'termination': term}, {'termination': term}]}))\n",
+            encoding="utf-8",
+        )
+        minase_bin.chmod(0o755)
+        lr.config["minase_sha256"] = hashlib.sha256(minase_bin.read_bytes()).hexdigest()
+        (lr.directory / "config.json").write_text(json.dumps(lr.config) + "\n", encoding="utf-8")
+        fake_bin = self.root / "ext-e2e-open-bin"
+        fake_bin.mkdir()
+        (fake_bin / "compute").write_text("#!/bin/sh\nexec \"$@\"\n", encoding="utf-8")
+        (fake_bin / "compute").chmod(0o755)
+
+        with (
+            self._no_external_measurement(fake_bin),
+            mock.patch("scripts.vast.zero.zero_vast.check_auth_and_list_instances", return_value=(True, [])),
+            mock.patch("scripts.vast.zero.rental.list_offers", side_effect=AssertionError("must not query offers")),
+            mock.patch("scripts.vast.zero.rental.run_branch", side_effect=AssertionError("must not rent")),
+            mock.patch("scripts.loop.session.run_omp_session", side_effect=AssertionError("must not spawn session")),
+        ):
+            lr.run()
+
+        done = lr.status()
+        self.assertEqual(done["status"], "completed")
+        # Interrupted first ranking slot b0008 (65%) must be preserved and resumed alongside #1 remaining b0011 (75%),
+        # while b0012 (70%) and b0009 (55%) stay screened so total started rankings never exceed top_branches_to_extend=2.
+        self.assertEqual(done["training_branches"]["b0008"]["verdict"], "ranked")
+        self.assertEqual(done["training_branches"]["b0011"]["verdict"], "ranked")
+        self.assertEqual(done["training_branches"]["b0012"]["verdict"], "screened")
+        self.assertIsNone(done["training_branches"]["b0012"]["ranking"])
+        self.assertEqual(done["training_branches"]["b0009"]["verdict"], "screened")
+        self.assertIsNone(done["training_branches"]["b0009"]["ranking"])
 
 
 if __name__ == "__main__":

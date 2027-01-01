@@ -217,6 +217,18 @@ def paired_bootstrap_vs_control(candidate, control1, *, seed, replicates=_BOOTST
     return PairedBootstrapComparison(interval(valid), interval(losses), interval(wins))
 
 
+def has_started_ranking_invocation(run_dir: Path, *, ranking_pairs: int) -> bool:
+    invocations_path = run_dir / "invocations.json"
+    if not invocations_path.is_file():
+        return False
+    history = json.loads(invocations_path.read_text(encoding="utf-8"))
+    if (not isinstance(history, list)
+            or any(not isinstance(item, dict) or type(item.get("target_pairs")) is not int
+                   for item in history)):
+        raise ValueError(f"invalid invocations history: {invocations_path}")
+    return any(item["target_pairs"] >= ranking_pairs for item in history)
+
+
 def select_top_branches_for_extension(*, control1, control2, candidates: Sequence, limit=2):
     if control1.held or control2.held:
         raise ValueError("both controls must pass evaluation")
