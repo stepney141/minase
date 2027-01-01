@@ -696,6 +696,15 @@ fn validate_diagram(position: &Position, kind: DiagramKind) -> Result<(), KifuEr
     Ok(())
 }
 
+fn check_move_number(start: u32, ply: u32) -> Result<(), KifuError> {
+    if start.saturating_add(ply) >= 9999 {
+        return Err(KifuError::InvalidSfen(
+            minase_core::notation::sfen::SfenError::InvalidMoveNumber,
+        ));
+    }
+    Ok(())
+}
+
 fn prepare_move(
     game: &Game,
     input: &str,
@@ -779,6 +788,9 @@ impl Kifu {
 
     fn validate(&self) -> Result<(), KifuError> {
         let rules = self.rules();
+        let start_number = parse_extended_sfen(self.start_sfen(), rules.moves)
+            .map_err(KifuError::InvalidSfen)?
+            .next_move_number();
         let start = canonical_position(&self.0.start_sfen, rules)?;
         validate_diagram(&start, DiagramKind::StandardGame)?;
         let mut game = Game::from_position(rules, start);
@@ -815,6 +827,7 @@ impl Kifu {
         while let Some(visit) = stack.pop() {
             match visit {
                 Visit::Enter(index) => {
+                    check_move_number(start_number, game.ply_count())?;
                     let input = self.0.nodes[index]
                         .usi
                         .as_deref()
@@ -846,6 +859,7 @@ impl Kifu {
         Self::from_json(&std::fs::read_to_string(path)?)
     }
     pub fn save_file(&self, path: &Path) -> Result<(), KifuError> {
+        self.validate()?;
         atomic_write(path, self.to_json()?.as_bytes()).map_err(|error| match error {
             PersistenceError::MissingParent(p) => KifuError::MissingParent(p),
             PersistenceError::Io(e) => KifuError::Io(e),
@@ -1170,6 +1184,9 @@ impl KifuSession {
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
@@ -1219,6 +1236,17 @@ impl KifuSession {
     pub fn active_path_nodes(&self) -> Vec<usize> {
         self.path_to(self.current_node)
     }
+    pub fn active_line_nodes(&self) -> Vec<usize> {
+        let mut path = self.active_path_nodes();
+        let mut current = self.current_node;
+        for (index, node) in self.kifu.0.nodes.iter().enumerate().skip(current + 1) {
+            if node.parent == Some(current) {
+                path.push(index);
+                current = index;
+            }
+        }
+        path
+    }
     pub fn play_usi_move(
         &mut self,
         usi_move: &str,
@@ -1232,6 +1260,10 @@ impl KifuSession {
         elapsed_ms: Option<u64>,
         canonical: bool,
     ) -> Result<usize, KifuError> {
+        let start = parse_extended_sfen(self.kifu.start_sfen(), self.rules().moves)
+            .map_err(KifuError::InvalidSfen)?
+            .next_move_number();
+        check_move_number(start, self.game.ply_count())?;
         let (mv, text) = prepare_move(&self.game, input, canonical)?;
         self.game.play(mv).map_err(KifuError::Game)?;
         let existing =

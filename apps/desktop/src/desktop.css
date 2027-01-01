@@ -1,0 +1,16 @@
+body { margin: 0; }
+.desktop-toolbar, .desktop-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .65rem 1rem; }
+.desktop-toolbar nav { display: flex; flex-wrap: wrap; gap: .35rem; flex: 1; }
+.desktop-workspace { display: grid; grid-template-columns: minmax(350px, 1fr) minmax(300px, .8fr); gap: 1rem; padding: 0 1rem 1rem; align-items: start; }
+.desktop-board, .desktop-sidebar { min-width: 0; }
+.desktop-sidebar { display: grid; gap: .8rem; }
+.desktop-tabs button[aria-pressed="true"], .desktop-branches button[aria-pressed="true"] { background: #315c75; color: white; }
+.desktop-error { color: #b02323; margin: .25rem 1rem; }
+.desktop-error:empty { display: none; }
+[data-rules], [data-match-settings] fieldset { display: grid; gap: .4rem; padding: .5rem; }
+[data-rules] label, [data-match-settings] label { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+[data-match-settings] input[type="number"] { width: 7rem; }
+[data-match-controls], .desktop-branches { display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem 0; }
+[data-settings-recovery] { max-width: 42rem; margin: 3rem auto; padding: 1.5rem; }
+[data-settings-recovery] p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .desktop-workspace { grid-template-columns: 1fr; } }

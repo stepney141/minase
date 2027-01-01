@@ -1,9 +1,11 @@
 pub mod bundle;
 pub mod cli;
 pub mod clock;
+pub mod controller;
 pub mod cpu;
 pub mod engine_host;
 pub mod kifu;
 pub mod persistence;
+pub mod runtime;
 pub mod usi;
 pub mod webview2;
