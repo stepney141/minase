@@ -25,7 +25,7 @@ import {
 import { createKifuPanel } from "@stepney141/minase-chushogi-ui/kifu-panel";
 import type { PositionDraft } from "@stepney141/minase-chushogi-ui/position-editor";
 import type { PositionPreview } from "@stepney141/minase-chushogi-ui/position-preview";
-import { parseRuleSet, serializeRuleSet } from "@stepney141/minase-chushogi-ui/rules";
+import { formatRulesExpression, parseCanonicalRules } from "@stepney141/minase-chushogi-ui/rules";
 import { createSearchInfoBySeat, updateSearchInfo, type SearchInfoBySeat } from "@stepney141/minase-chushogi-ui/search-display";
 import { createSearchInfo, searchInfoTemplate, type SearchInfoView } from "@stepney141/minase-chushogi-ui/search-info";
 import type { Seat } from "@stepney141/minase-chushogi-ui/seat";
@@ -205,7 +205,7 @@ export function mountHumanVsAiPage(
       assignment,
     };
     settingsSlot.innerHTML = settingsFieldsTemplate(mode);
-    settingsPanel = createSettingsPanel(settingsSlot, mode, draft);
+    settingsPanel = createSettingsPanel(settingsSlot, mode, initialRules, draft);
     settingsPanel.bindEngineSelects((_seat, name) => changeEngine(name));
     settingsPanel.setStartPosition(startDraft.startPosition);
     settingsPanel.bindStartPositionEditor(editStartPosition);
@@ -219,7 +219,7 @@ export function mountHumanVsAiPage(
           if (ruleValidationPending) throw new Error(checkingRulesMessage());
           if (ruleValidationError !== undefined) throw new Error(ruleValidationError);
         }
-        const nextRuleSet = serializeRuleSet(parseRuleSet(nextSettings.ruleSet));
+        const nextRuleSet = formatRulesExpression(parseCanonicalRules(nextSettings.ruleSet));
         if (isGameKifu && startDraft.startPosition.moves.length > 0 && startDraftRuleSet !== nextRuleSet) {
           void revalidateAndStartRematch(nextSettings, nextRuleSet);
           return;
@@ -272,6 +272,7 @@ export function mountHumanVsAiPage(
       rules,
       preview: fetchPositionPreview,
       finish(result): void {
+        const { ruleSet } = settingsPanel.readAnalysisConfig();
         if (result !== undefined && result !== startDraft) {
           ruleValidationRevision += 1;
           ruleValidationPending = false;
@@ -279,18 +280,21 @@ export function mountHumanVsAiPage(
           gameRuleSet = undefined;
           startDraft = result;
           startDraftRuleSet = result.startPosition.moves.length > 0
-            ? serializeRuleSet(parseRuleSet(rules))
+            ? formatRulesExpression(parseCanonicalRules(rules))
             : undefined;
           settingsPanel.setStartPosition(startDraft.startPosition);
           resetKifu(false);
           renderKifu(true);
           renderSearch();
+          if (startDraftRuleSet !== undefined && startDraftRuleSet !== ruleSet) {
+            void revalidateLoadedMoves();
+          }
         } else if (result === startDraft && isGameKifu) {
           gameRuleSet = undefined;
           resetKifu(false);
           renderKifu(true);
           renderSearch();
-          if (startDraft.startPosition.moves.length > 0 && startDraftRuleSet !== rules) {
+          if (startDraft.startPosition.moves.length > 0 && startDraftRuleSet !== ruleSet) {
             void revalidateLoadedMoves();
           }
         } else {
@@ -582,7 +586,7 @@ export function mountHumanVsAiPage(
     if (!isCurrent()) return;
     ruleValidationPending = false;
     startDraft = { ...draft, boardSfen: preview.sfen, boards: preview.boards, canonicalMoves: preview.canonicalMoves };
-    startDraftRuleSet = serializeRuleSet(parseRuleSet(ruleSet));
+    startDraftRuleSet = formatRulesExpression(parseCanonicalRules(ruleSet));
     const updatedKifu = createKifuFromStartPosition(startDraft.startPosition, startDraft.boards);
     navigateTo(kifu.viewedPly === null ? updatedKifu : viewKifuPly(updatedKifu, kifu.viewedPly));
   }

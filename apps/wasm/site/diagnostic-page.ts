@@ -1,4 +1,4 @@
-import net from "../net.json";
+import { netSourceUrl } from "../standard-net";
 
 const wasm: typeof WebAssembly & { Suspending?: unknown; promising?: unknown } = WebAssembly;
 
@@ -14,7 +14,7 @@ export const environment = {
 
 const statusField = document.querySelector<HTMLElement>("#status")!;
 const reportField = document.querySelector<HTMLTextAreaElement>("#report")!;
-document.querySelector<HTMLAnchorElement>("#network-source")!.href = net.url;
+document.querySelector<HTMLAnchorElement>("#network-source")!.href = netSourceUrl;
 
 export function requireJspi() {
   const { Suspending, promising } = environment.jspi;

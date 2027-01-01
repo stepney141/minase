@@ -1,32 +1,44 @@
 /// <reference types="vitest/config" />
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { minaseVersion } from "./scripts/minase-version.mjs";
 
 const site = new URL("./site/", import.meta.url);
 const appRevision = process.env.GITHUB_SHA ?? execFileSync("git", ["rev-parse", "HEAD"], {
   cwd: new URL(".", import.meta.url),
   encoding: "utf8",
 }).trim();
-const cargo = readFileSync(new URL("./Cargo.toml", import.meta.url), "utf8");
-const minaseVersion = /^minase = \{[^}\n]*\bversion = "=(\d+\.\d+\.\d+)"/m.exec(cargo)?.[1];
-if (minaseVersion === undefined) throw new Error("Cargo.toml does not pin an exact minase release version");
-const lock = JSON.parse(readFileSync(new URL("./package-lock.json", import.meta.url), "utf8"));
-const sharedUiResolved = lock.packages?.["node_modules/@stepney141/minase-chushogi-ui"]?.resolved;
-const sharedUiRevision = typeof sharedUiResolved === "string" ? /#([a-f0-9]{40})$/i.exec(sharedUiResolved)?.[1] : undefined;
-if (sharedUiRevision === undefined) throw new Error("package-lock.json does not pin an exact minase-chushogi-ui commit");
+const chartEntry = createRequire(import.meta.url).resolve("chart.js");
+const colorEntry = createRequire(chartEntry).resolve("@kurkle/color");
+
+function readLicense(entry: string, name: string): string {
+  let directory = dirname(entry);
+  for (;;) {
+    const manifest = join(directory, "package.json");
+    if (existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf8")).name === name) {
+      return readFileSync(join(directory, "LICENSE.md"), "utf8");
+    }
+    const parent = dirname(directory);
+    if (parent === directory) throw new Error(`Cannot locate the package root for ${name} from ${entry}`);
+    directory = parent;
+  }
+}
 
 export default defineConfig({
   root: fileURLToPath(site),
-  base: "/minase-chushogi-wasm/",
+  base: "/minase/wasm/",
   resolve: {
     dedupe: ["shogiground", "chart.js"],
   },
   define: {
     __APP_REVISION__: JSON.stringify(appRevision),
     __MINASE_VERSION__: JSON.stringify(minaseVersion),
-    __SHARED_UI_REVISION__: JSON.stringify(sharedUiRevision),
+    __CHART_LICENSE__: JSON.stringify(readLicense(chartEntry, "chart.js")),
+    __COLOR_LICENSE__: JSON.stringify(readLicense(colorEntry, "@kurkle/color")),
   },
   build: {
     rolldownOptions: {

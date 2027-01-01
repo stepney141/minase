@@ -18,8 +18,8 @@ it("skips an unsupported lang parameter and uses English when nothing matches", 
 });
 
 it("switches the language without dropping the rest of the URL", () => {
-  expect(languageUrl("https://example.test/minase-chushogi-wasm/?lang=ja&x=1#top", "en"))
-    .toBe("https://example.test/minase-chushogi-wasm/?lang=en&x=1#top");
-  expect(languageUrl("https://example.test/minase-chushogi-wasm/", "ja"))
-    .toBe("https://example.test/minase-chushogi-wasm/?lang=ja");
+  expect(languageUrl("https://example.test/minase/wasm/?lang=ja&x=1#top", "en"))
+    .toBe("https://example.test/minase/wasm/?lang=en&x=1#top");
+  expect(languageUrl("https://example.test/minase/wasm/", "ja"))
+    .toBe("https://example.test/minase/wasm/?lang=ja");
 });

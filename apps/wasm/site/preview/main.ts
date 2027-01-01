@@ -5,7 +5,7 @@ import { initializeRules } from "../shared/rules-wasm";
 import { position_preview } from "../wasm/rules.js";
 import gameUrl from "./long-game-9998.txt?url";
 
-const RULE_SET = "L0,P0,R1,E0";
+const RULE_SET = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 const PLIES = 9_998;
 const RUNS = 10;
 const LIMIT_MS = 200;

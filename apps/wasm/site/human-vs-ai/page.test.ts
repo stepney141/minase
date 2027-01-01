@@ -121,7 +121,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it("mounts human controls, selects the Federation rules, and sends the chosen preset to Minase", () => {
+it("mounts human controls with the JCSA rules and sends the chosen preset to Minase", () => {
   const session = sessions[0]!;
   expect(element<HTMLInputElement>('input[name="human-seat"][value="black"]').checked).toBe(true);
   expect(element<HTMLButtonElement>("#resign-game").disabled).toBe(true);
@@ -129,7 +129,7 @@ it("mounts human controls, selects the Federation rules, and sends the chosen pr
 
   expect(session.initialRules).toBe(RULES);
   declare(session.controller, "white", session.initialRules);
-  expect(element('[data-rule-preset="federation"]').getAttribute("aria-pressed")).toBe("true");
+  expect(element('[data-rule-preset="JCSA"]').getAttribute("aria-pressed")).toBe("true");
   expect(element<HTMLButtonElement>("#start-game").disabled).toBe(false);
   click("#open-settings");
   const preset = element<HTMLButtonElement>('[data-rule-preset="lishogi"]');
@@ -140,7 +140,7 @@ it("mounts human controls, selects the Federation rules, and sends the chosen pr
   element<HTMLButtonElement>("#start-game").click();
 
   expect(session.sent).toContainEqual({
-    seat: "white", line: "setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3",
+    seat: "white", line: `setoption name RuleSet value ${LISHOGI}`,
   });
   expect(session.sent.every(({ seat }) => seat === "white")).toBe(true);
   expect(session.controller.snapshot.phase).toBe("starting");
@@ -149,14 +149,6 @@ it("mounts human controls, selects the Federation rules, and sends the chosen pr
   }), INITIAL_BOARD_SFEN.split(" ", 2).join(" "));
   expect(boardView.setPosition).toHaveBeenLastCalledWith(INITIAL_BOARD_SFEN, undefined);
   expect(preset.matches(":disabled")).toBe(true);
-});
-
-it("leaves the rules unselected and blocks play for an unknown initial rule set", () => {
-  declare(sessions[0]!.controller, "white", "engine-default");
-  expect(document.querySelector('[data-rule-preset][aria-pressed="true"]')).toBeNull();
-  expect(element<HTMLOutputElement>("#rule-set").value).toBe("");
-  expect(element("#rule-set-error").textContent).toContain("不正な規則コード");
-  expect(element<HTMLButtonElement>("#start-game").disabled).toBe(true);
 });
 
 it("opens a Worker for the other AI seat with the app's initial rules", () => {
@@ -169,7 +161,7 @@ it("opens a Worker for the other AI seat with the app's initial rules", () => {
   const current = sessions[1]!;
   expect(current).toMatchObject({ seat: "black", initialRules: RULES });
   declare(current.controller, "black", current.initialRules);
-  expect(element('[data-rule-preset="federation"]').getAttribute("aria-pressed")).toBe("true");
+  expect(element('[data-rule-preset="JCSA"]').getAttribute("aria-pressed")).toBe("true");
   element<HTMLButtonElement>("#start-game").click();
   expect(current.sent).toContainEqual({
     seat: "black", line: `setoption name RuleSet value ${RULES}`,
@@ -187,7 +179,7 @@ it("locks seat selection during a game and restores it after human resignation",
   expect(radios).toHaveLength(2);
   expect(radios.every((radio) => !radio.disabled)).toBe(true);
 
-  declare(session.controller, "white", "L0,P0,R1,E0");
+  declare(session.controller, "white", RULES);
   element<HTMLButtonElement>("#start-game").click();
   expect(session.controller.snapshot.phase).toBe("starting");
   expect(radios.every((radio) => radio.disabled)).toBe(true);
@@ -198,11 +190,11 @@ it("locks seat selection during a game and restores it after human resignation",
   session.controller.receive("white", "readyok");
   session.controller.receive(
     "white",
-    `state rules L0,P0,R1,E0 board ${INITIAL_BOARD_SFEN.split(" ")[0]} b status ongoing`,
+    `state rules ${RULES} board ${INITIAL_BOARD_SFEN.split(" ")[0]} b status ongoing`,
   );
   session.controller.receive(
     "white",
-    `state rules L0,P0,R1,E0 board ${INITIAL_BOARD_SFEN.split(" ")[0]} b status ongoing`,
+    `state rules ${RULES} board ${INITIAL_BOARD_SFEN.split(" ")[0]} b status ongoing`,
   );
   session.controller.receive("white", "moves 6i6h 7i7h");
   expect(session.controller.snapshot.phase).toBe("playing");
@@ -226,7 +218,9 @@ it("locks seat selection during a game and restores it after human resignation",
   expect(engineSelect.disabled).toBe(false);
 });
 
-const RULES = "L0,P0,R1,E0";
+const RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+const LISHOGI = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only";
+const HACHU = "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only";
 const PAST_POSITION_LABEL = "過去局面";
 
 function state(side: "b" | "w", status = "ongoing", board = INITIAL_BOARD_SFEN.split(" ")[0]): string {
@@ -1004,20 +998,21 @@ it("preserves the open details and a custom rule choice during evaluation change
   declareResources(controller, "white");
   click("#open-settings");
   click('[data-rule-preset="lishogi"]');
-  element<HTMLDetailsElement>("#rule-details").open = true;
-  click("#rule-tab-promotion");
-  element<HTMLInputElement>("#rule-P4").click();
+  click('[data-rule-tab="promotion"]');
+  const modifier = '[data-rule-modifier="go-between-last-rank-rescue"]';
+  const custom = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only";
+  element<HTMLInputElement>(modifier).click();
   selectEngine("PST＋FM");
   expect(element<HTMLDialogElement>("#settings-dialog").open).toBe(true);
-  expect(element<HTMLOutputElement>("#rule-set").value).toBe("L1,L2,P0,P3,P4,R1,E1,E3");
+  expect(element("[data-rule-canonical-output]").textContent).toBe(custom);
   const next = sessions.at(-1)!;
   declareResources(next.controller, "white");
   expect(element<HTMLDialogElement>("#settings-dialog").open).toBe(true);
-  expect(element<HTMLOutputElement>("#rule-set").value).toBe("L1,L2,P0,P3,P4,R1,E1,E3");
-  expect(element<HTMLInputElement>("#rule-P4").checked).toBe(true);
+  expect(element("[data-rule-canonical-output]").textContent).toBe(custom);
+  expect(element<HTMLInputElement>(modifier).checked).toBe(true);
   click("#close-settings");
   click("#start-game");
-  expect(next.sent).toContainEqual({ seat: "white", line: "setoption name RuleSet value L1,L2,P0,P3,P4,R1,E1,E3" });
+  expect(next.sent).toContainEqual({ seat: "white", line: `setoption name RuleSet value ${custom}` });
 });
 
 it("restores all three raw clock inputs and the open dialog across an evaluation reconnect", () => {
@@ -1058,7 +1053,7 @@ it.each([
   const { controller } = sessions[0]!;
   const movetime = element<HTMLInputElement>("#white-movetime");
   const summary = element("#settings-summary");
-  expect(summary.textContent).toBe("規則未選択 · 1000ms");
+  expect(summary.textContent).toBe("1000ms · JCSA標準 · 初期局面");
   if (source === "manual input") {
     click("#open-settings");
     fill("#white-movetime", value);
@@ -1067,13 +1062,13 @@ it.each([
     click(`[data-quick-time="${value}"]`);
   }
   expect(movetime.value).toBe(value);
-  expect(summary.textContent).toBe(`規則未選択 · ${value}ms`);
+  expect(summary.textContent).toBe(`${value}ms · JCSA標準 · 初期局面`);
   expect(selectedQuickTimes()).toEqual(pressed);
 
   declareResources(controller, "white");
   expect(controller.snapshot.phase).toBe("ready");
   expect(movetime.value).toBe(value);
-  expect(summary.textContent).toBe(`${value}ms · ${RULES} · 初期局面`);
+  expect(summary.textContent).toBe(`${value}ms · JCSA標準 · 初期局面`);
   expect(selectedQuickTimes()).toEqual(pressed);
 });
 
@@ -1088,7 +1083,7 @@ it("keeps clock mode selected when the Worker becomes ready", () => {
   expect(controller.snapshot.phase).toBe("ready");
   expect(element<HTMLInputElement>('input[name="timeMode"][value="clock"]').checked).toBe(true);
   expect(selectedQuickTimes()).toEqual(["clock"]);
-  expect(element("#settings-summary").textContent).toBe(`持ち時間制 120秒 / 秒読み 10秒 · ${RULES} · 初期局面`);
+  expect(element("#settings-summary").textContent).toBe("持ち時間制 120秒 / 秒読み 10秒 · JCSA標準 · 初期局面");
 });
 
 it("synchronizes quick thinking times and reports the actual custom time on the summary", () => {
@@ -1131,10 +1126,10 @@ it("keeps details and rule tabs available for inspection during a game", () => {
   for (const input of document.querySelectorAll('[data-quick-time], [name="human-seat"], #settings-dialog input, #settings-dialog select, [data-rule-preset], #edit-start-position')) {
     expect(input.matches(":disabled")).toBe(true);
   }
-  click("#rule-details > summary");
-  expect(element<HTMLDetailsElement>("#rule-details").open).toBe(true);
-  click("#rule-tab-exhaustion");
-  expect(element<HTMLElement>("#rule-panel-exhaustion").hidden).toBe(false);
+  click(".rules-canonical > summary");
+  expect(element<HTMLDetailsElement>(".rules-canonical").open).toBe(true);
+  click('[data-rule-tab="exhaustion"]');
+  expect(element<HTMLElement>('[data-rule-panel="exhaustion"]').hidden).toBe(false);
   click("#close-settings");
   expect(element<HTMLDialogElement>("#settings-dialog").open).toBe(false);
 });
@@ -1364,6 +1359,73 @@ it("tracks the displayed move and ranks a canonical loaded move while preserving
   expect(sent.at(-1)?.line).toBe("go infinite");
 });
 
+it.each(["legal", "illegal"])("revalidates loaded moves (%s under JCSA) when the Worker restores the initial rules", async (verdict) => {
+  const { controller, sent } = sessions[0]!;
+  click("#open-settings");
+  click('[data-rule-preset="lishogi"]');
+  click("#close-settings");
+  await applyLoadedPosition();
+  expect(vi.mocked(fetchPositionPreview).mock.calls).toEqual([[CUSTOM_START, ["1l2l", "1a2a"], LISHOGI]]);
+
+  const preview = { sfen: `${LOADED_FINAL} b - 43 -`, boards: LOADED_BOARDS, canonicalMoves: ["1l2l", "1a2a"] };
+  const stale = Promise.withResolvers<typeof preview>();
+  const rechecked = Promise.withResolvers<typeof preview>();
+  vi.mocked(fetchPositionPreview).mockReturnValueOnce(stale.promise).mockReturnValueOnce(rechecked.promise);
+  click("#open-settings");
+  click('[data-rule-preset="hachu"]');
+  click("#close-settings");
+  declareResources(controller, "white");
+  expect(element('[data-rule-preset="JCSA"]').getAttribute("aria-pressed")).toBe("true");
+  expect(vi.mocked(fetchPositionPreview).mock.calls.slice(1)).toEqual([
+    [CUSTOM_START, ["1l2l", "1a2a"], HACHU],
+    [CUSTOM_START, ["1l2l", "1a2a"], RULES],
+  ]);
+
+  const sentCount = sent.length;
+  stale.reject(new Error("Old rules rejected the loaded moves"));
+  await vi.advanceTimersByTimeAsync(0);
+  click("#start-game");
+  expect(sent).toHaveLength(sentCount);
+  expect(element("#settings-status").textContent).toContain("選択した規則で読み込み棋譜を確認中です。");
+
+  if (verdict === "legal") rechecked.resolve(preview);
+  else rechecked.reject(new Error("初期規則では読み込み棋譜の2手目が不合法です。"));
+  await vi.advanceTimersByTimeAsync(0);
+  click("#start-game");
+  if (verdict === "legal") {
+    expect(controller.snapshot.phase).toBe("starting");
+    expect(sent.slice(sentCount)).toContainEqual({ seat: "white", line: `setoption name RuleSet value ${RULES}` });
+  } else {
+    expect(controller.snapshot.phase).toBe("ready");
+    expect(sent).toHaveLength(sentCount);
+    expect(element("#settings-status").textContent).toContain("初期規則では読み込み棋譜の2手目が不合法です。");
+  }
+});
+
+it("revalidates a start position applied from an editor opened before the Worker was ready", async () => {
+  const { controller } = sessions[0]!;
+  click("#open-settings");
+  click('[data-rule-preset="lishogi"]');
+  click("#edit-start-position");
+  const preview = { sfen: `${LOADED_FINAL} b - 43 -`, boards: LOADED_BOARDS, canonicalMoves: ["1l2l", "1a2a"] };
+  const loaded = Promise.withResolvers<typeof preview>();
+  vi.mocked(fetchPositionPreview).mockReturnValueOnce(loaded.promise)
+    .mockRejectedValueOnce(new Error("初期規則では読み込み棋譜の2手目が不合法です。"));
+  typeStartPosition(LOADED_COMMAND);
+  declareResources(controller, "white");
+  loaded.resolve(preview);
+  await vi.advanceTimersByTimeAsync(0);
+  click("#position-editor-apply");
+  expect(vi.mocked(fetchPositionPreview).mock.calls).toEqual([
+    [CUSTOM_START, ["1l2l", "1a2a"], LISHOGI],
+    [CUSTOM_START, ["1l2l", "1a2a"], RULES],
+  ]);
+  await vi.advanceTimersByTimeAsync(0);
+  click("#start-game");
+  expect(controller.snapshot.phase).toBe("ready");
+  expect(element("#settings-status").textContent).toContain("初期規則では読み込み棋譜の2手目が不合法です。");
+});
+
 it.each(["success", "failure"])("revalidates loaded moves and ignores an obsolete %s response", async (oldReply) => {
   const { controller } = sessions[0]!;
   declareResources(controller, "white");
@@ -1376,8 +1438,8 @@ it.each(["success", "failure"])("revalidates loaded moves and ignores an obsolet
   click('[data-rule-preset="lishogi"]');
   click('[data-rule-preset="hachu"]');
   expect(vi.mocked(fetchPositionPreview).mock.calls.slice(-2)).toEqual([
-    [CUSTOM_START, ["1l2l", "1a2a"], "L1,L2,P0,P3,R1,E1,E3"],
-    [CUSTOM_START, ["1l2l", "1a2a"], "L1,L3,P0,P5,P6,R2,E1,E2"],
+    [CUSTOM_START, ["1l2l", "1a2a"], LISHOGI],
+    [CUSTOM_START, ["1l2l", "1a2a"], HACHU],
   ]);
   await vi.advanceTimersByTimeAsync(0);
 
@@ -1410,7 +1472,7 @@ it("blocks starting on a loaded-move validation error and retries after a valid 
     sfen: `${LOADED_FINAL} b - 43 -`, boards: LOADED_BOARDS, canonicalMoves: ["1l2l", "1a2a"],
   });
   click("#open-settings");
-  click('[data-rule-preset="federation"]');
+  click('[data-rule-preset="JCSA"]');
   await vi.advanceTimersByTimeAsync(0);
   click("#close-settings");
   click("#start-game");
@@ -1472,7 +1534,7 @@ it("validates loaded starting moves against new rematch rules before replacing a
   });
   click("#start-game");
   await vi.advanceTimersByTimeAsync(0);
-  expect(sent.slice(sentBefore).map(({ line }) => line)).toContain("setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3");
+  expect(sent.slice(sentBefore).map(({ line }) => line)).toContain(`setoption name RuleSet value ${LISHOGI}`);
   expect(controller.snapshot.phase).toBe("starting");
 });
 
@@ -1579,10 +1641,14 @@ it("localizes the header, right tabs, detailed settings, rules, and search label
   expect([...document.querySelectorAll("#settings-dialog > fieldset > legend")].map((node) => node.textContent))
     .toEqual(["Time control", "Game rules", "Start position", "AI engine details"]);
   expect(element("#edit-start-position").textContent).toBe("Edit on the board");
-  declare(sessions.at(-1)!.controller, "white", "");
-  expect(element("#rule-set-error").textContent).toBe("The default rules are not set. Select a preset.");
+  declare(sessions.at(-1)!.controller, "white", RULES);
+  expect(element("[data-rule-draft-preset]").textContent).toBe("JCSA standard");
   click('[data-rule-preset="lishogi"]');
-  expect(element("#rule-match").textContent).toBe("Preset match");
+  expect(element("[data-rule-draft-preset]").textContent).toBe("Lishogi");
+  click('[data-rule-tab="promotion"]');
+  click('[data-rule-modifier="go-between-last-rank-rescue"]');
+  expect(element("[data-rule-draft-preset]").textContent).toBe("Custom");
+  expect(element("#settings-summary").textContent).toContain(" · Custom · ");
   click("#close-settings");
   click("#tab-kifu");
   expect([...document.querySelectorAll("#white-search dt")].map((node) => node.textContent))

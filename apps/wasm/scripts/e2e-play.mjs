@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import puppeteer, { TimeoutError } from "puppeteer-core";
-import net from "../net.json" with { type: "json" };
-import lock from "../package-lock.json" with { type: "json" };
+import net, { netSourceUrl } from "../standard-net.ts";
+import { minaseVersion } from "./minase-version.mjs";
 
 const UI_TIMEOUT = 8_000;
 const EVALUATION = { nnue: "A型NNUE", pst: "PST＋FM" };
@@ -53,7 +52,7 @@ function readOptions() {
     browser, mode, url, time, mainSeconds, byoyomiSeconds,
     evaluation: choice("evaluation", Object.keys(EVALUATION), "nnue"),
     seat: choice("seat", ["black", "white"], "black"),
-    rules: choice("rules", ["lishogi", "federation", "hachu"], "lishogi"),
+    rules: choice("rules", ["JCSA", "lishogi", "hachu"], "lishogi"),
     movetimeMs: integer("movetime-ms", 25),
     multipv: integer("multipv", 1),
     games: switchesEvaluation(mode) ? 2 : integer("games", 1),
@@ -535,7 +534,7 @@ async function checkHttpLink(link) {
     assert.equal(url.protocol, "https:");
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "minase-chushogi-wasm release E2E (https://github.com/stepney141/minase-chushogi-wasm)",
+        "User-Agent": "minase-wasm release E2E (https://github.com/stepney141/minase)",
         Accept: "text/html, application/xhtml+xml, */*;q=0.8",
       },
       signal: AbortSignal.timeout(10_000),
@@ -553,7 +552,7 @@ async function verifyCredits(page) {
   const ccBy4 = "https://creativecommons.org/licenses/by/4.0/";
   const ccBySa4 = "https://creativecommons.org/licenses/by-sa/4.0/";
   await page.click(`${panel} > summary`);
-  for (const notice of ["core-notice", "chart-notice", "piece-notice"]) {
+  for (const notice of ["core-notice", "chart-notice", "color-notice", "piece-notice"]) {
     await page.click(`${panel} details:has(> #${notice}) > summary`);
   }
   const credits = await page.$eval(panel, (element, ccBy4, ccBySa4) => {
@@ -571,6 +570,7 @@ async function verifyCredits(page) {
       title: shownText(element.querySelector(":scope > summary")),
       core: notice("core-notice"),
       chart: notice("chart-notice"),
+      color: notice("color-notice"),
       pieces: notice("piece-notice"),
       networkText: shownText(network),
       networkRevision: shownText(element.querySelector("#network-revision")),
@@ -583,35 +583,37 @@ async function verifyCredits(page) {
   }, ccBy4, ccBySa4);
   const byId = new Map(credits.links.map((link) => [link.id, link]));
   const appSource = byId.get("app-source");
-  const appCommit = appSource?.url.match(/^https:\/\/github\.com\/stepney141\/minase-chushogi-wasm\/tree\/([a-f0-9]{40})$/)?.[1] ?? null;
+  const appCommit = appSource?.url.match(/^https:\/\/github\.com\/stepney141\/minase\/tree\/([a-f0-9]{40})\/apps\/wasm$/)?.[1] ?? null;
+  const repository = "https://github.com/stepney141/minase";
+  const sourceTree = `${repository}/tree/${appCommit}`;
   const appLicense = byId.get("app-license");
   const minaseSource = byId.get("minase-source");
   const sharedUiSource = byId.get("shared-ui-source");
-  const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
-  const minaseVersion = /^minase = \{[^}\n]*\bversion = "=(\d+\.\d+\.\d+)"/m.exec(cargo)?.[1];
-  const sharedUiRevision = lock.packages["node_modules/@stepney141/minase-chushogi-ui"]?.resolved?.match(/#([a-f0-9]{40})$/i)?.[1];
+  const minaseCoreSource = byId.get("minase-core-source");
   const isMit = ({ title, text }, name) => title.includes(name) && title.includes("MIT") &&
     text.includes("Copyright") && text.includes("Permission is hereby granted");
   const checks = {
     panel: credits.title === "ソースとライセンス",
     appSource: appSource?.label === "この版のソース" && appCommit !== null,
-    sharedUiSource: sharedUiRevision !== undefined && sharedUiSource?.label === "この版の共通の画面部品のソース" &&
-      sharedUiSource.url === `https://github.com/stepney141/minase-chushogi-ui/tree/${sharedUiRevision}`,
-    minaseTag: minaseVersion !== undefined && minaseSource?.label === `minase ${minaseVersion}` &&
-      minaseSource.url === `https://github.com/stepney141/minase/tree/v${minaseVersion}`,
-    minaseCrate: minaseVersion !== undefined && byId.get("minase-crate")?.url === `https://crates.io/crates/minase/${minaseVersion}`,
-    gpl: appCommit !== null && appLicense?.label === "GPL-3.0-or-later" &&
-      appLicense.url === `https://github.com/stepney141/minase-chushogi-wasm/blob/${appCommit}/LICENSE`,
+    sharedUiSource: sharedUiSource?.label === "この版の共通の画面部品のソース" &&
+      sharedUiSource.url === `${sourceTree}/packages/chushogi-ui`,
+    minaseSource: minaseSource?.label === `minase ${minaseVersion}` &&
+      minaseSource.url === `${sourceTree}/crates/minase`,
+    minaseCoreSource: minaseCoreSource?.label === "minase-core" &&
+      minaseCoreSource.url === `${sourceTree}/crates/minase-core`,
+    gpl: appLicense?.label === "GPL-3.0-or-later" &&
+      appLicense.url === `${repository}/blob/${appCommit}/crates/minase/COPYING`,
     minaseCoreMit: isMit(credits.core, "minase-core"),
     chartJsMit: isMit(credits.chart, "Chart.js"),
+    kurkleColorMit: isMit(credits.color, "@kurkle/color"),
     networkAuthor: /\bstepney141\b/.test(credits.networkText),
     networkCcBy4: credits.networkLicense,
-    networkOrigin: byId.get("network-source")?.url === net.url &&
-      credits.networkRevision === net.url.match(/\/resolve\/([a-f0-9]{40})\//)?.[1],
+    networkOrigin: byId.get("network-source")?.url === netSourceUrl &&
+      credits.networkRevision === net.hf_revision,
     networkUnmodified: credits.networkText.includes("改変せずに配布"),
     piecesCcBySa4: credits.pieceLicense && credits.pieces.text.includes("CC BY-SA 4.0"),
   };
-  const requiredIds = new Set(["app-source", "minase-source", "minase-crate", "shared-ui-source", "app-license", "network-source"]);
+  const requiredIds = new Set(["app-source", "minase-source", "minase-core-source", "shared-ui-source", "app-license", "network-source"]);
   const links = await Promise.all(credits.links.map((link) => checkHttpLink({
     ...link, required: requiredIds.has(link.id) || link.url === ccBy4 || link.url === ccBySa4,
   })));

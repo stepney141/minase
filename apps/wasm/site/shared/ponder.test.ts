@@ -11,7 +11,7 @@ import type { GameSettings } from "./types";
 const BOARD =
   "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL";
 const PREDICTED_BOARD = BOARD.replace("PPPPPPPPPPPP", "PPPPP1PPPPPP");
-const RULES = "L0,P0,R1,E0";
+const RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 const SINGLE_SETTINGS: GameSettings = {
   ruleSet: RULES,
   startPosition: INITIAL_START_POSITION,

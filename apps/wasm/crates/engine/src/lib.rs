@@ -1,4 +1,8 @@
 #![cfg(target_arch = "wasm32")]
+#![expect(
+    deprecated,
+    reason = "The browser engine intentionally requires experimental JSPI."
+)]
 
 use std::{fmt, time::Duration};
 
@@ -59,7 +63,9 @@ impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidSha256 => f.write_str("expected SHA-256 must contain 64 hex digits"),
-            Self::InvalidUnsignedInteger(field) => write!(f, "{field} must be a 32-bit unsigned integer"),
+            Self::InvalidUnsignedInteger(field) => {
+                write!(f, "{field} must be a 32-bit unsigned integer")
+            }
         }
     }
 }
@@ -72,9 +78,14 @@ fn parse_sha256(hex: &str) -> Result<[u8; 32], InputError> {
     if digits.len() != 2 * digest.len() {
         return Err(InputError::InvalidSha256);
     }
-    for (byte, pair) in digest.iter_mut().zip(digits.chunks_exact(2)) {
-        let high = char::from(pair[0]).to_digit(16).ok_or(InputError::InvalidSha256)?;
-        let low = char::from(pair[1]).to_digit(16).ok_or(InputError::InvalidSha256)?;
+    let (pairs, _) = digits.as_chunks::<2>();
+    for (byte, &[high, low]) in digest.iter_mut().zip(pairs) {
+        let high = char::from(high)
+            .to_digit(16)
+            .ok_or(InputError::InvalidSha256)?;
+        let low = char::from(low)
+            .to_digit(16)
+            .ok_or(InputError::InvalidSha256)?;
         *byte = (high << 4 | low) as u8;
     }
     Ok(digest)
@@ -149,7 +160,6 @@ fn initialize(
     Ok(Engine(LocalUsiSession::new(config)?))
 }
 
-#[allow(deprecated)] // wasm-bindgen's JSPI interface is experimental.
 #[wasm_bindgen(jspi)]
 pub fn drive(engine: &mut Engine) -> Result<bool, JsError> {
     Ok(engine.0.drive(&BrowserHost)? == DriveStatus::Quit)

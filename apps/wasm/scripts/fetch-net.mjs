@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import net from "../net.json" with { type: "json" };
+import net, { netSourceUrl } from "../standard-net.ts";
 
-const response = await fetch(net.url);
+const response = await fetch(netSourceUrl);
 if (!response.ok) {
-  throw new Error(`Network download failed: HTTP ${response.status} ${response.statusText} (${net.url})`);
+  throw new Error(`Network download failed: HTTP ${response.status} ${response.statusText} (${netSourceUrl})`);
 }
 const bytes = Buffer.from(await response.arrayBuffer());
 if (bytes.length !== net.bytes) {

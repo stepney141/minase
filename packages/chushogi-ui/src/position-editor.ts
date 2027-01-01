@@ -298,14 +298,6 @@ function createEditor(
       setDraft({ startPosition, boardSfen: startPosition.baseSfen, boards: [], canonicalMoves: [] });
       return;
     }
-    if (rules === "") {
-      inputError = tr({
-        ja: "着手列つきの開始指定には規則の選択が必要です。",
-        en: "Select rules to use a start position with a list of moves.",
-      });
-      renderStatus();
-      return;
-    }
     renderStatus();
     let next: PositionDraft;
     try {

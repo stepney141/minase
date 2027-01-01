@@ -19,7 +19,7 @@ function readOptions() {
     allowPositionals: true,
     options: {
       out: { type: "string" },
-      rules: { type: "string", default: "L0,P0,R1,E0" },
+      rules: { type: "string", default: "JCSA" },
       orientation: { type: "string", default: "black" },
       "ms-per-move": { type: "string", default: "800" },
     },

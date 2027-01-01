@@ -8,12 +8,13 @@ import { createDefaultGameSettings, declaredSettingsDefaults } from "./state";
 import type { GameSnapshot } from "./game";
 import type { GameSettings } from "./types";
 
-const FEDERATION = "L0,P0,R1,E0";
-const LISHOGI = "L1,L2,P0,P3,R1,E1,E3";
-const HACHU = "L1,L3,P0,P5,P6,R2,E1,E2";
+const JCSA = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+const LISHOGI = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only";
+const HACHU = "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only";
+const GO_BETWEEN = '[data-rule-modifier="go-between-last-rank-rescue"]';
 const EVALUATIONS = ["A型NNUE", "PST＋FM"];
 const ENGINE = {
-  initialRules: FEDERATION, maxHashMiB: 32, maxThreads: 1, handshakeComplete: true,
+  initialRules: JCSA, maxHashMiB: 32, maxThreads: 1, handshakeComplete: true,
   options: [
     { name: "USI_Hash", type: "spin", defaultValue: "16", declaration: "option name USI_Hash type spin default 16 min 1 max 32" },
   ],
@@ -30,14 +31,14 @@ function snapshot(phase: GamePhase = "ready", seat: Seat = "white"): GameSnapsho
 }
 
 function setup(
-  ruleSet = FEDERATION, humanSeat: Seat = "black", evaluation = EVALUATIONS[0],
+  ruleSet = JCSA, humanSeat: Seat = "black", evaluation = EVALUATIONS[0],
   startPosition: StartPosition = INITIAL_START_POSITION,
 ) {
   const engineSeat = humanSeat === "black" ? "white" : "black";
   const mode = { humanSeat, engineNames: EVALUATIONS, assignment: { [engineSeat]: evaluation } };
   document.body.innerHTML = settingsFieldsTemplate(mode);
   const settings = { ...declaredSettingsDefaults(ENGINE, engineSeat), ruleSet, startPosition };
-  const panel = createSettingsPanel(document.body, mode);
+  const panel = createSettingsPanel(document.body, mode, ruleSet);
   const start = vi.fn<(settings: GameSettings) => void>();
   panel.setStartPosition(settings.startPosition);
   panel.bindSettingsForm(() => settings.startPosition, start);
@@ -64,8 +65,8 @@ function check(selector: string, checked: boolean): void {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function code(): string {
-  return element<HTMLOutputElement>("#rule-set").value;
+function code(): string | null {
+  return element("[data-rule-canonical-output]").textContent;
 }
 
 function choosePreset(id: string): void {
@@ -73,8 +74,7 @@ function choosePreset(id: string): void {
 }
 
 function chooseRuleGroup(group: string): void {
-  element<HTMLDetailsElement>("#rule-details").open = true;
-  element<HTMLButtonElement>(`#rule-tab-${group}`).click();
+  element<HTMLButtonElement>(`[data-rule-tab="${group}"]`).click();
 }
 
 function selectedPreset(): string | undefined {
@@ -88,10 +88,10 @@ function submit(): void {
 afterEach(() => document.body.replaceChildren());
 
 it("reads analysis rules and the AI seat hash without submitting the game form", () => {
-  const { panel, start } = setup(FEDERATION, "white");
+  const { panel, start } = setup(JCSA, "white");
   const changed = vi.fn();
   panel.bindAnalysisSettingsChange(changed);
-  expect(panel.readAnalysisConfig()).toEqual({ ruleSet: FEDERATION, usiHash: 16 });
+  expect(panel.readAnalysisConfig()).toEqual({ ruleSet: JCSA, usiHash: 16 });
   choosePreset("lishogi");
   const hash = element<HTMLInputElement>("#black-usi-hash");
   hash.value = "24";
@@ -103,10 +103,8 @@ it("reads analysis rules and the AI seat hash without submitting the game form",
   expect(start).not.toHaveBeenCalled();
 });
 
-it("returns the unselected analysis rules and prevents a rematch when the engine is unusable", () => {
-  const { panel, settings, start } = setup("invalid");
-  expect(panel.readAnalysisConfig().ruleSet).toBe("");
-  choosePreset("federation");
+it("prevents a rematch when the engine is unusable", () => {
+  const { panel, settings, start } = setup();
   panel.render(settings, { ...snapshot("finished"), engineUsable: false });
   expect(element<HTMLButtonElement>("#start-game").disabled).toBe(true);
   submit();
@@ -115,79 +113,67 @@ it("returns the unselected analysis rules and prevents a rematch when the engine
 
 describe("rule selection", () => {
   it.each([
-    ["lishogi", LISHOGI, "L1", "R1", "E3", ["L2", "P3", "E1"]],
-    ["federation", FEDERATION, "L0", "R1", "E0", []],
-    ["hachu", HACHU, "L1", "R2", "E2", ["L3", "P5", "P6", "E1"]],
+    ["lishogi", LISHOGI, "unconditional-non-lion", "fourfold-draw", "immediate-bare-king",
+      ["kirin-promotion-recapture", "lance-last-rank-rescue", "royal-capture-only"]],
+    ["JCSA", JCSA, "protected", "fourfold-draw", "standard", []],
+    ["hachu", HACHU, "unconditional-non-lion", "forbid-any", "none",
+      ["per-step-protection", "deferred-pawn-last-rank-only", "forced-last-rank-promotion", "royal-capture-only"]],
   ] as const)("applies every field of the %s preset", (id, expected, lion, repetition, exhaustion, extras) => {
     setup();
     element<HTMLButtonElement>("#open-settings").click();
     choosePreset(id);
     expect(selectedPreset()).toBe(id);
     expect(code()).toBe(expected);
-    for (const [group, value] of [["lion", lion], ["promotion", "P0"], ["repetition", repetition], ["exhaustion", exhaustion]]) {
+    for (const [group, value] of [["lion-counter", lion], ["promotion", "standard"], ["repetition", repetition], ["exhaustion", exhaustion]]) {
       chooseRuleGroup(group);
-      const panel = element<HTMLElement>(`#rule-panel-${group}`);
+      const panel = element<HTMLElement>(`[data-rule-panel="${group}"]`);
       expect(panel.hidden).toBe(false);
-      expect(panel.querySelector<HTMLInputElement>("[data-rule-option]:checked")?.value).toBe(value);
+      expect(panel.querySelector<HTMLInputElement>("[data-rule-option]:checked")?.value).toBe(`${group}:${value}`);
     }
-    expect([...document.querySelectorAll("#rule-options input[type=checkbox]:checked")].map(({ id }) => id.slice(5))).toEqual(extras);
-    expect(element<HTMLDetailsElement>("#rule-details").hidden).toBe(false);
+    expect([...document.querySelectorAll<HTMLInputElement>("[data-rule-modifier]:checked")]
+      .map((input) => input.dataset.ruleModifier)).toEqual(extras);
+    expect(element<HTMLDetailsElement>(".rules-canonical").hidden).toBe(false);
   });
 
   it("identifies custom edits, keeps them across renders, and restores the matching preset", () => {
     const { panel, settings } = setup(LISHOGI);
     element<HTMLButtonElement>("#open-settings").click();
     chooseRuleGroup("promotion");
-    check("#rule-P4", true);
+    check(GO_BETWEEN, true);
     panel.render(settings, snapshot());
-    expect(code()).toBe("L1,L2,P0,P3,P4,R1,E1,E3");
+    expect(code()).toBe("lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+go-between-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only");
     expect(selectedPreset()).toBeUndefined();
-    expect(element("#rule-match").textContent).toBe("カスタム構成");
-    check("#rule-P4", false);
+    expect(element("[data-rule-draft-preset]").textContent).toBe("カスタム");
+    expect(element("#settings-summary").textContent).toContain(" · カスタム · ");
+    check(GO_BETWEEN, false);
     expect(selectedPreset()).toBe("lishogi");
-    expect(element("#rule-match").textContent).toBe("プリセット一致");
+    expect(element("[data-rule-draft-preset]").textContent).toBe("Lishogi");
+    expect(element("#settings-summary").textContent).toContain(" · Lishogi · ");
   });
 
-  it.each([[LISHOGI, "lishogi", LISHOGI], ["e3,r3,p2,l0,l4,p4", undefined, "L0,L4,P2,P4,R3,E3"]])(
-    "restores an initial selection %s", (declared, preset, expected) => {
-      setup(declared);
-      expect(selectedPreset()).toBe(preset);
-      expect(code()).toBe(expected);
-      expect(element<HTMLButtonElement>("#start-game").disabled).toBe(false);
-    },
-  );
-
-  it.each(["", "L0,P0,R0,E0"])("requires a choice for an unsupported initial value %j", (declared) => {
-    const { start } = setup(declared);
-    expect(code()).toBe("");
-    expect(selectedPreset()).toBeUndefined();
-    expect(element("#settings-summary").classList.contains("error")).toBe(true);
-    expect(element("#settings-summary").textContent).toContain("規則未選択");
-    expect(element("#rule-set-error").textContent).toContain("プリセットを選択");
-    expect(element<HTMLButtonElement>("#start-game").disabled).toBe(true);
-    submit();
-    expect(start).not.toHaveBeenCalled();
-    expect(element<HTMLDialogElement>("#settings-dialog").open).toBe(true);
-    expect(element("#settings-status").textContent).toBe(element("#rule-set-error").textContent);
-    choosePreset("federation");
-    expect(element("#rule-set-error").textContent).toBe("");
+  it.each([
+    [LISHOGI, "lishogi"],
+    ["lion-counter:protected-non-lion+promotion:zone-with-entry-delay+go-between-last-rank-rescue+repetition:forbid-fourth+exhaustion:immediate-bare-king", undefined],
+  ] as const)("restores an initial canonical selection %s", (declared, preset) => {
+    setup(declared);
+    expect(selectedPreset()).toBe(preset);
+    expect(code()).toBe(declared);
     expect(element<HTMLButtonElement>("#start-game").disabled).toBe(false);
-    expect(element("#settings-summary").classList.contains("error")).toBe(false);
   });
 
   it("submits canonical selected rules with settings for only the AI seat", () => {
     const { start } = setup();
     element<HTMLButtonElement>("#open-settings").click();
-    chooseRuleGroup("lion");
-    element<HTMLInputElement>('[data-rule-option="L0+L4"]').click();
+    chooseRuleGroup("lion-counter");
+    element<HTMLInputElement>('[data-rule-option="lion-counter:protected-non-lion"]').click();
     chooseRuleGroup("repetition");
-    element<HTMLInputElement>('[data-rule-option="R3"]').click();
+    element<HTMLInputElement>('[data-rule-option="repetition:forbid-fourth"]').click();
     chooseRuleGroup("promotion");
-    check("#rule-P4", true);
+    check(GO_BETWEEN, true);
     element<HTMLButtonElement>("#close-settings").click();
     submit();
     expect(start).toHaveBeenCalledExactlyOnceWith({
-      ruleSet: "L0,L4,P0,P4,R3,E0",
+      ruleSet: "lion-counter:protected-non-lion+promotion:standard+go-between-last-rank-rescue+repetition:forbid-fourth+exhaustion:standard",
       startPosition: INITIAL_START_POSITION,
       seats: { black: { kind: "human" }, white: { kind: "engine", usiHash: 16, ponder: false } },
       timeControl: { kind: "movetime", movetimeMs: { black: 1000, white: 1000 } },
@@ -196,13 +182,14 @@ describe("rule selection", () => {
 
   it.each(["starting", "playing"] as const)("locks every rule control while %s", (phase) => {
     const { panel, settings } = setup(LISHOGI);
-    const inputs = [...document.querySelectorAll("#rule-options input, [data-rule-preset]")];
+    const inputs = [...document.querySelectorAll(".rule-editor input, [data-rule-preset]")];
+    expect(inputs).toHaveLength(22);
     panel.render(settings, snapshot(phase));
     expect(inputs.every((input) => input.matches(":disabled"))).toBe(true);
     expect(element<HTMLButtonElement>("#start-game").disabled).toBe(true);
     element<HTMLButtonElement>("#open-settings").click();
     chooseRuleGroup("repetition");
-    expect(element<HTMLElement>("#rule-panel-repetition").hidden).toBe(false);
+    expect(element<HTMLElement>('[data-rule-panel="repetition"]').hidden).toBe(false);
     expect(element("#close-settings").matches(":enabled")).toBe(true);
     panel.render(settings, snapshot("finished"));
     expect(inputs.every((input) => !input.matches(":disabled"))).toBe(true);
@@ -212,17 +199,24 @@ describe("rule selection", () => {
   it("uses the app's initial rules once the Worker is ready, even after an early selection", () => {
     const mode = { humanSeat: "black", engineNames: EVALUATIONS, assignment: { white: EVALUATIONS[0] } } as const;
     document.body.innerHTML = settingsFieldsTemplate(mode);
-    const panel = createSettingsPanel(document.body, mode);
-    expect(element("#settings-summary").textContent).toBe("規則未選択 · 1000ms");
-    const settings = createDefaultGameSettings(FEDERATION, "white");
+    const panel = createSettingsPanel(document.body, mode, JCSA);
+    const changed = vi.fn();
+    panel.bindAnalysisSettingsChange(changed);
+    expect(element("#settings-summary").textContent).toBe("1000ms · JCSA標準");
+    const settings = createDefaultGameSettings(JCSA, "white");
     panel.render(settings, undefined);
     element<HTMLButtonElement>("#open-settings").click();
     choosePreset("lishogi");
     expect(code()).toBe(LISHOGI);
     expect(element<HTMLButtonElement>("#start-game").disabled).toBe(true);
+    expect(changed.mock.calls).toEqual([["rules"]]);
+    changed.mockClear();
     panel.initializeDeclaredSettings(settings);
     panel.render(settings, snapshot());
-    expect(code()).toBe(FEDERATION);
+    expect(code()).toBe(JCSA);
+    expect(panel.readAnalysisConfig().ruleSet).toBe(JCSA);
+    expect(element("#settings-summary").textContent).toBe("1000ms · JCSA標準");
+    expect(changed.mock.calls).toEqual([["rules"]]);
     expect(element<HTMLButtonElement>("#start-game").disabled).toBe(false);
   });
 });
@@ -318,7 +312,7 @@ describe("engine settings", () => {
 describe("human controls", () => {
   it.each([["black", "white", "後手 (AI)"], ["white", "black", "先手 (AI)"]] as const)(
     "shows the correct evaluation select when the human is %s", (humanSeat, engineSeat, label) => {
-      const { panel } = setup(FEDERATION, humanSeat, "PST＋FM");
+      const { panel } = setup(JCSA, humanSeat, "PST＋FM");
       expect(element<HTMLInputElement>('input[name="human-seat"]:checked').value).toBe(humanSeat);
       expect(element("#ai-seat").textContent).toBe(label);
       expect(element(".seat-block > legend").textContent).toBe("AIエンジン詳細");
@@ -379,7 +373,7 @@ describe("starting position", () => {
   });
 
   it("opens detailed settings and surfaces an invalid start position on submit", () => {
-    const { start } = setup(FEDERATION, "black", EVALUATIONS[0], { baseSfen: "invalid", moves: [] });
+    const { start } = setup(JCSA, "black", EVALUATIONS[0], { baseSfen: "invalid", moves: [] });
     element<HTMLButtonElement>("#start-game").click();
     expect(start).not.toHaveBeenCalled();
     expect(element<HTMLDialogElement>("#settings-dialog").open).toBe(true);
@@ -403,7 +397,7 @@ describe("starting position", () => {
     }
     expect(element("#open-settings").matches(":enabled")).toBe(true);
     panel.setEditingPosition(false);
-    for (const selector of ["#edit-start-position", "#start-game", "[data-rule-preset]", "#rule-P4", "#white-multipv", "#white-engine"]) {
+    for (const selector of ["#edit-start-position", "#start-game", "[data-rule-preset]", GO_BETWEEN, "#white-multipv", "#white-engine"]) {
       expect(element(selector).matches(":disabled")).toBe(false);
     }
   });

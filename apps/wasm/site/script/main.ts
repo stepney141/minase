@@ -1,5 +1,5 @@
 import defaults from "../../engine-config.json";
-import net from "../../net.json";
+import net from "../../standard-net";
 import type { Evaluation } from "../../crates/engine/web/protocol.js";
 import { describeError, environment, requireJspi, showResult, showStatus } from "../diagnostic-page.js";
 import { delay, expectLine, isBestmove, isUsiError, TestEngine, type TimedLine } from "../test-engine.js";

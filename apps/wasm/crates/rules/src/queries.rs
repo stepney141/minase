@@ -10,11 +10,11 @@ use minase_core::{
         },
         usi::{self, UsiError},
     },
-    rules::{RuleSetParseError, RulesError, parse_rule_set},
+    rules::RuleSetParseError,
 };
 
 #[derive(Debug)]
-pub(super) enum DestinationError {
+pub enum DestinationError {
     InvalidBoard(SfenError),
     InvalidSquare,
 }
@@ -42,7 +42,7 @@ fn parse_origin(square: &str) -> Option<Square> {
     Square::new(BOARD_FILES - file, BOARD_RANKS - 1 - rank)
 }
 
-pub(super) fn destination_squares(board: &str, square: &str) -> Result<Vec<String>, DestinationError> {
+pub fn destination_squares(board: &str, square: &str) -> Result<Vec<String>, DestinationError> {
     // Destinations are independent of whose turn it is.
     let position = parse_sfen(&format!("{board} b")).map_err(DestinationError::InvalidBoard)?;
     let origin = parse_origin(square).ok_or(DestinationError::InvalidSquare)?;
@@ -54,16 +54,15 @@ pub(super) fn destination_squares(board: &str, square: &str) -> Result<Vec<Strin
 }
 
 #[derive(Debug)]
-pub(super) struct PositionResponse {
-    pub(super) sfen: String,
-    pub(super) boards: Vec<String>,
-    pub(super) canonical_moves: Vec<String>,
+pub struct PositionResponse {
+    pub sfen: String,
+    pub boards: Vec<String>,
+    pub canonical_moves: Vec<String>,
 }
 
 #[derive(Debug)]
-pub(super) enum PositionPreviewError<'a> {
+pub enum PositionPreviewError<'a> {
     InvalidRuleSet(RuleSetParseError),
-    InvalidRules(RulesError),
     InvalidBase(SfenError),
     InvalidRestoredPosition(PositionError),
     MoveNumberOverflow,
@@ -77,7 +76,6 @@ impl fmt::Display for PositionPreviewError<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRuleSet(error) => write!(formatter, "invalid rule set: {error}"),
-            Self::InvalidRules(error) => write!(formatter, "invalid rule set: {error}"),
             Self::InvalidBase(error) => write!(formatter, "invalid base SFEN: {error}"),
             Self::InvalidRestoredPosition(error) => {
                 write!(formatter, "cannot restore the base position: {error}")
@@ -99,14 +97,20 @@ impl fmt::Display for PositionPreviewError<'_> {
 
 impl std::error::Error for PositionPreviewError<'_> {}
 
-pub(super) fn position_preview<'a>(
+pub fn canonicalize_rules(input: &str) -> Result<String, RuleSetParseError> {
+    Ok(input.parse::<Rules>()?.to_string())
+}
+
+pub fn position_preview<'a>(
     base: &str,
     moves: impl Iterator<Item = &'a str> + Clone,
     rules: &str,
 ) -> Result<PositionResponse, PositionPreviewError<'a>> {
-    let codes = parse_rule_set(rules).map_err(PositionPreviewError::InvalidRuleSet)?;
-    let rules = Rules::from_codes(&codes).map_err(PositionPreviewError::InvalidRules)?;
-    let setup = parse_extended_sfen(base, rules.moves).map_err(PositionPreviewError::InvalidBase)?;
+    let rules = rules
+        .parse::<Rules>()
+        .map_err(PositionPreviewError::InvalidRuleSet)?;
+    let setup =
+        parse_extended_sfen(base, rules.moves).map_err(PositionPreviewError::InvalidBase)?;
     let move_count = u32::try_from(moves.clone().count())
         .map_err(|_| PositionPreviewError::MoveNumberOverflow)?;
     let next_move_number = setup

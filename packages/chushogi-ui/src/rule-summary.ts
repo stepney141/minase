@@ -34,7 +34,7 @@ function renderPresetPill(pill: HTMLElement, preset: RulePresetName | "custom"):
   pill.toggleAttribute("data-rule-difference", preset !== "JCSA");
 }
 
-function presetBadgeText(preset: RulePresetName | "custom"): string {
+export function presetBadgeText(preset: RulePresetName | "custom"): string {
   if (preset === "custom") return tr({ ja: "カスタム", en: "Custom" });
   const meta = PRESET_METADATA.find((item) => item.id === preset);
   if (meta === undefined) throw new Error(`Unknown rule preset: ${preset}`);

@@ -1,10 +1,14 @@
-#[cfg(any(target_arch = "wasm32", test))]
-mod queries;
+pub mod queries;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use super::queries;
     use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    pub fn canonicalize_rules(input: &str) -> Result<String, JsError> {
+        Ok(queries::canonicalize_rules(input)?)
+    }
 
     #[wasm_bindgen]
     pub fn destination_squares(board: &str, square: &str) -> Result<Vec<String>, JsError> {

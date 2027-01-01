@@ -1,6 +1,11 @@
 use std::collections::HashSet;
 
-use super::{DestinationError, GameResult, PositionPreviewError, PositionResponse, destination_squares};
+use minase_core::rules::{RuleGroup, RuleSetParseError};
+
+use super::{
+    DestinationError, GameResult, PositionPreviewError, PositionResponse, canonicalize_rules,
+    destination_squares,
+};
 
 fn position_preview<'a>(
     base: &str,
@@ -86,11 +91,73 @@ fn rejects_invalid_destination_squares() {
     }
 }
 
-const FEDERATION_RULES: &str = "L0,P0,R1,E0";
-const LISHOGI_RULES: &str = "L1,L2,P0,P3,R1,E1,E3";
-const HACHU_RULES: &str = "L1,L3,P0,P5,P6,R2,E1,E2";
-const NO_EXHAUSTION_RULES: &str = "L1,L2,P0,P3,R1,E1,E2";
+const JCSA_RULES: &str =
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+const LISHOGI_RULES: &str = concat!(
+    "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+",
+    "lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only",
+);
+const HACHU_RULES: &str = concat!(
+    "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+",
+    "deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+",
+    "exhaustion:none+royal-capture-only",
+);
+const NO_EXHAUSTION_RULES: &str = concat!(
+    "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+",
+    "lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:none+royal-capture-only",
+);
+const RECOVERY_RULES: &str =
+    "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none";
 const WHITE_KING_BASE: &str = "11k/12/12/12/12/12/12/12/12/12/12/K10G w - 41";
+
+#[test]
+fn article_33_5_to_7_expands_presets_to_their_complete_specifications() {
+    for (input, expected) in [
+        ("JCSA", JCSA_RULES),
+        ("lishogi", LISHOGI_RULES),
+        ("hachu", HACHU_RULES),
+        ("LiShOgI", LISHOGI_RULES),
+    ] {
+        assert_eq!(canonicalize_rules(input).expect("valid preset"), expected);
+    }
+}
+
+#[test]
+fn article_33_4_canonicalizes_preset_differences_and_full_specifications() {
+    for (input, expected) in [
+        ("lishogi+exhaustion:none", NO_EXHAUSTION_RULES),
+        (
+            "lishogi+no-royal-capture-only",
+            concat!(
+                "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+",
+                "lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king",
+            ),
+        ),
+        (
+            "exhaustion:standard+promotion:standard+repetition:fourfold-draw+lion-counter:protected",
+            JCSA_RULES,
+        ),
+    ] {
+        assert_eq!(
+            canonicalize_rules(input).expect("valid rule expression"),
+            expected
+        );
+    }
+}
+
+#[test]
+fn article_33_4_rejects_unrecognized_options_and_missing_groups() {
+    for input in ["", "not-a-rule"] {
+        assert!(matches!(
+            canonicalize_rules(input),
+            Err(RuleSetParseError::UnknownOption { .. }),
+        ));
+    }
+    assert_eq!(
+        canonicalize_rules("lion-counter:protected+promotion:standard+repetition:fourfold-draw"),
+        Err(RuleSetParseError::Missing(RuleGroup::Exhaustion)),
+    );
+}
 
 #[test]
 fn previews_two_pawn_moves_from_the_initial_position() {
@@ -103,7 +170,7 @@ fn previews_two_pawn_moves_from_the_initial_position() {
         "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppp1ppppp/3i2p1i3/12/",
         "12/3I1P2I3/PPPPP1PPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b",
     );
-    let preview = position_preview(&base, "7i7h 6d6e", FEDERATION_RULES).expect("legal opening");
+    let preview = position_preview(&base, "7i7h 6d6e", JCSA_RULES).expect("legal opening");
     assert_eq!(preview.sfen, format!("{second} - 3 -"));
     assert_eq!(preview.boards, [first, second]);
     assert_eq!(preview.canonical_moves, ["7i7h", "6d6e"]);
@@ -125,8 +192,8 @@ fn normalizes_non_promotion_two_stage_and_jitto_notation() {
 
 #[test]
 fn previews_white_moving_first_and_increments_the_move_number() {
-    let preview = position_preview(WHITE_KING_BASE, "1a2a", NO_EXHAUSTION_RULES)
-        .expect("legal king move");
+    let preview =
+        position_preview(WHITE_KING_BASE, "1a2a", NO_EXHAUSTION_RULES).expect("legal king move");
     let board = "10k1/12/12/12/12/12/12/12/12/12/12/K10G b";
     assert_eq!(preview.sfen, format!("{board} - 42 -"));
     assert_eq!(preview.boards, [board]);
@@ -135,7 +202,9 @@ fn previews_white_moving_first_and_increments_the_move_number() {
 #[test]
 fn writes_a_promoted_piece_in_the_replayed_board() {
     let base = "11k/12/12/12/6P5/12/12/4+H7/12/12/12/K11 b - 1";
-    let preview = position_preview(base, "6e6d+", "L0,P0,R1,E2").expect("pawn promotes");
+    let rules =
+        "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+    let preview = position_preview(base, "6e6d+", rules).expect("pawn promotes");
     assert_eq!(
         preview.boards,
         ["11k/12/12/6+P5/12/12/12/4+H7/12/12/12/K11 w"]
@@ -156,8 +225,8 @@ fn records_a_non_lion_capturing_a_lion_in_the_third_sfen_field() {
 #[test]
 fn restores_the_lion_capture_field_before_checking_the_recapture() {
     let board = "11k/12/12/12/6N5/6r5/5R6/12/12/12/12/K11";
-    // Under L1 the white rook cannot take the remaining lion immediately
-    // after Black's rook captured White's lion at 7g.
+    // With unconditional-non-lion, White's rook cannot take the remaining lion
+    // immediately after Black's rook captured White's lion at 7g.
     let recapture = "6f6e";
     let error = position_preview(&format!("{board} w 7g 2"), recapture, NO_EXHAUSTION_RULES)
         .expect_err("the previous capture protects the remaining lion");
@@ -172,10 +241,10 @@ fn restores_the_lion_capture_field_before_checking_the_recapture() {
 }
 
 #[test]
-fn records_deferred_promotion_when_a_pawn_enters_the_zone_under_p1() {
+fn records_deferred_promotion_when_a_pawn_enters_the_zone_with_one_move_recovery() {
     let base = "11k/12/12/6P5/12/12/12/12/12/12/12/K11 b - 1";
     assert_eq!(
-        position_preview(base, "6d6c", "L0,P1,R1,E2")
+        position_preview(base, "6d6c", RECOVERY_RULES)
             .expect("pawn declines promotion")
             .sfen,
         "11k/12/6P5/12/12/12/12/12/12/12/12/K11 w - 2 6c",
@@ -183,16 +252,16 @@ fn records_deferred_promotion_when_a_pawn_enters_the_zone_under_p1() {
 }
 
 #[test]
-fn accepts_all_settings_panel_presets_as_rule_codes() {
+fn previews_opening_moves_under_all_three_presets() {
     let base = format!("{INITIAL_BOARD} b - 1");
     let expected = concat!(
         "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/",
         "12/3I1P2I3/PPPPP1PPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w - 2 -",
     );
-    for rules in [LISHOGI_RULES, FEDERATION_RULES, HACHU_RULES] {
+    for rules in [LISHOGI_RULES, JCSA_RULES, HACHU_RULES] {
         assert_eq!(
             position_preview(&base, "7i7h", rules)
-                .expect("valid preset codes")
+                .expect("valid preset rules")
                 .sfen,
             expected,
             "{rules}",
@@ -219,14 +288,22 @@ fn adjudicates_a_bare_king_only_under_the_selected_exhaustion_rule() {
 fn rejects_invalid_preview_rules_and_bases() {
     assert!(matches!(
         position_preview(WHITE_KING_BASE, "", "not-a-rule"),
-        Err(PositionPreviewError::InvalidRuleSet(_)),
+        Err(PositionPreviewError::InvalidRuleSet(
+            RuleSetParseError::UnknownOption { .. }
+        )),
     ));
     assert!(matches!(
-        position_preview(WHITE_KING_BASE, "", "L0,P0,R1"),
-        Err(PositionPreviewError::InvalidRules(_)),
+        position_preview(
+            WHITE_KING_BASE,
+            "",
+            "lion-counter:protected+promotion:standard+repetition:fourfold-draw",
+        ),
+        Err(PositionPreviewError::InvalidRuleSet(
+            RuleSetParseError::Missing(RuleGroup::Exhaustion)
+        )),
     ));
     assert!(matches!(
-        position_preview("11k/12 b - 1", "", FEDERATION_RULES),
+        position_preview("11k/12 b - 1", "", JCSA_RULES),
         Err(PositionPreviewError::InvalidBase(_)),
     ));
 }
@@ -235,7 +312,8 @@ fn rejects_invalid_preview_rules_and_bases() {
 fn identifies_unreadable_and_illegal_moves_in_preview_errors() {
     let base = format!("{INITIAL_BOARD} b - 1");
     let unreadable = "not-a-move";
-    let error = position_preview(&base, unreadable, LISHOGI_RULES).expect_err("not in USI notation");
+    let error =
+        position_preview(&base, unreadable, LISHOGI_RULES).expect_err("not in USI notation");
     assert!(matches!(error, PositionPreviewError::InvalidMove(..)));
     assert!(error.to_string().contains(unreadable));
 
@@ -288,7 +366,7 @@ fn writes_a_five_field_sfen_without_replaying_any_moves() {
     assert!(preview.canonical_moves.is_empty());
     let with_metadata = "11k/12/6P5/12/12/12/5R6/12/12/12/12/K11 w 7g 9999 6c";
     assert_eq!(
-        position_preview(with_metadata, "", "L0,P1,R1,E2")
+        position_preview(with_metadata, "", RECOVERY_RULES)
             .expect("valid base")
             .sfen,
         with_metadata,

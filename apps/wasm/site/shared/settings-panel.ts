@@ -1,6 +1,8 @@
 import { queryElement } from "@stepney141/minase-chushogi-ui/dom";
 import { seatName, tr } from "@stepney141/minase-chushogi-ui/i18n";
-import { createRuleSettings, ruleSettingsTemplate } from "@stepney141/minase-chushogi-ui/rule-settings-view";
+import { createRuleEditor } from "@stepney141/minase-chushogi-ui/rule-settings-view";
+import { presetBadgeText } from "@stepney141/minase-chushogi-ui/rule-summary";
+import { formatRulesExpression, matchingPreset, parseCanonicalRules } from "@stepney141/minase-chushogi-ui/rules";
 import { SEATS, type Seat } from "@stepney141/minase-chushogi-ui/seat";
 import { formatStartPosition, isInitialStartPosition, type StartPosition } from "@stepney141/minase-chushogi-ui/start-position";
 import { createTimeSettings, quickTimeTemplate, timeSettingsTemplate, type ClockDraft } from "@stepney141/minase-chushogi-ui/time-settings";
@@ -16,6 +18,20 @@ import type {
   SettingsField,
 } from "./types";
 
+type SettingsErrorField = Exclude<SettingsField, "ruleSet">;
+
+const SETTINGS_ERROR_SELECTORS: Record<SettingsErrorField, string> = {
+  startPosition: "#start-position-error",
+  "black.movetimeMs": "#black-movetime-error",
+  "white.movetimeMs": "#white-movetime-error",
+  mainTimeMs: "#main-time-error",
+  byoyomiMs: "#byoyomi-error",
+  "black.usiHash": "#black-usi-hash-error",
+  "white.usiHash": "#white-usi-hash-error",
+  "black.multiPv": "#black-multipv-error",
+  "white.multiPv": "#white-multipv-error",
+};
+
 export interface SettingsPanelMode {
   readonly humanSeat: Seat;
   readonly engineNames: readonly string[];
@@ -23,7 +39,7 @@ export interface SettingsPanelMode {
 }
 
 export interface SettingsDraft {
-  readonly rules: string | undefined;
+  readonly rules: string;
   readonly clock: ClockDraft;
   readonly open: boolean;
 }
@@ -82,7 +98,7 @@ export function settingsFieldsTemplate(mode: SettingsPanelMode): string {
         ${timeSettingsTemplate([seat], () => tr({ ja: "思考時間", en: "Time per move" }))}
         <fieldset>
           <legend>${tr({ ja: "対局規則", en: "Game rules" })}</legend>
-          ${ruleSettingsTemplate()}
+          <div id="settings-rule-editor"></div>
         </fieldset>
         <fieldset class="field start-position-field">
           <legend>${tr({ ja: "開始局面", en: "Start position" })}</legend>
@@ -112,6 +128,7 @@ export function settingsFieldsTemplate(mode: SettingsPanelMode): string {
 export function createSettingsPanel(
   root: ParentNode,
   mode: SettingsPanelMode,
+  initialRules: string,
   draft?: SettingsDraft,
 ): SettingsPanel {
   const seat = engineSeatFor(mode);
@@ -141,23 +158,24 @@ export function createSettingsPanel(
   let canStart = false;
   let phase: GameSnapshot["phase"] | undefined;
   let editingPosition = false;
-  let initialRuleValue: string | undefined;
+  let ruleSet = draft === undefined ? initialRules : draft.rules;
   let positionLabel = "";
-  let ruleChanged: (() => void) | undefined;
+  let analysisSettingsChanged: ((kind: "rules" | "engine") => void) | undefined;
   const timeSettings = createTimeSettings(root, engineSeats, { onChange: () => renderSummary() });
-  const rules = createRuleSettings(root, () => {
-    updateStartButton();
-    renderSummary();
-    ruleChanged?.();
+  const rules = createRuleEditor(queryElement("#settings-rule-editor", dialog), {
+    initial: parseCanonicalRules(ruleSet),
+    onChange: (selection) => updateRules(formatRulesExpression(selection)),
   });
+
+  function updateRules(nextRules: string): void {
+    if (nextRules === ruleSet) return;
+    ruleSet = nextRules;
+    renderSummary();
+    analysisSettingsChanged?.("rules");
+  }
 
   function openSettings(): void {
     if (!dialog.open) dialog.showModal();
-  }
-
-  function initializeRules(value: string): void {
-    initialRuleValue = value;
-    rules.initialize(value, tr({ ja: "規則の初期値が未設定です。", en: "The default rules are not set." }));
   }
 
   openButton.addEventListener("click", openSettings);
@@ -167,24 +185,19 @@ export function createSettingsPanel(
   });
   if (draft !== undefined) {
     timeSettings.restoreClockDraft(draft.clock);
-    if (draft.rules !== undefined) initializeRules(draft.rules);
     if (draft.open) openSettings();
   }
   renderSummary();
 
   function renderSummary(): void {
-    const ruleSet = rules.read();
-    const timeLabel = timeSettings.formatSummary();
-    const value = ruleSet === ""
-      ? `${tr({ ja: "規則未選択", en: "No rules selected" })} · ${timeLabel}`
-      : [timeLabel, ruleSet, positionLabel].filter(Boolean).join(" · ");
+    const preset = presetBadgeText(matchingPreset(rules.read()));
+    const value = [timeSettings.formatSummary(), preset, positionLabel].filter(Boolean).join(" · ");
     summary.textContent = value;
     summary.title = value;
-    summary.classList.toggle("error", ruleSet === "");
   }
 
   function updateStartButton(): void {
-    startButton.disabled = editingPosition || !canStart || rules.read() === "";
+    startButton.disabled = editingPosition || !canStart;
   }
 
   function updateControls(): void {
@@ -199,7 +212,7 @@ export function createSettingsPanel(
     )) {
       input.disabled = locked;
     }
-    rules.render(locked, false);
+    rules.setDisabled(locked);
     updateStartButton();
   }
 
@@ -210,25 +223,18 @@ export function createSettingsPanel(
       });
     },
     readDraft(): SettingsDraft {
-      const ruleSet = rules.read();
       return {
-        rules: ruleSet === "" ? initialRuleValue : ruleSet,
+        rules: ruleSet,
         clock: timeSettings.readClockDraft(),
         open: dialog.open,
       };
     },
     readAnalysisConfig() {
       const usiHash = root.querySelector<HTMLInputElement>(`#${seat}-usi-hash`)?.valueAsNumber;
-      return { ruleSet: rules.read(), usiHash };
+      return { ruleSet, usiHash };
     },
     bindAnalysisSettingsChange(changed): void {
-      let previousRules = rules.read();
-      ruleChanged = () => {
-        const nextRules = rules.read();
-        if (previousRules === nextRules) return;
-        previousRules = nextRules;
-        changed("rules");
-      };
+      analysisSettingsChanged = changed;
       dialog.addEventListener("change", (event) => {
         if (event.target instanceof HTMLInputElement && event.target.id === `${seat}-usi-hash`) {
           changed("engine");
@@ -263,21 +269,21 @@ export function createSettingsPanel(
           seats[seat] = readSeatSettings(seat, root);
         }
         const nextSettings: GameSettings = {
-          ruleSet: rules.read(),
+          ruleSet,
           startPosition: getStartPosition(),
           seats,
           timeControl: timeSettings.read(),
         };
 
         clearSettingsErrors(root);
-        const errors = validateGameSettings(nextSettings, limits);
-        const first = errors[0];
-        if (first !== undefined) {
-          for (const error of errors) {
-            const field = settingsErrorElement(error.field, root);
-            if (error.field !== "ruleSet" || field.textContent === "") field.textContent = error.message;
-          }
-          const firstField = settingsErrorElement(first.field, root);
+        let firstField: HTMLElement | undefined;
+        for (const { field, message } of validateGameSettings(nextSettings, limits)) {
+          if (field === "ruleSet") throw new Error(`The rule editor produced invalid rules: ${message}`);
+          const element = settingsErrorElement(field, root);
+          element.textContent = message;
+          firstField ??= element;
+        }
+        if (firstField !== undefined) {
           status.textContent = firstField.textContent;
           status.classList.toggle("error", true);
           openSettings();
@@ -291,7 +297,7 @@ export function createSettingsPanel(
     bindStartPositionEditor(edit): void {
       editPositionButton.addEventListener("click", () => {
         dialog.close();
-        edit(rules.read());
+        edit(ruleSet);
       });
     },
     setStartPosition(position): void {
@@ -322,7 +328,10 @@ export function createSettingsPanel(
       }
     },
     initializeDeclaredSettings(settings): void {
-      if (draft?.rules === undefined) initializeRules(settings.ruleSet);
+      if (draft === undefined && settings.ruleSet !== ruleSet) {
+        rules.set(parseCanonicalRules(settings.ruleSet));
+        updateRules(settings.ruleSet);
+      }
       timeSettings.initialize(settings.timeControl, true);
     },
     render(settings, snapshot): void {
@@ -359,18 +368,8 @@ export function readSeatSettings(
   return seatSettings;
 }
 
-export function clearSettingsErrors(root: ParentNode): void {
-  for (const selector of [
-    "#start-position-error",
-    "#black-movetime-error",
-    "#white-movetime-error",
-    "#main-time-error",
-    "#byoyomi-error",
-    "#black-usi-hash-error",
-    "#white-usi-hash-error",
-    "#black-multipv-error",
-    "#white-multipv-error",
-  ]) {
+function clearSettingsErrors(root: ParentNode): void {
+  for (const selector of Object.values(SETTINGS_ERROR_SELECTORS)) {
     const element = root.querySelector<HTMLElement>(selector);
     if (element !== null) {
       element.textContent = "";
@@ -378,30 +377,8 @@ export function clearSettingsErrors(root: ParentNode): void {
   }
 }
 
-export function settingsErrorElement(
-  field: SettingsField,
-  root: ParentNode,
-): HTMLElement {
-  const selectors: Partial<Record<SettingsField, string>> = {
-    ruleSet: "#rule-set-error",
-    startPosition: "#start-position-error",
-    "black.movetimeMs": "#black-movetime-error",
-    "white.movetimeMs": "#white-movetime-error",
-    mainTimeMs: "#main-time-error",
-    byoyomiMs: "#byoyomi-error",
-    "black.usiHash": "#black-usi-hash-error",
-    "white.usiHash": "#white-usi-hash-error",
-    "black.multiPv": "#black-multipv-error",
-    "white.multiPv": "#white-multipv-error",
-  };
-  const selector = selectors[field];
-  if (selector === undefined) {
-    throw new Error(tr({
-      ja: `未配置の設定エラー欄です: ${field}`,
-      en: `Missing settings error field: ${field}.`,
-    }));
-  }
-  return queryElement<HTMLElement>(selector, root);
+function settingsErrorElement(field: SettingsErrorField, root: ParentNode): HTMLElement {
+  return queryElement<HTMLElement>(SETTINGS_ERROR_SELECTORS[field], root);
 }
 
 export function renderOptionalSettings(

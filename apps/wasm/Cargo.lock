@@ -87,9 +87,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "minase"
-version = "3.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b48d5993ca5f92c104bc528517ca71c115610a1432043a55b2227f68830ca8d"
+version = "4.0.0-alpha.1"
 dependencies = [
  "half",
  "minase-core",
@@ -99,9 +97,7 @@ dependencies = [
 
 [[package]]
 name = "minase-core"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9a3f47b82b72c9acec30577c24f588d0664900b31f6703f70691534445334a9"
+version = "0.7.0"
 
 [[package]]
 name = "minase-wasm-engine"

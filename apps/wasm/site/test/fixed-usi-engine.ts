@@ -9,7 +9,7 @@ interface ScriptStep {
   readonly ponder?: string;
 }
 
-const RULES = "L0,P0,R1,E0";
+const RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 
 const SCRIPT: readonly ScriptStep[] = [
   {

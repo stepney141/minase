@@ -8,6 +8,8 @@ import { chuRoleFromForsyth, usiMoveToKeys } from "@stepney141/minase-chushogi-u
 import { queryElement } from "@stepney141/minase-chushogi-ui/dom";
 import { parseStartPosition } from "@stepney141/minase-chushogi-ui/start-position";
 import { fetchPositionPreview } from "../shared/position-preview";
+import { initializeRules } from "../shared/rules-wasm";
+import { canonicalize_rules } from "../wasm/rules.js";
 
 interface Frame {
   readonly board: string;
@@ -18,7 +20,7 @@ declare global {
   interface Window {
     /** The page has no controls of its own; `scripts/replay-video.mjs` drives it. */
     replay: {
-      /** Replays a USI `position` command under the rule code `rules` and returns the number of frames. */
+      /** Replays a USI `position` command under the requested rules and returns the number of frames. */
       load(position: string, rules: string, orientation: "sente" | "gote"): Promise<number>;
       /** Draws frame `index`; frame 0 is the position before the first move. */
       show(index: number): Promise<void>;
@@ -49,8 +51,10 @@ async function pieceImagesLoaded(): Promise<void> {
 
 window.replay = {
   async load(position, rules, orientation) {
+    await initializeRules();
+    const canonical = canonicalize_rules(rules);
     const { baseSfen, moves } = parseStartPosition(position);
-    const preview = await fetchPositionPreview(baseSfen, moves, rules);
+    const preview = await fetchPositionPreview(baseSfen, moves, canonical);
     frames = [baseSfen, ...preview.boards].map((sfen, index) => ({
       board: sfen.slice(0, sfen.indexOf(" ")),
       lastDests: index === 0 ? [] : usiMoveToKeys(moves[index - 1]),

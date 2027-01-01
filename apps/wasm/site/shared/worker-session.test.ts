@@ -6,7 +6,7 @@ import type { GameSettings } from "./types";
 import { createWorkerSession } from "./worker-session";
 import type { WorkerSessionHandlers } from "./worker-session";
 
-const RULES = "L0,P0,R1,E0";
+const RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 const INITIAL_BOARD = INITIAL_START_POSITION.baseSfen.split(" ", 2).join(" ");
 
 function connect(evaluation: Evaluation, ponder = false) {

@@ -8,7 +8,7 @@ import {
 import type { AnalysisRunState } from "@stepney141/minase-chushogi-ui/analysis-panel";
 import type { ClockSnapshot, GameOutcome, GamePhase } from "@stepney141/minase-chushogi-ui/game-view";
 import { seatName, tr } from "@stepney141/minase-chushogi-ui/i18n";
-import { parseRuleSet, serializeRuleSet } from "@stepney141/minase-chushogi-ui/rules";
+import { formatRulesExpression, parseCanonicalRules } from "@stepney141/minase-chushogi-ui/rules";
 import { createSearchDisplay, updateSearchDisplay, type SearchDisplay, type SearchInfo } from "@stepney141/minase-chushogi-ui/search-display";
 import type { Seat } from "@stepney141/minase-chushogi-ui/seat";
 import { formatGoCommand, formatPositionCommand } from "@stepney141/minase-chushogi-ui/usi-commands";
@@ -303,7 +303,7 @@ export class GameController {
       throw new Error(errors.map((error) => error.message).join(" "));
     }
 
-    const ruleSet = serializeRuleSet(parseRuleSet(settings.ruleSet));
+    const ruleSet = formatRulesExpression(parseCanonicalRules(settings.ruleSet));
     this.#pendingAnalysis = undefined;
     this.#appliedAnalysisConfig = undefined;
     this.#lastTerminal = undefined;
@@ -533,7 +533,7 @@ export class GameController {
     let config: AnalysisConfig;
     let position: string;
     try {
-      const ruleSet = serializeRuleSet(parseRuleSet(request.ruleSet));
+      const ruleSet = formatRulesExpression(parseCanonicalRules(request.ruleSet));
       const limits = effectiveSeatLimits(this.#engines[this.#engineSeat]);
       const usiHash = this.#declaresOption(this.#engineSeat, USI_HASH.name) ? request.usiHash : undefined;
       if (usiHash !== undefined &&

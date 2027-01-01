@@ -9,8 +9,8 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
-minase = { version = "=3.8.0", default-features = false }
-minase-core = "=0.6.1"
+minase = { path = "../../crates/minase", default-features = false }
+minase-core = { path = "../../crates/minase-core" }
 wasm-bindgen = "=0.2.130"
 
 [profile.release]

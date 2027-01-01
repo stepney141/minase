@@ -315,15 +315,6 @@ it.each(["turn", "clear", "initial"] as const)("discards a pending preview after
   expect(source.value).toBe(expected);
 });
 
-it("asks for rules instead of requesting a preview while no rules are selected", () => {
-  const { api, source, error, preview, apply } = setup({ rules: "" });
-  input(source, COMMAND);
-  expect(preview).not.toHaveBeenCalled();
-  expect(api.getBoardSfen()).toBe(BOARD);
-  expect(error.textContent).toContain("規則の選択が必要");
-  expect(apply.disabled).toBe(true);
-});
-
 it("replaces a move sequence with the edited preview SFEN and keeps its non-board fields", async () => {
   const { api, source, turn, apply, finish } = setup();
   input(source, COMMAND);

@@ -15,7 +15,8 @@ import {
 } from "./state";
 import type { GameSettings } from "./types";
 
-const RULES = "L0,P0,R1,E0";
+const RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+const LISHOGI = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only";
 const HASH_LIMITS = { white: { usiHash: 32 } };
 
 describe("single-engine game settings", () => {
@@ -43,14 +44,19 @@ describe("single-engine game settings", () => {
     });
   });
 
-  it.each(["", "L0,P0,R1", "L0,L1,P0,R1,E0", "L0,P0,R0,E0"])("rejects invalid rules %j", (ruleSet) => {
+  it.each([
+    "",
+    "lion-counter:protected+promotion:standard+repetition:fourfold-draw",
+    `lion-counter:unconditional-non-lion+${RULES}`,
+    RULES.replace("fourfold-draw", "initiator-obligation"),
+  ])("rejects invalid rules %j", (ruleSet) => {
     const settings = createDefaultGameSettings(ruleSet, "white");
     expect(validateGameSettings(settings, HASH_LIMITS).map(({ field }) => field)).toEqual(["ruleSet"]);
   });
 
   it("rejects a RuleSet containing whitespace", () => {
     const settings = createDefaultGameSettings(
-      "L0, P0,R1,E0",
+      "lion-counter:protected+ promotion:standard+repetition:fourfold-draw+exhaustion:standard",
       "white",
     );
 
@@ -80,7 +86,7 @@ describe("single-engine game settings", () => {
 
   it("validates clock values as non-negative integers", () => {
     const settings: GameSettings = {
-      ruleSet: "L1,L2,P0,P3,R1,E1,E3",
+      ruleSet: LISHOGI,
       startPosition: INITIAL_START_POSITION,
       seats: { black: { kind: "human" }, white: { kind: "engine" } },
       timeControl: { kind: "clock", mainTimeMs: -1, byoyomiMs: 1.5 },
@@ -100,7 +106,7 @@ describe("single-engine game settings", () => {
 
   it("rejects only the byoyomi field when both clock values are zero", () => {
     const settings: GameSettings = {
-      ruleSet: "L1,L2,P0,P3,R1,E1,E3",
+      ruleSet: LISHOGI,
       startPosition: INITIAL_START_POSITION,
       seats: { black: { kind: "human" }, white: { kind: "engine" } },
       timeControl: { kind: "clock", mainTimeMs: 0, byoyomiMs: 0 },
@@ -115,7 +121,7 @@ describe("single-engine game settings", () => {
   });
 
   it("accepts byoyomi-only and sudden-death clock settings", () => {
-    const settings = createDefaultGameSettings("L1,L2,P0,P3,R1,E1,E3", "white");
+    const settings = createDefaultGameSettings(LISHOGI, "white");
 
     expect(
       validateGameSettings(

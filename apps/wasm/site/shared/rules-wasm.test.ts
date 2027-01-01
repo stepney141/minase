@@ -1,15 +1,20 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { destination_squares, initSync, position_preview } from "../wasm/rules.js";
+import {
+  applyRulePreset, formatRulesExpression, parseCanonicalRules, RULE_GROUP_OPTIONS, RULE_MODIFIERS,
+  type RuleSelection,
+} from "@stepney141/minase-chushogi-ui/rules";
+import { canonicalize_rules, destination_squares, initSync, position_preview } from "../wasm/rules.js";
 
 const INITIAL_BOARD =
   "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/" +
   "12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL";
 const INITIAL_BASE = `${INITIAL_BOARD} b - 1`;
-const FEDERATION_RULES = "L0,P0,R1,E0";
-const LISHOGI_RULES = "L1,L2,P0,P3,R1,E1,E3";
-const HACHU_RULES = "L1,L3,P0,P5,P6,R2,E1,E2";
-const NO_EXHAUSTION_RULES = "L1,L2,P0,P3,R1,E1,E2";
+const JCSA_RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
+const LISHOGI_RULES = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:immediate-bare-king+royal-capture-only";
+const HACHU_RULES = "lion-counter:unconditional-non-lion+per-step-protection+promotion:standard+deferred-pawn-last-rank-only+forced-last-rank-promotion+repetition:forbid-any+exhaustion:none+royal-capture-only";
+const NO_EXHAUSTION_RULES = "lion-counter:unconditional-non-lion+kirin-promotion-recapture+promotion:standard+lance-last-rank-rescue+repetition:fourfold-draw+exhaustion:none+royal-capture-only";
+const RECOVERY_RULES = "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:none";
 const WHITE_KING_BASE = "11k/12/12/12/12/12/12/12/12/12/12/K10G w - 41";
 const AFTER_FIRST_PAWN =
   "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/" +
@@ -18,6 +23,47 @@ const AFTER_FIRST_PAWN =
 beforeAll(() => {
   const module = readFileSync(new URL("../wasm/rules_bg.wasm", import.meta.url));
   initSync({ module });
+});
+
+describe("canonicalize_rules through wasm-bindgen", () => {
+  it.each([
+    ["JCSA", JCSA_RULES],
+    ["lishogi", LISHOGI_RULES],
+    ["hachu", HACHU_RULES],
+  ] as const)("expands %s as specified by Article 33", (preset, expected) => {
+    expect(canonicalize_rules(preset)).toBe(expected);
+    expect(formatRulesExpression(applyRulePreset(preset))).toBe(expected);
+  });
+
+  it("applies a preset difference to the complete rule selection", () => {
+    expect(canonicalize_rules("lishogi+exhaustion:none")).toBe(NO_EXHAUSTION_RULES);
+  });
+
+  it.each(["", "not-a-rule"])("throws an Error for %j", (input) => {
+    expect(() => canonicalize_rules(input)).toThrow(Error);
+  });
+
+  it("round-trips all 10,368 distinct rule selections through TypeScript and Rust", () => {
+    const [lions, promotions, repetitions, exhaustions] = RULE_GROUP_OPTIONS;
+    const expressions = new Set<string>();
+    for (let mask = 0; mask < 2 ** RULE_MODIFIERS.length; mask++) {
+      const modifiers = new Set(RULE_MODIFIERS.filter((_, bit) => mask & (1 << bit)));
+      for (const lionCounter of lions) {
+        for (const promotion of promotions) {
+          for (const repetition of repetitions) {
+            for (const exhaustion of exhaustions) {
+              const selection: RuleSelection = { lionCounter, promotion, repetition, exhaustion, modifiers };
+              const expression = formatRulesExpression(selection);
+              expect(parseCanonicalRules(expression), expression).toEqual(selection);
+              expect(canonicalize_rules(expression), expression).toBe(expression);
+              expressions.add(expression);
+            }
+          }
+        }
+      }
+    }
+    expect(expressions.size).toBe(10_368);
+  });
 });
 
 // The positions and expected replies match crates/rules/src/queries/tests.rs.
@@ -59,7 +105,7 @@ describe("position_preview through wasm-bindgen", () => {
     const afterSecondPawn =
       "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppp1ppppp/3i2p1i3/12/" +
       "12/3I1P2I3/PPPPP1PPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b";
-    expect(position_preview(INITIAL_BASE, ["7i7h 6d6e"], FEDERATION_RULES)).toEqual({
+    expect(position_preview(INITIAL_BASE, ["7i7h 6d6e"], JCSA_RULES)).toEqual({
       sfen: `${afterSecondPawn} - 3 -`, boards: [AFTER_FIRST_PAWN, afterSecondPawn],
       canonicalMoves: ["7i7h", "6d6e"],
     });
@@ -83,7 +129,8 @@ describe("position_preview through wasm-bindgen", () => {
 
   it("writes a promoted piece to the replayed board", () => {
     const base = "11k/12/12/12/6P5/12/12/4+H7/12/12/12/K11 b - 1";
-    expect(position_preview(base, ["6e6d+"], "L0,P0,R1,E2").boards)
+    const rules = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:none";
+    expect(position_preview(base, ["6e6d+"], rules).boards)
       .toEqual(["11k/12/12/6+P5/12/12/12/4+H7/12/12/12/K11 w"]);
   });
 
@@ -101,13 +148,13 @@ describe("position_preview through wasm-bindgen", () => {
       .toBe("11k/12/12/12/6r5/12/5R6/12/12/12/12/K11 b 6e 3 -");
   });
 
-  it("records deferred promotion under P1", () => {
+  it("records deferred promotion with one-move recovery", () => {
     const base = "11k/12/12/6P5/12/12/12/12/12/12/12/K11 b - 1";
-    expect(position_preview(base, ["6d6c"], "L0,P1,R1,E2").sfen)
+    expect(position_preview(base, ["6d6c"], RECOVERY_RULES).sfen)
       .toBe("11k/12/6P5/12/12/12/12/12/12/12/12/K11 w - 2 6c");
   });
 
-  it.each([LISHOGI_RULES, FEDERATION_RULES, HACHU_RULES])("accepts preset rules %s", (rules) => {
+  it.each([LISHOGI_RULES, JCSA_RULES, HACHU_RULES])("accepts preset rules %s", (rules) => {
     expect(position_preview(INITIAL_BASE, ["7i7h"], rules).sfen).toBe(`${AFTER_FIRST_PAWN} - 2 -`);
   });
 
@@ -117,12 +164,12 @@ describe("position_preview through wasm-bindgen", () => {
     expect(() => position_preview(WHITE_KING_BASE, ["1a2a"], NO_EXHAUSTION_RULES)).not.toThrow();
   });
 
-  it.each(["not-a-rule", "L0,P0,R1"])("rejects invalid rules %s", (rules) => {
+  it.each(["not-a-rule", "lion-counter:protected+promotion:standard+repetition:fourfold-draw"])("rejects invalid rules %s", (rules) => {
     expect(() => position_preview(WHITE_KING_BASE, [], rules)).toThrow(/invalid rule set/);
   });
 
   it("rejects an invalid preview base", () => {
-    expect(() => position_preview("11k/12 b - 1", [], FEDERATION_RULES)).toThrow(/invalid base SFEN/);
+    expect(() => position_preview("11k/12 b - 1", [], JCSA_RULES)).toThrow(/invalid base SFEN/);
   });
 
   it("identifies unreadable and illegal moves", () => {
@@ -149,14 +196,14 @@ describe("position_preview through wasm-bindgen", () => {
       sfen: `${WHITE_KING_BASE} -`, boards: [], canonicalMoves: [],
     });
     const withMetadata = "11k/12/6P5/12/12/12/5R6/12/12/12/12/K11 w 7g 9999 6c";
-    expect(position_preview(withMetadata, [], "L0,P1,R1,E2").sfen).toBe(withMetadata);
+    expect(position_preview(withMetadata, [], RECOVERY_RULES).sfen).toBe(withMetadata);
   });
 
   it("previews all 9,998 legal moves and rejects a 9,999th move", () => {
     const kifu = readFileSync(new URL("../preview/long-game-9998.txt", import.meta.url), "utf8").trim();
-    const preview = position_preview(INITIAL_BASE, [kifu], FEDERATION_RULES);
+    const preview = position_preview(INITIAL_BASE, [kifu], JCSA_RULES);
     expect(preview.boards).toHaveLength(9_998);
     expect(preview.sfen.split(" ")[3]).toBe("9999");
-    expect(() => position_preview(INITIAL_BASE, [kifu, "7i7h"], FEDERATION_RULES)).toThrow(/next move number exceeds 9999/);
+    expect(() => position_preview(INITIAL_BASE, [kifu, "7i7h"], JCSA_RULES)).toThrow(/next move number exceeds 9999/);
   });
 });

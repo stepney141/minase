@@ -8,7 +8,7 @@ import type { GameSettings } from "./types";
 
 const BOARD = "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL";
 const AFTER_HUMAN = "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I2P1I3/PPPPPP1PPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL";
-const RULES = "L0,P0,R1,E0";
+const RULES = "lion-counter:protected+promotion:standard+repetition:fourfold-draw+exhaustion:standard";
 const MOVETIME: TimeControl = { kind: "movetime", movetimeMs: { black: 100, white: 200 } };
 const CLOCK: TimeControl = { kind: "clock", mainTimeMs: 1_000, byoyomiMs: 500 };
 
@@ -111,7 +111,7 @@ describe("single USI engine setup", () => {
 });
 
 const ANALYSIS_START: AnalysisRequest = {
-  ruleSet: "jcsa",
+  ruleSet: RULES,
   usiHash: 16,
   multiPv: 3,
   target: {
@@ -287,7 +287,8 @@ describe("position analysis", () => {
   });
 
   it.each([
-    state("b").replace(RULES, "L0,P1,R1,E0"), state("w"), state("b", AFTER_HUMAN),
+    state("b").replace(RULES, "lion-counter:protected+promotion:one-move-recovery+repetition:fourfold-draw+exhaustion:standard"),
+    state("w"), state("b", AFTER_HUMAN),
     "info string error: state rejected",
   ])("rejects an invalid analysis state without starting search (%s)", (line) => {
     const { commands, receive, observer, game } = analysisAt("state");

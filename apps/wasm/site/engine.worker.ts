@@ -1,6 +1,6 @@
 import { installEngineHost } from "../crates/engine/web/host.js";
 import config from "../engine-config.json";
-import net from "../net.json";
+import net from "../standard-net";
 
 installEngineHost(async ({ evaluation: kind, test }) => {
   const settings = {

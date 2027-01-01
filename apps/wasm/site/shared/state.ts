@@ -1,5 +1,5 @@
 import { seatName, tr } from "@stepney141/minase-chushogi-ui/i18n";
-import { parseRuleSet } from "@stepney141/minase-chushogi-ui/rules";
+import { parseCanonicalRules } from "@stepney141/minase-chushogi-ui/rules";
 import { SEATS, type Seat } from "@stepney141/minase-chushogi-ui/seat";
 import { INITIAL_START_POSITION, validateStartPosition } from "@stepney141/minase-chushogi-ui/start-position";
 import type { EngineAssignment } from "./engines";
@@ -205,7 +205,7 @@ export function validateGameSettings(
   const errors: SettingsValidationError[] = [];
 
   try {
-    parseRuleSet(settings.ruleSet);
+    parseCanonicalRules(settings.ruleSet);
   } catch (error) {
     if (!(error instanceof Error)) {
       throw error;
