@@ -80,6 +80,43 @@ pub fn classify_console_probe_code(code: i32) -> ConsoleProbeState {
     }
 }
 
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Inspect the console of a child process from an isolated probe process"
+)]
+pub fn probe_child_console_state(pid: u32) -> ConsoleProbeState {
+    use windows_sys::Win32::Foundation::{ERROR_INVALID_HANDLE, GetLastError};
+    use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole, GetConsoleWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+    unsafe {
+        FreeConsole();
+        if AttachConsole(pid) == 0 {
+            return if GetLastError() == ERROR_INVALID_HANDLE {
+                ConsoleProbeState::Absent
+            } else {
+                ConsoleProbeState::Error
+            };
+        }
+        let hwnd = GetConsoleWindow();
+        let state = if hwnd.is_null() {
+            ConsoleProbeState::Headless
+        } else if IsWindowVisible(hwnd) != 0 {
+            ConsoleProbeState::VisibleWindow
+        } else {
+            ConsoleProbeState::HiddenWindow
+        };
+        FreeConsole();
+        state
+    }
+}
+
+#[cfg(not(windows))]
+pub fn probe_child_console_state(_pid: u32) -> ConsoleProbeState {
+    ConsoleProbeState::Error
+}
+
 #[derive(Debug, Error)]
 pub enum EngineHostError {
     #[error("process I/O: {0}")]
@@ -508,6 +545,53 @@ impl ManagedEngineSession {
                 return Err(UsiProtocolError::CommandRejected(message).into());
             }
         }
+    }
+    pub fn child_pid(&self) -> Result<u32, EngineHostError> {
+        let mut child = self
+            .process
+            .child
+            .lock()
+            .map_err(|_| io::Error::other("child mutex poisoned"))?;
+        if let Some(status) = child.try_wait()? {
+            return Err(EngineHostError::Exit(status));
+        }
+        Ok(child.id())
+    }
+
+    #[cfg(windows)]
+    #[expect(
+        unsafe_code,
+        reason = "EnumWindows synchronously enumerates windows using a live stack probe"
+    )]
+    pub fn child_has_visible_window(&self) -> Result<bool, EngineHostError> {
+        use windows_sys::Win32::Foundation::{HWND, LPARAM};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+        };
+
+        struct Probe {
+            pid: u32,
+            visible: bool,
+        }
+        unsafe extern "system" fn inspect(window: HWND, parameter: LPARAM) -> i32 {
+            let probe = unsafe { &mut *(parameter as *mut Probe) };
+            let mut pid = 0;
+            unsafe {
+                GetWindowThreadProcessId(window, &mut pid);
+            }
+            if pid == probe.pid && unsafe { IsWindowVisible(window) } != 0 {
+                probe.visible = true;
+            }
+            1
+        }
+        let mut probe = Probe {
+            pid: self.child_pid()?,
+            visible: false,
+        };
+        if unsafe { EnumWindows(Some(inspect), &mut probe as *mut Probe as LPARAM) } == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        Ok(probe.visible)
     }
     pub fn alpha_beta_tt_released(&self) -> bool {
         self.state.alpha_beta_tt_released()

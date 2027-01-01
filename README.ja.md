@@ -72,18 +72,23 @@ Minase v3.2.0に標準のNNUEネットワーク（[stepney141/minase-nets](https
 
 ## リポジトリ構成
 
-このリポジトリは、次の2つのクレートからなるCargoワークスペースになっています。
+ルートのCargoワークスペースには2つのクレートを置き、[apps/desktop](apps/desktop)には独立したCargoワークスペース（`apps/desktop/src-tauri`）とTypeScriptフロントエンドからなるTauri v2デスクトップアプリを配置しています。
 
-| クレート | ディレクトリ | 内容 |
+| 構成要素 | ディレクトリ | 内容 |
 |---|---|---|
 | `minase-core` | [crates/minase-core](crates/minase-core) | 盤面、駒、局面、合法手生成、規則セット、勝敗裁定、SFEN読み込み、外部通信(USI、CECP)を提供するライブラリ |
 | `minase` | [crates/minase](crates/minase) | 探索、評価関数、USIとCECPのフロントエンド、開発用サブコマンドを含むエンジン本体 |
+| `minase-desktop` | [apps/desktop](apps/desktop) | Tauri v2バックエンド、同梱エンジン管理、正準JSON棋譜、ならびに対局、検討、詰み探索、および局面編集の統合画面からなるデスクトップアプリMinase |
 
 利用者向けのガイドは[docs/user/ja/](docs/user/ja/README.md)（英語版は[docs/user/en/](docs/user/en/README.md)）に、競技規則書をはじめとする日本語の開発ドキュメントは[docs/](docs/)配下にまとめています。
 
 ## ビルド済みバイナリ
 
-[GitHub Releases](https://github.com/stepney141/minase/releases)の各リリースページで、Windows・macOS・Linux向けの9種類のビルド済みバイナリを配布しています。ターゲット一覧、`avx2`と`sse42`の選び方、チェックサム確認、初回起動時の警告対処、リリース時テストの対象範囲については[ビルド済みバイナリ](docs/user/ja/prebuilt-binaries.md)を参照してください。
+[GitHub Releases](https://github.com/stepney141/minase/releases)のうち`desktop-vX.Y.Z`タグのリリースでは、Windows、macOS、およびLinux（各x86_64とARM64）向けに6種類のデスクトップアプリ用ZIPパッケージを配布しています。エンジン`minase`と標準のNNUE評価ネットワークを同梱しており、展開するだけで初期設定なしに対局、検討、詰み探索、および局面編集を始められます。
+動作要件、OS別の初回起動手順、および保存ファイルの場所は[デスクトップアプリ](docs/user/ja/desktop-app.md)を参照してください。
+
+コマンドライン用のエンジン単体リリース（`vX.Y.Z`タグ）では、Windows、macOS、およびLinux向けの9種類のビルド済みエンジンバイナリを配布しています。
+ターゲット一覧、`avx2`と`sse42`の選び方、チェックサム確認、初回起動時の警告対処、リリース時テストの対象範囲については[ビルド済みバイナリ](docs/user/ja/prebuilt-binaries.md)を参照してください。
 
 ## ビルド手順
 
@@ -144,6 +149,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## ライセンス
 
-`crates/minase-core`は[MIT License](crates/minase-core/LICENSE-MIT)、`crates/minase`は[GNU General Public License第3版以降（GPL-3.0-or-later）](crates/minase/COPYING)で公開しています。エンジンの実行バイナリはライブラリをリンクしているため、両者を結合した配布物にはGPL-3.0-or-laterが適用されます。
+`crates/minase-core`は[MIT License](crates/minase-core/LICENSE-MIT)、`crates/minase`および`apps/desktop`は[GNU General Public License第3版以降（GPL-3.0-or-later）](crates/minase/COPYING)で公開しています。エンジンおよびデスクトップアプリの実行バイナリはライブラリをリンクしているため、結合した配布物にはGPL-3.0-or-laterが適用されます。
 
-Hugging Face Hubの[stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)で配布している評価ネットワークは、[クリエイティブ・コモンズ 表示 4.0 国際 ライセンス（CC BY 4.0）](https://creativecommons.org/licenses/by/4.0/)のもとで公開しています。`docs/`や`scripts/`を含むリポジトリ内のその他のファイルにはライセンスを付与しておらず、著作権者がすべての権利を留保します。
+Hugging Face Hubの[stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)で配布している評価ネットワークは、デスクトップアプリ配布物に同梱する標準評価ネットワークを含め、[クリエイティブ・コモンズ 表示 4.0 国際 ライセンス（CC BY 4.0）](https://creativecommons.org/licenses/by/4.0/)のもとで公開しています。デスクトップアプリ配布物に`@stepney141/minase-chushogi-ui`経由で同梱される`ryoko_1kanji`のScalable Vector Graphics（SVG）駒画像は、[クリエイティブ・コモンズ 表示 - 継承 4.0 国際 ライセンス（CC BY-SA 4.0）](https://creativecommons.org/licenses/by-sa/4.0/)に従います。`docs/`や`scripts/`を含むリポジトリ内のその他のファイルにはライセンスを付与しておらず、著作権者がすべての権利を留保します。

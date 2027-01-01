@@ -1,20 +1,22 @@
 # リリースの手引き
 
-本書は、ブランチ運用、版数の決定と出口条件、クレートのリリース手順、および評価ネットの独立配布の手順を定める。
+本書は、ブランチ運用、版数の決定と出口条件、クレートおよびデスクトップアプリのリリース手順、ならびに評価ネットの独立配布の手順を定める。
 版数推定や変更履歴生成の前提となるコミットメッセージの規約は、[CONTRIBUTING.md](../../CONTRIBUTING.md)にある。
 
 ## 版数管理の対象と方針
 
-ワークスペースに含まれる3つのクレートと外部の評価ネットは、それぞれ異なる役割を持つため、版数管理の単位を分ける。
+ルートワークスペースの3つのクレート、`apps/desktop/`のデスクトップアプリ、および外部の評価ネットは、それぞれ異なる役割を持つため、版数管理の単位を分ける。
 
 | 対象 | 版数方式 | タグの形 | 変更履歴と配布先 |
 |---|---|---|---|
 | ライブラリ`minase-core` | セマンティックバージョニング（0.x系） | `minase-core-vX.Y.Z` | `crates/minase-core/CHANGELOG.md`、GitHubリリース、およびcrates.io |
 | エンジン`minase` | セマンティックバージョニング | `vX.Y.Z`（プレリリースは`-alpha.N`、`-rc.N`を添える） | リポジトリルートの`CHANGELOG.md`、GitHubリリース（9系統のビルド済みバイナリを添付する）、およびcrates.io |
+| デスクトップアプリ`minase-desktop`（表示名`Minase`） | セマンティックバージョニング（0.x系から開始） | `desktop-vX.Y.Z`（プレリリースは`-alpha.N`、`-rc.N`を添える） | GitHubリリース（同梱エンジン、標準評価ネット、および許諾文書を含む6系統の`.zip`と`SHA256SUMS.txt`を添付する。crates.ioとnpmには公開しない） |
 | 学習器`minase-trainer` | 対象外（`publish = false`） | 付けない | 開発専用ツールのため配布しない |
 | 評価ネット（NNUEの`.nnue`、PV-MCTSの`.onnx`） | `minase-<方式>-<構造>-<規則>-<YYYYMMDD>-<SHA256先頭8桁>` | コードリポジトリにはタグを付けない | Hugging Face Hubのモデルリポジトリ（`stepney141/minase-nets`） |
 
 `minase-core`と`minase`はそれぞれ独立した版数を持ち、1クレートずつリリースする（[crateごとに版数を付けるADR](../adr/release-each-crate-separately-and-publish-by-hand.md)）。
+デスクトップアプリは画面側の機能追加で版数を上げる頻度や互換性境界がエンジン本体と異なるため、`desktop-vX.Y.Z`の独立タグで配布する（[独立タグと6系統.zipパッケージ配布のADR](../adr/distribute-the-desktop-app-as-six-per-cpu-zip-packages-under-independent-desktop-tags.md)）。
 評価ネットはエンジン本体から分離し、同じ評価形式のまま強いネットが得られた場合はエンジンの版数を上げずにHugging Face Hubへ公開する（[評価ネットをHugging Face Hubへ置くADR](../adr/host-evaluation-networks-on-hugging-face-hub-and-name-them-by-structure.md)）。
 
 ## ブランチ運用
@@ -35,7 +37,7 @@ git switch -c release/2.6 v2.6.0
 git cherry-pick <修正コミット>
 ```
 
-ブランチ名は、エンジンが`release/2.6`のような`release/X.Y`、ライブラリが`release/minase-core-0.3`のような`release/minase-core-X.Y`とする。
+ブランチ名は、エンジンが`release/2.6`のような`release/X.Y`、ライブラリが`release/minase-core-0.3`のような`release/minase-core-X.Y`、デスクトップアプリが`release/desktop-0.1`のような`release/desktop-X.Y`とする。
 
 ### 次期版の安定化とリリース候補
 
@@ -226,6 +228,51 @@ cargo package -p minase --list
 cargo publish -p minase-core
 cargo publish -p minase
 ```
+
+## デスクトップアプリ（`apps/desktop`）のリリース手順
+
+デスクトップアプリ`Minase`（`apps/desktop/`）は独立したCargoワークスペースとnpmパッケージで構成されるため、`cargo-release`は使わず、[.github/workflows/release-desktop.yml](../../.github/workflows/release-desktop.yml)と[scripts/release/desktop_dist.py](../../scripts/release/desktop_dist.py)でOSとCPUアーキテクチャ別の6系統の`.zip`配布物と下書きリリースを生成する。
+アーカイブのファイル名は`minase-desktop-vX.Y.Z-<ターゲットID>.zip`であり、ターゲットIDは`windows-x86_64`、`windows-aarch64`、`macos-aarch64`、`macos-x86_64`、`linux-x86_64`、および`linux-aarch64`の6つである。
+
+### 1. マニフェスト版数の統一とローカル検査
+
+版数を更新するときは、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/desktop/package.json`、および`apps/desktop/package-lock.json`をすべて同じ`X.Y.Z`にそろえる。
+コミット前に[テスト運用の手引き](testing-operations.md#デスクトップアプリappsdesktopを変更したときの追加検査)が定めるローカル検査と`python3 scripts/release/desktop_dist.py resolve --tag desktop-vX.Y.Z`を通す。
+このうち`desktop_dist.py resolve`は`Cargo.lock`を除く4ファイルの版数とタグの一致を検査し、`Cargo.lock`との整合は`cargo build --locked`および`cargo nextest run --locked`が強制する。
+
+### 2. タグ付与前の配布ワークフロー検証と3環境での手動確認
+
+新しいマイナー版やメジャー版のブランチを`master`へマージする前に、GitHub Actions上で`Release Minase Desktop`ワークフロー（[.github/workflows/release-desktop.yml](../../.github/workflows/release-desktop.yml)）を動かして最終配布物を検証する。
+`release-desktop.yml`がすでに`master`にある通常のリリースでは、作業ブランチを指定して`workflow_dispatch`で手動実行する。
+初回導入時や`release-desktop.yml`自体を変更したブランチをマージ前に確かめるときは、一時的な`release/desktop-*`ブランチへpushして起動し、確認後にその一時ブランチを削除する。
+タグ以外の実行では`publish`ジョブによる下書きリリースの作成だけを抑止したまま、6系統すべての配布`.zip`の生成、別ディレクトリへの展開、`minase-desktop --self-test`による自動スモークテスト、および`SHA256SUMS.txt`の生成が走る。
+`--self-test`は日本語と英語（`--lang ja`および`--lang en`）それぞれの起動、`x86_64`ランナーでの`auto`、`v2`、`v3`エンジン選択、ならびに実際のWebView上での駒SVG画像のデコードとCanvas描画を検査する。
+
+ワークフローが生成した配布`.zip`をダウンロードし、公開前に次の3環境で一通りの動作を手動で確認する（各OSの初回起動手順は[利用者向けガイド](../user/ja/desktop-app.md#チェックサム確認とos別の初回起動手順)と同じである）。
+
+1. Mac実機（macOS 11以降かつSafari 16.4相当以降のWebKit環境）のFinder上で外側の`.zip`を展開して`.dmg`を開き、`/Applications`などのシンボリックリンクを含まないパスへ`Minase.app`を配置したうえで、隔離属性が付いた状態からGatekeeperの許可手順を経て初回起動する。
+2. Windows 10または11の`x86_64`実機で、SmartScreenの警告画面から初回起動する。あわせて、WebView2ランタイム未導入のWindows環境（仮想マシンを含む）では、ウィンドウ生成前に`MessageBoxW`の導入案内ダイアログが表示されて異常終了せずに終了することを確かめる。
+3. Ubuntu 24.04相当のLinux `x86_64`環境（glibc 2.39以降、WebKitGTK 4.1導入済み）で`.zip`を`unzip`で展開した直後に、`chmod`による権限変更なしで`bin/minase-desktop`を起動する。
+
+上記3環境すべてで、初期設定なしでの初回起動、人間対AIでの着手、自由操作、リアルタイム検討への移行、詰み探索の実行と手順再生、局面編集、正準棋譜`.json`の保存と再読込、日英切替および設定変更の再起動後の保持、ならびに効果音出力が一通り動作することを確かめる。
+
+### 3. `desktop-vX.Y.Z`タグのpushと下書きリリースの確認
+
+検証を終えて`master`へ統合したら、注釈付きタグ`desktop-vX.Y.Z`を作成してpushする。
+
+```console
+git tag -a desktop-v0.1.0 -m "Minase Desktop v0.1.0"
+git push origin master desktop-v0.1.0
+```
+
+`desktop-v[0-9]*`タグのpushによって`release-desktop.yml`が起動し、マニフェスト版数とタグの一致検査、`verify`ジョブ、6系統の`build`ジョブ、6系統の`smoke`ジョブ、および`checksums`ジョブがすべて成功すると、`publish`ジョブがGitHubリリースの下書きを作成または更新する。
+このうち`build`ジョブは、Hugging Face Hubからの標準評価ネット取得とSHA-256検証に加えて、`COPYING`、`LICENSE-MIT-minase-core`、`NOTICE.txt`、`README-DESKTOP.txt`、`THIRD-PARTY-LICENSES-DESKTOP.txt`、`THIRD-PARTY-LICENSES-ENGINE.txt`、および`THIRD-PARTY-LICENSES-NPM.txt`の用意と同梱を行う。
+
+下書きを公開する前に、次の3点を確かめる。
+
+1. 添付物が、6系統の`minase-desktop-vX.Y.Z-<ターゲットID>.zip`と`SHA256SUMS.txt`の計7個であること。
+2. 手元のOSに合う`.zip`を1つダウンロードし、`SHA256SUMS.txt`との照合に通ったうえで展開後に起動できること。
+3. 下書きの本文に、GPL第3版第6条d項に基づく対応ソースタグ`desktop-vX.Y.Z`のURL、同梱した標準評価ネットのSHA-256、およびWindows、macOS、Linuxそれぞれの展開と初回起動の要点が記載されていること。
 
 ## 評価ネットの公開手順（Hugging Face Hub）
 

@@ -275,6 +275,12 @@ def main() -> int:
                 text, require_test_runners=False, require_desktop_test_runners=True
             ),
         ),
+        (
+            root / ".github/workflows/release-desktop.yml",
+            lambda text: check_workflow(
+                text, require_test_runners=False, require_desktop_test_runners=True
+            ),
+        ),
         (root / "apps/desktop/src-tauri/.config/nextest.toml", check_nextest_config),
     ]
     failed = False

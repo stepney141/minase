@@ -18,6 +18,7 @@ pub struct SelfTestOptions {
 pub enum LaunchMode {
     Gui,
     SelfTest(SelfTestOptions),
+    ProbeChildConsole(u32),
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -26,7 +27,9 @@ pub enum ArgumentError {
     Unknown(String),
     #[error("invalid value for {0}")]
     Value(&'static str),
-    #[error("--self-test requires --lang and --report-out")]
+    #[error(
+        "invalid argument combination (--self-test requires --lang and --report-out; --probe-child-console must be used alone)"
+    )]
     Combination,
 }
 
@@ -55,6 +58,19 @@ where
                 .ok_or(ArgumentError::Value(name))
         };
         match flag.to_str() {
+            Some("--probe-child-console") => {
+                if seen.len() != 1 {
+                    return Err(ArgumentError::Combination);
+                }
+                let pid = value("--probe-child-console")?
+                    .to_str()
+                    .and_then(|value| value.parse::<std::num::NonZeroU32>().ok())
+                    .ok_or(ArgumentError::Value("--probe-child-console"))?;
+                if args.next().is_some() {
+                    return Err(ArgumentError::Combination);
+                }
+                return Ok(LaunchMode::ProbeChildConsole(pid.get()));
+            }
             Some("--self-test") => self_test = true,
             Some("--lang") => {
                 language = Some(match value("--lang")?.to_str() {

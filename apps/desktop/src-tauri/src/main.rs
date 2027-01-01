@@ -3,29 +3,86 @@
 use minase_desktop::cli::{LaunchMode, parse_arguments};
 
 fn main() -> std::process::ExitCode {
-    match parse_arguments(std::env::args_os().skip(1)) {
-        Ok(LaunchMode::Gui) => {}
-        Ok(LaunchMode::SelfTest(_)) => {
-            // The packaging self-test is implemented with the release workflow in phase 4.
-            eprintln!("The distribution self-test is not available in this phase.");
-            return std::process::ExitCode::FAILURE;
+    let options = match parse_arguments(std::env::args_os().skip(1)) {
+        Ok(LaunchMode::Gui) => None,
+        Ok(LaunchMode::SelfTest(options)) => Some(options),
+        Ok(LaunchMode::ProbeChildConsole(pid)) => {
+            return std::process::ExitCode::from(
+                minase_desktop::engine_host::probe_child_console_state(pid) as i32 as u8,
+            );
         }
         Err(error) => {
             eprintln!("{error}");
             return std::process::ExitCode::FAILURE;
         }
-    }
+    };
 
     #[cfg(windows)]
     if let Err(error) = minase_desktop::webview2::detect_webview2() {
         eprintln!("{error}");
-        minase_desktop::webview2::show_runtime_message(&error);
+        if options.is_none() {
+            minase_desktop::webview2::show_runtime_message(&error);
+        }
         return std::process::ExitCode::FAILURE;
     }
 
-    match tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+    match run_app(options) {
+        Ok(true) => std::process::ExitCode::SUCCESS,
+        Ok(false) => std::process::ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_app(options: Option<SelfTestOptions>) -> Result<bool, Box<dyn std::error::Error>> {
+    let self_test = options
+        .map(|options| {
+            let executable = std::env::current_exe()?;
+            let environment = SelfTestEnvironment::prepare(&options, &executable)?;
+            let report = run_backend_self_test_in(&environment, &options, &executable)?;
+            Ok::<_, SelfTestError>((options, report, environment))
+        })
+        .transpose()?;
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let mut context = tauri::generate_context!();
+    let completed = Arc::new(AtomicBool::new(false));
+    if let Some((options, report, environment)) = &self_test {
+        builder = builder.append_invoke_initialization_script(webview_probe(&report.language));
+        let window_configs = context.config().app.windows.clone();
+        for window in &mut context.config_mut().app.windows {
+            window.create = false;
+        }
+        let webview_dir = environment.scratch_path().join("webview");
+        let coordinator = DesktopEngineCoordinator::new(
+            environment.settings_path.clone(),
+            None,
+            environment.paths.clone(),
+            environment.manifest.clone(),
+            Duration::from_secs(30),
+        );
+        builder = builder
+            .manage(SelfTestRun {
+                report: Mutex::new(Some(report.clone())),
+                report_out: options.report_out.clone(),
+                completed: completed.clone(),
+            })
+            .setup(move |app| {
+                app.manage(DesktopRuntime::new(coordinator, app.handle().clone()));
+                for window_config in window_configs {
+                    let mut window =
+                        tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                            .incognito(true);
+                    if !cfg!(target_os = "macos") {
+                        window = window.data_directory(webview_dir.clone());
+                    }
+                    window.build()?;
+                }
+                Ok(())
+            });
+    } else {
+        builder = builder.setup(|app| {
             let settings_path = minase_desktop::persistence::default_app_data_dir()
                 .ok_or("app data directory unavailable")?
                 .join("settings.json");
@@ -47,7 +104,9 @@ fn main() -> std::process::ExitCode {
             }
             app.manage(DesktopRuntime::new(coordinator, app.handle().clone()));
             Ok(())
-        })
+        });
+    }
+    let app = builder
         .invoke_handler(tauri::generate_handler![
             desktop_bootstrap,
             desktop_recover_corrupted_settings,
@@ -74,7 +133,8 @@ fn main() -> std::process::ExitCode {
             desktop_start_ai_vs_ai,
             desktop_abort_match,
             desktop_resign_human,
-            desktop_play_move
+            desktop_play_move,
+            desktop_complete_self_test
         ])
         .on_window_event(|window, event| {
             let Some(state) = window.try_state::<DesktopRuntime>() else {
@@ -112,29 +172,30 @@ fn main() -> std::process::ExitCode {
                 _ => {}
             }
         })
-        .build(tauri::generate_context!())
-        .map(|app| {
-            app.run(|handle, event| {
-                if matches!(event, tauri::RunEvent::Exit)
-                    && let Some(state) = handle.try_state::<DesktopRuntime>()
-                    && let Err(e) = state.shutdown()
-                {
-                    eprintln!("{}", e.message);
-                }
-            })
-        }) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            std::process::ExitCode::FAILURE
+        .build(context)?;
+    let on_exit = |handle: &AppHandle, event| {
+        if matches!(event, tauri::RunEvent::Exit)
+            && let Some(state) = handle.try_state::<DesktopRuntime>()
+            && let Err(e) = state.shutdown()
+        {
+            eprintln!("{}", e.message);
         }
+    };
+    if self_test.is_none() {
+        app.run(on_exit);
+        return Ok(true);
     }
+    let watchdog = SelfTestWatchdog::start(app.handle().clone(), completed.clone())?;
+    let code = app.run_return(on_exit);
+    drop(watchdog);
+    Ok(code == 0 && completed.load(Ordering::Acquire))
 }
 
 use minase_desktop::bundle::{
     BundleArch, BundlePlatform, BundledPaths, EngineManifest, STANDARD_NET_FILENAME,
     resolve_bundled_paths,
 };
+use minase_desktop::cli::SelfTestOptions;
 use minase_desktop::controller::{
     BootstrapDto, ControllerTransitionDto, MateSearchOptionsDto, NavigationAction,
     PositionPreviewDto, SessionSnapshotDto, WorkspaceMode,
@@ -144,8 +205,18 @@ use minase_desktop::persistence::{DesktopSettings, Language, MultiPvCount};
 use minase_desktop::runtime::{
     CommandError, DesktopEngineCoordinator, DesktopRuntime, RuntimeError, backup_stamp,
 };
+use minase_desktop::selftest::{
+    SelfTestEnvironment, SelfTestError, SelfTestReport, WebViewSelfTestSummary,
+    run_backend_self_test_in, webview_probe, write_self_test_report,
+};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -524,4 +595,117 @@ async fn desktop_play_move(
         snapshot,
         sound: Some(sound),
     })
+}
+
+struct SelfTestRun {
+    report: Mutex<Option<SelfTestReport>>,
+    report_out: PathBuf,
+    completed: Arc<AtomicBool>,
+}
+
+#[tauri::command]
+async fn desktop_complete_self_test(
+    app: AppHandle,
+    runtime: State<'_, DesktopRuntime>,
+    summary: WebViewSelfTestSummary,
+) -> Result<(), String> {
+    let state = app
+        .try_state::<SelfTestRun>()
+        .ok_or("self-test mode required")?;
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let mut report = state
+            .report
+            .lock()
+            .map_err(|_| "self-test report lock poisoned")?
+            .take()
+            .ok_or("self-test already completed")?;
+        if summary.lang != report.language
+            || summary.piece_count != 92
+            || summary.decoded_piece_images < 42
+            || summary.moved_piece_count != 1
+            || summary.canvas_width == 0
+            || summary.canvas_height == 0
+            || summary.non_transparent_pixels == 0
+            || !summary.js_errors.is_empty()
+        {
+            return Err(format!("WebView self-test failed: {summary:?}").into());
+        }
+        let snapshot = runtime
+            .lock()
+            .map_err(|e| e.message)?
+            .controller()
+            .snapshot()?;
+        if snapshot.mode != WorkspaceMode::FreePlay
+            || snapshot.displayed_ply != 1
+            || snapshot.entries.len() != 1
+            || snapshot.entries[0].usi != "7i7h"
+        {
+            return Err("self-test move did not reach the controller".into());
+        }
+        runtime.shutdown().map_err(|e| e.message)?;
+        report.webview = Some(summary);
+        write_self_test_report(&state.report_out, &report)?;
+        state.completed.store(true, Ordering::Release);
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            app.exit(0);
+            Ok(())
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            if let Err(error) = runtime.shutdown() {
+                eprintln!("{}", error.message);
+            }
+            app.exit(1);
+            Err(error.to_string())
+        }
+    }
+}
+
+struct SelfTestWatchdog {
+    stop: mpsc::Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl SelfTestWatchdog {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Bound real WebView startup and rendering by a watchdog timeout"
+    )]
+    fn start(app: AppHandle, completed: Arc<AtomicBool>) -> std::io::Result<Self> {
+        let (stop, receiver) = mpsc::channel();
+        let worker = std::thread::Builder::new()
+            .name("desktop-self-test-watchdog".into())
+            .spawn(move || {
+                if receiver.recv_timeout(Duration::from_secs(90))
+                    == Err(mpsc::RecvTimeoutError::Timeout)
+                    && !completed.load(Ordering::Acquire)
+                {
+                    eprintln!("WebView self-test timed out");
+                    if let Some(runtime) = app.try_state::<DesktopRuntime>()
+                        && let Err(error) = runtime.shutdown()
+                    {
+                        eprintln!("{}", error.message);
+                    }
+                    app.exit(1);
+                }
+            })?;
+        Ok(Self {
+            stop,
+            worker: Some(worker),
+        })
+    }
+}
+
+impl Drop for SelfTestWatchdog {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            eprintln!("WebView self-test watchdog panicked");
+        }
+    }
 }

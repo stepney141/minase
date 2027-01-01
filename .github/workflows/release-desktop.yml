@@ -1,0 +1,207 @@
+name: Release Minase Desktop
+
+on:
+  push:
+    tags: ["desktop-v[0-9]*"]
+    branches: ["release/desktop-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+      is_tag_release: ${{ steps.release.outputs.is_tag_release }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify desktop versions
+        id: release
+        env:
+          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$REF_TYPE" == tag && "$EVENT" == push ]]; then
+            python3 scripts/release/desktop_dist.py resolve --tag "$TAG" --github-output "$GITHUB_OUTPUT"
+          else
+            python3 scripts/release/desktop_dist.py resolve --github-output "$GITHUB_OUTPUT"
+          fi
+      - name: Resolve distribution matrix
+        id: matrix
+        run: python3 scripts/release/desktop_dist.py matrix --github-output "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-C target-cpu=x86-64"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Install Linux development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm --prefix apps/desktop ci
+      - run: npm --prefix apps/desktop run typecheck
+      - run: npm --prefix apps/desktop test
+      - run: npm --prefix apps/desktop run build
+      - run: python3 scripts/release/test_desktop_dist.py
+      - run: cargo build --locked -p minase --bin minase
+      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+      - run: cargo clippy --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --bins -- -D warnings
+      - name: Run desktop Rust tests
+        run: MINASE_DESKTOP_TEST_ENGINE="$GITHUB_WORKSPACE/target/debug/minase" cargo nextest run --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      TARGET_ID: ${{ matrix.id }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Install Linux development packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build and package desktop
+        run: >-
+          python scripts/release/desktop_dist.py build-archive --target "$TARGET_ID"
+          --version "$VERSION" --out-dir release-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-dist-${{ matrix.id }}
+          path: release-artifacts/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    needs: [prepare, build]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      TARGET_ID: ${{ matrix.id }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-dist-${{ matrix.id }}
+          path: release-artifacts
+      - name: Install Linux runtime packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0t64 libayatana-appindicator3-1 librsvg2-2 xvfb xauth dbus-x11 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+      - name: Verify and smoke-test desktop archive
+        run: |
+          args=()
+          if [[ "$RUNNER_OS" == Linux ]]; then args+=(--xvfb); fi
+          python scripts/release/desktop_dist.py smoke --target "$TARGET_ID" --version "$VERSION" --artifacts-dir release-artifacts --extract-to release-unpacked "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-${{ matrix.id }}
+          path: release-unpacked/report-*.json
+          if-no-files-found: ignore
+
+  checksums:
+    needs: [prepare, verify, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-dist-*
+          merge-multiple: true
+          path: release-artifacts
+      - run: python3 scripts/release/desktop_dist.py checksums --version "$VERSION" --artifacts-dir release-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-checksums
+          path: release-artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, checksums]
+    if: needs.prepare.outputs.is_tag_release == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-dist-*
+          merge-multiple: true
+          path: release-artifacts
+      - name: Create or update draft release
+        run: python3 scripts/release/desktop_dist.py publish-draft --tag "$TAG" --repo "$REPO" --artifacts-dir release-artifacts

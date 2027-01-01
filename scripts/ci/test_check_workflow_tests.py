@@ -301,6 +301,32 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(any("cargo test --workspace" in error for error in errors), errors)
         self.assertTrue(any("apps/desktop/src-tauri/Cargo.toml" in error for error in errors), errors)
 
+    def test_repository_workflows_including_release_desktop_pass_main_policy_check(self) -> None:
+        from pathlib import Path
+        from unittest.mock import patch
+        import check_workflow_tests
+
+        repo_root = Path(__file__).resolve().parents[2]
+        release_desktop = repo_root / ".github/workflows/release-desktop.yml"
+        self.assertTrue(
+            release_desktop.is_file(),
+            "release-desktop.yml must exist and be checked by check_workflow_tests.py",
+        )
+        self.assertEqual(check_workflow_tests.main(), 0)
+
+        original_read_text = Path.read_text
+
+        def stripped_desktop_nextest(path_self: Path, *args, **kwargs) -> str:
+            text = original_read_text(path_self, *args, **kwargs)
+            if path_self == release_desktop:
+                return "\n".join(
+                    line for line in text.splitlines() if "cargo nextest run" not in line
+                )
+            return text
+
+        with patch.object(Path, "read_text", stripped_desktop_nextest):
+            self.assertEqual(check_workflow_tests.main(), 1)
+
 
 class ShellTest(unittest.TestCase):
     def test_only_discovery_and_doctests_may_use_cargo_test(self) -> None:

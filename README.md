@@ -77,18 +77,22 @@ Search speed in nodes per second (NPS) was measured with a 256 MB transposition 
 
 ## Repository layout
 
-The repository is a Cargo workspace with two crates.
+The root Cargo workspace contains two crates, and [apps/desktop](apps/desktop) houses the standalone Tauri v2 desktop application in its own Cargo workspace (`apps/desktop/src-tauri`) with a TypeScript front end.
 
-| Crate | Directory | Contents |
+| Component | Directory | Contents |
 |---|---|---|
 | `minase-core` | [crates/minase-core](crates/minase-core) | The rules library: board, pieces, positions, legal-move generation, rule sets, game adjudication, and SFEN/USI/CECP notation |
 | `minase` | [crates/minase](crates/minase) | The engine: search, evaluation, the USI and CECP front ends, and developer subcommands |
+| `minase-desktop` | [apps/desktop](apps/desktop) | The Minase desktop application: Tauri v2 back end, bundled engine management, canonical JSON game records, and a unified interface for play, analysis, mate search, and position editing |
 
 User guides live in [docs/user/en/](docs/user/en/README.md) (Japanese in [docs/user/ja/](docs/user/ja/README.md)), and Japanese development documents, including the rulebook, live in [docs/](docs/).
 
 ## Prebuilt binaries
 
-Each engine release on the [GitHub Releases page](https://github.com/stepney141/minase/releases) carries prebuilt binaries for nine targets across Windows, macOS, and Linux.
+Each desktop application release (`desktop-vX.Y.Z`) on the [GitHub Releases page](https://github.com/stepney141/minase/releases) provides six `.zip` packages for x86_64 and ARM64 across Windows, macOS, and Linux, bundling the `minase` engine and the standard NNUE evaluation network for play, analysis, mate search, and position editing without extra setup.
+See [Desktop application](docs/user/en/desktop-app.md) for system requirements, checksum verification, first-launch instructions for each OS, and saved file locations.
+
+Each command-line engine release (`vX.Y.Z`) on the [GitHub Releases page](https://github.com/stepney141/minase/releases) carries prebuilt engine binaries for nine targets across Windows, macOS, and Linux.
 See [Prebuilt binaries](docs/user/en/prebuilt-binaries.md) for the target list, choosing between `avx2` and `sse42`, checksum verification, first-launch OS warnings, and release test scope.
 
 ## Build
@@ -151,6 +155,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## License
 
-`crates/minase-core` is licensed under the [MIT License](crates/minase-core/LICENSE-MIT), and `crates/minase` is licensed under the [GNU General Public License, version 3 or later (GPL-3.0-or-later)](crates/minase/COPYING). The engine binaries link the library, and their combination is distributed under GPL-3.0-or-later.
+`crates/minase-core` is licensed under the [MIT License](crates/minase-core/LICENSE-MIT), while `crates/minase` and `apps/desktop` are licensed under the [GNU General Public License, version 3 or later (GPL-3.0-or-later)](crates/minase/COPYING). The engine and desktop binaries link `minase-core`, so the combined binaries are distributed under GPL-3.0-or-later.
 
-The evaluation networks published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) on Hugging Face Hub are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). All other files in this repository, including `docs/` and `scripts/`, are not licensed, and the copyright holder reserves all rights to them.
+The evaluation networks published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) on Hugging Face Hub, including the standard network bundled with desktop releases, are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). The `ryoko_1kanji` Scalable Vector Graphics (SVG) piece images bundled in desktop releases via `@stepney141/minase-chushogi-ui` are licensed under the [Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). All other files in this repository, including `docs/` and `scripts/`, are not licensed, and the copyright holder reserves all rights to them.

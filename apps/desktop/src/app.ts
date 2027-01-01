@@ -39,6 +39,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
   function run(action: () => Promise<void>): void { void action().catch(report); }
 
   async function mount(boot: BootstrapDto): Promise<void> {
+    delete root.dataset.desktopReady;
     if (destroyed) return;
     if (boot.settings_status.status === "corrupted") {
       root.innerHTML = '<section data-settings-recovery><h1>設定ファイルの復旧 / Settings recovery</h1><p data-error></p><p role="alert"></p><button data-recovery-reset>退避して初期設定で起動 / Back up and reset</button><button data-recovery-exit>終了 / Exit</button></section>';
@@ -435,7 +436,9 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
         onAccept: () => run(() => backend.exitApp()),
       });
     });
+    root.dataset.desktopReady = "true";
     cleanup=()=>{
+      delete root.dataset.desktopReady;
       unsubscribe(); unsubscribeError(); unsubscribeClose(); unbind();
       window.removeEventListener("pointerdown", unlockSound);
       window.removeEventListener("keydown", unlockSound);

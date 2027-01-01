@@ -1,6 +1,6 @@
 # ファイル形式の一覧
 
-本書は、minaseのコード（`crates/`の各クレート）がディスクに読み書きするファイル形式を一覧にする。
+本書は、minaseのコード（`crates/`の各クレートおよび`apps/desktop/src-tauri`）がディスクに読み書きするファイル形式を一覧にする。
 各形式のバイト配置と欄の仕様は、その形式を書き出すモジュールのdocコメントにあり、本書は形式ごとにその場所を示すだけである。
 仕様をdocコメントに置くのは、形式を変えるコミットで仕様も同時に直せるようにするためである。
 形式を追加、変更、または廃止するコミットでは、本書の該当行も同じコミットで直す。
@@ -192,6 +192,16 @@ ONNXネット本体とTensorRTエンジンのキャッシュは、ONNXとONNX Ru
 | サイクルごとの値`cycles.csv` | なし | `series_progress.py collect --cycles-record`。1回目の強化学習の系列では一度だけの変換 | `series_progress.py plot` | `tools/train/progress/series_progress.py`のdocstring |
 | 固定の相手との対局の値`strength.csv` | なし | `series_progress.py collect` | `series_progress.py plot` | `tools/train/progress/series_progress.py`のdocstring |
 | 固定の検証用データの診断の値`validation.csv` | なし | `series_progress.py collect` | `series_progress.py plot` | `tools/train/progress/series_progress.py`のdocstring |
+
+## デスクトップアプリの保存物
+
+デスクトップアプリ`minase-desktop`（`apps/desktop/src-tauri`）は、棋譜ファイルと設定ファイルをディスクに読み書きする。
+どちらの形式も、読み込み時は全階層のJSONオブジェクトで重複キーと未知フィールドを拒否し、書き出し時は同一ディレクトリ内の一時ファイルへ出力してから改名して置き換えることでアトミックに保存する（[正準棋譜のADR](../adr/store-canonical-game-records-as-flat-node-json-files-without-os-wide-json-file-associations.md)、[永続化のADR](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)）。
+
+| 形式 | 識別と版 | 書き手 | 読み手 | 仕様 |
+|---|---|---|---|---|
+| 正準棋譜（`.json`） | `format = "minase-chu-kifu"`、`schema_version = 1` | `minase-desktop` | `minase-desktop` | `apps/desktop/src-tauri/src/kifu.rs` |
+| デスクトップ設定`net.stepney141.minase/settings.json` | `schema_version = 1`（`data`欄に設定本体を格納） | `minase-desktop` | `minase-desktop` | `apps/desktop/src-tauri/src/persistence.rs` |
 
 ## 同じ名前で中身が違うファイル
 

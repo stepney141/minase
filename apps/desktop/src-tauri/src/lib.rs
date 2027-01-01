@@ -7,5 +7,6 @@ pub mod engine_host;
 pub mod kifu;
 pub mod persistence;
 pub mod runtime;
+pub mod selftest;
 pub mod usi;
 pub mod webview2;

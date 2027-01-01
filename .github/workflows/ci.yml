@@ -195,6 +195,7 @@ jobs:
           python3 scripts/lishogi/test_select_validation_games.py
           python3 scripts/release/test_release_checks.py
           python3 scripts/release/test_dist.py
+          python3 scripts/release/test_desktop_dist.py
           python3 scripts/release/test_smoke_test.py
           python3 scripts/vast/common/test_common.py
           python3 scripts/vast/nnue/test_teacher_generation.py

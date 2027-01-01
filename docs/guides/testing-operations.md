@@ -118,11 +118,11 @@ CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプト�
 
 `scripts/ci/check_workflow_tests.py`は、次の5点を検査する。
 
-- CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`、`_release-verify.yml`、`release-minase.yml`、および`release-minase-core.yml`）で、再利用ワークフローを呼び出すジョブを除く全ジョブに時間の上限`timeout-minutes`があること。
-- `release-minase.yml`と`release-minase-core.yml`が共通の再利用ワークフロー`_release-verify.yml`を呼び出しており、`ci.yml`と`_release-verify.yml`がワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること。
+- CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`、`_release-verify.yml`、`release-minase.yml`、`release-minase-core.yml`、`ci-desktop.yml`、および`release-desktop.yml`）で、再利用ワークフローを呼び出すジョブを除く全ジョブに時間の上限`timeout-minutes`があること。
+- `release-minase.yml`と`release-minase-core.yml`が共通の再利用ワークフロー`_release-verify.yml`を呼び出しており、`ci.yml`と`_release-verify.yml`がルートワークスペースのテストとフィーチャ限定のテストを、`ci-desktop.yml`と`release-desktop.yml`が`apps/desktop/src-tauri/Cargo.toml`のワークスペースのテストを、それぞれ`cargo nextest run`で実行していること。
 - `ci.yml`が、オンライン対局サイトlishogiのBot用ブリッジ（`tools/lishogi-bot/`）のユニットテスト（`python3 tools/lishogi-bot/tests/strict_run.py unit`）と、実際の`minase`を起動する統合テスト（`python3 tools/lishogi-bot/tests/strict_run.py integration`）を実行していること。
 - ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと。
-- `.config/nextest.toml`の上限が60秒と120秒であること。
+- `.config/nextest.toml`および`apps/desktop/src-tauri/.config/nextest.toml`の`SLOW`と`TIMEOUT`の上限がそれぞれ60秒と120秒であること。
 
 CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを実行するステップを足すときは`cargo nextest run`を使う。
 ジョブの上限は、キャッシュが効かない実行を含む正常な実行の最大所要時間の2倍を5分単位に切り上げて決め、ジョブにステップを足したら測り直す。
@@ -144,6 +144,8 @@ CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを
 | `scripts/lishogi/select_validation_games.py` | `python3 scripts/lishogi/test_select_validation_games.py` |
 | `scripts/release/release_checks.py` | `python3 scripts/release/test_release_checks.py` |
 | `scripts/release/dist.py`、`scripts/release/smoke_test.py`、または`scripts/release/dist/`（配布アーカイブの補助スクリプトと同梱文書のひな形） | `python3 scripts/release/test_dist.py`および`python3 scripts/release/test_smoke_test.py`。CIのPythonジョブが3.11で実行するため、手元のPythonに加えてPython 3.11でも実行する。 |
+| `scripts/release/desktop_dist.py`、`scripts/release/desktop_dist/`、または`.github/workflows/release-desktop.yml`（デスクトップアプリの配布アーカイブ作成と自己検証のスクリプトおよびワークフロー） | `python3 scripts/release/test_desktop_dist.py`。CIのPythonジョブとリリースワークフローがPython 3.11で実行するため、手元のPythonに加えてPython 3.11でも実行する。 |
+| `scripts/ci/check_workflow_tests.py`または`.github/workflows/` | `python3 scripts/ci/test_check_workflow_tests.py`および`python3 scripts/ci/check_workflow_tests.py` |
 | `scripts/ci/check_doc_links.py`または`.githooks/pre-push` | `python3 scripts/ci/test_check_doc_links.py` |
 | `scripts/ci/check_research_archive.py`または`docs/research/` | `python3 scripts/ci/test_check_research_archive.py`および`python3 scripts/ci/check_research_archive.py` |
 | `tools/lishogi-bot/`（lishogiのBot用ブリッジ）または`crates/minase/src/protocol/usi.rs` | `python3 tools/lishogi-bot/tests/strict_run.py unit`を実行し、`cargo build --locked -p minase --bin minase`の後に`MINASE_BIN="$PWD/target/debug/minase" MINASE_TEST_NET="$PWD/crates/minase/nets/test-layer-stack.bin" python3 tools/lishogi-bot/tests/strict_run.py integration`を実行する。 |
@@ -166,6 +168,27 @@ GPUを使う環境では、局面をネットの入力面へ符号化する処�
 測定記録と監査報告には、記録した版を再現するためのスクリプトとそのテスト（`docs/`の下の`test_*.py`）を同梱したものがある。
 これらは記録の一部として凍結してあり、CIとマージ前の検査では実行せず、書き換えもしない。
 凍結した記録のスクリプトと同じ処理に修正が要るときは、記録の側を変えずに、`scripts/`か`tools/`に現行の道具として新しく置き、テストもそこに置く。
+
+### デスクトップアプリ（`apps/desktop`）を変更したときの追加検査
+
+`apps/desktop/src-tauri`はルートのCargoワークスペースから除外した独立ワークスペースであり、標準の`--workspace`コマンドでは検査されない。
+GitHub Actionsでは、[.github/workflows/ci-desktop.yml](../../.github/workflows/ci-desktop.yml)が`apps/desktop/**`、`crates/minase/**`、`crates/minase-core/**`、およびルートのCargo設定の変更時にLinux、Windows、およびmacOSで検査を実行する。
+`apps/desktop/`、またはそれが依存する`crates/minase-core`の公開APIや`crates/minase`のUniversal Shogi Interface（USI）応答を変更したときは、標準の検査に加えてマージ前に次のコマンドを通す。
+初回は`npm --prefix apps/desktop ci`を実行し、`apps/desktop/src-tauri`のMSRV検査（`cargo +1.97 check`）用にRust 1.97のツールチェーンも導入しておく。
+下の例ではLinuxおよびWindowsの`x86_64`向けに`target-cpu=x86-64`を指定しており、Apple SiliconのmacOSでは`target-cpu=apple-m1`に、ARM64のLinuxおよびWindowsでは`target-cpu=generic`に置き換える。
+また、Windowsでは`MINASE_DESKTOP_TEST_ENGINE`の末尾を`minase.exe`にする。
+
+```console
+npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop test
+npm --prefix apps/desktop run build
+cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+RUSTFLAGS="-C target-cpu=x86-64" cargo clippy --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+RUSTFLAGS="-C target-cpu=x86-64" cargo clippy --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --bins -- -D warnings
+RUSTFLAGS="-C target-cpu=x86-64" cargo +1.97 check --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
+cargo build --locked -p minase --bin minase
+MINASE_DESKTOP_TEST_ENGINE="$PWD/target/debug/minase" cargo nextest run --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
 
 ### 所要時間の管理と測定機への配慮
 
