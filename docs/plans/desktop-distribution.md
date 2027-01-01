@@ -17,11 +17,14 @@
 ## 状態
 
 状態は進行中である。
-2026年12月18日に起案し、[トラック1：クロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)は2026年12月28日に、[トラック0：技術構成の確定と事前検証](archived/desktop-architecture-verification.md)は2027年1月1日に完了して`master`へマージ済みであり、トラック2からトラック5にはまだ着手していない。
-2026年12月18日の利用者の決定により、開発用の`minase-gui`は非公開の開発道具として残しつつ一般向けにはデスクトップアプリへ一本化すること、デスクトップアプリと各トラックの設計書をminase本体のmonorepoに置くこと、適用範囲の節で定めるカテゴリ1から6のShogiHomeとXBoardの主要機能を段階的にすべて計画へ含めること、および配布バイナリはWindows（64ビット、AVX2、ARM64）、Intel Mac、Apple Silicon、ならびにLinuxをすべて対象とし、署名や公証には費用をかけないことが確定している。
-加えて2027年1月1日の利用者の決定により、同梱エンジンにTauri sidecar方式を採用すること、および全OSの配布パッケージの外側をCPU別の`.zip`（macOSはShogiHomeにならいアドホック署名つき`.dmg`と許諾文書を収めた`.zip`、Linuxはglibc 2.39以降かつWebKitGTK 4.1必須の実行権限つき`.zip`）に揃えることが確定した。
-あわせて同日の利用者の決定により、標準の正準棋譜は`.json`拡張子としてOS全体の`.json`関連付けは登録しないこと、設定と索引は実行ファイルと同じフォルダへ保存するポータブルモードを設けずOS標準のアプリデータ領域の版番号つきJSONに一本化すること、ならびに表示名`Minase`、実行ファイル名`minase-desktop`、OS上のアプリ識別子であるバンドルID`net.stepney141.minase`、および独立タグ`desktop-vX.Y.Z`を用いることも確定した。
-次の一手は、利用者の着手指示を受けて[トラック2：デスクトップアプリ基盤と最初の公開版](desktop-app-mvp.md)の実装へ進むことである。
+本計画は2026年12月18日に起案し、[トラック1：クロスプラットフォーム配布バイナリ整備](archived/cross-platform-binary-release.md)を2026年12月28日に、[トラック0：技術構成の確定と事前検証](archived/desktop-architecture-verification.md)を2027年1月1日に完了して`master`へマージした。
+2027年1月1日には[トラック2：デスクトップアプリ基盤と最初の公開版](desktop-app-mvp.md)へ着手しており、トラック3からトラック5は未着手である。
+
+2026年12月18日の利用者の決定により、開発用の`minase-gui`は非公開の開発道具として残しつつ一般向けにはデスクトップアプリへ一本化すること、デスクトップアプリと各トラックの設計書をminase本体のmonorepoに置くこと、適用範囲の節で定めるカテゴリ1から6のShogiHomeとXBoardの主要機能を段階的にすべて計画へ含めること、および配布バイナリはWindows（汎用64ビット、AVX2、ARM64）、Intel Mac、Apple Silicon、ならびにLinuxをすべて対象とし、署名や公証には費用をかけないことが確定している。
+続く2027年1月1日の利用者の決定では、同梱エンジンにTauri sidecar方式を採用し、全OSの配布パッケージの外側をCPU別の`.zip`（macOSはShogiHomeにならいアドホック署名つき`.dmg`と許諾文書を収めた`.zip`、LinuxはGNU Cライブラリglibc 2.39以降とLinux用WebView部品WebKitGTK 4.1を必須とする実行権限つき`.zip`）に揃えた。
+同日の決定では、アプリ標準の正準棋譜形式の拡張子を`.json`としつつOS全体の`.json`関連付けを登録しないこと、設定と履歴索引は実行ファイルと同じフォルダへ保存するポータブルモードを設けずOS標準のアプリデータ領域に置く版番号つきJSONに一本化すること、ならびに表示名`Minase`、実行ファイル名`minase-desktop`、OS上のアプリ識別子であるバンドルID`net.stepney141.minase`、および独立タグ`desktop-vX.Y.Z`を用いることも定めた。
+
+次の一手は、[トラック2：デスクトップアプリ基盤と最初の公開版](desktop-app-mvp.md)を実装した作業ブランチ`desktop-app-mvp`を、GitHub Actionsでの配布物6系統の生成とWindows、macOS、およびLinuxでの手動確認を経て`master`へ統合することである。
 
 ## 目的
 
