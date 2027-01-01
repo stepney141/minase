@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>時刻つき USI の確認 | minase 中将棋</title>
+  <link rel="stylesheet" href="../diagnostic.css">
+</head>
+<body>
+  <main>
+    <h1>時刻つき USI の確認</h1>
+    <p>探索中の応答の順序、停止と先読みの的中への応答時間、および wasm の線形メモリを記録します。</p>
+    <p id="status" role="status">実行中…</p>
+    <label for="report">コピー用 JSON</label>
+    <textarea id="report" rows="18" readonly></textarea>
+    <p>評価ネット：<a id="network-source">stepney141</a>、<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>（改変なし）。</p>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+.app-header {
+  gap: 8px 16px;
+  min-height: 40px;
+}
+
+.header-status {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.language-switch {
+  flex: none;
+}
+
+.connection-state.pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 720px) {
+  .app-header h1 {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .connection-state.pill {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.settings-dialog .engine-field {
+  max-width: 20rem;
+}
+
+.site-credits {
+  padding-top: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.site-credits a {
+  color: var(--accent-dark);
+}
+
+.site-credits pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.site-credits code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 719px) {
+  .header-status {
+    flex-wrap: wrap;
+  }
+
+  .site-credits {
+    padding-top: 18px;
+  }
+}

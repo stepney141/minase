@@ -1,0 +1,32 @@
+{
+  "name": "minase-chushogi-wasm",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "25.8.2"
+  },
+  "scripts": {
+    "build:wasm": "cargo build --locked --release --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir crates/engine/web/wasm --out-name engine target/wasm32-unknown-unknown/release/minase_wasm_engine.wasm && wasm-bindgen --target web --out-dir site/wasm --out-name rules target/wasm32-unknown-unknown/release/minase_wasm_rules.wasm && cargo build --locked --release --target wasm32-unknown-unknown -p minase-wasm-engine --features tuning && wasm-bindgen --target web --out-dir crates/engine/web/wasm --out-name engine-tuning target/wasm32-unknown-unknown/release/minase_wasm_engine.wasm",
+    "fetch:net": "node scripts/fetch-net.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "check:browsers": "node scripts/check-browsers.mjs",
+    "e2e:play": "node scripts/e2e-play.mjs",
+    "replay:video": "node scripts/replay-video.mjs"
+  },
+  "dependencies": {
+    "@stepney141/minase-chushogi-ui": "github:stepney141/minase-chushogi-ui#e51b546080325eb4b5cf36d700887a5d468bbc22",
+    "chart.js": "4.5.1",
+    "shogiground": "0.10.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "jsdom": "29.1.1",
+    "puppeteer-core": "25.19.0",
+    "typescript": "7.0.2",
+    "vite": "8.2.1",
+    "vitest": "4.1.10"
+  }
+}

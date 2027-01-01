@@ -11,3 +11,8 @@ node_modules/
 /apps/desktop/src-tauri/resources/
 __pycache__/
 .env
+/apps/wasm/target/
+/apps/wasm/site/dist/
+/apps/wasm/site/public/nets/
+/apps/wasm/site/wasm/
+/apps/wasm/crates/engine/web/wasm/
