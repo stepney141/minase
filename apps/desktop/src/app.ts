@@ -87,7 +87,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
         <div class="desktop-board">${boardPanelTemplate()}</div>
         <aside class="desktop-sidebar">
           <section class="card"><div data-match-settings></div><div data-match-controls></div>
-            <details><summary>${tr({ja:"規則",en:"Rules"})}</summary><div data-rules></div></details>
+            <div data-rules></div>
           </section>
           <section class="card desktop-analysis-mate" data-analysis-panel hidden>
             <h2>${tr({ja:"リアルタイム検討",en:"Realtime analysis"})}</h2>
@@ -173,7 +173,7 @@ export async function mountDesktopApp(root: HTMLElement, backend: DesktopBackend
       });
       if (snapshot.is_dirty || snapshot.entries.length > 0 || snapshot.file_path !== null) confirmRules();
       else run(() => change(false));
-    });
+    }, { onCopy: text => run(() => env.writeClipboard(text)) });
     function guard(abort: boolean, discard: boolean, action: (confirmedAbort: boolean, confirmedDiscard: boolean) => Promise<void>): void {
       const active = abort && snapshot.match_summary.active;
       const dirty = discard && snapshot.is_dirty;

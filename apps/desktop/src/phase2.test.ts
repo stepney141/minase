@@ -1,10 +1,12 @@
 import { createEvalGraphPoints } from "@stepney141/minase-chushogi-ui/eval-series";
+import { language, setLanguage } from "@stepney141/minase-chushogi-ui/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mountDesktopApp, type DesktopAppEnvironment } from "./app";
 import {
   applyRulePreset,
   createRuleSelector,
+  describeRuleDifferences,
   formatRulesExpression,
   matchingPreset,
   parseCanonicalRules,
@@ -270,7 +272,17 @@ afterEach(() => {
 });
 
 describe("Phase 2 English rule options selector", () => {
-  it("maps JCSA, lishogi, and hachu presets to canonical +-joined strings and supports custom group/modifier edits", () => {
+  function ensureJapaneseLanguage(): void {
+    try {
+      language();
+    } catch {
+      setLanguage("ja");
+    }
+  }
+
+  it("maps presets, highlights JCSA differences with natural-language labels, and applies dialog edits atomically", () => {
+    ensureJapaneseLanguage();
+
     expect(formatRulesExpression(applyRulePreset("JCSA"))).toBe(JCSA_CANONICAL);
     expect(formatRulesExpression(applyRulePreset("lishogi"))).toBe(LISHOGI_CANONICAL);
     expect(formatRulesExpression(applyRulePreset("hachu"))).toBe(HACHU_CANONICAL);
@@ -279,24 +291,90 @@ describe("Phase 2 English rule options selector", () => {
     expect(matchingPreset(parseCanonicalRules(LISHOGI_CANONICAL))).toBe("lishogi");
     expect(matchingPreset(parseCanonicalRules(HACHU_CANONICAL))).toBe("hachu");
 
+    expect(describeRuleDifferences(applyRulePreset("JCSA"))).toHaveLength(0);
+    expect(describeRuleDifferences(applyRulePreset("lishogi")).map((d) => d.id)).toEqual([
+      "lion-counter:unconditional-non-lion",
+      "kirin-promotion-recapture",
+      "lance-last-rank-rescue",
+      "exhaustion:immediate-bare-king",
+      "royal-capture-only",
+    ]);
+
     const host = document.createElement("div");
     document.body.append(host);
     const emitted: string[] = [];
-    const view = createRuleSelector(host, JCSA_CANONICAL, (expr) => emitted.push(expr));
+    const copied: string[] = [];
+    const view = createRuleSelector(host, JCSA_CANONICAL, (expr) => emitted.push(expr), {
+      onCopy: (expr) => copied.push(expr),
+    });
     expect(view.currentExpression()).toBe(JCSA_CANONICAL);
 
-    const presetSelect = host.querySelector<HTMLSelectElement>("[data-rule-preset]");
-    expect(presetSelect).not.toBeNull();
-    presetSelect!.value = "lishogi";
-    presetSelect!.dispatchEvent(new Event("change"));
-    expect(emitted.at(-1)).toBe(LISHOGI_CANONICAL);
+    // Summary shows JCSA standard with no difference chips.
+    expect(host.querySelector("[data-rule-summary-chips] [data-rule-standard]")).not.toBeNull();
+    expect(host.querySelectorAll("[data-rule-summary-chips] [data-rule-difference]")).toHaveLength(0);
 
-    const royalCheckbox = host.querySelector<HTMLInputElement>('input[data-rule-modifier="royal-capture-only"]');
-    expect(royalCheckbox).not.toBeNull();
-    royalCheckbox!.checked = false;
-    royalCheckbox!.dispatchEvent(new Event("change"));
-    expect(emitted.at(-1)).not.toContain("royal-capture-only");
-    expect(matchingPreset(parseCanonicalRules(emitted.at(-1)!))).toBe("custom");
+    // Open modal dialog, edit multiple rules, and verify onChange is not called until Apply.
+    const editBtn = host.querySelector<HTMLButtonElement>("[data-rule-edit]")!;
+    const dialog = host.querySelector<HTMLDialogElement>("[data-rule-dialog]")!;
+    expect(dialog.open).toBe(false);
+    editBtn.click();
+    expect(dialog.open).toBe(true);
+
+    // Every option and modifier has a natural-language description.
+    const choices = host.querySelectorAll(".rule-choice");
+    expect(choices.length).toBe(19);
+    for (const choice of choices) {
+      expect(choice.querySelector(".rule-description")?.textContent?.trim().length).toBeGreaterThan(5);
+    }
+
+    // Select Lishogi preset inside dialog.
+    const lishogiBtn = host.querySelector<HTMLButtonElement>('button[data-rule-preset="lishogi"]')!;
+    lishogiBtn.click();
+    expect(lishogiBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(emitted).toHaveLength(0);
+
+    // Category tabs reflect which groups differ from JCSA standard.
+    expect(host.querySelector('[data-rule-tab-status="lion-counter"]')?.hasAttribute("data-rule-difference")).toBe(true);
+    expect(host.querySelector('[data-rule-tab-status="promotion"]')?.hasAttribute("data-rule-difference")).toBe(true);
+    expect(host.querySelector('[data-rule-tab-status="repetition"]')?.hasAttribute("data-rule-difference")).toBe(false);
+    expect(host.querySelector('[data-rule-tab-status="exhaustion"]')?.hasAttribute("data-rule-difference")).toBe(true);
+
+    // Copy canonical expression of the draft.
+    host.querySelector<HTMLButtonElement>("[data-rule-copy-canonical]")!.click();
+    expect(copied.at(-1)).toBe(LISHOGI_CANONICAL);
+
+    // Cancel discards draft changes without invoking onChange.
+    host.querySelector<HTMLButtonElement>("[data-rule-cancel]")!.click();
+    expect(dialog.open).toBe(false);
+    expect(emitted).toHaveLength(0);
+
+    // Re-open starts from committed JCSA, switch to lishogi, remove royal-capture-only, and Apply.
+    editBtn.click();
+    expect(host.querySelector<HTMLButtonElement>('button[data-rule-preset="JCSA"]')?.getAttribute("aria-pressed")).toBe("true");
+    lishogiBtn.click();
+    host.querySelector<HTMLButtonElement>('[data-rule-tab="exhaustion"]')!.click();
+    expect(host.querySelector<HTMLElement>('[data-rule-panel="exhaustion"]')?.hidden).toBe(false);
+
+    const royalCheckbox = host.querySelector<HTMLInputElement>('input[data-rule-modifier="royal-capture-only"]')!;
+    expect(royalCheckbox.checked).toBe(true);
+    royalCheckbox.checked = false;
+    royalCheckbox.dispatchEvent(new Event("change"));
+    expect(host.querySelector("[data-rule-draft-preset]")?.textContent).toBe("カスタム");
+
+    host.querySelector<HTMLButtonElement>("[data-rule-apply]")!.click();
+    expect(dialog.open).toBe(false);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).not.toContain("royal-capture-only");
+    expect(matchingPreset(parseCanonicalRules(emitted[0]!))).toBe("custom");
+
+    // External canonical update refreshes summary chips and disabling closes an open dialog.
+    view.setCanonicalRules(LISHOGI_CANONICAL);
+    expect(host.querySelectorAll("[data-rule-summary-chips] [data-rule-difference]")).toHaveLength(5);
+    editBtn.click();
+    expect(dialog.open).toBe(true);
+    view.setDisabled(true);
+    expect(dialog.open).toBe(false);
+    expect(editBtn.disabled).toBe(true);
   });
 });
 
@@ -616,6 +694,40 @@ describe("Phase 2 desktop workspace mounting, recovery, branch switcher, confirm
     multipvInput.dispatchEvent(new Event("change"));
     await vi.waitFor(() => expect(latestSettings.human_vs_ai.multipv).toBe(3));
     expect(latestSettings.human_vs_ai.engine_threads).toBe(4);
+
+    app.destroy();
+  });
+
+  it("opens the rule settings dialog from the sidebar, confirms discarding a dirty kifu on Apply, and updates rule difference chips", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const { backend, calls } = makeFakeBackend({
+      settings_status: { status: "ready", settings: defaultSettings("ja") },
+      snapshot: baseSnapshot({ is_dirty: true }),
+    });
+
+    const app = await mountDesktopApp(root, backend, {
+      reload: vi.fn(),
+      readClipboard: async () => "",
+      writeClipboard: async () => {},
+    });
+
+    const editBtn = root.querySelector<HTMLButtonElement>("[data-rule-edit]")!;
+    const ruleDialog = root.querySelector<HTMLDialogElement>("[data-rule-dialog]")!;
+    const confirmDialog = root.querySelector<HTMLDialogElement>("#confirm-dialog")!;
+
+    editBtn.click();
+    expect(ruleDialog.open).toBe(true);
+    root.querySelector<HTMLButtonElement>('button[data-rule-preset="lishogi"]')!.click();
+    root.querySelector<HTMLButtonElement>("[data-rule-apply]")!.click();
+
+    expect(ruleDialog.open).toBe(false);
+    expect(confirmDialog.open).toBe(true);
+    expect(calls.some((c) => c.startsWith("setRules:"))).toBe(false);
+
+    root.querySelector<HTMLButtonElement>("#confirm-accept")!.click();
+    await vi.waitFor(() => expect(calls).toContain(`setRules:${LISHOGI_CANONICAL}`));
+    expect(root.querySelectorAll("[data-rule-summary-chips] [data-rule-difference]")).toHaveLength(5);
 
     app.destroy();
   });
