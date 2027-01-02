@@ -78,12 +78,15 @@ Search speed in nodes per second (NPS) was measured with a 256 MB transposition 
 ## Repository layout
 
 The root Cargo workspace contains two crates, and [apps/desktop](apps/desktop) houses the standalone Tauri v2 desktop application in its own Cargo workspace (`apps/desktop/src-tauri`) with a TypeScript front end.
+[apps/wasm](apps/wasm) houses the browser application, which runs the engine as WebAssembly, and [packages/chushogi-ui](packages/chushogi-ui) holds the UI components that both applications share.
 
 | Component | Directory | Contents |
 |---|---|---|
 | `minase-core` | [crates/minase-core](crates/minase-core) | The rules library: board, pieces, positions, legal-move generation, rule sets, game adjudication, and SFEN/USI/CECP notation |
 | `minase` | [crates/minase](crates/minase) | The engine: search, evaluation, the USI and CECP front ends, and developer subcommands |
 | `minase-desktop` | [apps/desktop](apps/desktop) | The Minase desktop application: Tauri v2 back end, bundled engine management, canonical JSON game records, and a unified interface for play, analysis, mate search, and position editing |
+| `minase-wasm` | [apps/wasm](apps/wasm) | The browser application published at <https://stepney141.net/minase/wasm/>: WebAssembly builds of the engine and a rules-query module, plus a front end for playing against the engine and analyzing games |
+| `@stepney141/minase-chushogi-ui` | [packages/chushogi-ui](packages/chushogi-ui) | Shared UI components: board, game record, evaluation graph, search information, rule settings, style sheet, and piece images |
 
 User guides live in [docs/user/en/](docs/user/en/README.md) (Japanese in [docs/user/ja/](docs/user/ja/README.md)), and Japanese development documents, including the rulebook, live in [docs/](docs/).
 
@@ -155,6 +158,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## License
 
-`crates/minase-core` is licensed under the [MIT License](crates/minase-core/LICENSE-MIT), while `crates/minase` and `apps/desktop` are licensed under the [GNU General Public License, version 3 or later (GPL-3.0-or-later)](crates/minase/COPYING). The engine and desktop binaries link `minase-core`, so the combined binaries are distributed under GPL-3.0-or-later.
+`crates/minase-core` is licensed under the [MIT License](crates/minase-core/LICENSE-MIT), while `crates/minase`, `apps/desktop`, `apps/wasm`, and the code and style sheet in `packages/chushogi-ui` are licensed under the [GNU General Public License, version 3 or later (GPL-3.0-or-later)](crates/minase/COPYING). The engine and desktop binaries and the browser WebAssembly builds link `minase-core`, so the combined artifacts are distributed under GPL-3.0-or-later.
 
-The evaluation networks published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) on Hugging Face Hub, including the standard network bundled with desktop releases, are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). The `ryoko_1kanji` Scalable Vector Graphics (SVG) piece images bundled in desktop releases via `@stepney141/minase-chushogi-ui` are licensed under the [Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). All other files in this repository, including `docs/` and `scripts/`, are not licensed, and the copyright holder reserves all rights to them.
+The evaluation networks published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets) on Hugging Face Hub, including the standard network bundled with desktop releases, are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). The `ryoko_1kanji` Scalable Vector Graphics (SVG) piece images in `packages/chushogi-ui/pieces/`, which are included in the desktop releases and the browser application, are licensed under the [Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). All other files in this repository, including `docs/` and `scripts/`, are not licensed, and the copyright holder reserves all rights to them.

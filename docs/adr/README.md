@@ -577,3 +577,14 @@ USIプロトコルの処理、起動引数とサブコマンドの分担、お�
 - 2027年1月1日 [デスクトップアプリの現在の棋譜、時計、および規則の照会を単一ウィンドウの全モードでRustバックエンドに集約し、設定破損時は.bakへの退避を伴う明示的な選択でのみ初期化する](keep-desktop-session-state-in-the-rust-backend-across-one-multi-mode-window.md)
 - 2027年1月1日 [デスクトップアプリの同梱エンジンは評価ネットのディレクトリを作業ディレクトリにしてEvalFileにファイル名だけを渡し、版数とSHA-256を起動前とisreadyで照合する](pass-evalfile-by-filename-from-the-resource-directory-and-verify-bundled-net-hashes.md)
 - 2027年1月1日 [デスクトップアプリの効果音をWeb Audio APIによる合成音で生成し、外部の音声ファイルを同梱しない](synthesize-desktop-sound-effects-with-web-audio-without-bundled-audio-files.md)
+- 2027年1月1日 [デスクトップアプリの配布物に収めるnpmのライセンスは、apps/desktopの実行時依存の閉包から集める](collect-npm-licenses-for-the-desktop-archive-from-the-runtime-dependency-closure.md)
+
+### アプリの共通基盤とブラウザ版
+
+デスクトップアプリとブラウザ版が共有する画面部品と設定の置き場、ブラウザ版のワークスペースの分離、規則設定の画面の責務、およびブラウザ版の公開に関する判断を置く。
+
+- 2027年1月1日 [共通の画面部品とブラウザ版の対局アプリをminaseのリポジトリへ統合し、フロントエンドをルートのnpm workspacesと単一のロックファイルで管理する](manage-the-shared-ui-and-both-apps-as-npm-workspaces-in-the-minase-repository.md)
+- 2027年1月1日 [ブラウザ版のRustコードをapps/wasm配下の独立したCargoワークスペースに分離し、空のRUSTFLAGSを明示してビルドする](isolate-the-browser-app-in-a-separate-cargo-workspace-under-apps-wasm-and-build-it-with-empty-rustflags.md)
+- 2027年1月1日 [規則文字列の自由入力の解析はRustだけで行い、共通の規則設定UIは正準文字列の変換と編集部品だけを担う](parse-free-form-rule-strings-only-in-rust-and-keep-the-shared-rule-ui-to-canonical-strings.md)
+- 2027年1月1日 [標準評価ネットの配布情報を、両アプリが読む1つのJSONファイルに集約する](keep-the-standard-network-metadata-in-one-json-file-shared-by-both-apps.md)
+- 2027年1月1日 [ブラウザ版をminaseのリポジトリのGitHub Pagesから配信し、配備は手動の起動だけで行う](serve-the-browser-app-from-the-minase-repository-pages-and-deploy-it-only-by-manual-dispatch.md)

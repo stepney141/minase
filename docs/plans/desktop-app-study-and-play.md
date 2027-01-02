@@ -55,7 +55,7 @@
 - 対局履歴一覧の索引は、[永続化のADR](../adr/persist-desktop-settings-profiles-and-game-indices-as-versioned-json-in-os-app-data-directories.md)に従い、SQLiteを使わずOS標準のアプリデータ領域に版番号つきJSONの派生索引として保存する（5,000局規模で読み込みが約6.5ミリ秒、複合条件の絞り込みと並び替えが約0.13ミリ秒であることを[測定記録](../measurements/desktop-architecture-verification/whitebase-allocator-and-index-speed.md)で確認済み）。
 - `crates/minase/src/protocol/usi.rs`はすでに`binc`、`winc`、`depth`、`nodes`、`infinite`、および`MultiPV`に対応している。ただし[sidecar組み込みのADR](../adr/build-the-desktop-app-on-tauri-v2-and-bundle-minase-as-cpu-dispatched-sidecar-binaries.md)に整理したとおり、終局後に手戻しして検討する際は先に`gameover`を送って終局状態を解除し、検討中の`MultiPV`変更では`stop`と旧`bestmove`の排出を経てから`setoption`を送る。あわせて、検討中の`bestmove resign`は無視し、詰み探索記録（`mate_records`）の手順を対局の分岐へ書き戻すときは元の対局履歴上で`minase_core::Game`による合法性検査を通す。
 - 勝率換算グラフの標準尺度は`minase`の評価尺度（[勝率尺度の1定数化](archived/win-rate-scale.md)）およびAlphaZero型探索であるPV-MCTSの換算係数`NnCpPerLogit`を参照し、ネットごとに異なる尺度を扱える設計にする。
-- 盤面の矢印描画、分岐ツリー表示、および勝率グラフなどの純粋なUI部品は`@stepney141/minase-chushogi-ui`へ追加し、ブラウザ版`minase-chushogi-wasm`の既存APIを壊さない形で共有する。
+- 盤面の矢印描画、分岐ツリー表示、および勝率グラフなどの純粋なUI部品は`packages/chushogi-ui/`の共通パッケージ`@stepney141/minase-chushogi-ui`へ追加し、同じコミットでブラウザ版`apps/wasm`の型検査とテストを通して共有する。
 
 ## 設計判断
 
@@ -99,7 +99,7 @@
 
 1. 適用範囲の4領域すべての機能が実装され、単体・統合テストおよびクロスプラットフォームCIが通ること。
 2. 分岐・コメント・評価値・しおりを含む棋譜の作成から一括解析、保存、再読込、および再検討までを手動通し確認で検証できていること。
-3. 既存の`crates/minase`、`crates/minase-core`、および`minase-chushogi-wasm`に退行がないこと。
+3. 既存の`crates/minase`、`crates/minase-core`、およびブラウザ版`apps/wasm`に退行がないこと。
 
 ## 参考資料
 

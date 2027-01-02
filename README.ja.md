@@ -73,12 +73,15 @@ Minase v3.2.0に標準のNNUEネットワーク（[stepney141/minase-nets](https
 ## リポジトリ構成
 
 ルートのCargoワークスペースには2つのクレートを置き、[apps/desktop](apps/desktop)には独立したCargoワークスペース（`apps/desktop/src-tauri`）とTypeScriptフロントエンドからなるTauri v2デスクトップアプリを配置しています。
+[apps/wasm](apps/wasm)にはエンジンをWebAssemblyとして動かすブラウザ版の対局アプリを、[packages/chushogi-ui](packages/chushogi-ui)には両アプリが共有する画面部品を配置しています。
 
 | 構成要素 | ディレクトリ | 内容 |
 |---|---|---|
 | `minase-core` | [crates/minase-core](crates/minase-core) | 盤面、駒、局面、合法手生成、規則セット、勝敗裁定、SFEN読み込み、外部通信(USI、CECP)を提供するライブラリ |
 | `minase` | [crates/minase](crates/minase) | 探索、評価関数、USIとCECPのフロントエンド、開発用サブコマンドを含むエンジン本体 |
 | `minase-desktop` | [apps/desktop](apps/desktop) | Tauri v2バックエンド、同梱エンジン管理、正準JSON棋譜、ならびに対局、検討、詰み探索、および局面編集の統合画面からなるデスクトップアプリMinase |
+| `minase-wasm` | [apps/wasm](apps/wasm) | <https://stepney141.net/minase/wasm/>で公開しているブラウザ版の対局アプリ。エンジンと規則照会モジュールそれぞれのWebAssemblyビルド、およびエンジンとの対局と棋譜の解析を行う画面からなる |
+| `@stepney141/minase-chushogi-ui` | [packages/chushogi-ui](packages/chushogi-ui) | デスクトップアプリとブラウザ版の対局アプリが共有する画面部品。盤、棋譜、評価値グラフ、探索情報、規則設定、スタイルシート、および駒画像を含む |
 
 利用者向けのガイドは[docs/user/ja/](docs/user/ja/README.md)（英語版は[docs/user/en/](docs/user/en/README.md)）に、競技規則書をはじめとする日本語の開発ドキュメントは[docs/](docs/)配下にまとめています。
 
@@ -149,6 +152,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## ライセンス
 
-`crates/minase-core`は[MIT License](crates/minase-core/LICENSE-MIT)、`crates/minase`および`apps/desktop`は[GNU General Public License第3版以降（GPL-3.0-or-later）](crates/minase/COPYING)で公開しています。エンジンおよびデスクトップアプリの実行バイナリはライブラリをリンクしているため、結合した配布物にはGPL-3.0-or-laterが適用されます。
+`crates/minase-core`は[MIT License](crates/minase-core/LICENSE-MIT)で、`crates/minase`、`apps/desktop`、`apps/wasm`、および`packages/chushogi-ui`のコードとスタイルシートは[GNU General Public License第3版以降（GPL-3.0-or-later）](crates/minase/COPYING)で公開しています。エンジンとデスクトップアプリの実行バイナリ、およびブラウザ版のWebAssemblyビルドは`minase-core`をリンクしているため、結合した配布物にはGPL-3.0-or-laterが適用されます。
 
-Hugging Face Hubの[stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)で配布している評価ネットワークは、デスクトップアプリ配布物に同梱する標準評価ネットワークを含め、[クリエイティブ・コモンズ 表示 4.0 国際 ライセンス（CC BY 4.0）](https://creativecommons.org/licenses/by/4.0/)のもとで公開しています。デスクトップアプリ配布物に`@stepney141/minase-chushogi-ui`経由で同梱される`ryoko_1kanji`のScalable Vector Graphics（SVG）駒画像は、[クリエイティブ・コモンズ 表示 - 継承 4.0 国際 ライセンス（CC BY-SA 4.0）](https://creativecommons.org/licenses/by-sa/4.0/)に従います。`docs/`や`scripts/`を含むリポジトリ内のその他のファイルにはライセンスを付与しておらず、著作権者がすべての権利を留保します。
+Hugging Face Hubの[stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)で配布している評価ネットワークは、デスクトップアプリの配布物に同梱する標準評価ネットワークを含め、[クリエイティブ・コモンズ 表示 4.0 国際 ライセンス（CC BY 4.0）](https://creativecommons.org/licenses/by/4.0/)のもとで公開しています。デスクトップアプリの配布物とブラウザ版に含まれる`packages/chushogi-ui/pieces/`の`ryoko_1kanji`のScalable Vector Graphics（SVG）駒画像は、[クリエイティブ・コモンズ 表示 - 継承 4.0 国際 ライセンス（CC BY-SA 4.0）](https://creativecommons.org/licenses/by-sa/4.0/)のもとで公開しています。`docs/`や`scripts/`を含むリポジトリ内のその他のファイルにはライセンスを付与しておらず、著作権者がすべての権利を留保します。

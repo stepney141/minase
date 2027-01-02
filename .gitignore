@@ -1,7 +1,4 @@
 /target
-/minase-gui
-/minase-chushogi-wasm
-/minase-chushogi-ui
 /data
 node_modules/
 /apps/desktop/dist/

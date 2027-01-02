@@ -173,14 +173,17 @@ minaseのコードの大半は、合法手生成、規則の判定、探索、�
 
 ### 外部との境界
 
-minaseの境界は、USI、XBoard系の通信プロトコルであるCECP（Chess Engine Communication Protocol）、ファイル形式、実行ディレクトリの記録、本リポジトリ内の`tools/lishogi-bot/`に置くオンライン対局サイトlishogi用のBot専用ブリッジ、ならびに別リポジトリの`minase-gui`、`minase-chushogi-wasm`、および`minase-chushogi-ui`である。
+minaseの境界は、USI、XBoard系の通信プロトコルであるCECP（Chess Engine Communication Protocol）、ファイル形式、実行ディレクトリの記録、および本リポジトリ内のブリッジとアプリである。
+このブリッジとアプリは、オンライン対局サイトLishogi用のBot専用ブリッジ`tools/lishogi-bot/`、デスクトップアプリ`apps/desktop`、およびブラウザ版の対局アプリ`apps/wasm`である。
 ワークスペース内のcrate間の契約のずれは、共有の型でコンパイル時に検出する。
 `tools/lishogi-bot/`と`minase`の間のUSIによる往復の契約は、`tools/lishogi-bot/tests/integration/`の統合テストでCIごとに検証する。
 USIとCECPの契約は、プロトコルの調査メモ（[調査メモの索引](../research/README.md#通信プロトコルと外部エンジン)）と保存棋譜で固定する。
 ファイル形式は版の欄を持ち、読み手がヘッダから期待する長さを導いて検査する（[ファイル形式の一覧](file-formats.md)）。
 
-別リポジトリの`minase-gui`と`minase-chushogi-wasm`は別の周期でリリースされるが、公開crate、またはUSIと規則オプションだけを使う。
-その互換性を壊す変更は[CONTRIBUTING.md](../../CONTRIBUTING.md)の規約で`BREAKING CHANGE`として知らせるので、リポジトリをまたぐ契約テストの道具は置かず、公開APIのdocコメントとUSIの調査メモを正本とする。
+`apps/desktop`と`apps/wasm`は、それぞれルートのCargoワークスペースから除外した独立のワークスペースを持ち、`crates/minase`と`crates/minase-core`をリポジトリ内のパスで参照する。
+公開APIや規則オプションの変更で両アプリとの契約がずれると、アプリごとのCI（`ci-desktop.yml`と`ci-wasm.yml`）のビルドとテストが失敗するので、アプリとの間に専用の契約テストの仕組みは置かない。
+リポジトリの外の利用者に対する互換性を壊す変更は、[CONTRIBUTING.md](../../CONTRIBUTING.md)の規約に従って`BREAKING CHANGE`として知らせる。
+リポジトリの外の利用者との契約は、公開APIのdocコメントとUSIの調査メモを正本とする。
 
 minaseにはデータベースも外部サービスもないので、差し替えの対象はほぼ外部エンジンに限られ、その境界は記録済みの棋譜（層3）と手動の疎通確認で担保する。
 保存棋譜は実物から採取したものに限り、相手側（LishogiやHaChu）の版が変わったら、再採取するか手動で確かめる。

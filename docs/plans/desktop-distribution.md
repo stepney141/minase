@@ -4,10 +4,10 @@
 
 本計画は、中将棋エンジンminaseと一般向けのデスクトップアプリをWindows、macOS、およびLinuxへ配布するための6本のサブ計画を束ねる。
 対象となるトラック0からトラック5を通じ、単一リポジトリ（monorepo）の構成方針、共通する設計原則、実行の順序、および全体の完了条件を定める。
-現在のminaseはLinux中心のビルドと開発用のWebランチャー`minase-gui`を前提としており、パソコンを使う一般のアプリの利用者が、インストーラーの実行や圧縮ファイルの展開だけですぐに対局、検討、棋譜保存、および詰み探索を行う手段がない。
-ブラウザだけで動く`minase-chushogi-wasm`は導入の障壁が低いが、シングルスレッド実行とWebAssemblyの制約により、手元の計算資源を活かした探索、外部エンジンの利用、およびローカルファイルへの永続化には向かない。
+本計画の起案時点のminaseはLinux中心のビルドと開発用のWebランチャー`minase-gui`を前提としており、アプリの利用者がパソコンでインストーラーの実行や圧縮ファイルの展開だけですぐに対局、検討、棋譜保存、および詰み探索を行える一般向けの手段がなかった。
+ブラウザだけで動く対局アプリ（`apps/wasm`）は導入の障壁が低いが、シングルスレッド実行とWebAssemblyの制約により、手元の計算資源を活かした探索、外部エンジンの利用、およびローカルファイルへの永続化には向かない。
 
-そこで本計画では、minase本体のリポジトリにデスクトップアプリをmonorepoとして収め、RustのバックエンドとOS標準のブラウザ描画部品WebViewを組み合わせるデスクトップアプリ基盤Tauri v2と、既存のユーザーインターフェース（以下UI）用の共通部品パッケージ`minase-chushogi-ui`を土台にする。
+そこで本計画では、minase本体のリポジトリにデスクトップアプリをmonorepoとして収め、RustのバックエンドとOS標準のブラウザ描画部品であるWebViewを組み合わせるデスクトップアプリ基盤のTauri v2と、`packages/chushogi-ui/`に置く既存のユーザーインターフェース（以下UI）用の共通部品パッケージ`@stepney141/minase-chushogi-ui`を土台にする。
 そのうえで、本将棋向けのShogiHomeおよびチェスと将棋変種向けのXBoardが備える対局、分岐つき棋譜編集、リアルタイム検討、一括棋譜解析、詰み探索、局面編集、エンジン管理、連続対局、見た目のカスタマイズ、および定跡の機能を段階的に実装する。
 あわせて、minase本体のリリース基盤を整備し、代表的な本将棋エンジンであるやねうら王のリリース構成を参考に、Windows、macOS、およびLinux向けの汎用64ビット、CPUのベクトル拡張命令であるAVX2、およびARM系64ビットCPU向けのARM64を含む計9系統の配布バイナリを自動生成してGitHub Releaseの下書きへ添付し、確認後に手動公開する手順を確立する。
 配布にあたり有償のコード署名やmacOSの公証には費用をかけず、デスクトップアプリは全OSとも外側のアーカイブをCPU別の`.zip`（WindowsとLinuxは展開してすぐ起動できるディレクトリ一式、macOSは有償証明書を使わないアドホック署名つき`.dmg`と許諾文書を収めた構成）に統一して初回起動手順の案内とともに運用する。
@@ -67,23 +67,23 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 
 次の事項は本計画の対象外とする。
 
-- 開発用Webランチャー`minase-gui`の一般公開やデスクトップアプリへの統合は行わず、非公開の開発確認用ツールとして独立したリポジトリのまま維持する。
+- 開発用のWebランチャー`minase-gui`の一般公開やデスクトップアプリへの統合は行わず、`minase-gui`は[共通UI部品とブラウザ版WASMのmonorepo統合](archived/monorepo-ui-and-wasm.md)で2027年1月2日に廃止して非公開のままアーカイブした。
 - XBoardが備えるインターネット上の対局サーバーへの接続、`cmail`によるメール対局、および中将棋以外のチェス変種への対応は対象外とし、本アプリはローカルでの対局、検討、および研究に特化する。
 - Apple Developer Programの有料証明書によるmacOS公証やWindows向けの有償コード署名証明書の導入は行わず、未署名またはアドホック署名の範囲で運用する。
-- iOSおよびAndroid向けのネイティブアプリ配布は対象外とし、スマートフォンやタブレット向けの入口は既存のブラウザ版`minase-chushogi-wasm`が担う。
+- iOSおよびAndroid向けのネイティブアプリ配布は対象外とし、スマートフォンやタブレットには既存のブラウザ版（`apps/wasm`、公開URLは`https://stepney141.net/minase/wasm/`）で対応する。
 - `crates/minase`および`crates/minase-core`へGUI依存やJavaScript依存は持ち込まず、依存の向きは常にアプリ側からエンジン側への一方向とする。
 
 ### 関連リポジトリとの役割分担
 
-本計画の完了後も、関連するリポジトリは次の役割で並存する。
+本計画の対象と、それに関連するコンポーネントは、次の役割分担で並存する。
+2026年12月18日の決定のうち`minase-gui`を非公開の開発道具として残す部分は、2027年1月1日の利用者の決定により、`minase-gui`を廃止して共通UI部品とブラウザ対局アプリを`minase`のリポジトリへ統合する内容に置き換わった（[共通UI部品とブラウザ版WASMのmonorepo統合](archived/monorepo-ui-and-wasm.md)）。
 
 | 対象 | 置き場と公開状態 | 役割 |
 |---|---|---|
 | エンジンと規則ライブラリ | `stepney141/minase`（`crates/`、公開） | `minase-core`、USIおよびCECP対応エンジン`minase`、ならびに各OS向け単体の配布バイナリ |
-| 一般向けデスクトップアプリ | `stepney141/minase`（`apps/desktop/`、公開、本計画で新設） | Windows、macOS、およびLinux向けの対局と検討のための総合GUIアプリ |
-| 共通UI部品 | `stepney141/minase-chushogi-ui`（公開） | 盤、棋譜、評価値グラフ、探索情報などのフレームワーク非依存TypeScript部品、CSS、および駒SVG |
-| ブラウザ対局アプリ | `stepney141/minase-chushogi-wasm`（公開） | インストール不要の入門用およびモバイル用のWebAssembly対局アプリ |
-| 開発用Webランチャー | `stepney141/minase-gui`（非公開） | Dockerおよび手元での開発確認に使うブラウザGUI（一般向け公開の対象外） |
+| 一般向けデスクトップアプリ | `stepney141/minase`（`apps/desktop/`、公開、本計画で新設） | Windows、macOS、およびLinuxで対局と検討を行うための総合GUIアプリ |
+| 共通UI部品 | `stepney141/minase`（`packages/chushogi-ui/`、公開） | 盤、棋譜、評価値グラフ、探索情報など、特定のフレームワークに依存しないTypeScript部品、CSS、および駒SVG |
+| ブラウザ対局アプリ | `stepney141/minase`（`apps/wasm/`、公開） | インストール不要の入門用およびモバイル用のWebAssembly対局アプリ |
 | オンラインBot配備 | `stepney141/minase`（`tools/lishogi-bot/`、公開） | lishogi上のBotアカウント専用ブリッジとDocker配備一式 |
 
 ### 共通の用語
@@ -115,8 +115,8 @@ minase単体のWindows版やmacOS版バイナリを公開しても、評価関�
 一方でGUIバックエンドは、`stop`送信後の古い`bestmove`の排出、終局後の検討開始前の`gameover`送信、詰み探索時の通常の置換表の解放、ならびにAlphaZero型のPV-MCTS（`--search mcts`）における`go depth`拒否と完了時のみの`MultiPV`出力というプロトコル上の契約を守って実装する。
 完了済みの[規則コードの英語オプション表記への移行](archived/english-rule-options.md)に合わせて規則保存には`minase_core::Rules::to_string()`の正準文字列のみを用い、起案中の[XBoardでの人間対局に向けたCECP機能追加](cecp-xboard-human-play.md)と着手の時期が重なる場合はCECP対局の扱いを合わせて調整する。
 
-共通UIパッケージ`minase-chushogi-ui`は引き続き40桁のコミットSHAで固定して取り込む（`minase-gui`の`docs/plans/shared-ui-package.md`）。
-デスクトップアプリ向けの純粋な画面部品（分岐ツリー表示、盤面矢印、勝率グラフ、盤駒テーマ等）を`minase-chushogi-ui`へ追加する場合は、既存の`minase-chushogi-wasm`の型検査とテストを壊さない後方互換の追加とするか、両側を同時に更新する。
+共通UIパッケージ`@stepney141/minase-chushogi-ui`は、ルートのnpm workspacesへ`packages/chushogi-ui/`として登録し、デスクトップアプリとブラウザ版の両方から参照する（[npm workspacesで管理するADR](../adr/manage-the-shared-ui-and-both-apps-as-npm-workspaces-in-the-minase-repository.md)）。
+デスクトップアプリ向けの純粋な画面部品（分岐ツリー表示、盤面矢印、勝率グラフ、盤駒テーマ等）を`packages/chushogi-ui/`へ追加する場合は、同じコミットでブラウザ版`apps/wasm`の型検査とテストも通す。
 
 ## 設計判断
 

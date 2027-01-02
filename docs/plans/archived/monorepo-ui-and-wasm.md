@@ -16,7 +16,9 @@ TypeScriptで書かれたフロントエンドでは、ルートにJavaScriptパ
 
 ## 状態
 
-状態は進行中である。2027年1月1日に起案し、同日に着手した。フェーズ1からフェーズ3までを完了しており、いま詰まっている点はない。次の一手は、利用者の許可を得て作業ブランチを`master`へマージし、フェーズ4（`https://stepney141.net/minase/wasm/`の公開確認）へ進むことである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+状態は完了（採用）である。2027年1月1日に起案して同日に着手し、2027年1月2日に完了した。共通UI部品を`packages/chushogi-ui/`へ、ブラウザ版を`apps/wasm/`へ統合して`master`へマージし、`https://stepney141.net/minase/wasm/`での公開、旧URLからの転送、および旧3リポジトリのアーカイブを終えた。設計判断は、[npm workspacesで管理するADR](../../adr/manage-the-shared-ui-and-both-apps-as-npm-workspaces-in-the-minase-repository.md)、[ブラウザ版のワークスペースを分離するADR](../../adr/isolate-the-browser-app-in-a-separate-cargo-workspace-under-apps-wasm-and-build-it-with-empty-rustflags.md)、[規則文字列の解析をRustだけで行うADR](../../adr/parse-free-form-rule-strings-only-in-rust-and-keep-the-shared-rule-ui-to-canonical-strings.md)、[標準評価ネットの配布情報を集約するADR](../../adr/keep-the-standard-network-metadata-in-one-json-file-shared-by-both-apps.md)、[npmのライセンスを実行時依存の閉包から集めるADR](../../adr/collect-npm-licenses-for-the-desktop-archive-from-the-runtime-dependency-closure.md)、および[ブラウザ版をGitHub Pagesから配信するADR](../../adr/serve-the-browser-app-from-the-minase-repository-pages-and-deploy-it-only-by-manual-dispatch.md)へ移した。マージ前の検査の手順は[テスト運用の手引き](../../guides/testing-operations.md#ブラウザ版appswasmを変更したときの追加検査)へ移した。
 
 ## 目的
 
@@ -55,11 +57,11 @@ TypeScriptで書かれたフロントエンドでは、ルートにJavaScriptパ
 
 既存の基盤と設計判断（Architecture Decision Record、以下ADR）のうち、本マイルストーンが前提とし、または更新する関係は次のとおりである。
 
-- 独立Cargoワークスペース分離の原則は[デスクトップアプリを独立したCargoワークスペースに分離するADR](../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)に従い、WASMワークスペースにも同じ分離と`RUSTFLAGS`明示の原則を適用する。本マイルストーン完了時に、同ADRを補足するか2アプリ共通のADRへ更新する。
-- ホスト依存機能の分離は[ホスト依存機能をnativeに分離するADR](../adr/gate-host-dependent-code-behind-the-default-native-feature.md)に従い、`apps/wasm/crates/engine`は`default-features = false`で`crates/minase`に依存する。
-- 英語規則オプションと差分指定の仕様は、[競技規則書](../rules/chu-shogi.md)第20版、[規則セットの解析を1つの解析器へ統一したADR](../adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)、および現行の`crates/minase-core/src/rules/`を正とする。
-- デスクトップアプリの配布統括計画[desktop-distribution.md](desktop-distribution.md)および後続の[トラック3：棋譜編集・検討・解析・対局操作の充実](desktop-app-study-and-play.md)は、これまで共通UIを別リポジトリの40桁コミットハッシュ（SHA）で固定する前提で書かれている。本マイルストーンをトラック3より先に完了することで、トラック3以降のUI部品追加を単一リポジトリ内で完結できる。
-- 従う教訓は、[外部入力でパニックしない](../lessons/no-panic-on-external-input.md)、[エラーを文字列へ失わない](../lessons/typed-errors-over-strings.md)、[最小対応版は実際のツールチェーンで検査する](../lessons/verify-msrv-with-toolchain.md)、[テストは判断のある段で、その段の入力で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)、および[移動だけの再編は出力と試験名の一致で確かめる](../lessons/verify-move-only-reorganization.md)である。
+- 独立Cargoワークスペース分離の原則は[デスクトップアプリを独立したCargoワークスペースに分離するADR](../../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)に従い、WASMワークスペースにも同じ分離と`RUSTFLAGS`明示の原則を適用する。本マイルストーン完了時に、同ADRを補足するか2アプリ共通のADRへ更新する。
+- ホスト依存機能の分離は[ホスト依存機能をnativeに分離するADR](../../adr/gate-host-dependent-code-behind-the-default-native-feature.md)に従い、`apps/wasm/crates/engine`は`default-features = false`で`crates/minase`に依存する。
+- 英語規則オプションと差分指定の仕様は、[競技規則書](../../rules/chu-shogi.md)第20版、[規則セットの解析を1つの解析器へ統一したADR](../../adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)、および現行の`crates/minase-core/src/rules/`を正とする。
+- デスクトップアプリの配布統括計画[desktop-distribution.md](../desktop-distribution.md)および後続の[トラック3：棋譜編集・検討・解析・対局操作の充実](../desktop-app-study-and-play.md)は、これまで共通UIを別リポジトリの40桁コミットハッシュ（SHA）で固定する前提で書かれている。本マイルストーンをトラック3より先に完了することで、トラック3以降のUI部品追加を単一リポジトリ内で完結できる。
+- 従う教訓は、[外部入力でパニックしない](../../lessons/no-panic-on-external-input.md)、[エラーを文字列へ失わない](../../lessons/typed-errors-over-strings.md)、[最小対応版は実際のツールチェーンで検査する](../../lessons/verify-msrv-with-toolchain.md)、[テストは判断のある段で、その段の入力で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)、および[移動だけの再編は出力と試験名の一致で確かめる](../../lessons/verify-move-only-reorganization.md)である。
 
 ## 設計判断
 
@@ -294,7 +296,7 @@ WASM用のRustテストでは、`apps/wasm/.config/nextest.toml`（`period = "60
 
 ## 検証
 
-[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」原則に従い、各判断を最小の段で検査する。
+[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」原則に従い、各判断を最小の段で検査する。
 
 ### 共通UIと規則モデル（層1：Vitest単体テスト、エンジンおよびブラウザなし）
 
@@ -309,7 +311,7 @@ WASM用のRustテストでは、`apps/wasm/.config/nextest.toml`（`period = "60
 
 - ルートで`cargo metadata --offline --locked --no-deps`の`workspace_members`が既存3クレート（`minase`、`minase-core`、`minase-trainer`）のままであることを確かめる。
 - WASMの通常用および調整用ビルドで実際の`rustc`引数に`-C target-cpu=native`と`-inline-threshold=1000`が含まれないことを確認する。
-- 既存の[マージ前の検査](../guides/testing-operations.md#マージ前の検査)（`cargo fmt --all --check`、`check_clock_exceptions.py`、`cargo nextest run --workspace`、`run_feature_only_tests.sh`、MSRV 1.88と1.92、`check_workflow_tests.py`、`check_engine_launches.py`、`check_cfg_test.py`、`check_doc_links.py`）および`check_bench_unchanged.py`（ルート`Cargo.toml`変更時の探索不変確認）をすべて通す。
+- 既存の[マージ前の検査](../../guides/testing-operations.md#マージ前の検査)（`cargo fmt --all --check`、`check_clock_exceptions.py`、`cargo nextest run --workspace`、`run_feature_only_tests.sh`、MSRV 1.88と1.92、`check_workflow_tests.py`、`check_engine_launches.py`、`check_cfg_test.py`、`check_doc_links.py`）および`check_bench_unchanged.py`（ルート`Cargo.toml`変更時の探索不変確認）をすべて通す。
 
 ### 規則表記のRustとTypeScriptの相互照合（層1：ネイティブRustテストおよびVitest＋規則照会WASM）
 
@@ -337,13 +339,13 @@ WASM用のRustテストでは、`apps/wasm/.config/nextest.toml`（`period = "60
   - `stepney141/minase-chushogi-ui`（コミット`dcaaf1a40d00c40a2f358dbe5af2e1602ea0afbd`、ライセンス：GPL-3.0-or-later AND CC-BY-SA-4.0）
   - `stepney141/minase-chushogi-wasm`（コミット`fc34dfb3c92f612fb9d2e1a6e416cfb650aca717`、ライセンス：GPL-3.0-or-later）
 - 本リポジトリの関連文書とADR：
-  - [デスクトップアプリを独立したCargoワークスペースに分離するADR](../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)
-  - [ホスト依存機能をnativeに分離するADR](../adr/gate-host-dependent-code-behind-the-default-native-feature.md)
-  - [規則セットの解析を1つの解析器へ統一したADR](../adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)
-  - [中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](desktop-distribution.md)
-  - [規則コードの英語オプション表記への移行（凍結）](archived/english-rule-options.md)
-  - [ブラウザ内で動く対局アプリ（凍結）](archived/browser-wasm-app.md)
-  - [中将棋統合競技規則案 第20版](../rules/chu-shogi.md)
+  - [デスクトップアプリを独立したCargoワークスペースに分離するADR](../../adr/isolate-the-desktop-app-in-a-separate-cargo-workspace-under-apps-desktop.md)
+  - [ホスト依存機能をnativeに分離するADR](../../adr/gate-host-dependent-code-behind-the-default-native-feature.md)
+  - [規則セットの解析を1つの解析器へ統一したADR](../../adr/accept-rule-sets-as-option-lists-preset-diffs-or-rule-files-through-one-parser.md)
+  - [中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](../desktop-distribution.md)
+  - [規則コードの英語オプション表記への移行（凍結）](english-rule-options.md)
+  - [ブラウザ内で動く対局アプリ（凍結）](browser-wasm-app.md)
+  - [中将棋統合競技規則案 第20版](../../rules/chu-shogi.md)
 - 外部公式仕様：
   - npm workspaces（`https://docs.npmjs.com/cli/v11/using-npm/workspaces/`）
   - `package-lock.json`形式（`https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/`）

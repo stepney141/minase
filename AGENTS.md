@@ -8,10 +8,11 @@
 
 ## 関連プロジェクト
 
-- 開発用のGUIアプリは別gitリポジトリ `minase-gui` として開発中であり、カレントディレクトリに `minase-gui` へのシンボリックリンクを作成している。
+- 一般向けのデスクトップアプリ（Tauri v2）は本リポジトリ内の `apps/desktop/` に置く。Rustのバックエンド `apps/desktop/src-tauri/` は、ルートのCargoワークスペースから除外した独立のワークスペースである。
 - オンライン対局サイトlishogiのBotアカウントとしてminaseを動かすPython標準ライブラリ製の専用ブリッジと配備一式（Dockerイメージ、設定、および自動テスト）は、別リポジトリではなく本リポジトリ内の `tools/lishogi-bot/` に置く。運用手順は `docs/guides/lishogi-bot.md` にある。minase本体（`crates/minase`）はUSIエンジンとして呼ばれる側であり、lishogi接続の知識を持たない。
-- ブラウザ内で動く対局アプリ一式（wasmのエンジンと規則照会の接着、移植した人間対AIの画面、GitHub Pagesへの配備）は別gitリポジトリ `minase-chushogi-wasm` に置き、カレントディレクトリに同名のシンボリックリンクを作成している。公開URLは <https://stepney141.net/minase-chushogi-wasm/> である。minase本体はブラウザやJavaScriptの知識を持たず、`native` を外したライブラリとして使われる側である。
-- minase-gui と minase-chushogi-wasm が共通に使う画面の部品（盤、棋譜、評価値グラフ、探索情報などの表示と、それが読む型、CSS、駒の画像）は、公開の別gitリポジトリ `minase-chushogi-ui` にnpmのパッケージとして置き、カレントディレクトリに同名のシンボリックリンクを作成している。両アプリはこのパッケージをnpmのregistryを通さず、コミットのSHAで指定したgitの依存として取り込む。切り出しの計画は minase-gui の `docs/plans/shared-ui-package.md` にある。
+- ブラウザ内で動く対局アプリ一式（wasmのエンジンと規則照会の接着、人間対AIの画面、GitHub Pagesへの配備）は本リポジトリ内の `apps/wasm/` に置く。Rustのコードは、ルートのCargoワークスペースから除外した独立のワークスペースである。公開URLは <https://stepney141.net/minase/wasm/> であり、`.github/workflows/deploy-wasm.yml` を `master` から手動で起動したときにだけ更新される。minase本体はブラウザやJavaScriptの知識を持たず、`native` を外したライブラリとして使われる側である。
+- デスクトップアプリとブラウザ版が共通に使う画面の部品（盤、棋譜、評価値グラフ、探索情報、規則設定などの表示と、それが読む型、CSS、駒の画像）は、本リポジトリ内の `packages/chushogi-ui/` にnpmのパッケージ `@stepney141/minase-chushogi-ui` として置く。両アプリは、ルートの `package.json` のnpm workspacesと単一の `package-lock.json` を通じてこのパッケージを参照する。
+- 旧リポジトリの `minase-chushogi-ui`、`minase-chushogi-wasm`、および開発用GUIの `minase-gui` は、2027年1月2日にアーカイブした。以後の変更は本リポジトリで行う。
 
 ## 作業全般の共通ポリシー
 

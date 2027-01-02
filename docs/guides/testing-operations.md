@@ -116,13 +116,14 @@ cargo-nextestはdoctestを実行しないので、`cargo test --workspace --doc`
 構成ごとの成否を最後にまとめて表示し、1つでも失敗があれば0でない終了コードで終わる。
 CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
 
-`scripts/ci/check_workflow_tests.py`は、次の5点を検査する。
+`scripts/ci/check_workflow_tests.py`は、次の6点を検査する。
 
-- CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`、`_release-verify.yml`、`release-minase.yml`、`release-minase-core.yml`、`ci-desktop.yml`、および`release-desktop.yml`）で、再利用ワークフローを呼び出すジョブを除く全ジョブに時間の上限`timeout-minutes`があること。
+- CI、リリース、および配備のワークフロー（`.github/workflows/`の`ci.yml`、`_release-verify.yml`、`release-minase.yml`、`release-minase-core.yml`、`ci-desktop.yml`、`release-desktop.yml`、`ci-wasm.yml`、`deploy-wasm.yml`、および`_wasm-build.yml`）で、再利用ワークフローを呼び出すジョブを除く全ジョブに時間の上限`timeout-minutes`があること。
 - `release-minase.yml`と`release-minase-core.yml`が共通の再利用ワークフロー`_release-verify.yml`を呼び出しており、`ci.yml`と`_release-verify.yml`がルートワークスペースのテストとフィーチャ限定のテストを、`ci-desktop.yml`と`release-desktop.yml`が`apps/desktop/src-tauri/Cargo.toml`のワークスペースのテストを、それぞれ`cargo nextest run`で実行していること。
+- `ci-wasm.yml`と`deploy-wasm.yml`が共通の再利用ワークフロー`_wasm-build.yml`を呼び出しており、`_wasm-build.yml`が`apps/wasm/Cargo.toml`のワークスペースのテストを`--locked`を付けた`cargo nextest run`で実行していること。
 - `ci.yml`が、オンライン対局サイトlishogiのBot用ブリッジ（`tools/lishogi-bot/`）のユニットテスト（`python3 tools/lishogi-bot/tests/strict_run.py unit`）と、実際の`minase`を起動する統合テスト（`python3 tools/lishogi-bot/tests/strict_run.py integration`）を実行していること。
 - ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと。
-- `.config/nextest.toml`および`apps/desktop/src-tauri/.config/nextest.toml`の`SLOW`と`TIMEOUT`の上限がそれぞれ60秒と120秒であること。
+- `.config/nextest.toml`、`apps/desktop/src-tauri/.config/nextest.toml`、および`apps/wasm/.config/nextest.toml`のいずれでも、`SLOW`の上限が60秒、`TIMEOUT`の上限が120秒であること。
 
 CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを実行するステップを足すときは`cargo nextest run`を使う。
 ジョブの上限は、キャッシュが効かない実行を含む正常な実行の最大所要時間の2倍を5分単位に切り上げて決め、ジョブにステップを足したら測り直す。
@@ -172,7 +173,8 @@ GPUを使う環境では、局面をネットの入力面へ符号化する処�
 ### デスクトップアプリ（`apps/desktop`）を変更したときの追加検査
 
 `apps/desktop/src-tauri`はルートのCargoワークスペースから除外した独立ワークスペースであり、標準の`--workspace`コマンドでは検査されない。
-GitHub Actionsでは、[.github/workflows/ci-desktop.yml](../../.github/workflows/ci-desktop.yml)が`apps/desktop/**`、`crates/minase/**`、`crates/minase-core/**`、およびルートのCargo設定の変更時にLinux、Windows、およびmacOSで検査を実行する。
+GitHub Actionsでは、[.github/workflows/ci-desktop.yml](../../.github/workflows/ci-desktop.yml)が、`apps/desktop/**`、共通の画面部品`packages/chushogi-ui/**`、標準評価ネットの定義`apps/standard-net.json`、`crates/minase/**`、`crates/minase-core/**`、ルートのnpm設定、またはルートのCargo設定の変更時に、Linux、Windows、およびmacOSで検査を実行する。
+ルートのnpm設定は`package.json`、`package-lock.json`、および`.node-version`を、ルートのCargo設定は`Cargo.toml`、`Cargo.lock`、および`.cargo/**`を指す。
 `apps/desktop/`、またはそれが依存する`crates/minase-core`の公開APIや`crates/minase`のUniversal Shogi Interface（USI）応答を変更したときは、標準の検査に加えてマージ前に次のコマンドを通す。
 初回はリポジトリのルートで`npm ci`を実行し、`apps/desktop/src-tauri`のMSRV検査（`cargo +1.97 check`）用にRust 1.97のツールチェーンも導入しておく。
 下の例ではLinuxおよびWindowsの`x86_64`向けに`target-cpu=x86-64`を指定しており、Apple SiliconのmacOSでは`target-cpu=apple-m1`に、ARM64のLinuxおよびWindowsでは`target-cpu=generic`に置き換える。
@@ -190,6 +192,51 @@ RUSTFLAGS="-C target-cpu=x86-64" cargo clippy --locked --workspace --manifest-pa
 RUSTFLAGS="-C target-cpu=x86-64" cargo +1.97 check --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
 cargo build --locked -p minase --bin minase
 MINASE_DESKTOP_TEST_ENGINE="$PWD/target/debug/minase" cargo nextest run --locked --workspace --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+### ブラウザ版（`apps/wasm`）を変更したときの追加検査
+
+`apps/wasm`もルートのCargoワークスペースから除外した独立ワークスペースであり、標準の`--workspace`コマンドでは検査されない。
+GitHub Actionsでは、[.github/workflows/ci-wasm.yml](../../.github/workflows/ci-wasm.yml)が、`apps/wasm/**`、`packages/chushogi-ui/**`、`apps/standard-net.json`、`crates/minase/**`、`crates/minase-core/**`、または前節と同じルートのnpm設定とCargo設定の変更時に起動する。
+このワークフローはLinuxで、Rustのテスト、WebAssembly（以下WASM）のビルド、フロントエンドのテスト、およびGitHub Pagesに配備する内容の静的検査を実行する。
+`apps/wasm/`や`packages/chushogi-ui/`を変更したとき、またはそれらが依存する`crates/minase`と`crates/minase-core`の公開API、規則オプション、およびUSI応答を変更したときは、標準の検査に加えてマージ前に次のコマンドをリポジトリのルートから通す。
+初回はリポジトリのルートで`npm ci`を実行し、`cargo install wasm-bindgen-cli --version 0.2.130 --locked`で`wasm-bindgen-cli`を導入しておく。
+cargoは`apps/wasm`を作業ディレクトリにして実行する。
+こうすると、rustupが`apps/wasm/rust-toolchain.toml`の固定するRust `1.100.0`と`wasm32-unknown-unknown`のターゲットを選ぶ。
+ルートの`.cargo/config.toml`が指定する`-C target-cpu=native`などを引き継がないように、cargoには空の`RUSTFLAGS`を明示する。
+`build:wasm`は内部で空の`RUSTFLAGS`を指定するので、実行時に`RUSTFLAGS=""`を付ける必要はない。
+ただし、`CARGO_ENCODED_RUSTFLAGS`が定義されているとエラーで終わるので、定義している環境では解除してから実行する。
+
+```console
+(cd apps/wasm && cargo fmt --check)
+(cd apps/wasm && RUSTFLAGS="" cargo clippy --locked --workspace --all-targets -- -D warnings)
+(cd apps/wasm && RUSTFLAGS="" cargo clippy --locked --workspace --target wasm32-unknown-unknown -- -D warnings)
+(cd apps/wasm && RUSTFLAGS="" cargo nextest run --locked --workspace)
+npm run build:wasm --workspace apps/wasm
+npm run typecheck --workspace apps/wasm
+npm test --workspace apps/wasm
+npm run fetch:net --workspace apps/wasm
+npm run build --workspace apps/wasm
+npm run pages:artifact --workspace apps/wasm -- "$(mktemp -u)"
+```
+
+`npm test`は、TypeScriptが作る規則の正準文字列とRustの表示が一致するかを、ビルド済みの規則照会WASMで全10,368通りについて照合するので、`build:wasm`の後に実行する。
+`pages:artifact`は、引数で指定したディレクトリに配備する内容を組み立てて静的検査を行う。
+指定先が既に存在すると上書きせずエラーにするので、上の例では`$(mktemp -u)`でまだ存在しないパスを渡している。
+画面の挙動を変えたときは、ChromeとFirefoxでの診断ページの確認（`check:browsers`）と自動対局試験（`e2e:play`）も実行する。
+手順は[ブラウザ版のREADME](../../apps/wasm/README.md)にある。
+公開サイト`https://stepney141.net/minase/wasm/`は、`master`へのマージでは更新されない。
+公開するときは、[.github/workflows/deploy-wasm.yml](../../.github/workflows/deploy-wasm.yml)を`master`から手動で起動する。
+
+### 除外したワークスペースのロックファイル
+
+`apps/desktop/src-tauri`は`crates/minase-core`を、`apps/wasm`は`crates/minase`と`crates/minase-core`をパスで参照し、それぞれ独自の`Cargo.lock`に版と依存を記録している。
+そのため、参照先のcrateの版または依存を変えると、対応する`Cargo.lock`が古くなり、`--locked`を付けたビルドとテストが失敗する。
+変えたときは、次のコマンドでそれぞれの`Cargo.lock`を更新して同じコミットに入れ、前の2節の`--locked`を付けたコマンドが通ることを確かめる。
+
+```console
+cargo update --manifest-path apps/desktop/src-tauri/Cargo.toml -p minase-core
+(cd apps/wasm && cargo update -p minase -p minase-core)
 ```
 
 ### 所要時間の管理と測定機への配慮
@@ -295,7 +342,7 @@ GPUやファイルがないときに早期に`return`して成功させる書き
 棚卸しでは、次の項目もあわせて確かめる。
 
 - **除外と省略の照合**：`#[ignore]`の一覧と、「別の層で担保する」を理由に省いたテストについて、除外の理由が今も事実か、その層のテストが実在するかを照合する。
-- **未テスト領域の列挙**：テストを持たないモジュールとcrateを列挙する。数えるときは`target/`、`data/`のworktree、および別リポジトリを指すシンボリックリンク（`minase-gui`、`minase-chushogi-wasm`、`minase-chushogi-ui`）を除外する。
+- **未テスト領域の列挙**：テストを持たないモジュールとcrateを列挙する。列挙するときは`target/`、`data/`配下のworktree、および`node_modules/`を除外する。
 - **未テスト領域の順位づけ**：見つけた未テストの領域は、誤ったときの影響（対局の結果、測定の結果、学習の結果）で順位を付けて記録し、直さないと決めた領域もその理由とともに記録する。
 - **層の配分の点検**：層ごとのテストの本数と所要時間を数え、層2で済む検証が層3以降に回っていないかを確かめる。
 - **実装結合の兆候**：差し替え用の型や呼び出しの記録を検証するテストが増えていないかを数える。増えていれば、実装の詳細への結合が進んでいる兆候である。

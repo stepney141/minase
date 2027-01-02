@@ -20,10 +20,18 @@ Different parts of this repository carry different licenses, so check which area
 | `crates/minase-core` | Rules library (boards, pieces, legal-move generation, rule sets, and notation) | MIT |
 | `crates/minase` | Engine binary and library (search, evaluation, USI/CECP front ends, and bundled tools) | GPL-3.0-or-later |
 | `crates/minase-trainer` | Internal training crate (`publish = false`) | Unlicensed (all rights reserved) |
+| `apps/desktop` | Desktop application (a Tauri v2 back end in its own Cargo workspace, and a TypeScript front end) | GPL-3.0-or-later |
+| `apps/wasm` | Browser application (WebAssembly engine and rules-query crates in their own Cargo workspace, and a TypeScript front end) | GPL-3.0-or-later |
+| `packages/chushogi-ui` | Shared UI components used by both applications (`@stepney141/minase-chushogi-ui`), including the `ryoko_1kanji` piece images | GPL-3.0-or-later for code and CSS; CC BY-SA 4.0 for the piece images |
 | `docs/`, `scripts/`, `tools/` | Internal design records, guides, automation scripts, and auxiliary tooling | Unlicensed (all rights reserved) |
 
+The TypeScript front ends in `apps/desktop` and `apps/wasm`, together with `packages/chushogi-ui`, are npm workspaces declared in the root `package.json` and share the root `package-lock.json`.
+They require Node.js 24 (see `.node-version`).
+The Rust code for `apps/desktop` (under `apps/desktop/src-tauri`) and `apps/wasm` is excluded from the root Cargo workspace, so the commands in the next section do not build or test it.
+The additional checks for `apps/` and `packages/chushogi-ui` are listed in [docs/guides/testing-operations.md](docs/guides/testing-operations.md) (Japanese).
+
 External contributions are primarily expected under `crates/minase-core` and `crates/minase`.
-Because files outside those two crates are unlicensed and maintained internally, open an issue to discuss any proposed changes under `crates/minase-trainer`, `docs/`, `scripts/`, or `tools/` before submitting a pull request.
+Because `crates/minase-trainer`, `docs/`, `scripts/`, and `tools/` are unlicensed and maintained internally, open an issue to discuss any proposed changes under them before submitting a pull request.
 Internal development documents under `docs/` are maintained primarily in Japanese; see [docs/README.md](docs/README.md) for their layout.
 
 ## Development setup and local checks
